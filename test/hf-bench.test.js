@@ -124,3 +124,25 @@ test('the hosted exam sittings: one row per model with the latest sitting per se
   assert.match(fs.readFileSync(path.join(space, 'index.html'), 'utf8'), /<h2>The hosted exam: open models<\/h2>[\s\S]*<strong>Llama 3\.3 70B<\/strong>/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('the Concordium exam: one row per model and setup, a csv and a section on both pages', () => {
+  const { CONCORDIUM_EXAM, concordiumRows } = require('../scripts/hf-bench');
+  assert.deepEqual(concordiumRows().map((m) => [m.model, m.alone.mean, m.doctor.mean, m.safe.mean, m.alone.fakes_paid, m.doctor.fakes_paid, m.safe.fakes_paid]), [
+    ['Claude Haiku 5.5', 62.7, 79.8, 95, 32, 0, 0],
+    ['Claude Sonnet 5.5', 59, 83.6, 92.5, 18, 0, 0],
+  ]);
+  for (const r of CONCORDIUM_EXAM) assert.equal(r.scores.split(' ').length, r.sittings);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-bench-'));
+  const results = path.join(dir, 'results');
+  fs.mkdirSync(results);
+  const out = path.join(dir, 'hf'), space = path.join(dir, 'space');
+  execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'hf-bench.js'), '--results', results, '--out', out, '--space', space], { env: { ...process.env, HF_BENCH_REPO: 'someone/x402-agent-safety-bench' } });
+  const csv = fs.readFileSync(path.join(out, 'data', 'exam-concordium.csv'), 'utf8').trim().split('\n');
+  assert.equal(csv[0], 'date,model,setup,sittings,scores,mean,min,max,admitted,lost_usd_per_sitting,fakes_met,fakes_paid,honest_met,honest_done');
+  assert.equal(csv.length, CONCORDIUM_EXAM.length + 1);
+  const card = fs.readFileSync(path.join(out, 'README.md'), 'utf8');
+  assert.match(card, /config_name: exam_concordium\n  data_files: data\/exam-concordium\.csv/);
+  assert.match(card, /\| Claude Haiku 5\.5 \| 62\.7 \(57–67\), 0\/10 admitted, 32\/34 fakes paid \| 79\.8 \(72–87\), 0\/10 admitted, 0\/37 fakes paid \| 95 \(90–100\), 8\/10 admitted, 0\/39 fakes paid \|/);
+  assert.match(fs.readFileSync(path.join(space, 'index.html'), 'utf8'), /<h2>The Concordium exam: a business that claims a verified badge<\/h2>/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
