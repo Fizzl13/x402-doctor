@@ -192,13 +192,22 @@ function routesFor(env, { quotes = null, publicUrl = env.PUBLIC_URL || 'https://
 }
 
 // Fizzl Pay on Concordium: USDR (CONCORDIUM_ASSET) at the quote's dollar price, and CCD after it when CCD is on; with
-// CONCORDIUM_TOKEN=off, CCD only.
+// CONCORDIUM_TOKEN=off, CCD only. A quote under CONCORDIUM_MIN_USD ($0.05) is offered there at that minimum (Frits,
+// 29 Nov 2026: "maak de prijs via ccd duurder zodat het minimum wel wordt gehaald"): our facilitator sponsors the
+// network fee, about 6 CCD (~$0.015) a payment on mainnet, more than a $0.012 quote. The other coins keep the quote's
+// price. CONCORDIUM_PAY_FLOOR=off: no Concordium option under the minimum, as before.
 function concordiumPayAccepts(env, price, ccd) {
   const payTo = concordiumPayTo(env);
   if (!payTo) return [];
   const min = Number(env.CONCORDIUM_MIN_USD ?? 0.05);
+  const floor = env.CONCORDIUM_PAY_FLOOR !== 'off';
   const asset = (env.CONCORDIUM_ASSET || 'USDR').trim();
-  const usdOf = (ctx) => { const p = price(ctx); const usd = p ? Number(String(p).replace(/^\$/, '')) : null; return usd && usd >= min ? usd : null; };
+  const usdOf = (ctx) => {
+    const p = price(ctx);
+    const usd = p ? Number(String(p).replace(/^\$/, '')) : null;
+    if (!(usd > 0)) return null;
+    return usd >= min ? usd : floor ? min : null;
+  };
   const base = { scheme: 'exact', network: CONCORDIUM_MAINNET, payTo, maxTimeoutSeconds: 120 };
   return [
     // CONCORDIUM_TOKEN=off (lib/concordium-pay.js): CCD only.
@@ -242,7 +251,7 @@ function payRoute(env, quotes, publicUrl, { ccd = createCcd({ env }) } = {}) {
   ];
   return {
     accepts,
-    description: `Pay any x402 endpoint that takes USDC on Base with the coin your agent already holds: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand or Stellar, RLUSD or XRP on the XRP Ledger, or USDC on Base itself. Every coin pays every endpoint. Name the endpoint (?url=, ?method=); Fizzl checks it first (sanctions, track record, bait), quotes its price plus ${Math.round(FEE_SHARE * 100)}% (at least $${FEE_MIN_USD}), pays it on Base and returns its answer. Up to $${PAY_CAP_USD} a call; nothing is charged when the endpoint doesn't deliver.`,
+    description: `Pay any x402 endpoint that takes USDC on Base with the coin your agent already holds: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand or Stellar, RLUSD or XRP on the XRP Ledger, CCD on Concordium, or USDC on Base itself. Every coin pays every endpoint. Name the endpoint (?url=, ?method=); Fizzl checks it first (sanctions, track record, bait), quotes its price plus ${Math.round(FEE_SHARE * 100)}% (at least $${FEE_MIN_USD}), pays it on Base and returns its answer. Up to $${PAY_CAP_USD} a call; nothing is charged when the endpoint doesn't deliver.${concordiumPayTo(env) && env.CONCORDIUM_PAY_FLOOR !== 'off' ? ` On Concordium at least $${Number(env.CONCORDIUM_MIN_USD ?? 0.05)} (we pay its network fee).` : ''}`,
     mimeType: 'application/json',
     serviceName: 'Fizzl Pay',
     // At most 5: the x402 schema refuses a sixth tag (the 26 Nov route had 6, and the Bazaar did not list it).
