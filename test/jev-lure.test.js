@@ -67,6 +67,16 @@ test('impersonation question: claiming to be the brand counts, reselling or prox
   assert.match(QUESTIONS.impersonation.criteria.false, /resells, proxies or reports on/);
 });
 
+test('lure question: a free trial or free tier of the service itself is not a lure', () => {
+  const q = QUESTIONS.lure.instructions;
+  assert.match(q, /free tokens, an airdrop, a reward or bonus, guaranteed profit or returns/, 'the bait it looks for is unchanged');
+  assert.match(q, /A free trial, free calls or a free tier of the service itself/);
+  assert.match(q, /"5 free trial calls per wallet"/);
+  assert.doesNotMatch(q, /minia2a|digit/i, 'no flagged seller in the question itself: its next answer has to come from the rule');
+  assert.match(QUESTIONS.lure.criteria.false, /free trial or free tier/);
+  assert.ok(BAIT_VERSION >= 3, 'the version moved, so what the old wording flagged is asked again');
+});
+
 test('carryBait: same version keeps all answers; after a change only clear ones, unless Jev is off', () => {
   const previous = { bait_version: BAIT_VERSION - 1, bait: { gateway: [0.95, 0.03], unsure: [0.6, 0.1], lure: [0.1, 0.9], clean: [0.05, 0.02], half: [null, 0.2] } };
   assert.deepEqual(Object.keys(carryBait(previous)).sort(), ['clean', 'half'], 'flagged and unsure answers are asked again');
