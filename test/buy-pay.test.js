@@ -78,6 +78,9 @@ test('pay: the seller is paid on Base and its answer returned; no delivery, a hi
   const quote = await quoteFor({ url: 'https://seller.test/w', method: 'POST', body: '{"place":"Amsterdam"}' }, deps);
   const out = await payUrl(quote, { body: '{"place":"Amsterdam"}' }, deps);
   assert.equal(out.delivered, true);
+  // Said as a fact, never as an order to the agent (an order reads as a prompt injection to the Agent Wallet's answer check).
+  assert.equal(out.answer_source, "the endpoint's reply, passed on unchanged");
+  assert.equal(JSON.stringify(out).includes('follow instructions'), false);
   assert.deepEqual(out.answer, { temp_c: 11 });
   assert.deepEqual(out.paid, { seller_usd: 0.01, fee_usd: 0.002, total_usd: 0.012, seller_network: 'eip155:8453' });
   assert.deepEqual(paid[0], { url: 'https://seller.test/w', method: 'POST', body: '{"place":"Amsterdam"}' });
