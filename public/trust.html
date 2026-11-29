@@ -624,6 +624,32 @@
       watch.append(a);
       box.append(watch);
     }
+    // Did a real purchase get an answer? The newest of the last 30 days (ours or another buyer's) is what the badge
+    // adds as "· delivered" or "· not delivered"; with none, the badge says nothing about delivery.
+    {
+      const dl = document.createElement('div'), d = data.delivery;
+      dl.className = 'legend';
+      dl.style.marginTop = '12px';
+      if (d) {
+        dl.append(d.outcome === 'delivered'
+          ? `Delivery: a real purchase on ${d.day} got an answer (${d.source}), so the badge says "delivered". `
+          : `Delivery: a real purchase on ${d.day} got no usable answer (${d.source}), so the badge says "not delivered". `);
+        if (d.link && /^https:\/\//.test(d.link)) {
+          const a = document.createElement('a');
+          a.href = d.link;
+          a.rel = 'noopener';
+          a.textContent = 'The purchase →';
+          dl.append(a);
+        }
+      } else if (/^https:/i.test(target)) {
+        dl.append('Delivery: no purchase of this endpoint in the last 30 days. Once one gets an answer, the badge adds "delivered". Your own endpoint? ');
+        const a = document.createElement('a');
+        a.href = `/?${new URLSearchParams({ url: target })}`;
+        a.textContent = 'Order a delivery check ($0.25): x402 Doctor pays it with your listing\'s example request and checks the answer →';
+        dl.append(a);
+      }
+      if (dl.childNodes.length) box.append(dl);
+    }
     if (data.spot_buy) {
       const sb = data.spot_buy, spot = document.createElement('div');
       spot.className = 'legend';

@@ -45,6 +45,8 @@ const { KEYS: EVM_KEYS, CHAINS: EVM_CHAINS } = require('./lib/onchain-payments-e
 const { createDemand } = require('./lib/jev-demand');
 const { createSpotResults } = require('./lib/spot-results');
 const { createDeliveryElsewhere } = require('./lib/delivery-elsewhere');
+const { createDeliveryResults } = require('./lib/delivery-results');
+const { latestDelivery } = require('./lib/delivery-evidence');
 const { canonicalHost } = require('./lib/canonical-host');
 const { createMediaCache } = require('./lib/media');
 const crypto = require('crypto');
@@ -334,7 +336,10 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       if (cfg) nearCore = createNearFacilitator(cfg);
     } catch (err) { console.error(`[facilitator] NEAR facilitator off: ${err.message}`); }
   }
-  paidApi = createPaidApi({ near: nearCore, facilitators: facilitatorBoard, pass: passVerifier, safeFetch, env, trustIndex, feedback, bazaarIndex: bazaar, cdpValidate, outcomes, refunds, checkPaymentProof, creditStore, priceCheck, spotResults, deliveryElsewhere, onchainPayments, deliveryStore, ...(deliveryResults ? { deliveryResults } : {}), trust: trustTools, ...(vaultStore !== undefined ? { vaultStore } : {}), ...(passSale ? { passSale } : {}) });
+  // The paid delivery checks' results: read by the paid API (job status) and by the badge and /api/trust (did a
+  // purchase get an answer).
+  const deliveryReader = deliveryResults || createDeliveryResults();
+  paidApi = createPaidApi({ near: nearCore, facilitators: facilitatorBoard, pass: passVerifier, safeFetch, env, trustIndex, feedback, bazaarIndex: bazaar, cdpValidate, outcomes, refunds, checkPaymentProof, creditStore, priceCheck, spotResults, deliveryElsewhere, onchainPayments, deliveryStore, deliveryResults: deliveryReader, trust: trustTools, ...(vaultStore !== undefined ? { vaultStore } : {}), ...(passSale ? { passSale } : {}) });
   const facilitatorService = facilitatorOverride || createFacilitatorService({ env, nearCore, sanctions: paidApi.sanctions, creditStore: paidApi.creditsStore, publicUrl: env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu' });
   app.facilitator = facilitatorService;
 
@@ -674,11 +679,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       });
     }
     // Bought in the latest weekly spot-buy sample, or by nohumans.directory or PayAPI Market: what actually happened after paying.
-    const [spot, elsewhere] = await Promise.all([
-      spotResults.forUrl(parsed.href, { waitMs: 2000 }).catch(() => null),
-      deliveryElsewhere.forUrl(parsed.href, { waitMs: 2000 }).catch(() => null),
-    ]);
-    res.json({ url: parsed.href, ...record, ...(spot ? { spot_buy: spot } : {}), ...(elsewhere ? { delivered_elsewhere: elsewhere } : {}) });
+    const { spot, elsewhere, delivery } = await deliveryFor(parsed.href);
+    res.json({ url: parsed.href, ...record, ...(spot ? { spot_buy: spot } : {}), ...(elsewhere ? { delivered_elsewhere: elsewhere } : {}), ...(delivery ? { delivery } : {}) });
   });
   // Sellers add their own endpoint (free): Doctor checks that it answers 402 with a payment challenge, and the next
   // daily scan picks it up from /api/trust/submitted (lib/trust-submissions.js). Each one costs a live check of the
@@ -719,15 +721,22 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       const { days: d, updated: u, ...rest } = record;
       days = days || d;
       updated = updated || u;
-      const [spot, elsewhere] = await Promise.all([
-        spotResults.forUrl(href, { waitMs: 2000 }).catch(() => null),
-        deliveryElsewhere.forUrl(href, { waitMs: 2000 }).catch(() => null),
-      ]);
-      return { url: href, found: true, ...rest, ...(spot ? { spot_buy: spot } : {}), ...(elsewhere ? { delivered_elsewhere: elsewhere } : {}) };
+      const { spot, elsewhere, delivery } = await deliveryFor(href);
+      return { url: href, found: true, ...rest, ...(spot ? { spot_buy: spot } : {}), ...(elsewhere ? { delivered_elsewhere: elsewhere } : {}), ...(delivery ? { delivery } : {}) };
     }));
     res.json({ updated, days, found: results.filter((r) => r.found).length, results });
   });
 
+  // What real purchases of one endpoint showed: the spot-buy and other buyers (shown as they are), plus the newest
+  // purchase of the last 30 days from those and our own paid delivery checks, as one line (lib/delivery-evidence.js).
+  async function deliveryFor(href) {
+    const [spot, elsewhere, own] = await Promise.all([
+      spotResults.forUrl(href, { waitMs: 2000 }).catch(() => null),
+      deliveryElsewhere.forUrl(href, { waitMs: 2000 }).catch(() => null),
+      Promise.resolve().then(() => deliveryReader.forUrl(href, { waitMs: 2000 })).catch(() => null),
+    ]);
+    return { spot, elsewhere, delivery: latestDelivery({ own, spot, elsewhere }) };
+  }
   // The latest spot-buy sample (lib/spot-buy.js): random "go" endpoints actually bought once a week, and what came
   // back. The scan reads the 402; this checks that "looks payable" turns into "paid and delivered".
   app.get('/api/trust/spot', trustLimit, async (_req, res) => {
@@ -749,7 +758,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       const wholeOrigin = parsed.pathname === '/' || parsed.pathname === '';
       const record = wholeOrigin ? null : await trustIndex.lookup(parsed.href, { waitMs: 5000 });
       const seller = record ? null : await trustIndex.seller(parsed.href, { waitMs: 5000 });
-      face = badgeFor({ record, seller });
+      const delivery = record ? (await deliveryFor(parsed.href)).delivery : null;
+      face = badgeFor({ record, seller, delivery });
     } catch {
       face = { message: 'unknown', color: 'grey' };
     }
