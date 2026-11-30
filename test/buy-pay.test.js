@@ -97,6 +97,22 @@ test('pay: the seller is paid on Base and its answer returned; no delivery, a hi
   assert.equal(paid.length, 2, 'nothing paid after the price rose, without budget or without balance');
 });
 
+test('pay: the seller\'s Base transaction (its PAYMENT-RESPONSE) goes into the answer, for the buyer\'s receipt', async () => {
+  const state = { amount: 10000 };
+  const tx = `0x${'ab'.repeat(32)}`;
+  const settled = Buffer.from(JSON.stringify({ success: true, transaction: tx, network: 'eip155:8453', payer: '0xBuy' })).toString('base64');
+  const answer = (headers) => async () => new Response('{"signal":"bearish"}', { status: 200, headers: { 'content-type': 'application/json', ...headers } });
+  const base = { safeFetch: sellerFetch(state), capUsd: 1, balance: async () => 5_000_000, budget: createBudget({ dailyUsd: 5 }) };
+  const quote = await quoteFor({ url: 'https://seller.test/w', method: 'GET' }, base);
+  const out = await payUrl(quote, {}, { ...base, payFetch: answer({ 'payment-response': settled }) });
+  assert.equal(out.paid.seller_tx, tx);
+  assert.equal(out.paid.seller_tx_url, `https://basescan.org/tx/${tx}`);
+  const none = await payUrl(quote, {}, { ...base, payFetch: answer({}) });
+  assert.equal(none.paid.seller_tx, undefined, 'no header, no transaction');
+  const junk = await payUrl(quote, {}, { ...base, payFetch: answer({ 'payment-response': 'not base64 json' }) });
+  assert.equal(junk.paid.seller_tx, undefined, 'a header that is not a settlement is ignored');
+});
+
 test('pay route: quoted before the 402; the price function asks the quote; the paid call pays the seller', async () => {
   const state = { amount: 10000 };
   const paid = [];

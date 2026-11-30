@@ -39,6 +39,15 @@
   .coins { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; margin: 10px 0; }
   .coins li { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; color: var(--text); background: var(--card); }
   .coins li.c { border-color: var(--ccd); color: var(--ccd); }
+  .receipt { background: var(--card); border: 1px dashed var(--line); border-radius: 12px; padding: 16px 18px; margin: 14px 0; display: grid; gap: 10px; font-size: 15px; }
+  .r-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font: 600 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .r-row { display: grid; grid-template-columns: minmax(7.5em, 34%) 1fr; gap: 12px; }
+  .r-row > span:first-child { color: var(--muted); }
+  .r-row > span:last-child { color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+  .r-row small { color: var(--muted); font-size: 13px; }
+  .r-ccd { color: var(--ccd) !important; }
+  .r-sep { border-top: 1px dashed var(--line); }
+  .r-total { border-top: 1px solid var(--line); padding-top: 10px; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -74,8 +83,20 @@
     <li>USDC · Base</li>
   </ul>
 
-  <h2>Done on mainnet</h2>
-  <p>On 29 November 2026 an agent paid 20 CCD on Concordium for Ichimoku's BTC-USDT signal, which only takes USDC on Base. The fee was sponsored; the signal came back. The payment: <a href="https://ccdexplorer.io/mainnet/transaction/ff8b3ca22ac98e2b5b248447205941bf95e65e958d3045ce0f61c22223cb371c">ff8b3ca2…cb371c on CCDExplorer</a>.</p>
+  <h2>Done on mainnet: the receipt</h2>
+  <p>A real purchase on 29 November 2026: an agent with CCD bought Ichimoku's BTC-USDT signal, which only takes USDC on Base. Both payments are on chain; click them.</p>
+  <div class="receipt" aria-label="Receipt of a Fizzl Pay purchase">
+    <div class="r-head"><span>Fizzl Pay · receipt</span><span>29 Nov 2026, 08:58 UTC</span></div>
+    <div class="r-row"><span>Bought</span><span>Ichimoku signal BTC-USDT (1h)<br><small>ichimoku-signal.fizzl.eu · USDC on Base only</small></span></div>
+    <div class="r-row"><span>Answer</span><span>bearish, price below the cloud<br><small>HTTP 200 in 3.9 s, passed on unchanged</small></span></div>
+    <div class="r-sep"></div>
+    <div class="r-row"><span>Agent paid</span><span class="r-ccd">20 CCD<br><small>Concordium · 4qqr…eoVoq → Fizzl Pay 45R4…nFP7J</small><br><small><a href="https://ccdexplorer.io/mainnet/transaction/ff8b3ca22ac98e2b5b248447205941bf95e65e958d3045ce0f61c22223cb371c">ff8b3ca2…cb371c on CCDExplorer</a></small></span></div>
+    <div class="r-row"><span>Network fee</span><span>6.27 CCD, paid by Fizzl<br><small>sponsored transaction: the agent paid no fee</small></span></div>
+    <div class="r-sep"></div>
+    <div class="r-row"><span>Fizzl paid the seller</span><span>$0.010 USDC<br><small>Base · Fizzl Pay 0x4998…e08c → Ichimoku</small><br><small><a href="https://basescan.org/tx/0x60710c7c37b6e5f5480cce01b885f4fd094b8da863de6690e552cf42300e81f4">0x60710c7c…0e81f4 on Basescan</a></small></span></div>
+    <div class="r-row"><span>Fizzl's fee</span><span>$0.002 (2%, at least $0.002)</span></div>
+    <div class="r-row r-total"><span>Total</span><span>20 CCD ≈ $0.05<br><small>the $0.05 minimum on Concordium also covers the network fee</small></span></div>
+  </div>
 
   <h2>Use it</h2>
   <pre>POST https://buy.fizzl.eu/v1/pay?url=https://ichimoku-signal.fizzl.eu/signal/BTC-USDT&amp;method=GET</pre>

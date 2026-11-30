@@ -238,6 +238,9 @@ test('server: free pick with its limit, the purchase, bad input, no wallet, disc
   assert.match(payHtml, /<title>Fizzl Pay: /);
   assert.match(payHtml, /CCD · Concordium/);
   assert.match(payHtml, /ccdexplorer\.io\/mainnet\/transaction\/ff8b3ca2/);
+  // The 29 Nov purchase as a receipt: both payments, the agent's CCD on Concordium and Fizzl's USDC on Base.
+  assert.match(payHtml, /class="receipt"/);
+  assert.match(payHtml, /basescan\.org\/tx\/0x60710c7c37b6e5f5480cce01b885f4fd094b8da863de6690e552cf42300e81f4/);
   assert.equal((await fetch(`${base}/v1/pay`, { headers: { accept: 'application/json' } })).status, 404);
   assert.equal((await fetch(`${base}/v1/pay`)).status, 404, 'a client without Accept gets the old 404');
   // Fizzl Pay's "Try it" page on checkout.fizzl.eu may pay /v1/pay from the browser; no other origin gets CORS there.
