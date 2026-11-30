@@ -230,6 +230,24 @@ test('server: free pick with its limit, the purchase, bad input, no wallet, disc
   assert.match(home, /over x402 \(USDC on Base\), for services/);
   assert.doesNotMatch(home, /\{\{networks\}\}/);
   assert.match(home, /href="https:\/\/fizzl\.eu\/terms\/">Terms<\/a>/);
+  // Fizzl Pay's page for a person who opens /v1/pay in a browser; any other GET is still a 404, paying is a POST.
+  const payPage = await fetch(`${base}/v1/pay`, { headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } });
+  assert.equal(payPage.status, 200);
+  assert.match(payPage.headers.get('content-type'), /text\/html/);
+  const payHtml = await payPage.text();
+  assert.match(payHtml, /<title>Fizzl Pay: /);
+  assert.match(payHtml, /CCD · Concordium/);
+  assert.match(payHtml, /ccdexplorer\.io\/mainnet\/transaction\/ff8b3ca2/);
+  assert.equal((await fetch(`${base}/v1/pay`, { headers: { accept: 'application/json' } })).status, 404);
+  assert.equal((await fetch(`${base}/v1/pay`)).status, 404, 'a client without Accept gets the old 404');
+  // Fizzl Pay's "Try it" page on checkout.fizzl.eu may pay /v1/pay from the browser; no other origin gets CORS there.
+  const pre = await fetch(`${base}/v1/pay?url=x`, { method: 'OPTIONS', headers: { origin: 'https://checkout.fizzl.eu', 'access-control-request-method': 'POST', 'access-control-request-headers': 'payment-signature' } });
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get('access-control-allow-origin'), 'https://checkout.fizzl.eu');
+  assert.match(pre.headers.get('access-control-allow-headers'), /payment-signature/);
+  assert.match(pre.headers.get('access-control-expose-headers'), /payment-response/);
+  const other = await fetch(`${base}/v1/pay?url=x`, { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST' } });
+  assert.equal(other.headers.get('access-control-allow-origin'), null);
   const health = await (await fetch(`${base}/health`)).json();
   assert.equal(health.wallet, '0xBuy');
 
