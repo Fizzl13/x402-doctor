@@ -57,7 +57,7 @@ const { mirrorChallengeIntoBody, onlyNetworks, xrplPayTo, algorandPayTo, stellar
 const { merchantExtension, builderCodeExtension } = require('./lib/merchant');
 const { createPaymentRetry, paymentIdentifierExtension } = require('./lib/payment-retry');
 const { createSigner, signPaidResponses, paymentOf } = require('./lib/receipt');
-const { createUsageLog, mcpPayment, agentOf } = require('./lib/usage-log');
+const { createUsageLog, mcpPayment, agentOf, setTokenPrice } = require('./lib/usage-log');
 const { createFeedback } = require('./lib/feedback');
 const { createSafeFetch } = require('./lib/safe-fetch');
 const { createSanctions } = require('./lib/sanctions');
@@ -221,6 +221,9 @@ function concordiumPayAccepts(env, price, ccd) {
 // same payout addresses as /v1/buy). Also USDC on Base itself (Frits, 26 Nov 2026: "Ja"): an agent there gets the check
 // first and pays only when the endpoint delivered, and the CDP facilitator's settlement lists the route in the Bazaar.
 function payRoute(env, quotes, publicUrl, { ccd = createCcd({ env }) } = {}) {
+  // The usage log values a CCD payment at the chain's CCD rate (as x402 Doctor does, lib/paid-api.js). Without this a
+  // payment of 20 CCD (20000000 microCCD) was logged as $20, as if microCCD were USDC base units (29 Nov 2026).
+  setTokenPrice('CCD', 'CCD', () => ccd.usdPerCcd());
   const price = (ctx) => {
     try {
       const u = new URL(ctx.adapter.getUrl(), 'http://local');

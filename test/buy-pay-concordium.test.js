@@ -47,3 +47,19 @@ test('pay on Concordium: USDR at the quote, CCD after it at the chain rate, at l
     proxy.close();
   }
 });
+
+test('pay on Concordium: the usage log values a CCD payment at the chain rate, not as if microCCD were USDC (29 Nov 2026: 20 CCD logged as $20)', async () => {
+  const proxy = await new Promise((r) => { const s = http.createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(RATE)); }).listen(0, '127.0.0.1', () => r(s)); });
+  try {
+    const { usdOf } = require('../lib/usage-log');
+    const quotes = createQuotes();
+    quotes.set({ url: 'https://seller.test/b', method: 'GET', seller_usd: 0.01, fee_usd: 0.002, total_usd: 0.012 });
+    const ctx = { adapter: { getUrl: () => `/v1/pay?url=${encodeURIComponent('https://seller.test/b')}` } };
+    const env = { AGENT_PAYOUT_WALLET: '0x1111111111111111111111111111111111111111', CONCORDIUM_PAY_TO: OWNER, CONCORDIUM_FACILITATOR_URL: 'https://ccd.test', CONCORDIUM_WALLET_PROXY: `http://127.0.0.1:${proxy.address().port}`, CONCORDIUM_CCD: 'on', XRPL_XRP: 'off' };
+    const opt = routesFor(env, { quotes })['POST /v1/pay'].accepts.filter((a) => a.network === CONCORDIUM_MAINNET)[1];
+    const price = await opt.price(ctx); // the $0.05 minimum, in microCCD
+    assert.equal(price.asset, 'CCD');
+    const usd = usdOf({ network: CONCORDIUM_MAINNET, asset: 'CCD', amount: price.amount });
+    assert.ok(usd > 0.045 && usd < 0.06, `CCD payment logged at about $0.05, got ${usd}`);
+  } finally { await new Promise((r) => proxy.close(r)); }
+});
