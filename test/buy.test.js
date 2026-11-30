@@ -230,6 +230,16 @@ test('server: free pick with its limit, the purchase, bad input, no wallet, disc
   assert.match(home, /over x402 \(USDC on Base\), for services/);
   assert.doesNotMatch(home, /\{\{networks\}\}/);
   assert.match(home, /href="https:\/\/fizzl\.eu\/terms\/">Terms<\/a>/);
+  // Fizzl Pay's page for a person who opens /v1/pay in a browser; any other GET is still a 404, paying is a POST.
+  const payPage = await fetch(`${base}/v1/pay`, { headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } });
+  assert.equal(payPage.status, 200);
+  assert.match(payPage.headers.get('content-type'), /text\/html/);
+  const payHtml = await payPage.text();
+  assert.match(payHtml, /<title>Fizzl Pay: /);
+  assert.match(payHtml, /CCD · Concordium/);
+  assert.match(payHtml, /ccdexplorer\.io\/mainnet\/transaction\/ff8b3ca2/);
+  assert.equal((await fetch(`${base}/v1/pay`, { headers: { accept: 'application/json' } })).status, 404);
+  assert.equal((await fetch(`${base}/v1/pay`)).status, 404, 'a client without Accept gets the old 404');
   const health = await (await fetch(`${base}/health`)).json();
   assert.equal(health.wallet, '0xBuy');
 

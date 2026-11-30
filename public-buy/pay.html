@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fizzl Pay: pay any x402 endpoint with the coin your agent holds</title>
+<meta name="description" content="Your agent holds CCD, RLUSD or USDC on another chain; the API wants USDC on Base. Fizzl Pay checks the seller, quotes in your agent's coin, pays the seller on Base and returns the answer. Nothing is charged when the endpoint doesn't deliver.">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://buy.fizzl.eu/v1/pay">
+<meta property="og:title" content="Fizzl Pay: pay any x402 endpoint with the coin your agent holds">
+<meta property="og:description" content="CCD on Concordium, RLUSD or XRP, or USDC on 8 chains: one call pays an endpoint that only takes USDC on Base. The seller is checked first.">
+<meta property="og:image" content="https://buy.fizzl.eu/icon.png">
+<meta property="og:image:width" content="512">
+<meta property="og:image:height" content="512">
+<meta property="og:image:alt" content="Fizzl: a glowing mint shopping cart on a dark rounded square">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:site" content="@x402fizzl">
+<style>
+  :root { --bg: #0b0f14; --card: #121821; --text: #e6edf3; --muted: #9aa7b4; --accent: #5eead4; --line: #223041; --ccd: #7fb2ff; }
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg: #f7f9fb; --card: #ffffff; --text: #111827; --muted: #4b5563; --accent: #0f766e; --line: #e5e7eb; --ccd: #1d4ed8; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 56px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 12px; text-wrap: balance; }
+  h2 { font-size: 19px; margin: 32px 0 10px; }
+  p, li { color: var(--muted); }
+  b, strong { color: var(--text); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin: 14px 0; }
+  .ccd { border-color: var(--ccd); }
+  .ccd b.c { color: var(--ccd); }
+  code, pre { font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; color: var(--text); }
+  ol li { margin: 6px 0; }
+  a { color: var(--accent); overflow-wrap: anywhere; }
+  .toplink { margin: 0 0 14px; text-align: right; font-size: 14px; }
+  .coins { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; margin: 10px 0; }
+  .coins li { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; color: var(--text); background: var(--card); }
+  .coins li.c { border-color: var(--ccd); color: var(--ccd); }
+</style>
+</head>
+<body>
+<main>
+  <p class="toplink"><a href="/">Fizzl Buy ↗</a></p>
+  <h1>Fizzl Pay: pay any x402 endpoint with the coin your agent holds</h1>
+  <p>Your agent holds CCD on Concordium. The API it needs answers <code>402 Payment Required</code>: pay in USDC, on Base. Different coin, different chain. Bridging, swapping, gas on Base and a second wallet, all for a one-cent call: most agents give up there.</p>
+  <p><b>Fizzl Pay is one call.</b> Your agent names the endpoint and pays in the coin it already holds. Fizzl checks the seller, pays it in USDC on Base and hands the answer back.</p>
+
+  <div class="card ccd"><b class="c">With CCD on Concordium:</b> a $0.01 signal was quoted at 20 CCD (about $0.05, on 30 Nov 2026; CCD follows its own rate). On Concordium a payment is at least $0.05, because Fizzl also pays the network fee: your agent pays no fee at all. <b>Nothing is charged when the endpoint doesn't deliver.</b></div>
+
+  <h2>How it works</h2>
+  <ol>
+    <li><b>Ask:</b> <code>POST /v1/pay?url=&lt;the endpoint&gt;</code>. The answer is a 402 with the price in every coin below.</li>
+    <li><b>Check:</b> before any payment, x402 Doctor checks the seller: sanctions (OFAC), its track record and known bait.</li>
+    <li><b>Quote:</b> the seller's price plus 2% (at least $0.002), up to $1 a call.</li>
+    <li><b>Pay:</b> your agent pays on its own chain. Fizzl pays the seller in USDC on Base and returns the seller's answer, with a signed receipt.</li>
+  </ol>
+
+  <h2>Coins your agent can pay with</h2>
+  <ul class="coins">
+    <li class="c">CCD · Concordium</li>
+    <li>RLUSD · XRP Ledger</li>
+    <li>XRP · XRP Ledger</li>
+    <li>USDC · Solana</li>
+    <li>USDC · Algorand</li>
+    <li>USDC · Stellar</li>
+    <li>USDC · Polygon</li>
+    <li>USDC · Arbitrum</li>
+    <li>USDC · Avalanche</li>
+    <li>USDC · Monad</li>
+    <li>USDC · Base</li>
+  </ul>
+
+  <h2>Done on mainnet</h2>
+  <p>On 29 November 2026 an agent paid 20 CCD on Concordium for Ichimoku's BTC-USDT signal, which only takes USDC on Base. The fee was sponsored; the signal came back. The payment: <a href="https://ccdexplorer.io/mainnet/transaction/ff8b3ca22ac98e2b5b248447205941bf95e65e958d3045ce0f61c22223cb371c">ff8b3ca2…cb371c on CCDExplorer</a>.</p>
+
+  <h2>Use it</h2>
+  <pre>POST https://buy.fizzl.eu/v1/pay?url=https://ichimoku-signal.fizzl.eu/signal/BTC-USDT&amp;method=GET</pre>
+  <p>Any x402 client pays the 402 and sends the request again; with <code>method=POST</code> the request body is passed on to the endpoint. Asking for a quote costs nothing. MCP clients: the <a href="https://wallet.fizzl.eu">Fizzl Agent Wallet</a> pays it from Claude, Cursor or any MCP app, with limits you set.</p>
+
+  <p>Part of <a href="https://fizzl.eu">Fizzl</a>: x402 Doctor, Fizzl Buy and the agent wallet. On Concordium: <a href="https://fizzl.eu/concordium/">Trusted payments for AI agents</a>. <a href="/openapi.json">OpenAPI</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://fizzl.eu/privacy/">Privacy</a> · <a href="https://fizzl.eu/terms/">Terms</a> · © 2026 Fizzl</p>
+</main>
+</body>
+</html>

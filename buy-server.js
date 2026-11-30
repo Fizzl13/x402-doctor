@@ -698,6 +698,13 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     if (req.accepts(['html', 'json']) === 'json') return res.json({ name: 'Fizzl Buy', description: routes[`POST ${BUY_ROUTE}`].description, buy: `POST ${publicUrl}${BUY_ROUTE}`, pick: `GET ${publicUrl}/v1/pick?need=…`, mcp: `${publicUrl}/mcp`, price_usd: PRICE_USD, cap_usd: CAP_USD });
     res.type('html').send(fs.readFileSync(path.join(__dirname, 'public-buy', 'index.html'), 'utf8').replace('{{networks}}', payText));
   });
+  // Fizzl Pay's own page, for a person who opens the link in a browser (30 Nov 2026: buy.fizzl.eu/v1/pay showed
+  // "Cannot GET /v1/pay"). Only for a browser (Accept: text/html); any other GET falls through to the 404 as before,
+  // and paying stays a POST.
+  app.get(PAY_ROUTE, (req, res, next) => {
+    if (req.accepts(['json', 'html']) !== 'html') return next();
+    res.set('cache-control', 'public, max-age=300').type('html').sendFile(path.join(__dirname, 'public-buy', 'pay.html'));
+  });
 
   // Paid: the purchase. The paywall settles the agent's payment only for a 2xx answer; the challenge goes into the
   // 402's body too, for clients that read accepts[] there.
