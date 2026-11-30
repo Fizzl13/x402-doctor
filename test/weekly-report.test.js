@@ -80,6 +80,18 @@ test('weekly report: one host with a large share of the endpoints is counted apa
   assert.equal(weeklyReport({ days, resources: Object.fromEntries([...many('farm.example', 600, 'gggggggg', go(0.01)), ...others.slice(0, 100)]) }).stats.largest_host, undefined);
   // Below the share or the minimum: nothing extra.
   assert.equal(weeklyReport(index).stats.largest_host, undefined);
+  // A smaller share that moves the clean share by 5 points or more is counted apart too (here 1,200 of 10,200:
+  // 11.8% of the endpoints, clean 88.2% with it and 100% without), with its reason in plain words.
+  const cautious = { verdict: 'caution', codes: ['challenge_mismatch'], price_usd: 0.01, networks: [BASE] };
+  const many9k = Array.from({ length: 9000 }, (_, i) => res(`https://shop${i}.example/x`, 'gggggggg', go(0.01)));
+  const mid = weeklyReport({ days, resources: Object.fromEntries([...many('farm.example', 1200, 'cccccccc', cautious), ...many9k]) });
+  assert.equal(mid.stats.largest_host.share_pct, 11.8);
+  assert.equal(mid.stats.largest_host.reason.code, 'challenge_mismatch');
+  assert.match(mid.posts.discord, /One host with 1,200 endpoints \(11\.8% of those checked\) was 100% payable/);
+  assert.match(mid.markdown, /asks for a different payment than its PAYMENT-REQUIRED header/);
+  // The same share without moving the clean share: nothing extra.
+  const same = weeklyReport({ days, resources: Object.fromEntries([...many('farm.example', 1200, 'gggggggg', go(0.01)), ...many9k]) });
+  assert.equal(same.stats.largest_host, undefined);
 });
 
 test('weekly report: an empty index is an error, not an empty report', () => {
