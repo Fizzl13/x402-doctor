@@ -54,6 +54,7 @@ const { onPublicHost } = require('./lib/public-host');
 const { postOnlyTerms } = require('./lib/post-only');
 const { fizzlCors } = require('./lib/fizzl-cors');
 const { payCors } = require('./lib/pay-cors');
+const { createPayStats } = require('./lib/buy/pay-stats');
 const { createCcdRefund, withRefundNote } = require('./lib/buy/ccd-refund');
 const { mirrorChallengeIntoBody, onlyNetworks, xrplPayTo, algorandPayTo, stellarPayTo, xlayerPayTo, usdt0Amount, stellarFacilitator, monadPayTo, monadFacilitator, extraEvmAccepts, EXTRA_EVM, EXTRA_EVM_NAMES, ALGORAND, STELLAR, XLAYER, XLAYER_USDT0, MONAD, DEFAULT_ALGORAND_FACILITATOR } = require('./lib/paid-api');
 const { merchantExtension, builderCodeExtension } = require('./lib/merchant');
@@ -419,6 +420,13 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   app.set('trust proxy', Number(env.TRUST_PROXY_HOPS) || 1);
   app.disable('x-powered-by');
   app.get('/health', (_req, res) => res.json({ ok: true, wallet: wallet ? wallet.address : null, filler: filler.enabled, answer_check: Boolean(answerCheck?.enabled), spent_today_usd: budget.spent(), memory: memoryOf(), uptime_s: Math.round(process.uptime()) }));
+  // Fizzl Pay's public numbers per day (lib/buy/pay-stats.js), from the usage log; open to any page (read-only).
+  const payStats = deps.payStats ?? createPayStats({ env });
+  app.get('/v1/pay-stats', async (_req, res) => {
+    res.set('access-control-allow-origin', '*').set('cache-control', 'public, max-age=300');
+    if (!payStats.enabled) return res.status(503).json({ error: 'no usage log on this server' });
+    try { res.json(await payStats.get()); } catch (err) { console.error('[pay-stats]', err.message); res.status(503).json({ error: 'the usage log could not be read just now' }); }
+  });
   // Fizzl Pay's "Try it" page on checkout.fizzl.eu pays /v1/pay from the browser (lib/pay-cors.js).
   app.use(PAY_ROUTE, payCors);
 
