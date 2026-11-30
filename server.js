@@ -38,6 +38,7 @@ const { BATCH_SCHEMA } = require('./lib/preflight-plus');
 const { STACKS } = require('./lib/stack');
 const { PREFLIGHT_SCHEMA, preflight } = require('./lib/preflight');
 const { createTrustReader } = require('./lib/trust-reader');
+const { createAgentReviews } = require('./lib/agent-reviews');
 const { Readable } = require('node:stream');
 const { createTrustSubmissions, createRouteDiscovery } = require('./lib/trust-submissions');
 const { createOnchainPayments } = require('./lib/onchain-payments');
@@ -272,7 +273,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), refunds: refundsOverride = null } = {}) {
+function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), refunds: refundsOverride = null, agentReviews = null } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -866,6 +867,19 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       res.json(await facilitatorBoard.snapshot({ network }));
     } catch (err) {
       res.status(503).json({ error: 'facilitator status unavailable, try again shortly' });
+    }
+  });
+  // What agents say about Fizzl's services: ERC-8004 reviews on Base, as stars (lib/agent-reviews.js). Free, read-only.
+  const reviewBoard = agentReviews || createAgentReviews();
+  app.get('/api/v1/reviews', async (req, res) => {
+    const wanted = req.query.service === undefined ? null : String(req.query.service).trim();
+    if (wanted !== null && !reviewBoard.SERVICES.some((s) => s.service === wanted)) return res.status(400).json({ error: `service must be one of ${reviewBoard.SERVICES.map((s) => s.service).join(', ')}` });
+    try {
+      const all = await reviewBoard.all();
+      res.set('Cache-Control', 'public, max-age=300').set('Access-Control-Allow-Origin', '*');
+      res.json(wanted ? { updated: all.updated, how: all.how, ...all.services.find((s) => s.service === wanted) } : all);
+    } catch (err) {
+      res.status(503).json({ error: 'reviews unavailable, try again shortly' });
     }
   });
   app.use('/api/status', fizzlCors);
