@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fizzl Pay: pay any x402 endpoint with the coin your agent holds</title>
-<meta name="description" content="Your agent holds CCD, RLUSD or USDC on another chain; the API wants USDC on Base. Fizzl Pay checks the seller, quotes in your agent's coin, pays the seller on Base and returns the answer. Nothing is charged when the endpoint doesn't deliver.">
+<meta name="description" content="Your agent holds CCD, RLUSD or USDC on another chain; the API wants USDC on Base. Fizzl Pay checks the seller, quotes in your agent's coin, pays the seller on Base and returns the answer.">
 <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
 <link rel="icon" type="image/png" href="/icon.png">
 <link rel="apple-touch-icon" href="/icon.png">
@@ -48,14 +48,15 @@
   <p>Your agent holds CCD on Concordium. The API it needs answers <code>402 Payment Required</code>: pay in USDC, on Base. Different coin, different chain. Bridging, swapping, gas on Base and a second wallet, all for a one-cent call: most agents give up there.</p>
   <p><b>Fizzl Pay is one call.</b> Your agent names the endpoint and pays in the coin it already holds. Fizzl checks the seller, pays it in USDC on Base and hands the answer back.</p>
 
-  <div class="card ccd"><b class="c">With CCD on Concordium:</b> a $0.01 signal was quoted at 20 CCD (about $0.05, on 30 Nov 2026; CCD follows its own rate). On Concordium a payment is at least $0.05, because Fizzl also pays the network fee: your agent pays no fee at all. <b>Nothing is charged when the endpoint doesn't deliver.</b></div>
+  <div class="card ccd"><b class="c">With CCD on Concordium:</b> a $0.01 signal was quoted at 20 CCD (about $0.05, on 30 Nov 2026; CCD follows its own rate). On Concordium a payment is at least $0.05, because Fizzl also pays the network fee: your agent pays no fee at all. With CCD the wallet sends the transfer itself, so the CCD moves before the endpoint answers: that is why the endpoint is checked first.
+    <p style="margin:12px 0 0"><a href="https://checkout.fizzl.eu/checkout/fizzl-pay"><b class="c">Try it yourself with the Concordium app →</b></a></p></div>
 
   <h2>How it works</h2>
   <ol>
     <li><b>Ask:</b> <code>POST /v1/pay?url=&lt;the endpoint&gt;</code>. The answer is a 402 with the price in every coin below.</li>
     <li><b>Check:</b> before any payment, x402 Doctor checks the seller: sanctions (OFAC), its track record and known bait.</li>
     <li><b>Quote:</b> the seller's price plus 2% (at least $0.002), up to $1 a call.</li>
-    <li><b>Pay:</b> your agent pays on its own chain. Fizzl pays the seller in USDC on Base and returns the seller's answer, with a signed receipt.</li>
+    <li><b>Pay:</b> your agent pays on its own chain. Fizzl pays the seller in USDC on Base and returns the seller's answer, with a signed receipt. With a signed x402 payment (USDC, RLUSD, XRP) nothing is charged when the endpoint doesn't deliver: the payment only settles after a real answer.</li>
   </ol>
 
   <h2>Coins your agent can pay with</h2>
