@@ -54,6 +54,7 @@ const { onPublicHost } = require('./lib/public-host');
 const { postOnlyTerms } = require('./lib/post-only');
 const { fizzlCors } = require('./lib/fizzl-cors');
 const { payCors } = require('./lib/pay-cors');
+const { createCcdRefund, withRefundNote } = require('./lib/buy/ccd-refund');
 const { mirrorChallengeIntoBody, onlyNetworks, xrplPayTo, algorandPayTo, stellarPayTo, xlayerPayTo, usdt0Amount, stellarFacilitator, monadPayTo, monadFacilitator, extraEvmAccepts, EXTRA_EVM, EXTRA_EVM_NAMES, ALGORAND, STELLAR, XLAYER, XLAYER_USDT0, MONAD, DEFAULT_ALGORAND_FACILITATOR } = require('./lib/paid-api');
 const { merchantExtension, builderCodeExtension } = require('./lib/merchant');
 const { createPaymentRetry, paymentIdentifierExtension } = require('./lib/payment-retry');
@@ -198,7 +199,10 @@ function routesFor(env, { quotes = null, publicUrl = env.PUBLIC_URL || 'https://
 // network fee, about 6 CCD (~$0.015) a payment on mainnet, more than a $0.012 quote. The other coins keep the quote's
 // price. CONCORDIUM_PAY_FLOOR=off: no Concordium option under the minimum, as before.
 function concordiumPayAccepts(env, price, ccd) {
-  const payTo = concordiumPayTo(env);
+  // FIZZL_PAY_CCD_PAY_TO: Fizzl Pay's CCD is paid into a refund account whose key lives on our facilitator, so a payment
+  // for an endpoint that then fails can be sent back at once (lib/buy/ccd-refund.js).
+  const own = String(env.FIZZL_PAY_CCD_PAY_TO || '').trim();
+  const payTo = concordiumPayTo(env) ? (/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(own) ? own : concordiumPayTo(env)) : null;
   if (!payTo) return [];
   const min = Number(env.CONCORDIUM_MIN_USD ?? 0.05);
   const floor = env.CONCORDIUM_PAY_FLOOR !== 'off';
@@ -342,6 +346,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // Fizzl Pay: the same wallet and day budget, with its own per-call cap, and the quotes its 402s are built from.
   const payCap = Math.min(PAY_CAP_USD, Number(env.PAY_CAP_USD) || PAY_CAP_USD);
   const payWallet = deps.payWallet ?? deps.wallet ?? (env.BUY_WALLET_KEY ? createSpotWallet({ key: env.BUY_WALLET_KEY, capUsd: payCap, rpc: env.BASE_RPC_URL || undefined }) : null);
+  const ccdRefund = deps.ccdRefund ?? createCcdRefund(env);
   const quotes = deps.quotes ?? createQuotes();
   const quoteLimiter = deps.quoteLimiter ?? createRateLimiter(QUOTES_PER_HOUR, 60 * 60 * 1000);
   const freeLimiter = deps.freeLimiter ?? createRateLimiter(FREE_PER_HOUR, 60 * 60 * 1000);
@@ -422,7 +427,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     const via = res.locals.vaultPaid || req.fizzlCredits?.vault ? 'vault' : req.path === '/mcp' ? 'mcp' : 'api';
     // spent_usd: what this call paid sellers (also when the agent's own payment then failed), for the day budget.
     if (req.path === BUY_ROUTE && req.method === 'POST') return { route: 'buy', via, input: { chars: String(req.body?.need || '').length, ...(res.locals.spentUsd ? { spent_usd: res.locals.spentUsd, instance } : {}) }, result: { delivered: body?.delivered, paid_usd: body?.paid_usd, service: body?.service?.url ? new URL(body.service.url).host : undefined, tried: body?.tried, error: body?.error } };
-    if (req.path === PAY_ROUTE && req.method === 'POST') return { route: 'pay', via, input: { host: res.locals.payHost, method: res.locals.payMethod, ...(res.locals.payHost ? {} : { url_shape: urlShape(req.query?.url) }), ...(res.locals.spentUsd ? { spent_usd: res.locals.spentUsd, instance } : {}) }, result: { delivered: body?.delivered, seller_usd: body?.paid?.seller_usd ?? res.locals.payQuote?.seller_usd, fee_usd: body?.paid?.fee_usd ?? res.locals.payQuote?.fee_usd, status: body?.status, error: body?.error } };
+    if (req.path === PAY_ROUTE && req.method === 'POST') return { route: 'pay', via, input: { host: res.locals.payHost, method: res.locals.payMethod, ...(res.locals.payHost ? {} : { url_shape: urlShape(req.query?.url) }), ...(res.locals.spentUsd ? { spent_usd: res.locals.spentUsd, instance } : {}) }, result: { delivered: body?.delivered, seller_usd: body?.paid?.seller_usd ?? res.locals.payQuote?.seller_usd, fee_usd: body?.paid?.fee_usd ?? res.locals.payQuote?.fee_usd, status: body?.status, error: body?.error, ...(res.locals.ccdRefund ? { ccd_refund: { refunded: res.locals.ccdRefund.refunded, payment_tx: res.locals.ccdRefund.payment_tx, refund_tx: res.locals.ccdRefund.refund_tx ?? null } } : {}) } };
     if (req.path === '/v1/pick') return { route: 'pick', via, input: { chars: String(req.query.need || '').length }, result: { pick: body?.pick?.url ? new URL(body.pick.url).host : null, error: body?.error } };
     // Who reads the ERC-8004 registration (agent registries and their indexers).
     if (req.method === 'GET' && req.path === '/.well-known/agent-registration.json') return { route: 'agent registration', via: 'discovery', input: {}, result: { status: res.statusCode } };
@@ -741,7 +746,12 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       return next();
     } catch (err) {
       if (!err.status) console.error('[pay] quote', err);
-      return res.status(err.status || 500).json({ error: err.status ? err.message : 'internal error', ...(err.preflight ? { preflight: err.preflight } : {}) });
+      // A CCD payment sent along for an endpoint Fizzl Pay now won't pay (the fresh check said no): the CCD is already
+      // on chain, so it goes back too (the facilitator checks it is a real payment to us first).
+      const refund = carriesPayment(req) ? await ccdRefund.refund(req, err.message, `${publicUrl}${req.originalUrl}`).catch(() => null) : null;
+      if (refund) res.locals.ccdRefund = refund;
+      const message = err.status ? err.message : 'internal error';
+      return res.status(err.status || 500).json({ error: withRefundNote(message, refund), ...(err.preflight ? { preflight: err.preflight } : {}), ...(refund ? { refund: { refunded: refund.refunded, payment_tx: refund.payment_tx, ...(refund.refund_tx ? { refund_tx: refund.refund_tx, explorer: refund.explorer } : {}) } } : {}) });
     }
   });
   // A purchase paid from a Fizzl Pass vault skips the paywall; a purchase that doesn't deliver gives it back.
@@ -758,7 +768,11 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     } catch (err) {
       res.locals.spentUsd = err.spent || 0;
       if (!err.status) console.error('[pay]', err);
-      res.status(err.status || 500).json({ error: err.status ? err.message : 'internal error', ...(err.seller_status ? { seller_status: err.seller_status } : {}) });
+      // Paid in CCD: the transfer was on chain before the endpoint answered, so it is sent back (lib/buy/ccd-refund.js).
+      const refund = await ccdRefund.refund(req, err.message, `${publicUrl}${req.originalUrl}`).catch(() => null);
+      if (refund) res.locals.ccdRefund = refund;
+      const message = err.status ? err.message : 'internal error';
+      res.status(err.status || 500).json({ error: withRefundNote(message, refund), ...(err.seller_status ? { seller_status: err.seller_status } : {}), ...(refund ? { refund: { refunded: refund.refunded, payment_tx: refund.payment_tx, ...(refund.refund_tx ? { refund_tx: refund.refund_tx, explorer: refund.explorer } : {}) } } : {}) });
     }
   });
   app.post(BUY_ROUTE, express.json({ limit: '16kb' }), async (req, res) => {
