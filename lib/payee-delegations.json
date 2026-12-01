@@ -105,6 +105,27 @@
   }
  },
  {
+  "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+  "payTo": "ATWJ82T8nRdQwZnaysB68N5EpaSvLRsQP4h6eWmaJBH9",
+  "delegation": {
+   "message": {
+    "chainId": "8453",
+    "registry": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+    "agentId": "97519",
+    "agentWallet": "0x6b0f4651ed42893ab58139938175e4a69f175f25",
+    "walletSetAt": "53301024",
+    "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+    "payTo": "ATWJ82T8nRdQwZnaysB68N5EpaSvLRsQP4h6eWmaJBH9",
+    "asset": "8Qj1i5Q8DJ1HJW2rEpdzED47jNi2f5XvaqwykqQQpump",
+    "origin": "https://x402-doctor.fizzl.eu",
+    "validAfter": "1796105157",
+    "validUntil": "1803017157",
+    "nonce": "0x1f7d7ba29c47b4f6372fc9e66a1658bc5951d15031178b1b8223d95eefa92ac7"
+   },
+   "signature": "0x09be6bdaa31b05f11c3549d0f6bc196aeb351f64fd3da321231093b2dc740ffe7c328a4a3c8e231f528071121eaee33ed83c5cdbdc291ca408282a98306015f61c"
+  }
+ },
+ {
   "network": "near:mainnet",
   "payTo": "x402fizzl.near",
   "delegation": {
