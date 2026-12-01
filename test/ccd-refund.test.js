@@ -63,6 +63,16 @@ test('Fizzl Pay\'s CCD option is paid into FIZZL_PAY_CCD_PAY_TO (the refund acco
   assert.deepEqual(payTo({ ...base, CONCORDIUM_PAY_TO: '', FIZZL_PAY_CCD_PAY_TO: HOT }), [], 'off without Concordium set up');
 });
 
+test('Fizzl Pay\'s 402 says the CCD is sent back, not that nothing is charged (1 Dec 2026)', () => {
+  const quotes = createQuotes();
+  const base = { AGENT_PAYOUT_WALLET: '0x1111111111111111111111111111111111111111', CONCORDIUM_PAY_TO: OWNER, CONCORDIUM_FACILITATOR_URL: 'https://ccd.test', CONCORDIUM_CCD: 'on', CONCORDIUM_TOKEN: 'off', XRPL_XRP: 'off' };
+  const text = (e) => routesFor(e, { quotes })['POST /v1/pay'].description;
+  assert.match(text(base), /your wallet sends the CCD before the endpoint answers, so when it doesn't deliver the CCD is sent back by hand\./);
+  assert.match(text({ ...base, FIZZL_PAY_REFUND_SECRET: 'x'.repeat(32) }), /the CCD is sent back at once\./);
+  assert.match(text(base), /at least \$0\.05 \(we pay its network fee\)/);
+  assert.doesNotMatch(text({ ...base, CONCORDIUM_PAY_TO: '' }), /CCD is sent back/, 'no Concordium line without Concordium');
+});
+
 test('a CCD payment sent for an endpoint the fresh check refuses: the answer carries the refund', async () => {
   const noLog = { middleware: () => (_q, _s, n) => n() };
   const asked = [];

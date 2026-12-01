@@ -258,9 +258,11 @@ function payRoute(env, quotes, publicUrl, { ccd = createCcd({ env }) } = {}) {
     // facilitator, which sponsors the network fee: offered from CONCORDIUM_MIN_USD ($0.05) up, as on x402 Doctor.
     ...concordiumPayAccepts(env, price, ccd),
   ];
+  // CCD is sent by the buyer's wallet before the endpoint answers (sponsor first), so the CCD line says it is sent back
+  // rather than "nothing is charged" (1 Dec 2026: that sentence was only true for the coins settled after delivery).
   return {
     accepts,
-    description: `Pay any x402 endpoint that takes USDC on Base with the coin your agent already holds: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand or Stellar, RLUSD or XRP on the XRP Ledger, CCD on Concordium, or USDC on Base itself. Every coin pays every endpoint. Name the endpoint (?url=, ?method=); Fizzl checks it first (sanctions, track record, bait), quotes its price plus ${Math.round(FEE_SHARE * 100)}% (at least $${FEE_MIN_USD}), pays it on Base and returns its answer. Up to $${PAY_CAP_USD} a call; nothing is charged when the endpoint doesn't deliver.${concordiumPayTo(env) && env.CONCORDIUM_PAY_FLOOR !== 'off' ? ` On Concordium at least $${Number(env.CONCORDIUM_MIN_USD ?? 0.05)} (we pay its network fee).` : ''}`,
+    description: `Pay any x402 endpoint that takes USDC on Base with the coin your agent already holds: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand or Stellar, RLUSD or XRP on the XRP Ledger, CCD on Concordium, or USDC on Base itself. Every coin pays every endpoint. Name the endpoint (?url=, ?method=); Fizzl checks it first (sanctions, track record, bait), quotes its price plus ${Math.round(FEE_SHARE * 100)}% (at least $${FEE_MIN_USD}), pays it on Base and returns its answer. Up to $${PAY_CAP_USD} a call; nothing is charged when the endpoint doesn't deliver.${concordiumPayTo(env) ? ` On Concordium${env.CONCORDIUM_PAY_FLOOR !== 'off' ? ` at least $${Number(env.CONCORDIUM_MIN_USD ?? 0.05)}` : ''} (we pay its network fee), your wallet sends the CCD before the endpoint answers, so when it doesn't deliver the CCD is sent back${createCcdRefund(env).enabled ? ' at once' : ' by hand'}.` : ''}`,
     mimeType: 'application/json',
     serviceName: 'Fizzl Pay',
     // At most 5: the x402 schema refuses a sixth tag (the 26 Nov route had 6, and the Bazaar did not list it).
