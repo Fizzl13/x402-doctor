@@ -1438,6 +1438,22 @@ if (require.main === module) {
       });
       setInterval(() => { weekly.tick().catch(() => {}); }, 30 * 60 * 1000).unref();
     }
+    // The day's Trust Index anchor on Concordium when GitHub dropped its scheduled runs (lib/anchor-watch.js): every half
+    // hour once today's scan is served. ANCHOR_DISPATCH_TOKEN: a fine-grained token for Fizzl13/concordium-next only.
+    const anchorToken = process.env.ANCHOR_DISPATCH_TOKEN?.trim();
+    if (anchorToken) {
+      const { createDispatcher } = require('./lib/delivery-dispatch');
+      const { createAnchorWatch, createAnchorLookup } = require('./lib/anchor-watch');
+      const anchorWatch = createAnchorWatch({
+        dispatcher: createDispatcher({ token: anchorToken, repo: 'Fizzl13/concordium-next', workflow: 'trust-anchor.yml', ref: 'main', waits: 'the hourly schedule is the fallback' }),
+        anchored: createAnchorLookup({ token: anchorToken }),
+        trustIndex: app.trustIndex,
+      });
+      setTimeout(() => {
+        anchorWatch.tick().catch(() => {});
+        setInterval(() => { anchorWatch.tick().catch(() => {}); }, 30 * 60 * 1000).unref();
+      }, 10 * 60 * 1000).unref();
+    }
   });
 }
 
