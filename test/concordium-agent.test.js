@@ -435,3 +435,25 @@ test('Concordium check five: the owner the anchored card names must be the owner
   assert.equal(bad.valid, false);
   assert.ok(bad.issues.some((i) => /another owner/.test(i)));
 });
+
+test('registryModules: the registry contracts\' module references against the pinned ones (custody article, 1 Dec 2026)', async () => {
+  const { registryModules, PINNED_MODULES, lookupBadge } = require('../lib/concordium-agent');
+  const P = PINNED_MODULES.mainnet;
+  const same = await registryModules('mainnet', { fetchImpl: registry({ contract_info: { cis8004_module_ref: P.cis8004, cis8_module_ref: P.cis8 } }).fetchImpl });
+  assert.equal(same.status, 'pinned');
+  assert.equal(same.note, undefined);
+  clearConcordiumCache();
+  const up = await registryModules('mainnet', { fetchImpl: registry({ contract_info: { cis8004_module_ref: 'ab'.repeat(32), cis8_module_ref: P.cis8 } }).fetchImpl });
+  assert.equal(up.status, 'upgraded');
+  assert.match(up.note, /CIS-8004 contract runs another module/);
+  clearConcordiumCache();
+  assert.equal((await registryModules('mainnet', { fetchImpl: registry({ contract_info: null }).fetchImpl })).status, 'unread');
+  assert.equal((await registryModules('devnet', {})).status, 'unread');
+  clearConcordiumCache();
+  // In a badge lookup it is informational: an upgraded registry doesn't make a valid badge invalid.
+  const text = card();
+  const r = registry({ agent_by_token_address: agent(text), contract_info: { cis8004_module_ref: 'cd'.repeat(32), cis8_module_ref: P.cis8 } });
+  const res = await lookupBadge(BADGE, { fetchImpl: r.fetchImpl, safeFetch: pages({ [CARD_URL]: text }) });
+  assert.equal(res.valid, true);
+  assert.equal(res.registry_module.status, 'upgraded');
+});
