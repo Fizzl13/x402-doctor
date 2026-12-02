@@ -109,7 +109,7 @@ async function main() {
     targets = due.slice(0, max);
   } else {
     const target = ownTarget(arg('url') || '');
-    if (!target) throw new Error('--url must be an https URL on a fizzl.eu host');
+    if (!target) throw new Error('--url must be an https URL on a fizzl.eu or agentfuel.eu host');
     targets = [target];
   }
   const totalUsd = targets.reduce((sum, t) => sum + indexCapFor(t), 0);

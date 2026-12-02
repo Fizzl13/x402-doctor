@@ -345,7 +345,7 @@ test('an indexing payment goes only to one of our own routes', () => {
   assert.equal(indexCapFor(ownTarget('https://buy.fizzl.eu/v1/find-and-buy-api')), 0.02);
   assert.equal(indexCapFor(ownTarget('https://presign-guard.fizzl.eu/v1/sanctions-screening')), 0.01);
   assert.equal(indexCapFor(ownTarget('https://buy.fizzl.eu/v1/pay?url=https%3A%2F%2Fichimoku-signal.fizzl.eu%2Fsignal%2FBTC-USDT')), 0.012, "Fizzl Pay: the signal's $0.01 plus the fee");
-  assert.equal(INDEX_PAYMENT.routes.length, 28, 'with the six search-word paths (lib/bazaar-aliases.js) and Fizzl Pay');
+  assert.equal(INDEX_PAYMENT.routes.length, 33, 'with the six search-word paths (lib/bazaar-aliases.js), Fizzl Pay and five AgentFuel routes');
   assert.ok(INDEX_PAYMENT.routes.every((r) => ownTarget(r.url) && r.capUsd > 0 && r.capUsd <= LIMITS.ownCapUsd), 'every route is ours and within the hard ceiling');
   assert.equal(LIMITS.capUsd, 0.1, 'the ceiling for other sellers is unchanged');
   assert.equal(LIMITS.ownCapUsd, 0.5);
@@ -505,4 +505,21 @@ test('the answer check (lib/jev-answer.js): only answers that came back are judg
   const off = await runSpotBuy([await seller({ mode: 'deliver' })], { safeFetch: createSafeFetch({ allowPrivate: true }), payFetch: wrapFetchWithPayment(fetch, client), balance: async () => chain.balance, capUsd: 0.05, budgetUsd: 0.05, allowPrivate: true, wait: async () => {}, answer: { enabled: false, check: async () => { throw new Error('not asked'); } } });
   assert.equal(off.results[0].answer, undefined);
   assert.equal(off.summary.answer_check, undefined, 'no answer_check without judged answers');
+});
+
+test('AgentFuel routes are ours for indexing, but only when the 402 pays our own Base wallet', async () => {
+  const t = ownTarget('https://api.agentfuel.eu/v1/exit-check/So11111111111111111111111111111111111111112');
+  assert.equal(t.host, 'api.agentfuel.eu');
+  assert.equal(t.requirePayTo, '0x6b0f4651ed42893ab58139938175e4a69f175f25');
+  assert.equal(indexCapFor(t), 0.005);
+  assert.equal(ownTarget('https://presign-guard.fizzl.eu/v1/check').requirePayTo, undefined, 'fizzl.eu routes keep their own checks');
+  for (const bad of ['https://agentfuel.eu.example.com/x', 'https://notagentfuel.eu/x', 'http://api.agentfuel.eu/x']) assert.equal(ownTarget(bad), null, bad);
+  assert.ok(INDEX_PAYMENT.routes.some((r) => r.url.startsWith('https://api.agentfuel.eu/v1/rugcheck/')));
+  // A seller whose 402 names another wallet: stopped before paying, even as one of our routes.
+  let paid = 0;
+  const payFetch = async () => { paid++; throw new Error('should not be called'); };
+  const other = await seller({ mode: 'deliver', payTo: '0x1111111111111111111111111111111111111111', amount: '1000' });
+  const run = await runSpotBuy([{ ...other, requirePayTo: '0x6b0f4651ed42893ab58139938175e4a69f175f25' }], { safeFetch: createSafeFetch({ allowPrivate: true }), payFetch, capUsd: 0.01, budgetUsd: 0.01, allowPrivate: true, wait: async () => {} });
+  assert.equal(run.results[0].result, 'not_own_pay_to');
+  assert.equal(paid, 0);
 });
