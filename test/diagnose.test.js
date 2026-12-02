@@ -769,6 +769,26 @@ test('well-known: resources as objects with a url are read too', async () => {
   assert.equal((await wellKnown('https://api.example.com', 200, { resources: [{ resource: 'https://api.example.com/a', name: 'A', description: 'Does a.' }] })).status, 'pass');
 });
 
+test('well-known: "POST https://..." entries are read as their URL (dTelecom form), with an info on the format', async () => {
+  const doc = { version: 1, resources: ['POST https://x402.example.org/v1/credits/purchase', 'POST https://x402.example.org/v1/credits/purchase/incentiv'] };
+  const checks = [];
+  await checkWellKnown('https://x402.example.org', fakeFetch(200, doc), checks);
+  const wk = checks.find((c) => c.id === 'well-known');
+  assert.equal(wk.status, 'pass', 'same origin, not "an invalid URL"');
+  assert.match(wk.message, /lists 2 resource\(s\), all on this origin/);
+  const fmt = checks.find((c) => c.id === 'well-known-format');
+  assert.equal(fmt.status, 'info');
+  assert.match(fmt.message, /^2 of 2 resource\(s\) .* start with an HTTP method/);
+  assert.match(fmt.hint, /"url": "https:\/\/x402\.example\.org\/v1\/credits\/purchase", "method": "POST"/);
+  assert.deepEqual(checks.find((c) => c.id === 'well-known-names').resources[0], { url: 'https://x402.example.org/v1/credits/purchase', method: 'POST' });
+  // on another host it is still the domain-move warning
+  assert.equal((await wellKnown('https://api.example.com', 200, { resources: ['GET https://old.onrender.com/a'] })).status, 'warn');
+  // plain URLs get no format note
+  const plain = [];
+  await checkWellKnown('https://api.example.com', fakeFetch(200, { resources: ['https://api.example.com/a'] }), plain);
+  assert.equal(plain.find((c) => c.id === 'well-known-format'), undefined);
+});
+
 test('well-known-names: info when resources have no name and description (directories list them by those)', async () => {
   const run = async (doc) => {
     const checks = [];
