@@ -935,6 +935,34 @@ test("Coinbase's agents: payable with USDC on Base (exact/upto), the v2 and $5 l
   assert.match(batchOnly.message, /"batch-settlement" scheme/);
 });
 
+test('poppy.json: missing is info with a hint, a valid one passes, a copied or plain-http one warns', async () => {
+  const { checkPoppy } = require('../lib/diagnose');
+  let body = null;
+  const site = await listen((req, res) => {
+    if (req.url !== '/.well-known/poppy.json' || body === null) { res.statusCode = 404; return res.end(); }
+    res.setHeader('content-type', 'application/json');
+    res.end(typeof body === 'string' ? body : JSON.stringify(body));
+  });
+  const safeFetch = createSafeFetch({ allowPrivate: true });
+  const run = async () => { const checks = []; await checkPoppy(site, safeFetch, checks); return checks[0]; };
+  const host = new URL(site).host;
+  const none = await run();
+  assert.deepEqual([none.id, none.status], ['poppy', 'info']);
+  assert.match(none.hint, /"domain": "/);
+  body = { protocol_version: '1.0', organization: { name: 'Example', domain: host }, apis: [{ type: 'openapi', url: 'https://x.example/openapi.json' }, { type: 'mcp', url: 'https://x.example/mcp' }] };
+  const ok = await run();
+  assert.equal(ok.status, 'pass');
+  assert.match(ok.message, /personal agents find 2 APIs \(openapi, mcp\)/);
+  body = { ...body, organization: { name: 'Example', domain: 'other.example' } };
+  const copied = await run();
+  assert.equal(copied.status, 'warn');
+  assert.match(copied.message, /organization\.domain is "other\.example", not /);
+  body = { protocol_version: '1.0', organization: { name: 'Example', domain: host }, apis: [{ type: 'openapi', url: 'http://x.example/openapi.json' }] };
+  assert.match((await run()).message, /not HTTPS/);
+  body = '<!doctype html><html>home</html>';
+  assert.equal((await run()).status, 'info', 'a homepage on every path is not a poppy.json');
+});
+
 test('skill.md: found, llms.txt as the older form, an HTML homepage on every path does not count, none is info', async () => {
   const { checkSkillMd } = require('../lib/diagnose');
   let files = {};

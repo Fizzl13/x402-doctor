@@ -336,6 +336,10 @@ test('discovery: OpenAPI with x-payment-info and /.well-known/x402 listing the r
   assert.deepEqual(spec.paths['/api/v1/delivery-check/{id}'].get.security, [], 'the free status route is declared public');
   assert.equal(spec.paths['/api/v1/delivery-check'].get.security, undefined, 'the paid route stays paid');
   assert.match((await (await fetch(`${api}/.well-known/x402`)).json()).signer, /\/\.well-known\/x402-doctor-signer\.json$/);
+  const poppy = await (await fetch(`${api}/.well-known/poppy.json`)).json();
+  assert.equal(poppy.protocol_version, '1.0');
+  assert.equal(poppy.organization.domain, new URL(api).host, 'organization.domain is the host that served it (Poppy 1.0, 3.1)');
+  assert.deepEqual(poppy.apis.map((x) => [x.type, x.url]), [['openapi', 'https://x402-doctor.fizzl.eu/openapi.json'], ['mcp', 'https://x402-doctor.fizzl.eu/mcp']]);
   const agent = await (await fetch(`${api}/.well-known/agent-registration.json`)).json();
   assert.equal(agent.type, 'https://eips.ethereum.org/EIPS/eip-8004#registration-v1');
   assert.deepEqual(agent.services.map((x) => [x.name, x.endpoint]), [['web', 'https://x402-doctor.fizzl.eu/'], ['MCP', 'https://x402-doctor.fizzl.eu/mcp'], ['x402', 'https://x402-doctor.fizzl.eu/api/v1/preflight']], 'always the public address');

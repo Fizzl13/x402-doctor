@@ -20,6 +20,7 @@
 'use strict';
 
 const fs = require('fs');
+const { poppyRoute } = require('./lib/poppy');
 const { bazaarAliases } = require('./lib/bazaar-aliases');
 const path = require('path');
 const express = require('express');
@@ -661,6 +662,15 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // Instructions an AI agent can read and follow ("Connect to buy.fizzl.eu/skill.md"), as the other Fizzl services
   // serve theirs; the Agent Wallet offers that line for every Fizzl service.
   app.get('/skill.md', (_req, res) => res.set('cache-control', 'public, max-age=300').type('text/markdown; charset=utf-8').send(skillMd(publicUrl, payText)));
+  // Personal Agent Protocol ("Poppy") discovery: personal agents find the APIs here (lib/poppy.js).
+  app.get('/.well-known/poppy.json', poppyRoute(publicUrl, (base) => ({
+    name: 'Fizzl Buy',
+    logoUri: `${base}/icon.png`,
+    apis: [
+      { type: 'openapi', url: `${base}/openapi.json`, description: 'Buy for your agent: name what you need and one call finds the right paid API, buys it and checks the answer. Also Fizzl Pay: pay any Base x402 endpoint with the coin your agent holds.' },
+      { type: 'mcp', url: `${base}/mcp`, description: 'The same as MCP tools (x402_buy).' },
+    ],
+  })));
   // Agent registration (ERC-8004 format): the document the agent's entry in the ERC-8004 Identity Registry on Base
   // points to (tokenURI), as x402 Doctor, presign-guard and Ichimoku Signal serve theirs.
   app.get('/.well-known/agent-registration.json', (_req, res) => res.json({

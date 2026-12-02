@@ -489,3 +489,12 @@ test('improvements: the unnamed /.well-known/x402 routes, refusal url, merchant 
   assert.match(code(node['refusal-extension']), /app\.post\("\/\.well-known\/x402-refusal"/);
   assert.match(code(node.merchant), /\.\.\.merchant/);
 });
+
+test('poppy: a missing poppy.json gets a ready-to-serve document naming this host', () => {
+  const out = buildFixes(report({ url: 'https://api.example.com/v1/data', checks: [
+    { id: 'poppy', status: 'info', message: 'No /.well-known/poppy.json. Optional: personal agents find your APIs.' },
+  ] }));
+  const f = out.improvements.find((x) => x.recipe === 'poppy');
+  assert.equal(f.title, 'Publish /.well-known/poppy.json for personal agents');
+  assert.match(code(f), /"protocol_version": "1\.0"[\s\S]*"domain": "api\.example\.com"[\s\S]*"type": "openapi"/);
+});
