@@ -1,4 +1,5 @@
 const express = require('express');
+const { poppyRoute } = require('./lib/poppy');
 const { bazaarAliases } = require('./lib/bazaar-aliases');
 // Search-word paths for the Bazaar: each answers exactly as the route it names (lib/bazaar-aliases.js).
 const DOCTOR_ALIASES = { '/api/v1/x402-preflight': '/api/v1/preflight', '/api/v1/seller-check': '/api/v1/preflight' };
@@ -633,6 +634,16 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // Agent registration (ERC-8004 format) for the Metaplex Agent Registry on Solana:
   // the document the registered agent points to. registrations gets the asset
   // address once the agent is minted.
+  // Personal Agent Protocol ("Poppy") discovery: personal agents find the APIs here (lib/poppy.js).
+  app.get('/.well-known/poppy.json', poppyRoute(publicUrl, (base) => ({
+    name: 'x402 Doctor',
+    logoUri: `${base}/icon.png`,
+    apis: [
+      { type: 'openapi', url: `${base}/openapi.json`, description: 'Check an x402 paid API before paying it (preflight: go, caution or no_go) or before shipping it (diagnosis with a fix per check). Paid per call over x402.' },
+      { type: 'mcp', url: `${base}/mcp`, description: 'The same checks as MCP tools: the free quick check, payee check and facilitator status, and the paid preflight and diagnosis. /mcp/free has only the free tools.' },
+    ],
+  })));
+
   app.get('/.well-known/agent-registration.json', (req, res) => res.json({
     type: 'https://eips.ethereum.org/EIPS/eip-8004#registration-v1',
     name: 'x402 Doctor',

@@ -207,6 +207,12 @@ test('server: free pick with its limit, the purchase, bad input, no wallet, disc
   assert.equal(agent.services[2].payees.length, 11, 'every payTo with its payee delegation (the XRP Ledger twice: RLUSD and XRP)');
   assert.equal(agent.x402Support, true);
   assert.equal(agent.image, 'https://buy.test/icon.png');
+  const poppy = await (await fetch(`${base}/.well-known/poppy.json`)).json();
+  assert.equal(poppy.protocol_version, '1.0');
+  assert.equal(poppy.organization.name, 'Fizzl Buy');
+  assert.equal(poppy.organization.domain, new URL(base).host, 'organization.domain is the host that served it (Poppy 1.0, 3.1)');
+  assert.deepEqual(poppy.apis.map((x) => [x.type, x.url]), [['openapi', 'https://buy.test/openapi.json'], ['mcp', 'https://buy.test/mcp']]);
+  assert.equal(poppy.auth, undefined, 'signed out only: no sign-in');
   const card = await fetch(`${base}/.well-known/agent-card.json`);
   assert.equal(card.headers.get('access-control-allow-origin'), '*');
   const a2a = await card.json();
