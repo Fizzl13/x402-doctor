@@ -508,7 +508,7 @@ test('the answer check (lib/jev-answer.js): only answers that came back are judg
 });
 
 test('AgentFuel routes are ours for indexing, but only when the 402 pays our own Base wallet', async () => {
-  const t = ownTarget('https://api.agentfuel.eu/v1/exit-check/So11111111111111111111111111111111111111112');
+  const t = ownTarget('https://api.agentfuel.eu/v1/exit-check/8Qj1i5Q8DJ1HJW2rEpdzED47jNi2f5XvaqwykqQQpump');
   assert.equal(t.host, 'api.agentfuel.eu');
   assert.equal(t.requirePayTo, '0x6b0f4651ed42893ab58139938175e4a69f175f25');
   assert.equal(indexCapFor(t), 0.005);
