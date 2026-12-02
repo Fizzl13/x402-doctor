@@ -301,7 +301,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // Refunds of Concordium payments that delivered nothing (lib/concordium-refund.js): asked through outcome reports,
   // found on chain (CCD) or sent in by the seller or the wallet (tokens), counted per seller account.
   const refunds = refundsOverride || createRefunds({ usageReader, record: usageLog.record, env });
-  if (usageReader) setInterval(() => { refunds.tick().catch(() => {}); }, 60 * 60 * 1000).unref();
+  // BACKGROUND_JOBS=off: no timers (a second copy of the service, e.g. the old host while moving, must not run them twice).
+  if (usageReader && env.BACKGROUND_JOBS !== 'off') setInterval(() => { refunds.tick().catch(() => {}); }, 60 * 60 * 1000).unref();
   const outcomes = createOutcomes({
     usageReader,
     record: usageLog.record,
@@ -1404,10 +1405,14 @@ if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`x402 Doctor running on port ${PORT}`);
     app.media.warm();
+    // BACKGROUND_JOBS=off: this copy answers requests but starts none of the timers below (IndexNow, workflow dispatches,
+    // the anchor watch), so a second copy of the service (the old host while moving) doesn't run them twice.
+    const jobsOff = process.env.BACKGROUND_JOBS === 'off';
+    if (jobsOff) console.log('[jobs] BACKGROUND_JOBS=off: no IndexNow, refund scan, workflow dispatches or anchor watch in this copy');
     // Tell Bing (and so ChatGPT search and Copilot) about the pages (lib/indexnow.js).
     const { scheduleIndexNow, sitemapUrls } = require('./lib/indexnow');
     const origin = 'https://x402-doctor.fizzl.eu';
-    scheduleIndexNow({
+    if (!jobsOff) scheduleIndexNow({
       host: new URL(origin).host,
       urls: () => [...sitemapUrls(fs.readFileSync(path.join(__dirname, 'public', 'sitemap.xml'), 'utf8')), ...['/llms.txt', '/skill.md', '/openapi.json'].map((p) => origin + p)],
     });
@@ -1416,7 +1421,7 @@ if (require.main === module) {
     // 0.68). Doctor starts it every hour itself, with the token it has for the delivery check (Actions access to this
     // repository); the schedule stays as the fallback. First start 5 minutes after boot, so a restart loop starts few.
     const dispatchToken = process.env.DELIVERY_DISPATCH_TOKEN?.trim();
-    if (dispatchToken) {
+    if (dispatchToken && !jobsOff) {
       const { createDispatcher } = require('./lib/delivery-dispatch');
       const onchain = createDispatcher({ token: dispatchToken, workflow: 'onchain-payments.yml', waits: 'the hourly schedule is the fallback' });
       setTimeout(() => {
@@ -1441,7 +1446,7 @@ if (require.main === module) {
     // The day's Trust Index anchor on Concordium when GitHub dropped its scheduled runs (lib/anchor-watch.js): every half
     // hour once today's scan is served. ANCHOR_DISPATCH_TOKEN: a fine-grained token for Fizzl13/concordium-next only.
     const anchorToken = process.env.ANCHOR_DISPATCH_TOKEN?.trim();
-    if (anchorToken) {
+    if (anchorToken && !jobsOff) {
       const { createDispatcher } = require('./lib/delivery-dispatch');
       const { createAnchorWatch, createAnchorLookup } = require('./lib/anchor-watch');
       const anchorWatch = createAnchorWatch({

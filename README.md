@@ -695,6 +695,9 @@ Space waits in `hf-mcp/`. Doctor's own MCP server is `https://x402-doctor.fizzl.
   hour, the Doctor checks the scan it serves; while that is the day before's, it starts `trust-scan.yml` with
   `only_if_missing`, which stops at once if today's scan was published meanwhile and waits behind one still running
   (`lib/scan-watch.js`, at most one start per two hours, the same `DELIVERY_DISPATCH_TOKEN`).
+- **A second copy without timers.** `BACKGROUND_JOBS=off` starts none of the server's timers (IndexNow, the hourly
+  refund scan, the workflow dispatches above and the anchor watch); requests are answered as usual. For a second copy of
+  the service, such as the old host while moving to a new one, so nothing runs twice.
 - `GET /api/trust?url=<resource>` (free, 30/min per IP): the track record of one resource.
   `POST /api/trust/batch` with `{"urls": [...]}` (free, up to 100 URLs, 10 calls/min per IP): the same for many at once,
   in the order sent (`found: false` for a URL the index doesn't have), with the index's `days` and `updated` once at the
