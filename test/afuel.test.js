@@ -97,3 +97,23 @@ test('no AFUEL price without a live source', async () => {
   const afuel = createAfuel({ env: { AFUEL_PAYMENTS: 'on' }, fetchImpl: async () => { throw new Error('offline'); } });
   assert.equal(await afuel.priceFor(0.01), null);
 });
+
+test('AFUEL goes first only when the caller asks for it, and the 402 says how and where to buy it', async () => {
+  const api = await start({ AFUEL_PAYMENTS: 'on', AFUEL_USD_PRICE: '0.00002' });
+  const url = `${api}/api/v1/diagnose?url=${encodeURIComponent('https://example.com/paid')}`;
+  const plain = await challengeOf(await fetch(url));
+  assert.notEqual(plain.accepts[0].asset, AFUEL_MINT);
+  assert.match(plain.resource.description, /X-Pay-With: AFUEL/);
+  assert.ok(plain.resource.description.includes(`https://pump.fun/coin/${AFUEL_MINT}`));
+  const byHeader = await challengeOf(await fetch(url, { headers: { 'X-Pay-With': 'AFUEL' } }));
+  assert.equal(byHeader.accepts[0].asset, AFUEL_MINT);
+  assert.deepEqual(byHeader.accepts.map((a) => a.asset).sort(), plain.accepts.map((a) => a.asset).sort());
+  const byQuery = await challengeOf(await fetch(`${url}&payWith=afuel`));
+  assert.equal(byQuery.accepts[0].asset, AFUEL_MINT);
+});
+
+test('without AFUEL_PAYMENTS=on the 402 carries no AFUEL hint', async () => {
+  const api = await start({ AFUEL_USD_PRICE: '0.00002' });
+  const res = await challengeOf(await fetch(`${api}/api/v1/diagnose?url=${encodeURIComponent('https://example.com/paid')}`, { headers: { 'X-Pay-With': 'AFUEL' } }));
+  assert.doesNotMatch(res.resource.description ?? '', /AFUEL/);
+});
