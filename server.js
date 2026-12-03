@@ -496,7 +496,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   app.use(feedback.router(express)); // its own 16 kB JSON parser, before the 4 kB one
   // MCP calls (lib/mcp.js) carry a payment in _meta, and verify_receipt a whole signed answer: 256 kB like /api/v1/verify.
   // /mcp/free is the same server with only the free tools (for Claude's connectors directory).
-  app.post(['/mcp', '/mcp/free'], express.json({ limit: '256kb' }));
+  app.post(['/mcp', '/mcp/free', '/a2a'], express.json({ limit: '256kb' }));
   // The facilitator (lib/facilitator-service.js) takes x402 v2 bodies with a signed transaction or delegate: 64 kB.
   app.post(['/facilitator/verify', '/facilitator/settle'], express.json({ limit: '64kb' }));
   app.use(express.json({ limit: '4kb' }));
