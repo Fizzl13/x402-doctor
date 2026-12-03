@@ -346,7 +346,7 @@ test('an indexing payment goes only to one of our own routes', () => {
   assert.equal(indexCapFor(ownTarget('https://presign-guard.fizzl.eu/v1/sanctions-screening')), 0.01);
   assert.equal(indexCapFor(ownTarget('https://buy.fizzl.eu/v1/pay?url=https%3A%2F%2Fichimoku-signal.fizzl.eu%2Fsignal%2FBTC-USDT')), 0.012, "Fizzl Pay: the signal's $0.01 plus the fee");
   assert.equal(INDEX_PAYMENT.routes.length, 35, 'with the six search-word paths (lib/bazaar-aliases.js), Fizzl Pay and seven AgentFuel routes');
-  assert.equal(indexCapFor(ownTarget('https://api.agentfuel.eu/v1/safe-buy')), 0.005);
+  assert.equal(indexCapFor(ownTarget('https://api.agentfuel.eu/v1/safe-buy')), 0.01, 'safe-buy costs $0.01');
   assert.equal(indexCapFor(ownTarget('https://api.agentfuel.eu/v1/watch')), 0.05, 'the watch is $0.05, more than the default cap');
   assert.ok(INDEX_PAYMENT.routes.every((r) => ownTarget(r.url) && r.capUsd > 0 && r.capUsd <= LIMITS.ownCapUsd), 'every route is ours and within the hard ceiling');
   assert.equal(LIMITS.capUsd, 0.1, 'the ceiling for other sellers is unchanged');
