@@ -104,7 +104,8 @@ test('AFUEL goes first only when the caller asks for it, and the 402 says how an
   const plain = await challengeOf(await fetch(url));
   assert.notEqual(plain.accepts[0].asset, AFUEL_MINT);
   assert.match(plain.resource.description, /X-Pay-With: AFUEL/);
-  assert.ok(plain.resource.description.includes(`https://pump.fun/coin/${AFUEL_MINT}`));
+  // The buy link rides along only where the description stays within CDP's 500 characters (withHint test below).
+  assert.ok([...plain.resource.description].length <= 500);
   const byHeader = await challengeOf(await fetch(url, { headers: { 'X-Pay-With': 'AFUEL' } }));
   assert.equal(byHeader.accepts[0].asset, AFUEL_MINT);
   assert.deepEqual(byHeader.accepts.map((a) => a.asset).sort(), plain.accepts.map((a) => a.asset).sort());
@@ -116,4 +117,30 @@ test('without AFUEL_PAYMENTS=on the 402 carries no AFUEL hint', async () => {
   const api = await start({ AFUEL_USD_PRICE: '0.00002' });
   const res = await challengeOf(await fetch(`${api}/api/v1/diagnose?url=${encodeURIComponent('https://example.com/paid')}`, { headers: { 'X-Pay-With': 'AFUEL' } }));
   assert.doesNotMatch(res.resource.description ?? '', /AFUEL/);
+});
+
+// From 2 Dec 2026 17:22 UTC every Base payment to the preflight failed at Coinbase's facilitator: the AFUEL hint made
+// its description 628 characters and CDP takes at most 500 ("is invalid: must match one of [x402V2PaymentPayload ...]").
+test('with AFUEL on, every paid 402 keeps resource.description within CDP\'s 500 characters, with a hint where it fits', async () => {
+  const api = await start({ AFUEL_PAYMENTS: 'on', AFUEL_USD_PRICE: '0.00002' });
+  const target = encodeURIComponent('https://example.com/paid');
+  const routes = [`/api/v1/preflight?url=${target}`, `/api/v1/preflight/deep?url=${target}`, `/api/v1/preflight/batch?url=${target}&url=${target}`, `/api/v1/diagnose?url=${target}`, `/api/v1/fix?url=${target}`];
+  for (const path of routes) {
+    const c = await challengeOf(await fetch(`${api}${path}`));
+    const d = c.resource.description;
+    assert.ok([...d].length <= 500, `${path}: ${[...d].length} characters`);
+    assert.match(d, /X-Pay-With: AFUEL/, `${path} still says how to pay in AFUEL`);
+  }
+  const pf = await challengeOf(await fetch(`${api}/api/v1/preflight?url=${target}`));
+  assert.ok(!pf.resource.description.includes('pump.fun'), 'the long preflight description gets the short hint (no link)');
+});
+
+test('withHint: full hint when it fits, short when not, none when even that would pass 500', () => {
+  const afuel = createAfuel({ env: { AFUEL_PAYMENTS: 'on', AFUEL_USD_PRICE: '0.00002' } });
+  assert.match(afuel.withHint('Short.'), /pump\.fun/);
+  const long = 'x'.repeat(400);
+  const mid = afuel.withHint(long);
+  assert.ok(mid.length <= 500 && /X-Pay-With: AFUEL\.$/.test(mid) && !mid.includes('pump.fun'));
+  const tooLong = 'y'.repeat(480);
+  assert.equal(afuel.withHint(tooLong), tooLong);
 });
