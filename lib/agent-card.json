@@ -6,7 +6,11 @@
   "url": "https://x402-doctor.fizzl.eu/",
   "supportedInterfaces": [
     { "url": "https://x402-doctor.fizzl.eu/mcp", "protocolBinding": "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http", "protocolVersion": "1.0" },
-    { "url": "https://x402-doctor.fizzl.eu/openapi.json", "protocolBinding": "https://www.x402.org/", "protocolVersion": "1.0" }
+    { "url": "https://x402-doctor.fizzl.eu/openapi.json", "protocolBinding": "https://www.x402.org/", "protocolVersion": "1.0" },
+    { "url": "https://x402-doctor.fizzl.eu/a2a", "protocolBinding": "JSONRPC", "protocolVersion": "0.3.0" }
+  ],
+  "additionalInterfaces": [
+    { "url": "https://x402-doctor.fizzl.eu/a2a", "transport": "JSONRPC" }
   ],
   "version": "1.0.0",
   "provider": { "organization": "Fizzl", "url": "https://fizzl.eu" },
@@ -16,6 +20,11 @@
     "streaming": false,
     "pushNotifications": false,
     "extensions": [
+      {
+        "uri": "https://github.com/google-a2a/a2a-x402/v0.1",
+        "description": "Paid skills (preflight, preflight_deep, diagnose, fix) are paid with x402 in the A2A task: payment-required in the task metadata, the signed payload sent back in a message with the same taskId.",
+        "required": false
+      },
       {
         "uri": "https://docs.concordium.com/a2a-extensions/concordium-badge/v1",
         "description": "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
@@ -42,13 +51,16 @@
   "defaultInputModes": ["application/json"],
   "defaultOutputModes": ["application/json"],
   "skills": [
-    { "id": "preflight", "name": "Preflight", "description": "Before paying an x402 endpoint: go, caution or no_go, with the reasons and the payment option that will settle.", "tags": ["x402", "payments", "safety"] },
-    { "id": "payee-check", "name": "Payee check", "description": "Is every payTo of an x402 endpoint really its seller's? Per payment option, verified against the seller's ERC-8004 agent or Concordium badge.", "tags": ["x402", "identity", "erc-8004", "concordium"] },
-    { "id": "diagnose", "name": "Diagnose", "description": "Every check of an x402 endpoint with pass, warn or fail and a fix hint, for sellers.", "tags": ["x402", "developer"] }
+    { "id": "quick_check", "name": "Quick check (free)", "description": "Free: is this x402 endpoint payable, and is its payee its own? Send a data part {\"skill\": \"quick_check\", \"url\": \"...\"} or just the URL as text.", "tags": ["x402", "payments", "safety"], "examples": ["https://ichimoku-signal.fizzl.eu/signal/BTC-USDT"] },
+    { "id": "payee_check", "name": "Payee check (free)", "description": "Free: is every payTo of an x402 endpoint really its seller's? Per payment option, verified against the seller's ERC-8004 agent or Concordium badge.", "tags": ["x402", "identity", "erc-8004", "concordium"] },
+    { "id": "concordium_badge_check", "name": "Concordium badge check (free)", "description": "Free: does a Verified by Concordium badge hold (Active, card hash pinned, owner) for this seller?", "tags": ["concordium", "identity"] },
+    { "id": "preflight", "name": "Preflight", "description": "Paid ($0.001, x402): before paying an x402 endpoint, go, caution or no_go, with the reasons and the payment option that will settle.", "tags": ["x402", "payments", "safety"] },
+    { "id": "diagnose", "name": "Diagnose", "description": "Paid ($0.01, x402): every check of an x402 endpoint with pass, warn or fail and a fix hint, for sellers.", "tags": ["x402", "developer"] }
   ],
   "services": [
     { "name": "web", "endpoint": "https://x402-doctor.fizzl.eu/" },
     { "name": "MCP", "endpoint": "https://x402-doctor.fizzl.eu/mcp", "version": "2025-06-18" },
+    { "name": "A2A", "endpoint": "https://x402-doctor.fizzl.eu/a2a", "version": "0.3.0" },
     { "name": "x402", "endpoint": "https://x402-doctor.fizzl.eu/api/v1/preflight" }
   ],
   "active": true,
