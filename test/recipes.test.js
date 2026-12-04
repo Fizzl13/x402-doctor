@@ -498,3 +498,13 @@ test('poppy: a missing poppy.json gets a ready-to-serve document naming this hos
   assert.equal(f.title, 'Publish /.well-known/poppy.json for personal agents');
   assert.match(code(f), /"protocol_version": "1\.0"[\s\S]*"domain": "api\.example\.com"[\s\S]*"type": "openapi"/);
 });
+
+test("Phantom on PayAI: the fix names x402 Doctor's facilitator (free settles as the service has them), CDP as the other way", () => {
+  const { FREE_PER_DAY } = require('../lib/facilitator-service');
+  const accepts = [{ scheme: 'exact', network: SOLANA, amount: '10000', asset: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', payTo: 'ATWJ82T8nRdQwZnaysB68N5EpaSvLRsQP4h6eWmaJBH9' }];
+  const out = buildFixes(report({ accepts, checks: [{ id: 'solana-wallets', status: 'warn', message: 'Solana payments are settled by PayAI, which rejects Phantom.' }] }));
+  const f = fix(out, 'solana-wallets');
+  assert.match(f.steps.join(' '), new RegExp(`x402-doctor\\.fizzl\\.eu/facilitator\\): no account or API key; ${FREE_PER_DAY} free settles a day per payTo`));
+  assert.match(code(f), /new HTTPFacilitatorClient\(\{ url: "https:\/\/x402-doctor\.fizzl\.eu\/facilitator" \}\),\n  new HTTPFacilitatorClient\(\{ url: "https:\/\/facilitator\.payai\.network" \}\)/);
+  assert.match(code(f), /createFacilitatorConfig/, 'CDP stays as the other way');
+});
