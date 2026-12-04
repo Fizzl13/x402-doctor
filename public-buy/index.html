@@ -18,11 +18,15 @@
 <meta property="og:image:alt" content="Fizzl Buy: a glowing mint shopping cart on a dark rounded square">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:site" content="@x402fizzl">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
+  h1, h2, h3 { font-family: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif; }
   :root { --bg: #0b0f14; --card: #121821; --text: #e6edf3; --muted: #9aa7b4; --accent: #5eead4; --line: #223041; }
   @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg: #f7f9fb; --card: #ffffff; --text: #111827; --muted: #4b5563; --accent: #0f766e; --line: #e5e7eb; } }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 "IBM Plex Sans", system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
   main { max-width: 760px; margin: 0 auto; padding: 32px 16px 56px; }
   h1 { font-size: 30px; line-height: 1.2; margin: 0 0 12px; }
   .hero-icon { float: right; width: 128px; height: 128px; margin: -10px -10px 6px 16px; filter: drop-shadow(0 14px 24px rgba(97, 245, 195, .16)); }
@@ -31,7 +35,7 @@
   p, li { color: var(--muted); }
   b, strong { color: var(--text); }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin: 14px 0; }
-  code, pre { font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  code, pre { font: 14px/1.5 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
   pre { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; color: var(--text); }
   ol li { margin: 6px 0; }
   a { color: var(--accent); }
