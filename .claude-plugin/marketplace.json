@@ -58,7 +58,7 @@
     {
       "name": "fizzl",
       "displayName": "Fizzl",
-      "description": "The Agent Wallet (spending limits, approval on your phone), Ichimoku Signal (crypto trend signals and a 148-coin scan), Fizzl Buy (live data bought in one call) and x402 Forge (ready-made x402 tools): four skills plus the Ichimoku Signal and Fizzl Buy MCP servers.",
+      "description": "The Agent Wallet (spending limits, approval on your phone), Ichimoku Signal (crypto trend signals and a 148-coin scan), Fizzl Buy (live data bought in one call) and x402 Forge (ready-made x402 tools: search, try and buy in one chat, paid from your own wallet): four skills plus the Ichimoku Signal, Fizzl Buy, x402 Forge and Fizzl wallet MCP servers.",
       "source": {
         "source": "github",
         "repo": "Fizzl13/fizzl-skills"
