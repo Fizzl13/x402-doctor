@@ -879,6 +879,22 @@ badge), `concordium_revoked` or `concordium_card_mismatch`. A payout address tha
 (`payto_changed`) but is the agent's wallet or its CIS-8 key is the seller's own move: `payto_changed_bound`, `info`,
 as for ERC-8004. No badge, no key for that chain, or a registry that didn't answer changes nothing.
 
+### ENS payee-name
+
+A seller can name the operator behind its payTo with an ENS name, in the 402's `extensions["payee-name"].info.name`
+(draft extension of the x402 Identity WG, wg-identity#36). Only the name's owner can set its records, on Ethereum.
+x402 Doctor resolves the name (Universal Resolver, `ETH_RPC_URL`, default ethereum-rpc.publicnode.com) and checks that
+the origin it contacted is listed in the text record `org.x402.origins`, that each payTo is listed for its network
+(`addr(coinType)`, the ENSIP-19 default EVM address, or `network:payTo` in `org.x402.payto`), and that the name has not
+expired. One verdict per payment option (`payee-bound`, `origin-not-listed`, `payto-not-listed`, `name-expired`,
+`name-not-normalized`, or `inconclusive` when the lookup fails). Off-chain records (CCIP-Read) are fetched only
+through the SSRF-safe fetch. Ported from the reference verifier `@x402identity/payee` (MIT).
+
+The web check shows it as `payee-name`, `x402_payee_check` as `ens`. The preflight adds `signals.payee_name` and,
+for the option to pay, `payee_name_bound` (`info`), or `caution`: `payee_name_origin_not_listed` (the name never
+authorized this server), `payee_name_payto_not_listed`, `payee_name_expired` or `payee_name_not_normalized`. A lookup
+that didn't complete is `payee_name_inconclusive` (`info`) and changes nothing.
+
 ### Concordium Trusted Agents Hackathon
 
 x402 Doctor is itself a Concordium agent: **#5120** in the Agent Registry on mainnet (contract `<10082,0>`), badge
