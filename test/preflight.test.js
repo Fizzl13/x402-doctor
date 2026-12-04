@@ -874,3 +874,39 @@ test('network not offered but USDC on Base: the answer points to Fizzl Pay (pay_
   assert.equal((await preflight('https://seller.test/paid/1', { safeFetch: viaHttps, rpcUrl, bazaarIndex: listed, network: 'eip155:1' })).pay_via, undefined, 'not for a network Fizzl Pay does not take');
   assert.equal((await preflight('https://seller.test/paid/1', { safeFetch: viaHttps, rpcUrl, bazaarIndex: listed })).pay_via, undefined, 'not without a network');
 });
+
+test('ENS payee-name: a name that lists this server and payTo is info, a name that does not is caution, a failed lookup changes nothing', async () => {
+  const { verifyPayeeName, coinTypeFor } = require('../lib/payee-name');
+  const ext = { 'payee-name': { info: { name: 'weather.402api.eth' } } };
+  const url = await seller({ accepts: [baseOption('10000')], extensions: ext });
+  const origin = new URL(url).origin;
+  const fake = (records, fail = false) => ({
+    now: async () => { if (fail) throw new Error('429'); return 1_796_000_000n; },
+    text: async (n, key) => records.text?.[key] ?? null,
+    addr: async (n, ct) => records.addr?.[String(ct)] ?? null,
+    registryOwner: async () => '0x000000000000000000000000000000000000dEaD',
+    wrapperData: async () => null,
+    secondLevel: async () => ({ expiry: 1_900_000_000n, grace: 0n }),
+    extendedResolver: async () => false,
+  });
+  const listed = { text: { 'org.x402.origins': origin }, addr: { [String(coinTypeFor(BASE))]: PAY_TO_BASE } };
+  let seen = null;
+  const ok = await run(url, { payeeName: (ch, at) => { seen = at; return verifyPayeeName(ch, at, fake(listed)); } });
+  assert.equal(seen, origin, 'the origin the request reached');
+  assert.equal(ok.verdict, 'go', JSON.stringify(ok.reasons));
+  assert.match(ok.reasons.find((r) => r.code === 'payee_name_bound').message, /weather\.402api\.eth/);
+  assert.deepEqual(ok.signals.payee_name.verdicts, [{ option: 0, verdict: true, reason: 'payee-bound', matched_by: 'addr' }]);
+  const elsewhere = await run(url, { payeeName: (ch) => verifyPayeeName(ch, 'https://weather.example.com', fake(listed)) });
+  assert.equal(elsewhere.verdict, 'caution');
+  assert.ok(elsewhere.reasons.some((r) => r.code === 'payee_name_origin_not_listed' && r.level === 'caution'));
+  const otherPayTo = await run(url, { payeeName: (ch, at) => verifyPayeeName(ch, at, fake({ ...listed, addr: { [String(coinTypeFor(BASE))]: '0x8e61630a73a38b5a1b7ae8daa8aead364403631c' } })) });
+  assert.ok(otherPayTo.reasons.some((r) => r.code === 'payee_name_payto_not_listed' && r.level === 'caution'), JSON.stringify(otherPayTo.reasons));
+  const down = await run(url, { payeeName: (ch, at) => verifyPayeeName(ch, at, fake(listed, true)) });
+  assert.equal(down.verdict, 'go', 'a lookup that fails is never a caution');
+  assert.equal(down.reasons.find((r) => r.code === 'payee_name_inconclusive').level, 'info');
+  // No name declared: never asked.
+  let asked = 0;
+  const plain = await seller({ accepts: [baseOption('10000')] });
+  await run(plain, { payeeName: async () => { asked++; return null; } });
+  assert.equal(asked, 0);
+});
