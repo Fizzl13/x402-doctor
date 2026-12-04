@@ -38,6 +38,9 @@ Backed by a daily Trust Index of ~42,000 paid x402 and MPP endpoints across Base
 - [Fizzl](https://fizzl.eu/llms.txt): the other Fizzl services (pre-sign checks, agent wallet, trading signals)
 - [Source code](https://github.com/Fizzl13/x402-doctor) and the [GitHub Action](https://github.com/Fizzl13/x402-doctor-action) for CI
 
+## Partner keys
+Marketplaces that resell x402 Doctor's paid calls get a partner key from Fizzl. Send it as `X-API-Key: <key>` (or `Authorization: Bearer <key>`) on GET /api/v1/diagnose, /api/v1/preflight, /api/v1/fix, /api/v1/preflight/batch or /api/v1/preflight/deep, with no payment: the call is answered and billed to the partner at the listed price. A wrong key gets 401; no key and no payment gets the usual 402. A request that carries a payment, a credit key or a Fizzl Pass is handled as before.
+
 ## Fizzl Pass
 A Fizzl Pass holder (Bronze comes with Agent Wallet Pro) sends its signed proof in the `X-Fizzl-Pass` header and gets 5 times the free limits, counted per pass instead of per IP. The proof comes from the Agent Wallet dashboard; anyone can check a wallet's pass at https://wallet.fizzl.eu/v1/pass/status?wallet=<address>.
 
