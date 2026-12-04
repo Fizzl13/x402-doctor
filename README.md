@@ -929,6 +929,13 @@ On chain (CCDScan, mainnet):
 The pin page ([`/concordium-agent.html`](https://x402-doctor.fizzl.eu/concordium-agent.html)) takes the badge or the
 "Agent ID" that Concordium's registry app shows, and turns the latter into the badge.
 
+For agents that pay with Concordium's ccd-agent-kit, the setup page
+([`/concordium-kit.html`](https://x402-doctor.fizzl.eu/concordium-kit.html)) looks the badge up in Concordium's badge
+service, makes the agent's card with the owner's spending rules (CCD per payment, per 24 hours, the accounts it may
+pay) and hosts it at `/concordium/cards/<id>.json` (`POST /api/v1/concordium/cards`, ten an hour per address; stored in
+the usage-log repo, off without `USAGE_LOG_TOKEN`), then hands the owner to the pin page with both filled in and gives
+the commands for the kit and Fizzl's pay guard. A card is never edited: other rules make another card, pinned again.
+
 It was first built and tested as agent **#993** on testnet (badge `JyP9Y8gHmf4U8QPMm1TkT`). On chain (CCDScan, testnet):
 
 - [Registered](https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=d9c63c8932fecdcb2c9011d3d40918e18f1d8b87e09e3a4b34f973b97f663b9b):
