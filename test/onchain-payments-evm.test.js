@@ -19,7 +19,7 @@ const pad = (a) => `0x${a.toLowerCase().slice(2).padStart(64, '0')}`;
 const hex = (n) => `0x${n.toString(16)}`;
 
 test('Polygon and Arbitrum: Circle\'s USDC, their CAIP-2 ids and public nodes', () => {
-  assert.deepEqual(KEYS, ['polygon', 'arbitrum', 'avalanche', 'optimism']);
+  assert.deepEqual(KEYS, ['polygon', 'arbitrum', 'avalanche', 'optimism', 'bsc']);
   assert.equal(keyOf('eip155:43114'), 'avalanche');
   assert.equal(keyOf('eip155:10'), 'optimism');
   assert.equal(CHAINS.avalanche.usdc, '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e');
@@ -135,4 +135,30 @@ test('reader, web check and API: an Arbitrum USDC option is looked up in payment
     assert.equal(none.status, 503);
     assert.match((await none.json()).error, /no complete day of Polygon payments/);
   } finally { srv.close(); }
+});
+
+test('BNB Chain: four 18-decimal dollar tokens, counted in millionths like USDC elsewhere', async () => {
+  const USD1 = '0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d';
+  const U = '0xce24439f2d9c6a2289f741120fe202248b666666';
+  assert.equal(keyOf('eip155:56'), 'bsc');
+  assert.equal(CHAINS.bsc.decimals, 18);
+  assert.equal(CHAINS.bsc.tokens.length, 4);
+  assert.equal(isEvmUsdc('eip155:56', '0x8d0D000Ee44948FC98c9B98A4FA4921476f08B0d'), true, 'USD1, any case');
+  assert.equal(isEvmUsdc('eip155:56', POLY_USDC), false);
+  assert.deepEqual(evmPayTosOf([{ network: 'eip155:56', asset: U, pay_to: P2 }]), { bsc_pay_tos: [P2.toLowerCase()] });
+  // 0.01 USD1 and 0.02 U (18 decimals) to P1, signed: 10,000 + 20,000 millionths.
+  const fetchImpl = fakeNode({
+    tip: 100010,
+    headIso: '2026-11-05T03:00:20Z',
+    transfers: [
+      [99000, USD1, A, P1, 10n ** 16n, true],
+      [99500, U, B, P1, 2n * 10n ** 16n, true],
+    ],
+  });
+  const state = await collectEvm('bsc', null, { payTos: [P1], nodes: ['https://node.test'], fetchImpl, now: () => Date.parse('2026-11-05T03:00:30Z') });
+  assert.equal(state.network, 'eip155:56');
+  assert.equal(state.symbol, 'USD');
+  const counts = Object.values(state.pay_tos[P1]?.d || {});
+  assert.equal(counts.reduce((n, d) => n + d[0], 0), 2, JSON.stringify(state.pay_tos));
+  assert.equal(counts.reduce((n, d) => n + d[1], 0), 30000);
 });
