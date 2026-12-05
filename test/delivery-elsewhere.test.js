@@ -227,6 +227,19 @@ test('ARP outcomes feed (arp.x402-outcomes/2): the latest outcome per endpoint, 
   assert.ok(!JSON.stringify(a).includes('me@example.com'), 'a query value from the payer\'s call never shows');
   assert.ok(SOURCES.some((x) => x.name === 'ARP'), 'read by default');
 
+  // Version 5 (4 Dec 2026): buyer-side failures don't count against the seller; signed and payee-checked lines say so.
+  const v5 = { schema: 'arp.x402-outcomes/5', records: [
+    rec({ endpoint_canonical: 'https://e.example/slow', reason: 'timed-out', settlement_tx: '0x5555555555555555555555555555555555555555555555555555555555555555' }),
+    rec({ endpoint_canonical: 'https://e.example/slow', reason: 'proof-only', settlement_tx: '0x6666666666666666666666666666666666666666666666666666666666666666', paid_at: '2026-11-11T08:00:00.000Z' }),
+    rec({ endpoint_canonical: 'https://f.example/ok', outcome: 'worked', reason: null, settlement_tx: '0x7777777777777777777777777777777777777777777777777777777777777777', signed_by_payer: true, payee_check: 'live' }),
+    rec({ endpoint_canonical: 'https://g.example/bad', settlement_tx: '0x8888888888888888888888888888888888888888888888888888888888888888', signed_by_payer: false, payee_check: 'unchecked' }),
+  ] };
+  const d5 = createDeliveryElsewhere({ sources: [arpSource('https://arp.example/feeds/x402-outcomes.json')], fetchImpl: async () => Response.json(v5) });
+  assert.equal(await d5.forUrl('https://e.example/slow', { waitMs: 1000 }), null, 'timed-out and proof-only are the buyer\'s side');
+  assert.equal((await d5.forUrl('https://f.example/ok')).reason, "the payer's word (signed), 1 wallet; payee checked against its 402");
+  assert.equal((await d5.forUrl('https://g.example/bad')).reason, "paid, got nothing back; the payer's word, 1 wallet; payee not checked");
+  assert.match(SOURCES.find((x) => x.name === 'ARP').url, /^https:\/\/arp\.intuition\.box\/feeds\/x402-outcomes\.json$/);
+
   // ARP's feed as published today: empty, nothing found, nothing thrown.
   const empty = createDeliveryElsewhere({ sources: [arpSource('https://arp.example/x.json')], fetchImpl: async () => Response.json({ schema: 'arp.x402-outcomes/2', records: [], by_endpoint: {} }) });
   assert.equal(await empty.forUrl('https://api.example.com/x402/weather', { waitMs: 1000 }), null);
