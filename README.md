@@ -267,6 +267,10 @@ their endpoint delivers, and for buyers before a large order.
 - **Public result**: `GET /api/v1/delivery-check/<id>` (free) shows `queued`, then `done` with the result
   (`delivered`, `off_schema`, `empty`, `charged_not_delivered`, `payment_rejected`, `error_not_charged`, or the step
   that stopped it before paying) and the transaction. Every result is on the `delivery-data` branch.
+  Once done it also carries `evidence_text`: the result as a few lines of plain text a buyer can paste into a
+  dispute (an escrow's case, a refund request): the endpoint, what was paid and charged, the transaction, what came
+  back, and the check id, without links (dispute services often cut link paths). `?format=text` answers only that
+  text. It is what Doctor got with the listing's example input, not a particular buyer's answer, and says so.
 - **Caching**: for a delivered GET answer, `cache` says whether a shared cache (a CDN) may store the paid answer
   and serve it to callers who did not pay (`shared_cache`: `yes`, `no` or `unspecified`, with the `Cache-Control`
   it sent). The x402 payment travels in its own header, not in `Authorization`, so only `Cache-Control: private` or
