@@ -43,7 +43,7 @@ jobs:
           git fetch --depth 1 origin trust-data
           bash scripts/trust-index-get.sh FETCH_HEAD trust-data
       - name: Yesterday's state
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: feed-state
           key: catalog-feed-payapi-${{ github.run_id }}
@@ -58,7 +58,7 @@ jobs:
           CATALOG_WEBHOOK_SECRET: ${{ secrets.CATALOG_WEBHOOK_SECRET }}
       - name: Save today's state
         if: always() && hashFiles('feed-state/payapi.json') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: feed-state
           key: catalog-feed-payapi-${{ github.run_id }}
