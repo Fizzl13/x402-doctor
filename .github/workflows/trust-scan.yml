@@ -153,6 +153,14 @@ jobs:
           ls -la trust-data results || true
       - name: Merge the shares
         run: node scripts/trust-scan.js --merge results --plan plan/plan.json --out trust-data
+      # The hosting region each seller declares (lib/hosting-region.js), for Fizzl Buy's region=eu. A rotating share of
+      # the payable hosts per day; the rest keep yesterday's answer. A failure here must not stop the publish.
+      - name: Hosting regions (declared by the sellers)
+        continue-on-error: true
+        run: |
+          { git fetch --depth 1 origin trust-data 2>/dev/null && git show FETCH_HEAD:regions.json > prev-regions.json 2>/dev/null; } || echo "{}" > prev-regions.json
+          node scripts/hosting-regions.js --dir trust-data --previous prev-regions.json --max 800
+          [ -f trust-data/regions.json ] || cp prev-regions.json trust-data/regions.json
       - name: Categories (TypeSafe Jev)
         run: |
           { git fetch --depth 1 origin trust-data 2>/dev/null && git show FETCH_HEAD:categories.json > prev-categories.json 2>/dev/null; } || echo "{}" > prev-categories.json
@@ -193,7 +201,7 @@ jobs:
           lib/services.js descKey). `paytos.json`: the payout addresses on Base and the day each was last seen, for the
           hourly on-chain payment count; `paytos-solana.json` the same for USDC payout addresses on Solana, with the
           facilitators that pay their fees (`fee_payers`), and `paytos-xrpl.json` for payout addresses on the XRP
-          Ledger, `paytos-stellar.json` for USDC payout accounts on Stellar, `paytos-algorand.json` for USDC payout addresses on Algorand, `paytos-xlayer.json` for USD₮0 or USDC payout addresses on X Layer, `paytos-monad.json` for USDC payout addresses on Monad. `namesakes.json`: brand names listed by more than one seller (lib/namesakes.js); the namesakes'
+          Ledger, `paytos-stellar.json` for USDC payout accounts on Stellar, `paytos-algorand.json` for USDC payout addresses on Algorand, `paytos-xlayer.json` for USD₮0 or USDC payout addresses on X Layer, `paytos-monad.json` for USDC payout addresses on Monad. `regions.json`: the hosting region each payable seller declares in its /.well-known/x402 (`hosting_region`) or OpenAPI (`info["x-hosting-region"]`), as `{ host: { region, source, checked } }` (region null when none; the seller's claim, not verified; lib/hosting-region.js). `namesakes.json`: brand names listed by more than one seller (lib/namesakes.js); the namesakes'
           resources carry `ns` in the index. `submitted.json`: the same history for endpoints their sellers added on
           Doctor (POST /api/trust/submit), kept apart from the registry listings in the index. `delivery-nohumans.json`:
           the endpoints nohumans.directory bought with real USDC and got an answer from, by key, as [day of that
