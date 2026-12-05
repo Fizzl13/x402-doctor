@@ -125,6 +125,19 @@ test('trust proof: the 12 Nov 2026 anchor as registered on mainnet', () => {
   assert.deepEqual(a, { version: 1, day: '2026-11-12', root: 'ace079e5c7ed91ccab1ac4e8e35ca435627032eeb0aaa0282e002590ae19a9fa', count: 138879 });
 });
 
+test('trust proof: version 2 anchors (a CBOR text line explorers can read)', () => {
+  const root = '42da33924e1f94970159223c67dc60cab1173ff2aae2bd015306f83f1e6bf1e7';
+  const line = `FZTI/2 x402 Trust Index 2026-12-06: 124142 records, root ${root}. Verify: fizzl.eu/concordium`;
+  const hex = (text) => Buffer.concat([Buffer.from([0x78, Buffer.byteLength(text)]), Buffer.from(text)]).toString('hex');
+  assert.deepEqual(parseAnchor(hex(line)), { version: 2, day: '2026-12-06', root, count: 124142 });
+  // Anything else is not an anchor: another text, upper-case root, a wrong length byte, trailing bytes.
+  assert.equal(parseAnchor(hex(line.replace('FZTI/2', 'FZTI/3'))), null);
+  assert.equal(parseAnchor(hex(line.replace(root, root.toUpperCase()))), null);
+  assert.equal(parseAnchor(hex(line) + '00'), null);
+  assert.equal(parseAnchor('78' + (Buffer.byteLength(line) + 1).toString(16) + Buffer.from(line).toString('hex')), null);
+  assert.equal(parseAnchor(hex(line + ' ')), null);
+});
+
 test('GET /api/trust/proof: open CORS, 200 found, 404 not in the index, 400 without a url, 503 while not ready', async () => {
   const answers = {
     'https://a.example/x': { found: true, day: '2026-11-12', key: 'https://a.example/x', path: [], root: 'ab' },

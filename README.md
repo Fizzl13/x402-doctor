@@ -413,7 +413,9 @@ A paying wallet asks the seller for its money back in a payment-backed outcome r
 
 Every day the whole Trust Index (one record per listed resource: its 30-day history, verdict, codes, price, networks,
 payout-address fingerprints and paid-delivery evidence) goes under one Merkle root, registered on Concordium mainnet
-with RegisterData from account `3t4YnWTT…FURpp` (45 bytes: `FZTI`, version 1, the day, the root, the count). This
+with RegisterData from account `3t4YnWTT…FURpp`. Since 6 Dec 2026 (version 2) that is one line an explorer shows as
+text: `FZTI/2 x402 Trust Index <day>: <count> records, root <root>. Verify: fizzl.eu/concordium` (CBOR text);
+version 1, until 5 Dec, was 45 bytes: `FZTI`, 0x01, the day, the root, the count. This
 answers with one endpoint's record of the latest anchored day and its path to that root, so anyone can check that the
 record is the one registered that day, without trusting us.
 
