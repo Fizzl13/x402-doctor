@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
-const { createDelivery, deliveryError, memoryStore, CAP_USD, DAILY_MAX, DELIVERY_EXAMPLE } = require('../lib/delivery-checks');
+const { createDelivery, evidenceText, deliveryError, memoryStore, CAP_USD, DAILY_MAX, DELIVERY_EXAMPLE } = require('../lib/delivery-checks');
 const { jobsToRun, candidateOf, recordOf } = require('../lib/delivery-runner');
 const { createDeliveryResults } = require('../lib/delivery-results');
 const { createDispatcher } = require('../lib/delivery-dispatch');
@@ -90,6 +90,30 @@ test('a paid order queues the job; only a settled payment releases it to the que
     assert.equal((await (await fetch(`${u.url}/api/v1/delivery-check/${order.id}`)).json()).status, 'awaiting_payment');
     assert.equal(started.length, 1, 'no workflow start for a payment that did not settle');
   } finally { u.close(); }
+});
+
+test('a finished check gives evidence a buyer can paste: plain text, the transaction and the check id, no links', async () => {
+  const result = { id: 'hcwswf2kbx', url: 'https://a.example/x', date: '2026-12-02T12:02:26.021Z', result: 'delivered', status: 200, price_usd: 0.002, charged_usd: 0.002, request: { method: 'GET', source: 'example' }, answer: { delivered: { verdict: 'yes' }, injection: { flagged: false } }, preflight: { verdict: 'go', codes: [] }, transaction: '0xa8d5' };
+  const s = await app({ store: memoryStore(), done: { hcwswf2kbx: result } });
+  try {
+    const view = await (await fetch(`${s.url}/api/v1/delivery-check/hcwswf2kbx`)).json();
+    assert.equal(view.status, 'done');
+    const t = view.evidence_text;
+    assert.match(t, /^x402 Doctor delivery check hcwswf2kbx/);
+    assert.match(t, /GET https:\/\/a\.example\/x, with the example input the seller's own listing declares/);
+    assert.match(t, /Result: delivered: the endpoint answered with what it was paid for/);
+    assert.match(t, /Paid: 2026-12-02 12:02 UTC, price \$0\.002, charged \$0\.002 in USDC on Base, transaction 0xa8d5/);
+    assert.match(t, /HTTP 200; what was paid for: yes; instructions aimed at the agent in it: no/);
+    assert.match(t, /not the answer a particular buyer got/);
+    assert.ok(!/https:\/\/x402-doctor|basescan/.test(t), 'no links a case record would cut');
+    const text = await fetch(`${s.url}/api/v1/delivery-check/hcwswf2kbx?format=text`);
+    assert.match(text.headers.get('content-type'), /^text\/plain/);
+    assert.equal(await text.text(), t);
+  } finally { s.close(); }
+  // A refused payment, and a check stopped before paying, read as such.
+  assert.match(evidenceText({ id: 'a', url: 'u', result: { result: 'payment_rejected', date: '2026-12-02T12:00:00Z' } }), /the seller refused the payment[\s\S]*Checked: 2026-12-02 12:00 UTC, nothing charged/);
+  assert.match(evidenceText({ id: 'a', url: 'u', result: { result: 'preflight_no_go' } }), /stopped before paying \(preflight_no_go\)/);
+  assert.equal(evidenceText({ id: 'a', url: 'u' }), null);
 });
 
 test("the workflow start: GitHub's dispatch API with the token, at most one a minute, off without a token", async () => {
