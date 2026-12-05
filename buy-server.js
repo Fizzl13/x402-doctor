@@ -70,6 +70,7 @@ const { createLure } = require('./lib/jev-lure');
 const { createAnswerCheck } = require('./lib/jev-answer');
 const { createSpotWallet } = require('./lib/spot-wallet');
 const { candidatesFor } = require('./lib/buy/search');
+const { createRegions } = require('./lib/buy/regions');
 const { refusalFor } = require('./lib/buy/refuse');
 const { createFiller } = require('./lib/buy/fill');
 const { buy, createBudget, BuyError, MAX_TRIES } = require('./lib/buy/purchase');
@@ -367,16 +368,18 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   const instance = deps.instance ?? INSTANCE;
   const locks = deps.paymentLocks ?? createPaymentLocks();
   const strikes = deps.strikes ?? createStrikes();
+  // Declared hosting regions (trust-data regions.json), for region=eu.
+  const regions = deps.regions ?? createRegions();
   const payText = networksText(routesFor(env)[`POST ${BUY_ROUTE}`].accepts);
 
   // One purchase, counting what it pays sellers (for the usage log: the day budget across deploys). Throws BuyError
   // with .spent set.
-  async function purchase(need) {
+  async function purchase(need, region = null) {
     let spent = 0;
     const counted = { left: () => budget.left(), add: (usd) => { spent = Math.round((spent + usd) * 1e6) / 1e6; budget.add(usd); } };
     if (!wallet) throw Object.assign(new BuyError(503, 'The inkoper has no wallet on this server (BUY_WALLET_KEY). Nothing was charged.'), { spent });
     try {
-      const out = await buy({ need }, { fill: filler.fill, payFetch: wallet.payFetch, balance: wallet.balance, budget: counted, answerCheck, safeFetch, sanctions, trustIndex, lure, capUsd: CAP_USD, fetch: searchFetch, strikes, refusals });
+      const out = await buy({ need, region }, { fill: filler.fill, payFetch: wallet.payFetch, balance: wallet.balance, budget: counted, answerCheck, safeFetch, sanctions, trustIndex, lure, capUsd: CAP_USD, fetch: searchFetch, strikes, refusals, regions });
       return { out, spent };
     } catch (err) {
       throw Object.assign(err, { spent });
@@ -399,16 +402,23 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     for (const ms of [3 * 60 * 1000, 12 * 60 * 1000]) setTimeout(restoreBudget, ms).unref();
   }
 
-  async function pickFor(need) {
-    const candidates = await candidatesFor(need, { capUsd: CAP_USD, fetch: searchFetch, strikes, refusals });
+  async function pickFor(need, region = null) {
+    const candidates = await candidatesFor(need, { capUsd: CAP_USD, fetch: searchFetch, strikes, refusals, region, regions: region ? await regions.get() : null });
     return {
       need,
+      ...(region ? { region } : {}),
       pick: candidates[0] ?? null,
       alternatives: candidates.slice(1, MAX_TRIES),
-      buy: { method: 'POST', url: `${publicUrl}${BUY_ROUTE}`, body: { need }, price_usd: PRICE_USD, note: `Buys the pick (or the next one when it doesn't deliver) and returns the answer; nothing is charged when none delivers.` },
-      ...(candidates.length ? {} : { note: 'No paid API with a good track record answers this within $0.01. Try other words.' }),
+      buy: { method: 'POST', url: `${publicUrl}${BUY_ROUTE}`, body: { need, ...(region ? { region } : {}) }, price_usd: PRICE_USD, note: `Buys the pick (or the next one when it doesn't deliver) and returns the answer; nothing is charged when none delivers.` },
+      ...(candidates.length ? {} : { note: region === 'eu' ? 'No paid API that declares an EU hosting region answers this within $0.01. Most sellers declare none yet: a seller declares it in its /.well-known/x402 ("hosting_region": "EU") or its OpenAPI (info["x-hosting-region"]).' : 'No paid API with a good track record answers this within $0.01. Try other words.' }),
     };
   }
+  // region: only "eu" (sellers that declare an EU or EEA hosting region), or nothing.
+  const regionOf = (v) => {
+    if (v === undefined || v === null || v === '') return null;
+    if (String(v).trim().toLowerCase() === 'eu') return 'eu';
+    throw new BuyError(400, 'region can only be "eu" (sellers that declare an EU or EEA hosting region)');
+  };
   const needOf = (v) => {
     const need = typeof v === 'string' ? v.trim() : '';
     if (need.length < 3 || need.length > 500) throw new BuyError(400, 'need must say what your agent needs, in 3 to 500 characters');
@@ -472,8 +482,9 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   app.get('/v1/pick', async (req, res) => {
     try {
       const need = needOf(req.query.need);
+      const region = regionOf(req.query.region);
       if (!(await allowFree(req))) return res.status(429).json({ error: `Free limit reached (${FREE_PER_HOUR} an hour; more with a Fizzl Pass). POST ${BUY_ROUTE} ($${PRICE_USD}) buys directly.` });
-      res.set('Cache-Control', 'no-store').json(await pickFor(need));
+      res.set('Cache-Control', 'no-store').json(await pickFor(need, region));
     } catch (err) {
       res.status(err.status || 500).json({ error: err.status ? err.message : 'internal error' });
     }
@@ -797,7 +808,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   });
   app.post(BUY_ROUTE, express.json({ limit: '16kb' }), async (req, res) => {
     try {
-      const { out, spent } = await purchase(needOf(req.body?.need));
+      const { out, spent } = await purchase(needOf(req.body?.need), regionOf(req.body?.region));
       res.locals.spentUsd = spent;
       res.set('Cache-Control', 'no-store').json(out);
     } catch (err) {
@@ -823,11 +834,11 @@ function openApi(publicUrl) {
           operationId: 'buy',
           summary: 'Buy the right paid API for a need and return its answer',
           'x-payment-info': { price: { mode: 'fixed', currency: 'USD', amount: String(PRICE_USD) }, protocols: [{ x402: {} }], networks: [BASE, SOLANA], asset: 'USDC' },
-          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { need: { type: 'string', minLength: 3, maxLength: 500, description: 'What you need, in plain words with the details (place, date, ticker, currency pair)', example: EXAMPLE_NEED } }, required: ['need'] }, example: { need: EXAMPLE_NEED } } } },
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { need: { type: 'string', minLength: 3, maxLength: 500, description: 'What you need, in plain words with the details (place, date, ticker, currency pair)', example: EXAMPLE_NEED }, region: { type: 'string', enum: ['eu'], description: 'Optional: only sellers that declare an EU or EEA hosting region (their own claim, not verified)' } }, required: ['need'] }, example: { need: EXAMPLE_NEED } } } },
           responses: { 200: { description: 'The answer, bought and checked', content: { 'application/json': { example: OUTPUT_EXAMPLE } } }, 400: { description: 'Invalid request; nothing is charged' }, 402: { description: 'Payment Required' }, 404: { description: 'No suitable service; nothing is charged' }, 502: { description: 'No service delivered; nothing is charged' }, 503: { description: 'Budget or wallet empty; nothing is charged' } },
         },
       },
-      '/v1/pick': { get: { operationId: 'pick', security: [], summary: 'Fetch the paid API that would be bought for a need', description: 'Free: no payment needed.', parameters: [{ name: 'need', in: 'query', required: true, description: 'What you need, in plain words with the details', schema: { type: 'string', minLength: 3, maxLength: 500, example: EXAMPLE_NEED } }], responses: { 200: { description: 'The pick, alternatives and how to buy' }, 429: { description: 'Free limit reached' } } } },
+      '/v1/pick': { get: { operationId: 'pick', security: [], summary: 'Fetch the paid API that would be bought for a need', description: 'Free: no payment needed.', parameters: [{ name: 'need', in: 'query', required: true, description: 'What you need, in plain words with the details', schema: { type: 'string', minLength: 3, maxLength: 500, example: EXAMPLE_NEED } }, { name: 'region', in: 'query', required: false, description: 'Optional: eu = only sellers that declare an EU or EEA hosting region in their /.well-known/x402 (hosting_region) or OpenAPI (info.x-hosting-region); their own claim, not verified', schema: { type: 'string', enum: ['eu'] } }], responses: { 200: { description: 'The pick, alternatives and how to buy' }, 429: { description: 'Free limit reached' } } } },
     },
   };
 }

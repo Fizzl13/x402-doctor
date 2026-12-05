@@ -177,6 +177,10 @@ test('server: free pick with its limit, the purchase, bad input, no wallet, disc
   assert.equal((await fetch(`${base}/v1/pick?need=weather%20amsterdam`, { headers: { origin: 'https://evil.example' } })).headers.get('access-control-allow-origin'), null);
   assert.deepEqual(pick.buy, { method: 'POST', url: 'https://buy.test/v1/buy', body: { need: 'weather amsterdam' }, price_usd: 0.02, note: pick.buy.note });
   assert.equal((await fetch(`${base}/v1/pick?need=x`)).status, 400);
+  const badRegion = await fetch(`${base}/v1/pick?need=weather%20amsterdam&region=us`);
+  assert.equal(badRegion.status, 400, 'region can only be eu');
+  assert.match((await badRegion.json()).error, /region can only be "eu"/);
+  assert.equal((await fetch(`${base}/v1/buy`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ need: 'weather amsterdam', region: 'mars' }) })).status, 400);
   const refused = await fetch(`${base}/v1/pick?need=${encodeURIComponent('private home address and phone number of Elon Musk')}`);
   assert.equal(refused.status, 422, 'a private person\'s data is refused before any search');
   assert.match((await refused.json()).error, /doesn't pick or buy this/);
