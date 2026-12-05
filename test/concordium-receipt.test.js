@@ -42,6 +42,11 @@ test('memos: the chain\'s CBOR (tag 24 or plain text) is read as text', () => {
   assert.strictEqual(memoText('d81858477845783430323a31306334316363623038666233666665316632333666386436343036656464383566626163353263353566373263346161363364356666393832353537383636'), 'x402:10c41ccb08fb3ffe1f236f8d6406edd85fbac52c55f72c4aa63d5ff982557866');
   assert.strictEqual(memoText(Buffer.from([0x63, 0x61, 0x62, 0x63]).toString('hex')), 'abc');
   assert.strictEqual(memoText('01'), null);
+  // Since 5 Dec 2026: the facilitator's readable line, a plain CBOR text string; the fingerprint is taken out of it.
+  const line = Buffer.from(`Fizzl Pay · x402 payment · fee paid by Fizzl · receipt x402r:${'ab'.repeat(32)}`, 'utf8');
+  assert.strictEqual(memoText(Buffer.concat([Buffer.from([0x78, line.length]), line]).toString('hex')), `x402r:${'ab'.repeat(32)}`);
+  const refund = Buffer.from(`Refund from Fizzl · the paid call brought nothing back · x402refund:${'cd'.repeat(32)}`, 'utf8');
+  assert.strictEqual(memoText(Buffer.concat([Buffer.from([0x78, refund.length]), refund]).toString('hex')), `x402refund:${'cd'.repeat(32)}`);
   assert.strictEqual(memoText(undefined), null);
 });
 
