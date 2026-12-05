@@ -1,0 +1,306 @@
+{
+  "updated": "2026-12-05T03:40:04.740Z",
+  "brand": {
+    "x402 web search": 0.63,
+    "wikipedia article summary": 0.11,
+    "web search": 0.09,
+    "ssl/tls certificate check": 0.12,
+    "smartmoney": 0.72,
+    "email validator": 0.17,
+    "web-extract": 0.2,
+    "uuid generator": 0.2,
+    "vin decoder": 0.69,
+    "ens resolver": 0.75,
+    "x402-gateway": 0.87,
+    "x402 doctor": 0.17,
+    "gas price": 0.21,
+    "crypto fear & greed index": 0.58,
+    "asn lookup": 0.08,
+    "crypto & token prices": 0.06,
+    "dns lookup": 0.06,
+    "word of the day": 0.14,
+    "qr code generator": 0.07,
+    "token price": 0.19,
+    "currency exchange rate": 0.13,
+    "web page to markdown": 0.1,
+    "json repair": 0.14,
+    "x402 preflight": 0.31,
+    "web search + read top pages": 0.05,
+    "x402 seller check": 0.58,
+    "weather forecast": 0.05,
+    "company enrichment": 0.15,
+    "email validate": 0.14,
+    "random fact": 0.08,
+    "iban check": 0.07,
+    "dice roller": 0.06,
+    "us weather alerts": 0.07,
+    "country profile": 0.06,
+    "image generation": 0.06,
+    "lei lookup": 0.11,
+    "broken link checker": 0.06,
+    "currency exchange rates api": 0.07,
+    "translation": 0.04,
+    "lorem ipsum generator": 0.07,
+    "domain age checker": 0.08,
+    "sanctions screening": 0.08,
+    "gas price oracle": 0.24,
+    "crypto news": 0.06,
+    "norwegian company lookup": 0.1,
+    "wallet portfolio": 0.11,
+    "sec filings": 0.06,
+    "token price by contract address": 0.04,
+    "x402check": 0.72,
+    "address validator": 0.11,
+    "url to markdown": 0.09,
+    "ip geolocation": 0.07,
+    "crypto token price": 0.06,
+    "news search": 0.06,
+    "x402 api finder": 0.58,
+    "ens resolve": 0.34,
+    "crypto market pulse": 0.13,
+    "token risk check": 0.09,
+    "ip geolocation lookup": 0.07,
+    "web evidence": 0.16,
+    "fda 510(k) device clearances": 0.14,
+    "exchange trading calendar": 0.08,
+    "crypto price history": 0.06,
+    "ecb exchange rates": 0.17,
+    "tx decode": 0.35,
+    "token verdict": 0.4,
+    "13f institutional holdings": 0.13,
+    "currency conversion": 0.05,
+    "wallet balance": 0.09,
+    "web search api": 0.06,
+    "macropulse": 0.72,
+    "domain whois & dns lookup": 0.07,
+    "gridpulse": 0.77,
+    "speech to text transcription": 0.06,
+    "phone number validation": 0.09,
+    "us treasury yield curve": 0.14,
+    "sec edgar filings": 0.21,
+    "polymarket price history": 0.45,
+    "json schema validator": 0.08,
+    "pdf to markdown": 0.07,
+    "token due-diligence report": 0.15,
+    "base block number": 0.07,
+    "token metadata": 0.07,
+    "hijri date converter": 0.12,
+    "x402 payment header decoder": 0.37,
+    "address check": 0.08,
+    "url risk": 0.15,
+    "http security headers check": 0.11,
+    "web search api (google results)": 0.12,
+    "coin flip": 0.06,
+    "hyperliquid wallet positions": 0.43,
+    "bitcoin transaction status": 0.06,
+    "agent data api": 0.25,
+    "pdf to text": 0.07,
+    "contract inspector": 0.28,
+    "crypto market data": 0.06,
+    "generate a uuid": 0.04,
+    "current weather": 0.06,
+    "agent trust score": 0.17,
+    "translate text": 0.05,
+    "text to speech": 0.05,
+    "token safety verdict": 0.09,
+    "iban validator": 0.11,
+    "verified contract abi": 0.14,
+    "phone number validator": 0.07,
+    "domain whois (rdap)": 0.09,
+    "time zone converter": 0.05,
+    "business days calculator": 0.05,
+    "sec xbrl company facts": 0.14,
+    "sentiment analysis": 0.07,
+    "language detection": 0.1,
+    "summarize text": 0.13,
+    "text similarity": 0.25,
+    "fda drug recalls": 0.23,
+    "congress stock trades": 0.13,
+    "invoice check": 0.14,
+    "wallet token portfolio": 0.16,
+    "stablecoin depeg monitor": 0.16,
+    "prediction market movers": 0.17,
+    "erc-1155 balance": 0.05,
+    "nft owner lookup": 0.09,
+    "weather for agents": 0.07,
+    "whois domain lookup": 0.08,
+    "us national debt": 0.09,
+    "ssl certificate check": 0.05,
+    "company enrichment by domain": 0.07,
+    "public holidays api": 0.08,
+    "pageaudit": 0.41,
+    "web research": 0.05,
+    "domain intel": 0.33,
+    "website screenshot": 0.11,
+    "email verification": 0.08,
+    "crypto market brief": 0.08,
+    "sanctions check": 0.09,
+    "bulk email validate": 0.08
+  },
+  "cases": [
+    {
+      "name": "x402-gateway",
+      "brand": 0.87,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "x402-gateway.ai"
+        ],
+        "url": "https://x402-gateway.ai/api/v1/ping",
+        "payers": 10,
+        "calls": 37
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "freeq.one"
+          ],
+          "url": "https://x402.freeq.one/tools/og_image_generator",
+          "payers": 3,
+          "calls": 415,
+          "endpoints": 245
+        }
+      ]
+    },
+    {
+      "name": "x402check",
+      "brand": 0.72,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "x402check.arden-instance.workers.dev",
+          "x402check.dev",
+          "x402check.xyz"
+        ],
+        "url": "https://x402check.xyz/v1/risk-check",
+        "payers": 9,
+        "calls": 34
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "firstmention.uk"
+          ],
+          "url": "https://api.firstmention.uk/s/x402check/check",
+          "payers": 1,
+          "calls": 1,
+          "endpoints": 1
+        }
+      ]
+    },
+    {
+      "name": "Agent Data API",
+      "brand": 0.25,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "agent-data-api.agentdata.workers.dev"
+        ],
+        "url": "https://agent-data-api.agentdata.workers.dev/v1/contracts/opportunities",
+        "payers": 8,
+        "calls": 38
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "agent-data-api-ui1c.onrender.com"
+          ],
+          "url": "https://agent-data-api-ui1c.onrender.com/live/crypto",
+          "payers": 3,
+          "calls": 23,
+          "endpoints": 20
+        },
+        {
+          "sites": [
+            "chiemgaufilms.com"
+          ],
+          "url": "https://agent.chiemgaufilms.com/api/v1/weather-forecast",
+          "payers": 1,
+          "calls": 2,
+          "endpoints": 2
+        }
+      ]
+    },
+    {
+      "name": "MacroPulse",
+      "brand": 0.72,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "theaslangroupllc.com"
+        ],
+        "url": "https://macropulse.theaslangroupllc.com/api/market/is-open",
+        "payers": 4,
+        "calls": 13
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "lonestaroracle.xyz"
+          ],
+          "url": "https://macro.lonestaroracle.xyz/macro",
+          "payers": 1,
+          "calls": 1,
+          "endpoints": 1
+        },
+        {
+          "sites": [
+            "narrativefeed.leadlock.workers.dev"
+          ],
+          "url": "https://narrativefeed.leadlock.workers.dev/v1/macro/indicators",
+          "payers": 1,
+          "calls": 1,
+          "endpoints": 1
+        }
+      ]
+    },
+    {
+      "name": "Smartmoney",
+      "brand": 0.72,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "smartmoney.market"
+        ],
+        "url": "https://x402.smartmoney.market/congress",
+        "payers": 4,
+        "calls": 10
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "lonestaroracle.xyz"
+          ],
+          "url": "https://smartmoney.lonestaroracle.xyz/smartmoney",
+          "payers": 1,
+          "calls": 1,
+          "endpoints": 1
+        }
+      ]
+    },
+    {
+      "name": "PageAudit",
+      "brand": 0.41,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "pageaudit.online"
+        ],
+        "url": "https://pageaudit.online/api/x402/audit",
+        "payers": 2,
+        "calls": 3
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "firstmention.uk"
+          ],
+          "url": "https://api.firstmention.uk/s/pageaudit/audit",
+          "payers": 1,
+          "calls": 2,
+          "endpoints": 2
+        }
+      ]
+    }
+  ]
+}
