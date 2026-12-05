@@ -243,3 +243,41 @@ test('pay: the server start gives the paywall and the app the same quotes (a 402
   assert.match(main, /routesFor\(env, \{ quotes \}\)/);
   assert.match(main, /createBuyApp\(\{[^}]*deps: \{ quotes \}/);
 });
+
+test('pay route: an endpoint that took a payment and did not deliver is not paid again for the strike hours', async () => {
+  const state = { amount: 1000 };
+  const paid = [];
+  const quotes = createQuotes();
+  const env = { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO, XRPL_XRP: 'off' };
+  const noLog = { middleware: () => (_req, _res, next) => next(), record() {} };
+  let now = 1_000_000;
+  const { createStrikes } = require('../lib/buy/strikes');
+  const payStrikes = createStrikes({ now: () => now });
+  const payFetch = async (url) => {
+    paid.push(url);
+    if (url.includes('refuses')) return new Response('{"error":"Payment required"}', { status: 402, headers: { 'content-type': 'application/json' } });
+    if (url.includes('picky')) return new Response('{"error":"q is required"}', { status: 400, headers: { 'content-type': 'application/json' } });
+    return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const app = createBuyApp({ env, deps: { safeFetch: sellerFetch(state), sanctions: null, trustIndex: null, lure: null, answerCheck: { enabled: false }, filler: { enabled: false }, wallet: null, payWallet: { address: '0xBuy', payFetch, balance: async () => 5_000_000 }, budget: createBudget({ dailyUsd: 5 }), usageLog: noLog, signer: null, quotes, refusals: null, payStrikes } });
+  const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const pay = (u) => fetch(`${base}/v1/pay?url=${encodeURIComponent(u)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  try {
+    const first = await pay('https://refuses.test/fact');
+    assert.equal(first.status, 502);
+    assert.match((await first.json()).error, /did not deliver \(HTTP 402\)/);
+    const again = await pay('https://refuses.test/other-route');
+    assert.equal(again.status, 409, 'the same host, any route');
+    assert.match((await again.json()).error, /did not deliver; Fizzl Pay doesn't pay it again until then\. Nothing was charged/);
+    assert.equal(paid.length, 1, 'not paid a second time');
+    assert.equal((await pay('https://fine.test/fact')).status, 200, 'other sellers are paid as before');
+    assert.equal((await pay('https://picky.test/find')).status, 502, 'a 400 for the caller\'s input');
+    assert.equal((await pay('https://picky.test/find')).status, 502, 'is not held against the seller: asked again');
+    now += 6 * 60 * 60 * 1000 + 1;
+    assert.equal((await pay('https://refuses.test/fact')).status, 502, 'after the strike hours it is tried again');
+    assert.equal(paid.filter((u) => u.includes('refuses')).length, 2);
+  } finally {
+    server.close();
+  }
+});

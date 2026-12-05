@@ -78,7 +78,7 @@ const { createOncePerPayment, createPaymentLocks, keyOf, REFUSED } = require('./
 const { PayError, targetOf, urlShape, createQuotes, quoteFor, payUrl, FEE_SHARE, FEE_MIN_USD } = require('./lib/buy/pay-url');
 const { CONCORDIUM_MAINNET, concordiumPayTo, concordiumFacilitatorClient, ExactConcordiumScheme, atomic6, tokenOff } = require('./lib/concordium-pay');
 const { createCcd } = require('./lib/concordium-ccd');
-const { createStrikes } = require('./lib/buy/strikes');
+const { createStrikes, HOLD_MS: STRIKE_HOLD_MS } = require('./lib/buy/strikes');
 const { spentByOthers, INSTANCE } = require('./lib/buy/spent-log');
 
 const BASE = 'eip155:8453';
@@ -368,6 +368,11 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   const instance = deps.instance ?? INSTANCE;
   const locks = deps.paymentLocks ?? createPaymentLocks();
   const strikes = deps.strikes ?? createStrikes();
+  // Fizzl Pay's own strikes: an endpoint it paid that then did not deliver (the seller refused the payment, answered
+  // an error or nothing) is not paid again for STRIKE hours, for anyone: the next agent would pay the same failure
+  // (the kit buyer paid x402uselessfacts.vercel.app on 5 Dec and got a second 402). Refused at the quote, so nothing
+  // is charged; a CCD payment sent along is sent back as for any refused quote.
+  const payStrikes = deps.payStrikes ?? createStrikes();
   // Declared hosting regions (trust-data regions.json), for region=eu.
   const regions = deps.regions ?? createRegions();
   const payText = networksText(routesFor(env)[`POST ${BUY_ROUTE}`].accepts);
@@ -764,6 +769,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       const t = targetOf(payQuery(req.query), publicUrl);
       res.locals.payHost = new URL(t.url).host;
       res.locals.payMethod = t.method;
+      if (payStrikes.has(res.locals.payHost)) throw new PayError(409, `This endpoint took a payment through Fizzl Pay in the last ${Math.round(STRIKE_HOLD_MS / 3_600_000)} hours and did not deliver; Fizzl Pay doesn't pay it again until then. Nothing was charged.`);
       if (!payWallet) throw new PayError(503, 'Fizzl Pay has no wallet on this server (BUY_WALLET_KEY). Nothing was charged.');
       let q = quotes.get(t.method, t.url);
       if (!q) {
@@ -798,6 +804,11 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       res.set('Cache-Control', 'no-store').json(out);
     } catch (err) {
       res.locals.spentUsd = err.spent || 0;
+      // A payment went out (or may have) and the seller failed it: it refused the payment (402), broke (5xx), answered
+      // nothing, or the call broke off. A 4xx other than 402 is about the request the caller sent, so it is not held
+      // against the seller (else anyone could block a seller for the price of one bad call).
+      const st = err.seller_status;
+      if (err.spent > 0 && (st === undefined || st === 402 || st >= 500 || (st >= 200 && st < 300))) payStrikes.add(new URL(q.url).host);
       if (!err.status) console.error('[pay]', err);
       // Paid in CCD: the transfer was on chain before the endpoint answered, so it is sent back (lib/buy/ccd-refund.js).
       const refund = await ccdRefund.refund(req, err.message, `${publicUrl}${req.originalUrl}`).catch(() => null);
