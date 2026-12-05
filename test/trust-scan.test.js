@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { createSafeFetch } = require('../lib/safe-fetch');
-const { loadCatalog, politeFetch, retryAfterMs, scan, statusReport, mergeIndex, outageOf, trackRecord, summarize, interleave, USER_AGENT } = require('../lib/trust-scan');
+const { loadCatalog, politeFetch, retryAfterMs, scan, statusReport, mergeIndex, outageOf, trackRecord, summarize, interleave, loadCircleCatalog, USER_AGENT } = require('../lib/trust-scan');
 const { createTrustIndex } = require('../lib/trust-index');
 
 const BASE = 'eip155:8453';
@@ -92,6 +92,41 @@ test('scan: a template is probed at its example URL and recorded under its listi
   assert.equal(by.literal.verdict, 'no_go', 'the placeholder itself is what the scan used to probe');
   assert.deepEqual([by['no-example'].verdict, by['no-example'].codes], ['needs_input', ['needs_input']]);
   assert.ok(!seen.some((u) => u.startsWith('/profile')), 'nothing is requested for a template without an example');
+});
+
+test('a path template without an example gets a neutral value guessed from its name; a JSON Schema example counts', async () => {
+  const circle = (resource, pathParams) => ({ resource, metadata: { method: 'GET', input: { pathParams } } });
+  const items = [
+    circle('https://c.example/portfolio/{address}', { type: 'object', required: ['userAddress'], properties: { userAddress: { type: 'string' } } }),
+    circle('https://c.example/company/{company_id}/similar', { type: 'object', properties: { company_id: { type: 'string', example: 'acme' } } }),
+    circle('https://c.example/price/{symbol}', undefined),
+  ];
+  const list = await loadCircleCatalog({ url: 'https://circle.test/r', fetchImpl: async () => ({ ok: true, json: async () => ({ items }) }), sleep: async () => {} });
+  const by = Object.fromEntries(list.map((r) => [r.url, r]));
+  assert.deepEqual([by['https://c.example/portfolio/{address}'].template, by['https://c.example/portfolio/{address}'].guess], [true, 'https://c.example/portfolio/0x000000000000000000000000000000000000dEaD']);
+  assert.equal(by['https://c.example/company/{company_id}/similar'].probe, 'https://c.example/company/acme/similar', 'the schema example is the listing\'s own value');
+  assert.equal(by['https://c.example/price/{symbol}'].guess, 'https://c.example/price/BTC');
+});
+
+test('scan: a guessed value that gets a 402 is judged (probe kept, marked guessed); one that does not stays needs_input', async () => {
+  const seller = await listen((req, res) => {
+    if (req.url === '/openapi.json') return res.end('{}');
+    if (!req.url.startsWith('/wallet/0x')) { res.statusCode = 404; return res.end('{"error":"not found"}'); }
+    const challenge = { x402Version: 2, resource: { url: `http://${req.headers.host}${req.url}`, mimeType: 'application/json', description: 'x' }, accepts: [{ scheme: 'exact', network: BASE, amount: '5000', asset: USDC_BASE, payTo: '0x6B0F4651eD42893ab58139938175E4a69f175F25', maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } }] };
+    res.statusCode = 402;
+    res.setHeader('PAYMENT-REQUIRED', Buffer.from(JSON.stringify(challenge)).toString('base64'));
+    res.end(JSON.stringify(challenge));
+  });
+  const results = await scan(
+    [
+      { key: 'pays', url: `${seller}/wallet/{address}`, template: true, guess: `${seller}/wallet/0x000000000000000000000000000000000000dEaD`, method: 'GET' },
+      { key: 'refuses', url: `${seller}/order/{order_id}`, template: true, guess: `${seller}/order/1`, method: 'GET' },
+    ],
+    { safeFetch: createSafeFetch({ allowPrivate: true, timeoutMs: 2000 }) }
+  );
+  const by = Object.fromEntries(results.map((r) => [r.key, r]));
+  assert.deepEqual([by.pays.verdict, by.pays.price_usd, by.pays.url, by.pays.probe, by.pays.guessed], ['go', 0.005, `${seller}/wallet/{address}`, `${seller}/wallet/0x000000000000000000000000000000000000dEaD`, true]);
+  assert.deepEqual([by.refuses.verdict, by.refuses.codes], ['needs_input', ['needs_input']], 'a 404 for a guessed value is not the seller being broken');
 });
 
 test('politeFetch: User-Agent, at most 2 requests per host, one /openapi.json per origin', async () => {
