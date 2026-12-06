@@ -167,3 +167,24 @@ test('GET /api/trust/proof: open CORS, 200 found, 404 not in the index, 400 with
     s.close();
   }
 });
+
+test('trust proof: version 3 anchors (a CBOR text string holding a JSON object, shown by CCDScan as JSON)', () => {
+  const root = '42da33924e1f94970159223c67dc60cab1173ff2aae2bd015306f83f1e6bf1e7';
+  const o = { FZTI: 3, index: 'x402 Trust Index', day: '2026-12-07', records: 124142, root, verify: 'fizzl.eu/concordium' };
+  const hex = (text) => Buffer.concat([Buffer.from([0x78, Buffer.byteLength(text)]), Buffer.from(text)]).toString('hex');
+  assert.deepEqual(parseAnchor(hex(JSON.stringify(o))), { version: 3, day: '2026-12-07', root, count: 124142 });
+  // The 6 Dec 2026 version 2 anchor exactly as registered on mainnet (tx c5a06ea6...).
+  assert.deepEqual(parseAnchor('7896465a54492f32207834303220547275737420496e64657820323032362d31322d30363a20313234343539207265636f7264732c20726f6f7420353466356161613635306134666635633063336466306665656537353862323530343334373337336431333831366538653462346534633966316533616537662e205665726966793a2066697a7a6c2e65752f636f6e636f726469756d'), { version: 2, day: '2026-12-06', root: '54f5aaa650a4ff5c0c3df0feee758b2504347373d13816e8e4b4e4c9f1e3ae7f', count: 124459 });
+  // Only the exact form: key order, spacing, extra keys, types, version, case.
+  const { FZTI, ...rest } = o;
+  assert.equal(parseAnchor(hex(JSON.stringify({ ...rest, FZTI }))), null);
+  assert.equal(parseAnchor(hex(JSON.stringify(o, null, 1))), null);
+  assert.equal(parseAnchor(hex(JSON.stringify({ ...o, extra: 1 }))), null);
+  assert.equal(parseAnchor(hex(JSON.stringify({ ...o, records: '124142' }))), null);
+  assert.equal(parseAnchor(hex(JSON.stringify({ ...o, records: 1.5 }))), null);
+  assert.equal(parseAnchor(hex(JSON.stringify({ ...o, FZTI: 4 }))), null);
+  assert.equal(parseAnchor(hex(JSON.stringify({ ...o, root: root.toUpperCase() }))), null);
+  assert.equal(parseAnchor(hex(JSON.stringify(o)) + '00'), null);
+  assert.equal(parseAnchor(hex('[1,2,3,4,5,6,7,8,9,10,11,12,13]')), null);
+  assert.equal(parseAnchor(hex('{"__proto__":{"FZTI":3},"a":"bbbbbbbbbbbbbbbbbbbbbbbb"}')), null);
+});
