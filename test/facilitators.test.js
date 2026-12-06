@@ -103,3 +103,13 @@ test('Tempo: listed, and its /supported (Base in, payout on Tempo) reads as Base
   ] });
   assert.deepEqual(s.networks.map((n) => n.id), ['eip155:8453']);
 });
+
+test('Priors: listed, and its /supported (Robinhood Chain, v1 "robinhood" and v2) reads as one network, USDG\'s chain', () => {
+  assert.ok(FACILITATORS.some((f) => f.id === 'priors' && f.url === 'https://facilitator.priors.trade' && !f.keyRequired));
+  const s = readSupported({ kinds: [
+    { x402Version: 1, scheme: 'exact', network: 'robinhood' },
+    { x402Version: 1, scheme: 'exact', network: 'eip155:4663' },
+    { x402Version: 2, scheme: 'exact', network: 'eip155:4663' },
+  ], extensions: [], signers: { 'eip155:*': ['0x81da8C0a62B9eb84308dfB90108B59a018632319'] } });
+  assert.deepEqual(s.networks.map((n) => [n.id, n.name, n.testnet]), [['eip155:4663', 'Robinhood Chain', false]]);
+});

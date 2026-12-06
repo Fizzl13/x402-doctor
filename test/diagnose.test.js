@@ -1810,3 +1810,33 @@ test('Solana extra.feePayer equal to payTo is a warn, not a fail (a seller runni
   assert.equal(c.status, 'warn');
   assert.match(c.message, /own facilitator/);
 });
+
+test('401 before any 402 (identity first): its own message, x401 and the Cloudflare 401-to-402 rule in the hint', async () => {
+  const url = await listen((req, res) => {
+    res.setHeader('cf-ray', '8f1e2d3c4b5a6978-AMS');
+    res.setHeader('www-authenticate', 'Bearer realm="api"');
+    res.statusCode = 401;
+    res.end('{"error":"missing api key"}');
+  });
+  const report = await diagnose(`${url}/paid`, { safeFetch, rpcUrl });
+  const check = byId(report)['returns-402'][0];
+  assert.equal(check.status, 'fail');
+  assert.match(check.message, /401 Unauthorized \(Bearer\) before any 402/);
+  assert.match(check.message, /never sees the price/);
+  assert.equal(check.identity_first, true);
+  assert.match(check.hint, /x401/);
+  assert.match(check.hint, /replace your origin's 401 with a 402/);
+});
+
+test('a Cloudflare Monetization Gateway 402 (v2 header, exact on Base, extra {}) reads as a normal x402 offer', async () => {
+  const url = await listen((req, res) => {
+    res.setHeader('cf-ray', '8f1e2d3c4b5a6978-AMS');
+    res.statusCode = 402;
+    res.setHeader('PAYMENT-REQUIRED', b64({ x402Version: 2, resource: { url: 'https://api.example.com/premium-data', description: 'Premium data', mimeType: 'application/json' },
+      accepts: [{ scheme: 'exact', network: 'eip155:8453', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', amount: '25000', payTo: '0x1111111111111111111111111111111111111111', maxTimeoutSeconds: 3600, extra: {} }] }));
+    res.end();
+  });
+  const report = await diagnose(`${url}/paid`, { safeFetch, rpcUrl });
+  assert.deepEqual(statusOf(report, 'returns-402'), ['pass']);
+  assert.equal(report.x402Version ?? report.protocol?.version ?? 2, 2);
+});
