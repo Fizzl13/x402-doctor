@@ -45,6 +45,10 @@ test('memos: the chain\'s CBOR (tag 24 or plain text) is read as text', () => {
   // Since 5 Dec 2026: the facilitator's readable line, a plain CBOR text string; the fingerprint is taken out of it.
   const line = Buffer.from(`Fizzl Pay · x402 payment · fee paid by Fizzl · receipt x402r:${'ab'.repeat(32)}`, 'utf8');
   assert.strictEqual(memoText(Buffer.concat([Buffer.from([0x78, line.length]), line]).toString('hex')), `x402r:${'ab'.repeat(32)}`);
+  const json = Buffer.from(`{"Fizzl Pay":"x402 payment","fee":"paid by Fizzl","receipt":"x402r:${'ab'.repeat(32)}"}`, 'utf8');
+  assert.strictEqual(memoText(Buffer.concat([Buffer.from([0x78, json.length]), json]).toString('hex')), `x402r:${'ab'.repeat(32)}`);
+  const jsonRefund = Buffer.from(`{"Refund from Fizzl":"the paid call brought nothing back","receipt":"x402refund:${'cd'.repeat(32)}"}`, 'utf8');
+  assert.strictEqual(memoText(Buffer.concat([Buffer.from([0x78, jsonRefund.length]), jsonRefund]).toString('hex')), `x402refund:${'cd'.repeat(32)}`);
   const refund = Buffer.from(`Refund from Fizzl · the paid call brought nothing back · x402refund:${'cd'.repeat(32)}`, 'utf8');
   assert.strictEqual(memoText(Buffer.concat([Buffer.from([0x78, refund.length]), refund]).toString('hex')), `x402refund:${'cd'.repeat(32)}`);
   assert.strictEqual(memoText(undefined), null);
