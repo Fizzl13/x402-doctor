@@ -138,6 +138,13 @@ call it before your agent pays an x402 endpoint it has not used before. It never
 `client=gateway` when your agent pays with Circle's Gateway client from a Gateway balance: Circle Gateway-only
 endpoints (`gateway_only`, otherwise a caution) are then a go, and a Gateway option is recommended first.
 
+Add `purpose=<a few words>` (the owner's mandate purpose or the agent's task, at most 300 characters, e.g.
+`purpose=crypto market data for the trading bot`) and TypeSafe's Jev judges whether this endpoint fits it, the same
+check the Fizzl wallet runs on a mandate's purpose: outside is a caution `outside_purpose`, unsure a caution
+`purpose_unsure` (ask your user), inside adds nothing. Never a no_go. The answer shows `signals.purpose_check`
+(`within`, the probability it fits), and `checked` / `not_checked` say whether the purpose was judged. Also on the
+MCP tool `x402_preflight` (argument `purpose`).
+
 A caution is not a go: `next_step` is `ask_user`, and the summary starts "Ask your user first" and says why. An
 agent should stop, tell its user the reason, and pay only if they accept it. (`safe_to_pay` stays true on a caution,
 as before; read `next_step`.)
