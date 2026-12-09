@@ -910,3 +910,43 @@ test('ENS payee-name: a name that lists this server and payTo is info, a name th
   await run(plain, { payeeName: async () => { asked++; return null; } });
   assert.equal(asked, 0);
 });
+
+test('purpose check (TypeSafe Jev, opt-in per call): outside or unsure is a caution, inside adds nothing, never no_go', async () => {
+  const url = await seller({ accepts: [baseOption('20000')] });
+  const calls = [];
+  const purposeCheck = (within) => ({ enabled: true, check: async (purpose, purchase) => { calls.push({ purpose, purchase }); return within === null ? null : { within }; } });
+  const purpose = 'crypto market data for the trading bot';
+
+  const outside = await run(url, { purpose, purposeCheck: purposeCheck(0.1) });
+  assert.equal(outside.verdict, 'caution', JSON.stringify(outside.reasons));
+  assert.equal(outside.next_step, 'ask_user');
+  assert.deepEqual(outside.reasons.filter((x) => /purpose/.test(x.code)).map((x) => [x.level, x.code]), [['caution', 'outside_purpose']]);
+  assert.deepEqual(outside.signals.purpose_check, { purpose, within: 0.1 });
+  assert.equal(calls[0].purpose, purpose);
+  assert.equal(calls[0].purchase.description, 'x');
+  assert.ok(outside.checked.some((c) => c.check === 'purpose'));
+
+  const unsure = await run(url, { purpose, purposeCheck: purposeCheck(0.5) });
+  assert.deepEqual(unsure.reasons.filter((x) => /purpose/.test(x.code)).map((x) => x.code), ['purpose_unsure']);
+
+  const inside = await run(url, { purpose, purposeCheck: purposeCheck(0.9) });
+  assert.equal(inside.verdict, 'go', JSON.stringify(inside.reasons));
+
+  // Jev didn't answer: no reason, but the coverage says the purpose wasn't checked.
+  const down = await run(url, { purpose, purposeCheck: purposeCheck(null) });
+  assert.equal(down.verdict, 'go');
+  assert.ok(down.not_checked.some((n) => n.check === 'purpose' && n.because === 'unavailable'));
+  assert.equal(down.checks_complete, false);
+
+  // No purpose sent: not asked, and not listed as missing.
+  const before = calls.length;
+  const none = await run(url, { purposeCheck: purposeCheck(0.1) });
+  assert.equal(none.verdict, 'go');
+  assert.equal(calls.length, before);
+  assert.ok(!none.not_checked.some((n) => n.check === 'purpose'));
+
+  // Over budget: no_go stands and Jev isn't asked.
+  const over = await run(url, { maxUsd: 0.001, purpose, purposeCheck: purposeCheck(0.1) });
+  assert.equal(over.verdict, 'no_go');
+  assert.equal(calls.length, before);
+});

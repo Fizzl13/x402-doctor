@@ -227,6 +227,7 @@ test('preflight: unpaid 402 at $0.001; a paid call returns the verdict (no_go: t
   assert.deepEqual(header.extensions['builder-code'].info, { a: 'fizzl_test' });
 
   assert.equal((await fetch(`${api}/api/v1/preflight?url=${encodeURIComponent(targetUrl)}&max_usd=abc`)).status, 400);
+  assert.equal((await fetch(`${api}/api/v1/preflight?url=${encodeURIComponent(targetUrl)}&purpose=${'x'.repeat(301)}`)).status, 400, 'purpose too long: refused before the paywall');
   assert.equal((await fetch(`${api}/api/v1/preflight?url=${encodeURIComponent(targetUrl)}&client=metamask`)).status, 400);
   assert.equal((await fetch(`${api}/api/v1/preflight?url=${encodeURIComponent(targetUrl)}&network=base`)).status, 400);
   // x402's Algorand id is longer than CAIP-2 allows and has + / = in it; it passes validation to the paywall.
