@@ -103,3 +103,35 @@ test('the anchor line round-trips and refuses other lines', () => {
   assert.equal(parseAnchorText(JSON.stringify({ FZTI: 3, day: '2026-12-12', records: 2, root: tree.root })), null);
   assert.equal(parseAnchorText('not json'), null);
 });
+
+test('the anchor bytes are one CBOR text string; only our exact line parses back', () => {
+  const { anchorBytes, parseAnchorHex } = require('../lib/delivery-proof');
+  const tree = buildDay('2026-12-12', [rec(1), rec(2)]);
+  const b = anchorBytes(tree);
+  assert.equal(b[0], 0x78);
+  assert.equal(b[1], b.length - 2);
+  assert.ok(b.length <= 256, 'RegisterData takes at most 256 bytes');
+  assert.deepEqual(parseAnchorHex(b.toString('hex')), { day: '2026-12-12', root: tree.root, count: 2 });
+  const fzti = Buffer.from(JSON.stringify({ FZTI: 3, index: 'x402 Trust Index', day: '2026-12-12', records: 2, root: tree.root, verify: 'fizzl.eu/concordium' }));
+  assert.equal(parseAnchorHex(Buffer.concat([Buffer.from([0x78, fzti.length]), fzti]).toString('hex')), null);
+  const reordered = Buffer.from(JSON.stringify({ index: 'Fizzl deliveries', FZDL: 1, day: '2026-12-12', records: 2, root: tree.root, verify: 'fizzl.eu/concordium' }));
+  assert.equal(parseAnchorHex(Buffer.concat([Buffer.from([0x78, reordered.length]), reordered]).toString('hex')), null);
+});
+
+test('the chain anchors: FZDL lines of the anchor account, FZTI lines and failed or foreign ones skipped, first per day counts', async () => {
+  const { anchorBytes, chainDeliveryAnchors } = require('../lib/delivery-proof');
+  const t1 = buildDay('2026-12-12', [rec(1)]);
+  const t2 = buildDay('2026-12-12', [rec(2)]);
+  const fzti = Buffer.from(JSON.stringify({ FZTI: 3, index: 'x402 Trust Index', day: '2026-12-12', records: 9, root: t1.root, verify: 'fizzl.eu/concordium' }));
+  const tx = (hash, data, extra = {}) => ({ transactionHash: hash, blockTime: 1797000000, origin: { type: 'self' }, details: { type: 'registerData', outcome: 'success', registeredData: data }, ...extra });
+  const body = { transactions: [
+    tx('later', anchorBytes(t2).toString('hex')), // newest first: the second registration of the same day
+    tx('fzti', Buffer.concat([Buffer.from([0x78, fzti.length]), fzti]).toString('hex')),
+    tx('failed', anchorBytes(t2).toString('hex'), { details: { type: 'registerData', outcome: 'reject', registeredData: anchorBytes(t2).toString('hex') } }),
+    tx('first', anchorBytes(t1).toString('hex')),
+  ] };
+  const byDay = await chainDeliveryAnchors({ fetchImpl: async () => ({ ok: true, json: async () => body }) });
+  assert.equal(byDay.size, 1);
+  assert.equal(byDay.get('2026-12-12').tx, 'first');
+  assert.equal(byDay.get('2026-12-12').root, t1.root);
+});

@@ -115,3 +115,39 @@ test('Fizzl Pay end to end: the paid reply carries delivery, and its proof check
     server.close();
   }
 });
+
+test('the day root for the anchor: only finished days, only the root leaves; the proof then names the anchor', async () => {
+  const { parseAnchorHex } = require('../lib/delivery-proof');
+  const store = memoryDeliveryStore();
+  let t = Date.parse('2026-12-12T10:00:00Z');
+  let byDay = new Map();
+  const rec = createDeliveryRecorder({ store, now: () => t, anchors: async () => byDay });
+  const d = rec.record(fakeReq(paymentHeader('0x21')), OUT);
+  rec.record(fakeReq(paymentHeader('0x22')), OUT);
+  await tick();
+  let { r, res } = resOf();
+  await rec.root({ query: { day: '2026-12-12' } }, res);
+  assert.equal(r.code, 409, 'not over yet');
+  t = Date.parse('2026-12-13T06:00:00Z');
+  ({ r, res } = resOf());
+  await rec.root({ query: { day: '2026-12-12' } }, res);
+  assert.equal(r.code, 200);
+  assert.equal(r.body.count, 2);
+  assert.deepEqual(parseAnchorHex(r.body.bytes_hex), { day: '2026-12-12', root: r.body.root, count: 2 });
+  assert.ok(!JSON.stringify(r.body).includes('seller.test'), 'no record leaves with the root');
+  ({ r, res } = resOf());
+  await rec.root({ query: { day: '2026-12-11' } }, res);
+  assert.deepEqual({ count: r.body.count, root: r.body.root }, { count: 0, root: null });
+  // Not anchored yet: anchor null. Anchored: the tx, and matches says the roots agree.
+  ({ r, res } = resOf());
+  await rec.proof({ query: { key: d.key, day: '2026-12-12' } }, res);
+  assert.equal(r.body.root_final, true);
+  assert.equal(r.body.anchor, null);
+  byDay = new Map([['2026-12-12', { day: '2026-12-12', root: r.body.root, count: 2, tx: 'ab'.repeat(32), time: '2026-12-13T05:41:00.000Z' }]]);
+  const rec2 = createDeliveryRecorder({ store, now: () => t, anchors: async () => byDay });
+  ({ r, res } = resOf());
+  await rec2.proof({ query: { key: d.key, day: '2026-12-12' } }, res);
+  assert.equal(r.body.anchor.matches, true);
+  assert.equal(r.body.anchor.tx, 'ab'.repeat(32));
+  assert.match(r.body.anchor.explorer, /ccdexplorer\.io\/mainnet\/transaction\//);
+});

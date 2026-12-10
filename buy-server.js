@@ -450,6 +450,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // Fizzl Pay's public numbers per day (lib/buy/pay-stats.js), from the usage log; open to any page (read-only).
   const payStats = deps.payStats ?? createPayStats({ env });
   app.get('/v1/delivery-proof', deliveries.proof);
+  app.get('/v1/delivery-root', deliveries.root);
   app.get('/v1/pay-stats', async (_req, res) => {
     res.set('access-control-allow-origin', '*').set('cache-control', 'public, max-age=300');
     if (!payStats.enabled) return res.status(503).json({ error: 'no usage log on this server' });
