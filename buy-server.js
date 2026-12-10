@@ -57,7 +57,7 @@ const { fizzlCors } = require('./lib/fizzl-cors');
 const { payCors } = require('./lib/pay-cors');
 const { createPayStats } = require('./lib/buy/pay-stats');
 const { createCcdRefund, withRefundNote } = require('./lib/buy/ccd-refund');
-const { mirrorChallengeIntoBody, onlyNetworks, xrplPayTo, algorandPayTo, stellarPayTo, xlayerPayTo, usdt0Amount, stellarFacilitator, monadPayTo, monadFacilitator, extraEvmAccepts, EXTRA_EVM, EXTRA_EVM_NAMES, ALGORAND, STELLAR, XLAYER, XLAYER_USDT0, MONAD, DEFAULT_ALGORAND_FACILITATOR } = require('./lib/paid-api');
+const { mirrorChallengeIntoBody, onlyNetworks, xrplPayTo, algorandPayTo, stellarPayTo, xlayerPayTo, usdt0Amount, stellarFacilitator, monadPayTo, monadFacilitator, extraEvmAccepts, celoAccepts, celoFacilitator, CELO, EXTRA_EVM, EXTRA_EVM_NAMES, ALGORAND, STELLAR, XLAYER, XLAYER_USDT0, MONAD, DEFAULT_ALGORAND_FACILITATOR } = require('./lib/paid-api');
 const { merchantExtension, builderCodeExtension } = require('./lib/merchant');
 const { createPaymentRetry, paymentIdentifierExtension } = require('./lib/payment-retry');
 const { createSigner, signPaidResponses, paymentOf } = require('./lib/receipt');
@@ -134,10 +134,10 @@ const OUTPUT_EXAMPLE = {
 // The networks a route takes, in words: "USDC on Base or Solana", "USDC on Base, Solana, Monad, Polygon, Arbitrum, Avalanche, Algorand or Stellar, or RLUSD on
 // the XRP Ledger".
 function networksText(accepts) {
-  const names = { [BASE]: 'Base', [SOLANA]: 'Solana', [MONAD]: 'Monad', ...EXTRA_EVM_NAMES, [ALGORAND]: 'Algorand', [STELLAR]: 'Stellar' };
-  const usdc = accepts.map((a) => names[a.network]).filter(Boolean);
+  const names = { [BASE]: 'Base', [SOLANA]: 'Solana', [MONAD]: 'Monad', ...EXTRA_EVM_NAMES, [CELO]: 'Celo', [ALGORAND]: 'Algorand', [STELLAR]: 'Stellar' };
+  const usdc = [...new Set(accepts.map((a) => names[a.network]).filter(Boolean))];
   const list = usdc.length > 1 ? `${usdc.slice(0, -1).join(', ')} or ${usdc.at(-1)}` : usdc[0];
-  const other = [accepts.some((a) => a.network === XRPL) && (accepts.filter((a) => a.network === XRPL).length > 1 ? 'RLUSD or XRP on the XRP Ledger' : 'RLUSD on the XRP Ledger'), accepts.some((a) => a.network === XLAYER) && 'USD₮0 on X Layer'].filter(Boolean);
+  const other = [accepts.some((a) => a.network === XRPL) && (accepts.filter((a) => a.network === XRPL).length > 1 ? 'RLUSD or XRP on the XRP Ledger' : 'RLUSD on the XRP Ledger'), accepts.some((a) => a.network === XLAYER) && 'USD₮0 on X Layer', accepts.filter((a) => a.network === CELO).length > 1 && 'USD₮ on Celo'].filter(Boolean);
   return `USDC on ${list}${other.map((o) => `, or ${o}`).join('')}`;
 }
 
@@ -166,6 +166,8 @@ function routesFor(env, { quotes = null, publicUrl = env.PUBLIC_URL || 'https://
     ...(monad ? [{ scheme: 'exact', price, network: MONAD, payTo: monad, maxTimeoutSeconds: 300 }] : []),
     // USDC on Polygon, Arbitrum and Avalanche (lib/paid-api.js), settled by CDP or PayAI.
     ...extraEvmAccepts(env, price, { maxTimeoutSeconds: 300 }),
+    // USDC and USD₮ on Celo (lib/paid-api.js), settled by Celo's own facilitator with our API key.
+    ...celoAccepts(env, price, { maxTimeoutSeconds: 300 }),
   ];
   const routes = {
     [`POST ${BUY_ROUTE}`]: {
@@ -256,6 +258,7 @@ function payRoute(env, quotes, publicUrl, { ccd = createCcd({ env }) } = {}) {
     ...(stellar ? [{ scheme: 'exact', price, network: STELLAR, payTo: stellar, maxTimeoutSeconds: 300 }] : []),
     ...(monad ? [{ scheme: 'exact', price, network: MONAD, payTo: monad, maxTimeoutSeconds: 300 }] : []),
     ...extraEvmAccepts(env, price, { maxTimeoutSeconds: 300 }),
+    ...celoAccepts(env, price, { maxTimeoutSeconds: 300 }),
     // Concordium: USDR, and CCD at the chain's own rate (lib/concordium-ccd.js, with CONCORDIUM_CCD=on), settled by our
     // facilitator, which sponsors the network fee: offered from CONCORDIUM_MIN_USD ($0.05) up, as on x402 Doctor.
     ...concordiumPayAccepts(env, price, ccd),
@@ -918,6 +921,8 @@ if (require.main === module) {
     ...(algorandPayTo(env) ? [onlyNetworks(new HTTPFacilitatorClient({ url: env.ALGORAND_FACILITATOR_URL || DEFAULT_ALGORAND_FACILITATOR }), (network) => network.startsWith('algorand:'))] : []),
     ...(stellarPayTo(env) ? [onlyNetworks(stellarFacilitator(env), (network) => network.startsWith('stellar:'))] : []),
     ...(monadFacilitator(env) ? [monadFacilitator(env)] : []),
+    // Celo through Celo's own facilitator, with our API key; nobody else is asked for Celo.
+    ...(celoFacilitator(env) ? [celoFacilitator(env)] : []),
     new HTTPFacilitatorClient({ url: env.FACILITATOR_URL || 'https://facilitator.payai.network' }),
     ...(xrplPayTo(env) ? [createXrplFacilitator({ wsUrl: env.XRPL_WS_URL || 'wss://xrplcluster.com' })] : []),
     // Concordium (Fizzl Pay): our facilitator, only for Concordium.
@@ -932,6 +937,7 @@ if (require.main === module) {
     .register(STELLAR, new ExactStellarScheme())
     .register(XLAYER, new ExactEvmScheme())
     .register(MONAD, new ExactEvmScheme())
+    .register(CELO, new ExactEvmScheme())
     .register(CONCORDIUM_MAINNET, new ExactConcordiumScheme());
   for (const network of Object.values(EXTRA_EVM)) resourceServer.register(network, new ExactEvmScheme());
   const quotes = createQuotes();

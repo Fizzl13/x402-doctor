@@ -19,7 +19,10 @@ const pad = (a) => `0x${a.toLowerCase().slice(2).padStart(64, '0')}`;
 const hex = (n) => `0x${n.toString(16)}`;
 
 test('Polygon and Arbitrum: Circle\'s USDC, their CAIP-2 ids and public nodes', () => {
-  assert.deepEqual(KEYS, ['polygon', 'arbitrum', 'avalanche', 'optimism', 'bsc']);
+  assert.deepEqual(KEYS, ['polygon', 'arbitrum', 'avalanche', 'optimism', 'celo', 'bsc']);
+  assert.equal(keyOf('eip155:42220'), 'celo');
+  assert.equal(CHAINS.celo.usdc, '0xceba9300f2b948710d2653dd7b07f33a8b32118c', 'Circle\'s USDC on Celo, never its fee-currency adapter');
+  assert.equal(CHAINS.celo.rpc, 'https://celo-rpc.publicnode.com');
   assert.equal(keyOf('eip155:43114'), 'avalanche');
   assert.equal(keyOf('eip155:10'), 'optimism');
   assert.equal(CHAINS.avalanche.usdc, '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e');
