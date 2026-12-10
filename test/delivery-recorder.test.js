@@ -111,6 +111,8 @@ test('Fizzl Pay end to end: the paid reply carries delivery, and its proof check
     const p = await (await fetch(`${base}/v1/delivery-proof?key=${encodeURIComponent(body.delivery.key)}&day=${body.delivery.day}`)).json();
     assert.equal(verifyDelivery(p, answerText(body.answer)).ok, true);
     assert.equal(p.record.resource, 'https://seller.test/w');
+    const head = await fetch(`${base}/v1/delivery-proof?key=${encodeURIComponent(body.delivery.key)}&day=${body.delivery.day}`);
+    assert.equal(head.headers.get('access-control-allow-origin'), '*', 'the proof page reads it from the browser');
   } finally {
     server.close();
   }
