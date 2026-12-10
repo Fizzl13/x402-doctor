@@ -50,6 +50,7 @@ const { createDeliveryElsewhere } = require('./lib/delivery-elsewhere');
 const { createDeliveryResults } = require('./lib/delivery-results');
 const { latestDelivery } = require('./lib/delivery-evidence');
 const { canonicalHost } = require('./lib/canonical-host');
+const { onHostingAddress } = require('./lib/public-host');
 const { createMediaCache } = require('./lib/media');
 const crypto = require('crypto');
 const { createUsageLog, mcpToolCall, mcpPayment, agentOf, visitorOf } = require('./lib/usage-log');
@@ -352,7 +353,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // was the Render hop, and the per-IP admin lockout and rate limits were shared.
   app.set('trust proxy', trustProxyHops(env));
   // The Render address sends every request to x402-doctor.fizzl.eu (lib/canonical-host.js), the health check aside.
-  app.use(canonicalHost(env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu'));
+  app.use(canonicalHost(env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu', { redirectRailway: env.BACKGROUND_JOBS !== 'off' }));
   // Search-word paths for the Bazaar (lib/bazaar-aliases.js): the same paid preflight under the words buyers search.
   app.use(bazaarAliases(DOCTOR_ALIASES));
   app.disable('x-powered-by');
@@ -609,7 +610,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     [DELIVERY_ROUTE, 'Paid delivery check', 'Did the seller deliver after payment? Doctor buys the endpoint once (if it costs at most $0.10) and reports status, response and settlement.'],
   ];
   app.get('/.well-known/x402', (req, res) => {
-    const origin = /\.onrender\.com$/i.test(req.hostname) ? publicUrl : `${req.protocol}://${req.get('host')}`;
+    const origin = onHostingAddress(req.hostname) ? publicUrl : `${req.protocol}://${req.get('host')}`;
     res.json({
       version: 1,
       // Objects with a short name and description: the XRPL AI Hub lists each
