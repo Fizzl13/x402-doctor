@@ -56,6 +56,8 @@ const { postOnlyTerms } = require('./lib/post-only');
 const { fizzlCors } = require('./lib/fizzl-cors');
 const { payCors } = require('./lib/pay-cors');
 const { createPayStats } = require('./lib/buy/pay-stats');
+const { createDeliveryRecorder } = require('./lib/buy/delivery-recorder');
+const { memoryDeliveryStore, redisDeliveryStore } = require('./lib/delivery-store');
 const { createCcdRefund, withRefundNote } = require('./lib/buy/ccd-refund');
 const { mirrorChallengeIntoBody, onlyNetworks, xrplPayTo, algorandPayTo, stellarPayTo, xlayerPayTo, usdt0Amount, stellarFacilitator, monadPayTo, monadFacilitator, extraEvmAccepts, EXTRA_EVM, EXTRA_EVM_NAMES, ALGORAND, STELLAR, XLAYER, XLAYER_USDT0, MONAD, DEFAULT_ALGORAND_FACILITATOR } = require('./lib/paid-api');
 const { merchantExtension, builderCodeExtension } = require('./lib/merchant');
@@ -345,6 +347,13 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   const trustIndex = deps.trustIndex ?? createTrustReader();
   const lure = deps.lure ?? createLure({ apiKey: env.TYPESAFE_API_KEY });
   const answerCheck = deps.answerCheck ?? createAnswerCheck({ apiKey: env.TYPESAFE_API_KEY, anthropicKey: env.ANTHROPIC_API_KEY, timeoutMs: 5000 });
+  // Delivery records (Q53, lib/buy/delivery-recorder.js): the hash of each paid answer Fizzl Pay passes on, with Jev's
+  // verdict, in the same Redis as the vault; a proof per payment at GET /v1/delivery-proof. DELIVERY_RECORDS=off
+  // turns it off.
+  const deliveryStore = deps.deliveryStore !== undefined ? deps.deliveryStore
+    : env.DELIVERY_RECORDS === 'off' ? null
+    : env.CREDITS_REDIS_URL ? redisDeliveryStore(env.CREDITS_REDIS_URL) : memoryDeliveryStore();
+  const deliveries = createDeliveryRecorder({ store: deliveryStore, answerCheck, publicUrl });
   const filler = deps.filler ?? createFiller({ apiKey: env.ANTHROPIC_API_KEY });
   const wallet = deps.wallet ?? (env.BUY_WALLET_KEY ? createSpotWallet({ key: env.BUY_WALLET_KEY, capUsd: CAP_USD, rpc: env.BASE_RPC_URL || undefined }) : null);
   const budget = deps.budget ?? createBudget({ dailyUsd: Number(env.BUY_DAILY_USD) || 5 });
@@ -440,6 +449,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   app.get('/health', (_req, res) => res.json({ ok: true, wallet: wallet ? wallet.address : null, filler: filler.enabled, answer_check: Boolean(answerCheck?.enabled), spent_today_usd: budget.spent(), memory: memoryOf(), uptime_s: Math.round(process.uptime()) }));
   // Fizzl Pay's public numbers per day (lib/buy/pay-stats.js), from the usage log; open to any page (read-only).
   const payStats = deps.payStats ?? createPayStats({ env });
+  app.get('/v1/delivery-proof', deliveries.proof);
   app.get('/v1/pay-stats', async (_req, res) => {
     res.set('access-control-allow-origin', '*').set('cache-control', 'public, max-age=300');
     if (!payStats.enabled) return res.status(503).json({ error: 'no usage log on this server' });
@@ -801,6 +811,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     try {
       const out = await payUrl(q, { body: q.method === 'POST' ? JSON.stringify(req.body ?? {}) : undefined }, { safeFetch, sanctions, trustIndex, lure, capUsd: payCap, refusals, payFetch: payWallet.payFetch, balance: payWallet.balance, budget });
       res.locals.spentUsd = out.paid.seller_usd;
+      const delivery = deliveries.record(req, out);
+      if (delivery) out.delivery = delivery;
       res.set('Cache-Control', 'no-store').json(out);
     } catch (err) {
       res.locals.spentUsd = err.spent || 0;
