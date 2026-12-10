@@ -103,6 +103,24 @@ test('a CCD payment: its transaction is the record tx, and the proof is found by
   }
 });
 
+test('a finished day is built once per 10 minutes; today is built per request', async () => {
+  const store = memoryDeliveryStore();
+  let reads = 0;
+  const counting = { ...store, day: async (d) => { reads++; return store.day(d); } };
+  let t = Date.parse('2026-12-12T10:00:00Z');
+  const rec = createDeliveryRecorder({ store: counting, now: () => t, anchors: async () => new Map() });
+  const d = rec.record(fakeReq(paymentHeader('0x21')), OUT);
+  await tick();
+  const ask = async () => { const x = resOf(); await rec.proof({ query: { key: d.key, day: d.day } }, x.res); return x.r.code; };
+  assert.equal(await ask(), 200); assert.equal(await ask(), 200);
+  assert.equal(reads, 2, 'today: per request');
+  t = Date.parse('2026-12-13T08:00:00Z');
+  assert.equal(await ask(), 200); assert.equal(await ask(), 200);
+  const x = resOf(); await rec.root({ query: { day: d.day } }, x.res);
+  assert.equal(x.r.code, 200);
+  assert.equal(reads, 3, 'a finished day: once');
+});
+
 test('a payment tx that is not on Concordium is never indexed', () => {
   const rec = createDeliveryRecorder({ store: memoryDeliveryStore() });
   const base = Buffer.from(JSON.stringify({ x402Version: 2, accepted: { network: 'eip155:8453' }, payload: { submittedTransaction: { hash: 'ab'.repeat(32) } } })).toString('base64');
@@ -142,7 +160,10 @@ test('Fizzl Pay end to end: the paid reply carries delivery, and its proof check
     await tick();
     const p = await (await fetch(`${base}/v1/delivery-proof?key=${encodeURIComponent(body.delivery.key)}&day=${body.delivery.day}`)).json();
     assert.equal(verifyDelivery(p, answerText(body.answer)).ok, true);
-    assert.equal(p.record.resource_sha256, sha256Hex('https://seller.test/w'), 'the URL only as a hash');
+    assert.match(body.delivery.resource_salt, /^[0-9a-f]{32}$/);
+    assert.equal(p.record.resource_sha256, sha256Hex(`${body.delivery.resource_salt}:https://seller.test/w`), 'the URL only as a hash, salted with what only the buyer got');
+    assert.notEqual(p.record.resource_sha256, sha256Hex('https://seller.test/w'), 'not findable from a list of endpoints');
+    assert.ok(!JSON.stringify(p).includes(body.delivery.resource_salt), 'the salt is never in a proof');
     assert.ok(!JSON.stringify(p).includes('seller.test'), 'a proof never names what was bought');
     const head = await fetch(`${base}/v1/delivery-proof?key=${encodeURIComponent(body.delivery.key)}&day=${body.delivery.day}`);
     assert.equal(head.headers.get('access-control-allow-origin'), '*', 'the proof page reads it from the browser');

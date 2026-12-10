@@ -349,11 +349,11 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   const answerCheck = deps.answerCheck ?? createAnswerCheck({ apiKey: env.TYPESAFE_API_KEY, anthropicKey: env.ANTHROPIC_API_KEY, timeoutMs: 5000 });
   // Delivery records (Q53, lib/buy/delivery-recorder.js): the hash of each paid answer Fizzl Pay passes on, with Jev's
   // verdict, in the same Redis as the vault; a proof per payment at GET /v1/delivery-proof. DELIVERY_RECORDS=off
-  // turns it off.
+  // turns it off; DELIVERY_JEV=off keeps the records without Jev's verdict (no answer goes to TypeSafe for it).
   const deliveryStore = deps.deliveryStore !== undefined ? deps.deliveryStore
     : env.DELIVERY_RECORDS === 'off' ? null
     : env.CREDITS_REDIS_URL ? redisDeliveryStore(env.CREDITS_REDIS_URL) : memoryDeliveryStore();
-  const deliveries = createDeliveryRecorder({ store: deliveryStore, answerCheck, publicUrl });
+  const deliveries = createDeliveryRecorder({ store: deliveryStore, answerCheck: env.DELIVERY_JEV === 'off' ? null : answerCheck, publicUrl });
   const filler = deps.filler ?? createFiller({ apiKey: env.ANTHROPIC_API_KEY });
   const wallet = deps.wallet ?? (env.BUY_WALLET_KEY ? createSpotWallet({ key: env.BUY_WALLET_KEY, capUsd: CAP_USD, rpc: env.BASE_RPC_URL || undefined }) : null);
   const budget = deps.budget ?? createBudget({ dailyUsd: Number(env.BUY_DAILY_USD) || 5 });
