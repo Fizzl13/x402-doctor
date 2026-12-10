@@ -77,6 +77,38 @@ test('the proof route refuses bad input and unknown keys', async () => {
   assert.equal(r.code, 503);
 });
 
+test('a CCD payment: its transaction is the record tx, and the proof is found by tx alone', async () => {
+  const store = memoryDeliveryStore();
+  const rec = createDeliveryRecorder({ store, now: () => Date.parse('2026-12-12T10:00:00Z') });
+  const hash = 'ab'.repeat(32);
+  const ccd = Buffer.from(JSON.stringify({ x402Version: 2, accepted: { network: 'ccd:9dd9ca4d19e9393877d2c44b70f89acb', asset: 'CCD' }, payload: { submittedTransaction: { hash, sender: '3h7B' } } })).toString('base64');
+  const d = rec.record(fakeReq(ccd), { ...OUT, paid: { seller_usd: 0.01, seller_tx: '0x' + 'cd'.repeat(32) } });
+  assert.equal(d.tx, hash);
+  rec.record(fakeReq(paymentHeader('0x09')), OUT); // a Base payment: no tx yet
+  await tick();
+  const stored = await store.get('2026-12-12', d.key);
+  assert.equal(stored.tx, hash);
+  assert.equal(stored.seller_tx, '0x' + 'cd'.repeat(32));
+  assert.deepEqual(await store.byTx(hash), { day: '2026-12-12', key: d.key });
+  const { r, res } = resOf();
+  await rec.proof({ query: { tx: hash.toUpperCase() } }, res);
+  assert.equal(r.code, 200, JSON.stringify(r.body));
+  assert.equal(r.body.key, d.key);
+  assert.equal(r.body.count, 2);
+  assert.equal(verifyDelivery(r.body, answerText(OUT.answer)).ok, true);
+  for (const [query, code] of [[{ tx: 'nothex' }, 400], [{ tx: 'ef'.repeat(32) }, 404]]) {
+    const x = resOf();
+    await rec.proof({ query }, x.res);
+    assert.equal(x.r.code, code, JSON.stringify(query));
+  }
+});
+
+test('a payment tx that is not on Concordium is never indexed', () => {
+  const rec = createDeliveryRecorder({ store: memoryDeliveryStore() });
+  const base = Buffer.from(JSON.stringify({ x402Version: 2, accepted: { network: 'eip155:8453' }, payload: { submittedTransaction: { hash: 'ab'.repeat(32) } } })).toString('base64');
+  assert.equal(rec.record(fakeReq(base), OUT).tx, undefined);
+});
+
 test('Jev failing or a broken store never touch the reply; the record then says jev: null', async () => {
   const store = memoryDeliveryStore();
   const rec = createDeliveryRecorder({ store, answerCheck: { enabled: true, check: async () => { throw new Error('jev down'); } }, now: () => Date.parse('2026-12-12T10:00:00Z') });
@@ -110,7 +142,8 @@ test('Fizzl Pay end to end: the paid reply carries delivery, and its proof check
     await tick();
     const p = await (await fetch(`${base}/v1/delivery-proof?key=${encodeURIComponent(body.delivery.key)}&day=${body.delivery.day}`)).json();
     assert.equal(verifyDelivery(p, answerText(body.answer)).ok, true);
-    assert.equal(p.record.resource, 'https://seller.test/w');
+    assert.equal(p.record.resource_sha256, sha256Hex('https://seller.test/w'), 'the URL only as a hash');
+    assert.ok(!JSON.stringify(p).includes('seller.test'), 'a proof never names what was bought');
     const head = await fetch(`${base}/v1/delivery-proof?key=${encodeURIComponent(body.delivery.key)}&day=${body.delivery.day}`);
     assert.equal(head.headers.get('access-control-allow-origin'), '*', 'the proof page reads it from the browser');
   } finally {
