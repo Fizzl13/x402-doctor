@@ -146,3 +146,37 @@ test('createCardRoutes stays off without a store', async () => {
   await routes.serve({ params: { id: 'a'.repeat(24) } }, { status: (c) => { code = c; return { json: () => {} }; } });
   assert.equal(code, 404);
 });
+
+test('the store asks GitHub once for an id that is not there, then answers from memory for 10 minutes', async () => {
+  const { createCardStore } = require('../lib/concordium-cards');
+  let t = 0;
+  const calls = [];
+  const fetchImpl = async (url, opts = {}) => { calls.push(`${opts.method || 'GET'} ${url}`); return opts.method === 'PUT' ? { ok: true, status: 201 } : { ok: false, status: 404, text: async () => '' }; };
+  const store = createCardStore({ env: { USAGE_LOG_TOKEN: 'x' }, fetchImpl, now: () => t });
+  const id = 'a'.repeat(24);
+  assert.equal(await store.get(id), null);
+  assert.equal(await store.get(id), null);
+  assert.equal(calls.length, 1);
+  t += 11 * 60 * 1000;
+  assert.equal(await store.get(id), null);
+  assert.equal(calls.length, 2);
+  await store.put(id, '{"x":1}\n'); // a miss in memory never stops a real store
+  assert.equal(await store.get(id), '{"x":1}\n');
+  assert.ok(calls.some((c) => c.startsWith('PUT ')));
+});
+
+test('one badge gets at most 10 new cards a day; served cards say nosniff', async () => {
+  const store = memoryStore();
+  const reg = fakeRegistry({ body: { token_id: 5695, network: 'mainnet', on_chain: { owner_account: OWNER, status: 'Active' } } });
+  const routes = createCardRoutes({ store, publicUrl: 'https://x402-doctor.fizzl.eu', fetchImpl: reg.fetchImpl, now: () => Date.parse('2026-12-12T10:00:00Z') });
+  const call = async (body) => { let status = 200; let out; const res = { status(s) { status = s; return this; }, json(o) { out = o; return this; } }; await routes.make({ body }, res); return { status, out }; };
+  for (let i = 0; i < 10; i++) assert.equal((await call({ badge: BADGE, perTx: '1', perDay: '2', name: `try ${i}` })).status, 200);
+  const eleventh = await call({ badge: BADGE, perTx: '1', perDay: '2', name: 'try 10' });
+  assert.equal(eleventh.status, 429);
+  const headers = {};
+  let sent;
+  const id = [...store.m.keys()][0];
+  await routes.serve({ params: { id } }, { set(h) { Object.assign(headers, h); return this; }, send(t) { sent = t; return this; }, status() { return this; }, json() { return this; } });
+  assert.equal(headers['x-content-type-options'], 'nosniff');
+  assert.equal(sent, store.m.get(id));
+});

@@ -1073,7 +1073,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // website (lib/concordium-cards.js; the setup page /concordium-kit.html). Ten new cards an hour per address.
   const cardRoutes = createCardRoutes({ store: cardStore, publicUrl: env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu', fetchImpl: cardFetch });
   app.post('/api/v1/concordium/cards', rateLimit({ windowMs: 60 * 60 * 1000, max: limits.max }), cardRoutes.make);
-  app.get('/concordium/cards/:id.json', cardRoutes.serve);
+  app.get('/concordium/cards/:id.json', rateLimit({ windowMs: 60 * 1000, max: 120 }), cardRoutes.serve);
 
   app.post('/api/v1/concordium/seller', rateLimit({ windowMs: limits.windowMs, max: limits.max * 6 }), async (req, res) => {
     const { url: targetUrl } = req.body || {};
