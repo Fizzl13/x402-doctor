@@ -131,6 +131,15 @@ test('reader, web check and API: an Arbitrum USDC option is looked up in payment
     const res = await fetch(`http://127.0.0.1:${srv.address().port}/api/trust/payments?network=arbitrum`);
     assert.equal(res.status, 200);
     assert.equal((await res.json()).sellers[0].pay_to, P2);
+    // One address: found with its rank (any case for EVM), not found, and a bad value.
+    const one = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/trust/payments?network=arbitrum&pay_to=${P2.toUpperCase().replace('0X', '0x')}`)).json();
+    assert.equal(one.found, true, JSON.stringify(one));
+    assert.equal(one.rank, 1);
+    assert.equal(one.seller.payments, 3);
+    assert.deepEqual(one.seller.hosts, ['arb.example']);
+    const miss = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/trust/payments?network=arbitrum&pay_to=0x${'9'.repeat(40)}`)).json();
+    assert.deepEqual([miss.found, miss.rank, miss.seller], [false, undefined, undefined]);
+    assert.equal((await fetch(`http://127.0.0.1:${srv.address().port}/api/trust/payments?network=arbitrum&pay_to=%3Cscript%3E`)).status, 400);
     const none = await fetch(`http://127.0.0.1:${srv.address().port}/api/trust/payments?network=polygon`);
     assert.equal(none.status, 503);
     assert.match((await none.json()).error, /no complete day of Polygon payments/);

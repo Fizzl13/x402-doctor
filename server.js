@@ -1065,6 +1065,19 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       ? (typeof onchainPayments.sellersEvm === 'function' ? await onchainPayments.sellersEvm(which.evm, { waitMs: 3000 }).catch(() => null) : null)
       : typeof onchainPayments[which.fn] === 'function' ? await onchainPayments[which.fn]({ waitMs: 3000, ...(which.limit ? { limit: which.limit } : {}) }).catch(() => null) : null;
     if (!list) return res.status(503).json({ error: which.none });
+    // One payout address (?pay_to=…): its line in the full list (not only the first 100), with its rank, so anyone can
+    // look up an address the map groups under "other addresses". EVM addresses compare in lower case.
+    if (req.query.pay_to !== undefined) {
+      const want = String(req.query.pay_to).trim();
+      if (!/^[A-Za-z0-9.:_-]{20,100}$/.test(want)) return res.status(400).json({ error: 'pay_to must be a payout address (20 to 100 letters, digits, . : _ -)' });
+      const same = /^0x/i.test(want) ? (a) => String(a).toLowerCase() === want.toLowerCase() : (a) => a === want;
+      const full = which.evm
+        ? await onchainPayments.sellersEvm(which.evm, { waitMs: 3000, limit: Infinity }).catch(() => null)
+        : await onchainPayments[which.fn]({ waitMs: 3000, limit: Infinity }).catch(() => null);
+      const all = full?.sellers || list.sellers;
+      const i = all.findIndex((r) => same(r.pay_to));
+      return res.json({ network: list.network, days: list.days, as_of: list.as_of, paid: list.paid, pay_to: want, found: i >= 0, ...(i >= 0 ? { rank: i + 1, seller: all[i] } : {}) });
+    }
     res.json(list);
   });
 
