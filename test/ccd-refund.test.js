@@ -71,6 +71,10 @@ test('Fizzl Pay\'s 402 says the CCD is sent back, not that nothing is charged (1
   assert.match(text({ ...base, FIZZL_PAY_REFUND_SECRET: 'x'.repeat(32) }), /the CCD is sent back at once\./);
   assert.match(text(base), /at least \$0\.05 \(we pay its network fee\)/);
   assert.doesNotMatch(text({ ...base, CONCORDIUM_PAY_TO: '' }), /CCD is sent back/, 'no Concordium line without Concordium');
+  // CDP refuses a resource.description over 500 characters (x402-doctor#731, 11 Dec 2026): the longest variant fits.
+  for (const e of [base, { ...base, FIZZL_PAY_REFUND_SECRET: 'x'.repeat(32) }, { ...base, CONCORDIUM_MIN_USD: '0.05' }]) {
+    assert.ok([...text(e)].length <= 500, `${[...text(e)].length} characters`);
+  }
 });
 
 test('a CCD payment sent for an endpoint the fresh check refuses: the answer carries the refund', async () => {
