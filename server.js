@@ -52,6 +52,7 @@ const { latestDelivery } = require('./lib/delivery-evidence');
 const { canonicalHost } = require('./lib/canonical-host');
 const { onHostingAddress } = require('./lib/public-host');
 const { createMediaCache } = require('./lib/media');
+const { createCardStore, createCardRoutes } = require('./lib/concordium-cards');
 const crypto = require('crypto');
 const { createUsageLog, mcpToolCall, mcpPayment, agentOf, visitorOf } = require('./lib/usage-log');
 const { NETWORKS } = require('./lib/networks');
@@ -275,7 +276,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), refunds: refundsOverride = null, agentReviews = null } = {}) {
+function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), refunds: refundsOverride = null, agentReviews = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -1069,6 +1070,12 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // seller in its search and on a receipt, and checks right before an agent pays (with the payTo it is about to pay).
   // Free and read-only: the seller's Agent Card, the registry and a served proof, nothing else (no 402 probe when
   // accepts are given, no outreach draft). Six times the free check's rate, since a wallet asks per seller.
+  // Agent Cards for ccd-agent-kit agents, made from a badge and spending rules and hosted here, for owners without a
+  // website (lib/concordium-cards.js; the setup page /concordium-kit.html). Ten new cards an hour per address.
+  const cardRoutes = createCardRoutes({ store: cardStore, publicUrl: env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu', fetchImpl: cardFetch });
+  app.post('/api/v1/concordium/cards', rateLimit({ windowMs: 60 * 60 * 1000, max: limits.max }), cardRoutes.make);
+  app.get('/concordium/cards/:id.json', rateLimit({ windowMs: 60 * 1000, max: 120 }), cardRoutes.serve);
+
   app.post('/api/v1/concordium/seller', rateLimit({ windowMs: limits.windowMs, max: limits.max * 6 }), async (req, res) => {
     const { url: targetUrl } = req.body || {};
     let accepts, networks;
