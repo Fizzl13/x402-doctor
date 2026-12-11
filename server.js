@@ -18,6 +18,7 @@ const PAYEE_DELEGATIONS = require('./lib/payee-delegations.json');
 const { x402TrustTxtRoute } = require('./lib/x402-trust-txt');
 const { ALGORITHM, verifyReceipt, AUTHORITY, SERVICE } = require('./lib/receipt');
 const { securityHeaders } = require('./lib/security-headers');
+const { securityTxtRoute } = require('./lib/security-txt');
 const { headGuard } = require('./lib/head-guard');
 const { nohumansClaim } = require('./lib/nohumans-claim');
 const { siteOf } = require('./lib/site');
@@ -609,6 +610,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     [FIX_ROUTE, 'Fix code', 'Diagnoses an x402 endpoint, then returns per problem the concrete code change for your stack, filled in with your own values.'],
     [DELIVERY_ROUTE, 'Paid delivery check', 'Did the seller deliver after payment? Doctor buys the endpoint once (if it costs at most $0.10) and reports status, response and settlement.'],
   ];
+  // Where to report a security problem (RFC 9116).
+  for (const p of ['/.well-known/security.txt', '/security.txt']) app.get(p, securityTxtRoute(env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu'));
   app.get('/.well-known/x402', (req, res) => {
     const origin = onHostingAddress(req.hostname) ? publicUrl : `${req.protocol}://${req.get('host')}`;
     res.json({
