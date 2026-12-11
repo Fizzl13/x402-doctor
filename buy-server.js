@@ -23,6 +23,7 @@ const fs = require('fs');
 const { poppyRoute } = require('./lib/poppy');
 const { bazaarAliases } = require('./lib/bazaar-aliases');
 const { securityHeaders } = require('./lib/security-headers');
+const { securityTxtRoute } = require('./lib/security-txt');
 const path = require('path');
 const express = require('express');
 // Every async route handler's rejection goes to next(err), so one failing request can't stop the server.
@@ -678,6 +679,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // Discovery: openapi, /.well-known/x402, llms.txt and the homepage.
   const routes = routesFor(env);
   app.get('/openapi.json', (_req, res) => res.json(openApi(publicUrl)));
+  // Where to report a security problem (RFC 9116).
+  for (const p of ['/.well-known/security.txt', '/security.txt']) app.get(p, securityTxtRoute(publicUrl));
   app.get('/.well-known/x402', (_req, res) => res.json({ version: 1, x402Version: 2, name: 'Fizzl Buy', serviceName: 'Fizzl Buy', description: routes[`POST ${BUY_ROUTE}`].description, resources: [{ url: `${publicUrl}${BUY_ROUTE}`, method: 'POST', name: 'Buy for your agent', description: 'One call: the right paid API, bought and checked.' }, { url: `${publicUrl}${PAY_ROUTE}?url={endpoint}`, method: 'POST', name: 'Fizzl Pay: pay any Base x402 endpoint with the coin your agent holds', description: `Pay an x402 endpoint on Base with USDC on 7 other chains, or RLUSD or XRP: its price plus ${Math.round(FEE_SHARE * 100)}% (at least $${FEE_MIN_USD}), up to $${PAY_CAP_USD}.` }], openapi: `${publicUrl}/openapi.json` }));
   app.get('/llms.txt', (_req, res) => res.type('text/plain; charset=utf-8').send(llmsTxt(publicUrl, payText)));
   // Instructions an AI agent can read and follow ("Connect to buy.fizzl.eu/skill.md"), as the other Fizzl services
