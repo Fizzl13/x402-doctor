@@ -22,6 +22,7 @@
 const fs = require('fs');
 const { poppyRoute } = require('./lib/poppy');
 const { bazaarAliases } = require('./lib/bazaar-aliases');
+const { securityHeaders } = require('./lib/security-headers');
 const path = require('path');
 const express = require('express');
 // Every async route handler's rejection goes to next(err), so one failing request can't stop the server.
@@ -435,6 +436,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   };
 
   const app = express();
+  // Same security headers as the Doctor (HSTS, nosniff, no framing) on every answer, set first so errors carry them too.
+  app.use(securityHeaders);
   // Search-word path for the Bazaar (lib/bazaar-aliases.js): the same purchase under the words buyers search.
   app.use(bazaarAliases({ '/v1/find-and-buy-api': BUY_ROUTE }));
   app.set('trust proxy', Number(env.TRUST_PROXY_HOPS) || 1);
