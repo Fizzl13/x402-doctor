@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
 const kit = require('@solana/kit');
-const { createSolanaFacilitator, feePayerOnlyInLighthouseAsserts, LIGHTHOUSE_PROGRAM } = require('../lib/solana-facilitator');
+const { createSolanaFacilitator, feePayerOnlyInLighthouseAsserts, LIGHTHOUSE_PROGRAM, METAPLEX_CORE_PROGRAM } = require('../lib/solana-facilitator');
 const { createFacilitatorService, USDC_MINT } = require('../lib/facilitator-service');
 
 const SOLANA = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
@@ -18,7 +18,7 @@ const COMPUTE_BUDGET = 'ComputeBudget111111111111111111111111111111';
 const MEMO_PROGRAM = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
 const BLOCKHASH = '4sGjMW1sUnHzSxGspuhpqLDx6wiyjNtZAMdL4VZHirAn';
 
-const rpcState = { methods: [], sent: [], txVersion: 0 };
+const rpcState = { methods: [], sent: [], txVersion: 0, inner: [] };
 const servers = [];
 let url;
 let feePayer;
@@ -71,7 +71,7 @@ async function rpc(body) {
     }
     case 'getMultipleAccounts': return ok({ ...ctx, value: body.params[0].map(() => null) });
     case 'getBalance': return ok({ ...ctx, value: 1_000_000_000 });
-    case 'simulateTransaction': return ok({ ...ctx, value: { err: null, logs: [], accounts: null, unitsConsumed: 12000, returnData: null, innerInstructions: [] } });
+    case 'simulateTransaction': return ok({ ...ctx, value: { err: null, logs: [], accounts: null, unitsConsumed: 12000, returnData: null, innerInstructions: rpcState.inner } });
     case 'sendTransaction': {
       const tx = kit.getTransactionDecoder().decode(Buffer.from(body.params[0], 'base64'));
       const signature = kit.getBase58Decoder().decode(Object.values(tx.signatures)[0]);
@@ -98,7 +98,7 @@ async function rpc(body) {
         }
         return { programId, accounts: (ix.accountIndices ?? []).map((i) => keys[i]), data: kit.getBase58Decoder().decode(data), stackHeight: null };
       });
-      return ok({ slot: 100, blockTime: 0, meta: { err: null, innerInstructions: [] }, transaction: { message: { instructions } } });
+      return ok({ slot: 100, blockTime: 0, meta: { err: null, innerInstructions: rpcState.inner }, transaction: { message: { instructions } } });
     }
     case 'getSlot': return ok(100);
     default: return { jsonrpc: '2.0', id: body.id, error: { code: -32601, message: `mock rpc: ${body.method}` } };
@@ -166,7 +166,7 @@ before(async () => {
 });
 
 after(() => { for (const s of servers) s.close(); });
-beforeEach(() => { rpcState.methods = []; rpcState.sent = []; rpcState.txVersion = 0; });
+beforeEach(() => { rpcState.methods = []; rpcState.sent = []; rpcState.txVersion = 0; rpcState.inner = []; });
 
 test('supported names our fee payer for Solana mainnet', async () => {
   const sup = await (await fetch(`${url}/facilitator/supported`)).json();
@@ -213,4 +213,120 @@ test('fee payer isolation: only Lighthouse asserts may name the fee payer', () =
   assert.equal(feePayerOnlyInLighthouseAsserts([ix(LIGHTHOUSE_PROGRAM, 0)], fp), false);
   assert.equal(feePayerOnlyInLighthouseAsserts([ix(LIGHTHOUSE_PROGRAM, 18)], fp), false);
   assert.equal(feePayerOnlyInLighthouseAsserts([ix(TOKEN_PROGRAM, 12)], fp), false);
+});
+
+// --- Metaplex Core agents: the agent's wallet is its asset signer, the owner signs ExecuteV1 around a USDC transfer ---
+
+const SYSTEM_PROGRAM = '11111111111111111111111111111111';
+
+// ExecuteV1 (discriminator 31, then u32 length + the inner instruction's data). Accounts: asset, collection (the Core
+// program as "none"), asset signer, payer, authority (the owner), system program, then the inner program and its
+// accounts. The transfer itself only happens inside, so it shows up in the simulation's inner instructions.
+async function metaplexPayment({ owner, assetSigner, to = payTo, amount = 20000n, extraAccount = null, program = METAPLEX_CORE_PROGRAM } = {}) {
+  const asset = (await kit.generateKeyPairSigner()).address;
+  const inner = new Uint8Array(10);
+  inner[0] = 12;
+  new DataView(inner.buffer).setBigUint64(1, amount, true);
+  inner[9] = 6;
+  const data = new Uint8Array(5 + inner.length);
+  data[0] = 31;
+  new DataView(data.buffer).setUint32(1, inner.length, true);
+  data.set(inner, 5);
+  const accounts = [
+    { address: asset, role: kit.AccountRole.WRITABLE },
+    { address: METAPLEX_CORE_PROGRAM, role: kit.AccountRole.READONLY },
+    { address: assetSigner, role: kit.AccountRole.WRITABLE },
+    { address: owner.address, role: kit.AccountRole.WRITABLE_SIGNER },
+    { address: owner.address, role: kit.AccountRole.READONLY_SIGNER },
+    { address: SYSTEM_PROGRAM, role: kit.AccountRole.READONLY },
+    { address: TOKEN_PROGRAM, role: kit.AccountRole.READONLY },
+    { address: await ata(assetSigner), role: kit.AccountRole.WRITABLE },
+    { address: USDC_MINT, role: kit.AccountRole.READONLY },
+    { address: await ata(to), role: kit.AccountRole.WRITABLE },
+    { address: assetSigner, role: kit.AccountRole.READONLY },
+    ...(extraAccount ? [{ address: extraAccount, role: kit.AccountRole.READONLY }] : []),
+  ];
+  const u32 = (n) => { const b = new Uint8Array(5); b[0] = 2; new DataView(b.buffer).setUint32(1, n, true); return b; };
+  const u64 = (tag, n) => { const b = new Uint8Array(9); b[0] = tag; new DataView(b.buffer).setBigUint64(1, BigInt(n), true); return b; };
+  const instructions = [
+    { programAddress: COMPUTE_BUDGET, accounts: [], data: u32(60000) },
+    { programAddress: COMPUTE_BUDGET, accounts: [], data: u64(3, 1) },
+    { programAddress: program, accounts, data },
+  ];
+  const message = kit.pipe(
+    kit.createTransactionMessage({ version: 0 }),
+    (m) => kit.setTransactionMessageFeePayer(feePayer, m),
+    (m) => kit.setTransactionMessageLifetimeUsingBlockhash({ blockhash: BLOCKHASH, lastValidBlockHeight: 1000n }, m),
+    (m) => kit.appendTransactionMessageInstructions(instructions, m),
+  );
+  const signed = await kit.partiallySignTransaction([owner.keyPair], kit.compileTransaction(message));
+  return kit.getBase64EncodedWireTransaction(signed);
+}
+
+// What the RPC reports as the CPI inside ExecuteV1: a parsed transferChecked by the asset signer.
+async function innerTransfer({ assetSigner, to = payTo, amount = '20000' }) {
+  return [{ index: 2, instructions: [{ programId: TOKEN_PROGRAM, stackHeight: 2, parsed: { type: 'transferChecked', info: { source: await ata(assetSigner), mint: USDC_MINT, destination: await ata(to), authority: assetSigner, tokenAmount: { amount, decimals: 6 } } } }] }];
+}
+
+async function agent() {
+  const owner = await kit.generateKeyPairSigner(true);
+  const assetSigner = (await kit.generateKeyPairSigner()).address;
+  return { owner, assetSigner };
+}
+
+test('Metaplex agent: ExecuteV1 around the right USDC transfer verifies and settles; the payer is the agent wallet', async () => {
+  const a = await agent();
+  rpcState.inner = await innerTransfer({ assetSigner: a.assetSigner });
+  const tx = await metaplexPayment(a);
+  const v = await (await post('/facilitator/verify', settleBody(tx))).json();
+  assert.equal(v.isValid, true, JSON.stringify(v));
+  assert.equal(v.payer, a.assetSigner);
+  const out = await (await post('/facilitator/settle', settleBody(tx))).json();
+  assert.equal(out.success, true, JSON.stringify(out));
+  assert.equal(rpcState.sent.length, 1);
+  assert.ok(rpcState.sent[0].tx.signatures[feePayer], 'fee payer co-signed');
+  assert.ok(rpcState.sent[0].tx.signatures[a.owner.address], 'owner signature kept');
+});
+
+test('Metaplex agent: a transfer to another account than payTo is refused and nothing is sent', async () => {
+  const a = await agent();
+  const thief = (await kit.generateKeyPairSigner()).address;
+  rpcState.inner = await innerTransfer({ assetSigner: a.assetSigner, to: thief });
+  const out = await (await post('/facilitator/settle', settleBody(await metaplexPayment({ ...a, to: thief })))).json();
+  assert.equal(out.success, false);
+  assert.match(out.errorReason, /transfer_mismatch/);
+  assert.equal(rpcState.sent.length, 0);
+});
+
+test('Metaplex agent: less than the price is refused', async () => {
+  const a = await agent();
+  rpcState.inner = await innerTransfer({ assetSigner: a.assetSigner, amount: '19999' });
+  const out = await (await post('/facilitator/verify', settleBody(await metaplexPayment({ ...a, amount: 19999n })))).json();
+  assert.equal(out.isValid, false);
+  assert.match(out.invalidReason, /transfer_mismatch/);
+});
+
+test('Metaplex agent: an Execute that moves no USDC (e.g. SetAuthority inside) is refused', async () => {
+  const a = await agent();
+  rpcState.inner = [{ index: 2, instructions: [{ programId: TOKEN_PROGRAM, stackHeight: 2, parsed: { type: 'setAuthority', info: { account: await ata(a.assetSigner), authorityType: 'accountOwner', newAuthority: 'Thief1111111111111111111111111111111111111' } } }] }];
+  const out = await (await post('/facilitator/verify', settleBody(await metaplexPayment(a)))).json();
+  assert.equal(out.isValid, false);
+  assert.match(out.invalidReason, /no_transfer_in_simulation/);
+});
+
+test('Metaplex agent: the fee payer may not appear in the Execute accounts', async () => {
+  const a = await agent();
+  rpcState.inner = await innerTransfer({ assetSigner: a.assetSigner });
+  const out = await (await post('/facilitator/verify', settleBody(await metaplexPayment({ ...a, extraAccount: feePayer })))).json();
+  assert.equal(out.isValid, false);
+  assert.match(out.invalidReason, /fee_payer/);
+});
+
+test('other smart-wallet programs stay refused: only Lighthouse, the token programs and Metaplex Core are allowed', async () => {
+  const a = await agent();
+  rpcState.inner = await innerTransfer({ assetSigner: a.assetSigner });
+  const squads = 'SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf';
+  const out = await (await post('/facilitator/verify', settleBody(await metaplexPayment({ ...a, program: squads })))).json();
+  assert.equal(out.isValid, false);
+  assert.match(out.invalidReason, /program_not_allowed/);
 });
