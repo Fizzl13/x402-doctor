@@ -31,7 +31,7 @@ const TOKEN = 'a'.repeat(40);
 const NOW = Date.UTC(2026, 11, 12, 22, 0);
 
 function envFor(policyOver = {}, envOver = {}) {
-  const policy = JSON.stringify({ network: SOLANA_DEVNET, asset, owner: owner.address, mint, decimals: 6, maxPerPayment: '20000', maxPerDay: '100000', sellers: [sellerA, sellerB], ...policyOver });
+  const policy = JSON.stringify({ version: 1, expires: '2027-01-31T00:00:00Z', network: SOLANA_DEVNET, asset, owner: owner.address, mint, decimals: 6, maxPerPayment: '20000', maxPerDay: '100000', sellers: [sellerA, sellerB], ...policyOver });
   const sig = b58(crypto.sign(null, Buffer.from(policy), owner.privateKey));
   return { EXECUTIVE_ROUTE: 'on', EXECUTIVE_KEY: b58(executive.secret), EXECUTIVE_API_TOKEN: TOKEN, EXECUTIVE_POLICY: policy, EXECUTIVE_POLICY_SIG: sig, EXECUTIVE_RPC_URL: 'http://rpc.invalid', ...envOver };
 }
@@ -155,4 +155,29 @@ test('routes: 404 while off, 401 without the token, then sign and status', async
     assert.equal(st.body.executive, executive.address);
     assert.equal(st.body.recent.length, 2);
   } finally { on.close(); }
+});
+
+test('a policy needs a version and an expiry within a year, and stops at the expiry', async () => {
+  assert.match((await signerFor(envFor({ version: 0 })).status()).reason, /version/);
+  assert.match((await signerFor(envFor({ expires: 'soon' })).status()).reason, /ISO date/);
+  assert.match((await signerFor(envFor({ expires: '2026-12-01T00:00:00Z' })).status()).reason, /expired/);
+  assert.match((await signerFor(envFor({ expires: '2028-01-01T00:00:00Z' })).status()).reason, /year/);
+  let t = NOW;
+  const s = createExecutiveSigner({ env: envFor({ expires: '2026-12-13T00:00:00Z' }), rpc, ledger: memoryLedger(), log: quiet, now: () => t });
+  assert.equal((await s.sign(req())).ok, true);
+  t = Date.UTC(2026, 11, 13, 0, 0);
+  assert.equal((await s.sign(req())).reason, 'policy_expired');
+  assert.equal((await s.status()).expired, true);
+});
+
+test('an older policy version is refused once a newer one has signed', async () => {
+  const ledger = memoryLedger();
+  const v2 = signerFor(envFor({ version: 2 }), ledger);
+  assert.equal((await v2.sign(req())).ok, true);
+  const v1 = signerFor(envFor({ version: 1, maxPerPayment: '20000' }), ledger);
+  const r = await v1.sign(req());
+  assert.equal(r.reason, 'policy_superseded');
+  assert.equal(r.highestVersion, 2);
+  assert.equal(await ledger.spent('2026-12-12'), 20000n); // the refused one reserved nothing
+  assert.equal((await v2.sign(req())).ok, true); // the same version keeps working
 });
