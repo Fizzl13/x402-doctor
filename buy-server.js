@@ -12,7 +12,8 @@
 //   GET  /.well-known/agent-card.json        the A2A Agent Card (skills buy and pick).
 //
 // Runs as its own Render service from this repository (render.yaml, service fizzl-buy). Env: PUBLIC_URL,
-// AGENT_PAYOUT_WALLET (+ AGENT_PAYOUT_WALLET_SOLANA), CDP_API_KEY_ID/SECRET, BUY_WALLET_KEY (the inkoper's own wallet,
+// AGENT_PAYOUT_WALLET (+ AGENT_PAYOUT_WALLET_SOLANA, and SOLANA_FACILITATOR_URL / SOLANA_FACILITATOR_CREDIT_KEY to settle
+// Solana through our own facilitator), CDP_API_KEY_ID/SECRET, BUY_WALLET_KEY (the inkoper's own wallet,
 // kept small), BUY_DAILY_USD (default 5), ANTHROPIC_API_KEY (fills in requests), TYPESAFE_API_KEY (answer and bait
 // checks), RECEIPT_SIGNER_SECRET, USAGE_LOG_TOKEN. The other networks as on x402 Doctor (lib/paid-api.js): RLUSD on the
 // XRP Ledger to XRPL_PAY_TO (by default Frits's account when the CDP keys are set; off with XRPL_PAY_TO=off), USDC on
@@ -915,13 +916,23 @@ function llmsTxt(publicUrl, payText) {
 `;
 }
 
-if (require.main === module) {
-  const env = process.env;
-  if (!env.AGENT_PAYOUT_WALLET) throw new Error('AGENT_PAYOUT_WALLET is required');
+// The facilitators, in order: a network goes to the first one that offers it.
+// - SOLANA_FACILITATOR_URL (e.g. x402 Doctor's own, https://x402-doctor.fizzl.eu/facilitator): Solana first, so an
+//   agent can pay from a smart wallet too (a Metaplex Core agent's wallet through Core Execute), which CDP refuses.
+//   Doctor's facilitator settles 20 a day per payTo for free; SOLANA_FACILITATOR_CREDIT_KEY (a Doctor credit key)
+//   pays the rest. Solana settled here doesn't refresh the Bazaar listing; Base still settles through CDP.
+// - As on x402 Doctor: CDP for Base (and Solana), Algorand through GoPlausible and Stellar through OpenZeppelin before
+//   PayAI so PayAI never claims them, then PayAI, and the XRP Ledger in this process (CDP and PayAI don't do XRPL).
+function buyFacilitators(env) {
   const useCdp = Boolean(env.CDP_API_KEY_ID && env.CDP_API_KEY_SECRET);
-  // As on x402 Doctor: CDP for Base (and Solana), Algorand through GoPlausible and Stellar through OpenZeppelin before
-  // PayAI so PayAI never claims them, then PayAI, and the XRP Ledger in this process (CDP and PayAI don't do XRPL).
-  const facilitators = [
+  const solanaUrl = (env.SOLANA_FACILITATOR_URL || '').trim();
+  const solanaCreditKey = (env.SOLANA_FACILITATOR_CREDIT_KEY || '').trim();
+  const solanaClient = solanaUrl ? onlyNetworks(new HTTPFacilitatorClient({
+    url: solanaUrl,
+    ...(solanaCreditKey ? { createAuthHeaders: async () => ({ verify: {}, settle: { 'x-credit-key': solanaCreditKey }, supported: {} }) } : {}),
+  }), (network) => network === SOLANA) : null;
+  return [
+    ...(solanaClient ? [solanaClient] : []),
     ...(useCdp ? [new HTTPFacilitatorClient(createFacilitatorConfig(env.CDP_API_KEY_ID, env.CDP_API_KEY_SECRET))] : []),
     ...(algorandPayTo(env) ? [onlyNetworks(new HTTPFacilitatorClient({ url: env.ALGORAND_FACILITATOR_URL || DEFAULT_ALGORAND_FACILITATOR }), (network) => network.startsWith('algorand:'))] : []),
     ...(stellarPayTo(env) ? [onlyNetworks(stellarFacilitator(env), (network) => network.startsWith('stellar:'))] : []),
@@ -931,7 +942,12 @@ if (require.main === module) {
     // Concordium (Fizzl Pay): our facilitator, only for Concordium.
     ...(concordiumFacilitatorClient(env) ? [onlyNetworks(concordiumFacilitatorClient(env), (network) => network === CONCORDIUM_MAINNET)] : []),
   ];
-  const start = createFacilitatorStart(facilitators);
+}
+
+if (require.main === module) {
+  const env = process.env;
+  if (!env.AGENT_PAYOUT_WALLET) throw new Error('AGENT_PAYOUT_WALLET is required');
+  const start = createFacilitatorStart(buyFacilitators(env));
   const resourceServer = new x402ResourceServer(start.clients)
     .register(BASE, new ExactEvmScheme())
     .register(SOLANA, new ExactSvmScheme())
@@ -954,4 +970,4 @@ if (require.main === module) {
   app.listen(port, () => console.log(`fizzl-buy on :${port}`));
 }
 
-module.exports = { createBuyApp, routesFor, networksText, openApi, PRICE_USD, CAP_USD, BUY_ROUTE, PAY_ROUTE, PAY_CAP_USD };
+module.exports = { createBuyApp, buyFacilitators, routesFor, networksText, openApi, PRICE_USD, CAP_USD, BUY_ROUTE, PAY_ROUTE, PAY_CAP_USD };
