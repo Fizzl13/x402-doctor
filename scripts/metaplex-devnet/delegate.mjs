@@ -15,6 +15,10 @@
 //   node delegate.mjs wrong-seller   a seller that is not on the owner's list: the guard refuses, nothing is signed
 //   node delegate.mjs day-limit      pay until the day limit is reached: the last one is refused by the guard
 //   node delegate.mjs stranger       a key without a delegation signs: the facilitator refuses it (simulation fails)
+//   node delegate.mjs server         the same payment, built and signed by the Doctor's executive signer
+//                                    (lib/executive-signer.js) under a policy the owner signed; then over the limit
+//   node delegate.mjs revoke         the owner revokes the delegation: the executive's next payment is refused;
+//                                    then the owner delegates again, so the other modes keep working
 //
 // First run: it prints the fee payer's address if it has too little devnet SOL; send it some and run again.
 import fs from 'node:fs';
@@ -30,7 +34,7 @@ import {
   setComputeUnitLimit, setComputeUnitPrice, transferSol, transferTokensChecked,
 } from '@metaplex-foundation/mpl-toolbox';
 import {
-  delegateExecutionV1, fetchExecutionDelegateRecordV1, findAgentIdentityV1Pda, findExecutionDelegateRecordV1Pda,
+  delegateExecutionV1, fetchExecutionDelegateRecordV1, revokeExecutionV1, safeFetchExecutionDelegateRecordV1, findAgentIdentityV1Pda, findExecutionDelegateRecordV1Pda,
   findExecutiveProfileV1Pda, mplAgentIdentity, mplAgentTools, registerExecutiveV1, registerIdentityV1,
 } from '@metaplex-foundation/mpl-agent-registry';
 
@@ -38,12 +42,13 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const { createSolanaFacilitator } = require('../../lib/solana-facilitator.js');
 const { createPolicy, checkPayment, recordPayment } = require('../../lib/executive-guard.js');
+const { createExecutiveSigner } = require('../../lib/executive-signer.js');
 
 const RPC = process.env.DEVNET_RPC_URL || 'https://api.devnet.solana.com';
 const DEVNET = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
 const DIR = path.join(HERE, '.devnet-exec');
 const PRICE = 20_000n; // 0.02 of a 6-decimal test token (stands in for USDC)
-const MODES = ['ok', 'over-limit', 'wrong-seller', 'day-limit', 'stranger'];
+const MODES = ['ok', 'over-limit', 'wrong-seller', 'day-limit', 'stranger', 'server', 'revoke'];
 const mode = process.argv[2] || 'ok';
 if (!MODES.includes(mode)) throw new Error(`unknown mode ${mode} (${MODES.join(' | ')})`);
 
@@ -174,6 +179,53 @@ const expectRefusal = (result, by) => {
   console.log(`refused by the ${by}, as it should be`);
   process.exit(0);
 };
+
+if (mode === 'server') {
+  // The owner signs the policy (as a wallet's signMessage would); the Doctor's signer gets it through env, exactly as
+  // it would on the server, with an in-memory day ledger (devnet only; mainnet needs Redis).
+  const policyText = JSON.stringify({ network: DEVNET, asset: s.asset, owner: s.owner, mint: s.mint, decimals: 6, maxPerPayment: '20000', maxPerDay: '100000', sellers: s.sellers });
+  const env = {
+    EXECUTIVE_ROUTE: 'on', EXECUTIVE_KEY: sig58(executiveKp.secretKey), EXECUTIVE_API_TOKEN: sig58(umi.eddsa.generateKeypair().secretKey),
+    EXECUTIVE_POLICY: policyText, EXECUTIVE_POLICY_SIG: sig58(umi.eddsa.sign(new TextEncoder().encode(policyText), ownerKp)), EXECUTIVE_RPC_URL: RPC,
+  };
+  const signer = createExecutiveSigner({ env, log: { log() {}, warn: console.error, error: console.error } });
+  if (!(await signer.ready)) { console.error(`FAIL: signer off: ${(await signer.status()).reason}`); process.exit(1); }
+  const st = await signer.status();
+  if (st.delegateRecord !== s.delegateRecord || st.agentWallet !== s.assetSigner) { console.error('FAIL: the signer derived other accounts than the setup'); process.exit(1); }
+  const requirements = requirementsFor(s.sellers[1], PRICE);
+  const signed = await signer.sign(requirements);
+  if (!signed.ok) { console.error(`FAIL: ${JSON.stringify(signed)}`); process.exit(1); }
+  const payload = { ...signed.payment, resource: { url: 'https://x402-doctor.fizzl.eu/devnet-test' } };
+  const verified = await facilitator.verify(payload, requirements);
+  console.log(`server: verify ${JSON.stringify(verified)}`);
+  if (!verified.isValid) process.exit(1);
+  const settled = await facilitator.settle(payload, requirements);
+  console.log(`server: settle ${JSON.stringify(settled)}`);
+  if (settled.success) console.log(`https://explorer.solana.com/tx/${settled.transaction}?cluster=devnet`);
+  const over = await signer.sign(requirementsFor(s.sellers[0], PRICE + 10_000n));
+  console.log(`server over the limit: ${JSON.stringify(over)}`);
+  process.exit(settled.success && over.reason === 'over_payment_limit' ? 0 : 1);
+}
+
+if (mode === 'revoke') {
+  umi.use(keypairIdentity(feePayerKp)); // pays the network fees
+  const owner = createSignerFromKeypair(umi, ownerKp);
+  await send(revokeExecutionV1(umi, { executionDelegateRecord: publicKey(s.delegateRecord), agentAsset: publicKey(s.asset), destination: owner.publicKey, payer: owner, authority: owner }), 'owner revokes the delegation');
+  if (await safeFetchExecutionDelegateRecordV1(umi, publicKey(s.delegateRecord))) { console.error('FAIL: the delegate record still exists'); process.exit(1); }
+  // The executive tries anyway (the guard would allow it): Core refuses it in the facilitator's simulation.
+  const requirements = requirementsFor(s.sellers[0], PRICE);
+  const transaction = await buildPayment(requirements, executiveKp);
+  const verified = await facilitator.verify({ x402Version: 2, resource: { url: 'https://x402-doctor.fizzl.eu/devnet-test' }, accepted: requirements, payload: { transaction } }, requirements);
+  console.log(`revoke: executive pays after the revoke: ${JSON.stringify({ isValid: verified.isValid, invalidReason: verified.invalidReason })}`);
+  // Delegate again so the other modes keep working.
+  await send(delegateExecutionV1(umi, {
+    executiveProfile: publicKey(s.executiveProfile), agentAsset: publicKey(s.asset),
+    agentIdentity: findAgentIdentityV1Pda(umi, { asset: publicKey(s.asset) }), payer: owner, authority: owner,
+  }), 'owner delegates again');
+  if (verified.isValid) { console.error('FAIL: a revoked executive could still pay'); process.exit(1); }
+  console.log('refused after the revoke, as it should be');
+  process.exit(0);
+}
 
 if (mode === 'over-limit') expectRefusal(await pay(requirementsFor(s.sellers[0], PRICE + 10_000n)), 'guard');
 if (mode === 'wrong-seller') expectRefusal(await pay(requirementsFor(s.stranger, PRICE)), 'guard');

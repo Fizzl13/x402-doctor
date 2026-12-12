@@ -65,3 +65,41 @@ First run, 12 Dec 2026:
   five payments of 0.02.
 - One of those payments came back from the facilitator as `settlement_pending` (the public devnet RPC answered 429)
   but had landed. That is why the guard counts a payment when it is signed, not when it settles.
+
+## Step 3: the Doctor signs for the executive (off by default)
+
+`lib/executive-signer.js` puts the executive behind two routes of x402 Doctor:
+
+- `POST /api/v1/executive/sign` with `{ "requirements": <one entry of a 402's accepts> }` returns the signed x402
+  payment (`payment`, and `paymentHeader` in base64) or a refusal with its reason.
+- `GET /api/v1/executive/status` shows the policy, today's total and the last 50 signatures and refusals.
+
+Both need `Authorization: Bearer <EXECUTIVE_API_TOKEN>` and answer 404 unless `EXECUTIVE_ROUTE=on`. The signer:
+
+1. uses only a policy the owner signed: `EXECUTIVE_POLICY` (JSON with network, agent asset, owner, mint, decimals,
+   limits and sellers) and `EXECUTIVE_POLICY_SIG`, the owner's ed25519 signature over that exact text, as a wallet's
+   `signMessage` makes it. A changed policy without a new signature keeps the signer off;
+2. checks token, seller and amount, and reserves the amount in the UTC day total. In Redis (`CREDITS_REDIS_URL`) the
+   reservation is atomic; on mainnet the signer stays off without Redis;
+3. builds the transaction itself (ComputeBudget x2, Core `ExecuteV1` around one `transferChecked`), reads it back and
+   checks every account and the amount against the policy;
+4. only then signs with `EXECUTIVE_KEY`. The fee payer's signature stays empty for the seller's facilitator. A fee
+   payer equal to the executive, the owner or the agent wallet is refused.
+
+If building fails, nothing was signed and the amount goes back to the day. Once signed, it stays counted.
+
+```sh
+node delegate.mjs server   # the signer, given the owner-signed policy, signs; our facilitator settles; then 0.03 is refused
+node delegate.mjs revoke   # the owner revokes: the executive's next payment fails in simulation (Core NoApprovals); then delegates again
+```
+
+Devnet runs, 12 Dec 2026:
+- `server` settled [`2axRj9xy…gU5ft`](https://explorer.solana.com/tx/2axRj9xyenoCDxPcjzR7XMyB4JBULAdndLacBqkMWKrh3PfcxDrXphMTNdxJLwoAanH1L8rx5LdLqbyuf5qgU5ft?cluster=devnet).
+  This transaction was built with `@solana/kit` in the Doctor, not with umi. The 0.03 request was refused as
+  `over_payment_limit`.
+- `revoke`: the revoke was [`3SL7WvgY…UPJg9`](https://explorer.solana.com/tx/3SL7WvgYmdmBbvXaYTHmaTrgorFKukGakGYXdHe7BKvHTsCRWfMS82t2yL3FTmyRfhuwTnBnaok9wfb1dR2UPJg9?cluster=devnet).
+  The executive's next payment then failed in the facilitator's simulation with Core error 26. After the new
+  delegation, `server` settled again.
+
+Before mainnet: a security review, then the owner (Frits) creates the executive key, sets the env himself, and signs
+the delegation and the policy in Phantom.
