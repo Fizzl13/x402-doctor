@@ -6,4 +6,5 @@ deweb-state.json
 
 # throwaway devnet keys of scripts/metaplex-devnet
 scripts/metaplex-devnet/.devnet/
+scripts/metaplex-devnet/.devnet-exec/
 scripts/metaplex-devnet/node_modules/
