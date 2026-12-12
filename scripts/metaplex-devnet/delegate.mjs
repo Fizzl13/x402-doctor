@@ -183,7 +183,7 @@ const expectRefusal = (result, by) => {
 if (mode === 'server') {
   // The owner signs the policy (as a wallet's signMessage would); the Doctor's signer gets it through env, exactly as
   // it would on the server, with an in-memory day ledger (devnet only; mainnet needs Redis).
-  const policyText = JSON.stringify({ network: DEVNET, asset: s.asset, owner: s.owner, mint: s.mint, decimals: 6, maxPerPayment: '20000', maxPerDay: '100000', sellers: s.sellers });
+  const policyText = JSON.stringify({ version: 1, expires: new Date(Date.now() + 7 * 86400_000).toISOString(), network: DEVNET, asset: s.asset, owner: s.owner, mint: s.mint, decimals: 6, maxPerPayment: '20000', maxPerDay: '100000', sellers: s.sellers });
   const env = {
     EXECUTIVE_ROUTE: 'on', EXECUTIVE_KEY: sig58(executiveKp.secretKey), EXECUTIVE_API_TOKEN: sig58(umi.eddsa.generateKeypair().secretKey),
     EXECUTIVE_POLICY: policyText, EXECUTIVE_POLICY_SIG: sig58(umi.eddsa.sign(new TextEncoder().encode(policyText), ownerKp)), EXECUTIVE_RPC_URL: RPC,

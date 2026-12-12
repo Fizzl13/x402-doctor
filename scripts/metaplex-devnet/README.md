@@ -76,9 +76,10 @@ First run, 12 Dec 2026:
 
 Both need `Authorization: Bearer <EXECUTIVE_API_TOKEN>` and answer 404 unless `EXECUTIVE_ROUTE=on`. The signer:
 
-1. uses only a policy the owner signed: `EXECUTIVE_POLICY` (JSON with network, agent asset, owner, mint, decimals,
-   limits and sellers) and `EXECUTIVE_POLICY_SIG`, the owner's ed25519 signature over that exact text, as a wallet's
-   `signMessage` makes it. A changed policy without a new signature keeps the signer off;
+1. uses only a policy the owner signed: `EXECUTIVE_POLICY` (JSON with version, expires, network, agent asset, owner,
+   mint, decimals, limits and sellers) and `EXECUTIVE_POLICY_SIG`, the owner's ed25519 signature over that exact text, as a wallet's
+   `signMessage` makes it. A changed policy without a new signature keeps the signer off. After `expires` (at most a year ahead) it signs
+   nothing; once a higher `version` has signed, an older policy is refused (the highest version is kept in Redis);
 2. checks token, seller and amount, and reserves the amount in the UTC day total. In Redis (`CREDITS_REDIS_URL`) the
    reservation is atomic; on mainnet the signer stays off without Redis;
 3. builds the transaction itself (ComputeBudget x2, Core `ExecuteV1` around one `transferChecked`), reads it back and
