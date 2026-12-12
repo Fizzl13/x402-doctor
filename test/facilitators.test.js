@@ -113,3 +113,15 @@ test('Priors: listed, and its /supported (Robinhood Chain, v1 "robinhood" and v2
   ], extensions: [], signers: { 'eip155:*': ['0x81da8C0a62B9eb84308dfB90108B59a018632319'] } });
   assert.deepEqual(s.networks.map((n) => [n.id, n.name, n.testnet]), [['eip155:4663', 'Robinhood Chain', false]]);
 });
+
+test('Cardano Foundation: listed (mainnet and preprod), and its /supported reads as Cardano', () => {
+  assert.ok(FACILITATORS.some((f) => f.id === 'cardano-foundation' && f.url === 'https://x402.mainnet.cardanofoundation.org' && !f.keyRequired));
+  assert.ok(FACILITATORS.some((f) => f.id === 'cardano-foundation-preprod' && f.url === 'https://x402.preprod.cardanofoundation.org'));
+  // The mainnet facilitator's own answer (12 Dec 2026).
+  const s = readSupported({ kinds: [
+    { x402Version: 2, scheme: 'exact', network: 'cardano:mainnet', extra: { assetTransferMethods: ['default', 'masumi', 'script'], areFeesSponsored: false, l1Confirmations: { minimum: 0, maximum: 20 } } },
+  ], extensions: [], signers: { 'cardano:*': [] } });
+  assert.deepEqual(s.networks.map((n) => [n.id, n.name, n.testnet]), [['cardano:mainnet', 'Cardano', false]]);
+  assert.deepEqual(s.schemes, ['exact']);
+  assert.deepEqual(readSupported({ kinds: [{ x402Version: 2, scheme: 'exact', network: 'cardano:preprod' }] }).networks.map((n) => [n.id, n.testnet]), [['cardano:preprod', true]]);
+});
