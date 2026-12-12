@@ -206,6 +206,8 @@ test('GET /facilitator: a browser gets a readable page, agents and curl keep the
     const page = await html.text();
     assert.match(page, /<h1>An x402 facilitator for USDC on Solana and NEAR<\/h1>/);
     assert.match(page, /switched off here/, 'the page says when it is off');
+    assert.match(page, /Metaplex Core<\/a> agent pays through Core <code>Execute<\/code>/, 'the page says agent wallets settle');
+    assert.match(page, /solscan\.io\/tx\/2q8Jq8aU/, 'with the first mainnet payment as proof');
     assert.doesNotMatch(page, /<script/, 'no script on the page');
     for (const accept of ['*/*', 'application/json', '']) {
       const r = await fetch(`${s.url}/facilitator`, { headers: accept ? { accept } : {} });
