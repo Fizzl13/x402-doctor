@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-12",
+  "resources": 127101,
+  "today": {
+    "g": 55686,
+    "c": 4346,
+    "n": 2179,
+    "x": 759
+  },
+  "top_reasons": [
+    [
+      "gateway_only",
+      2442
+    ],
+    [
+      "no_402",
+      1394
+    ],
+    [
+      "resource_mismatch",
+      1007
+    ],
+    [
+      "unreachable",
+      759
+    ],
+    [
+      "server_error",
+      285
+    ],
+    [
+      "price_very_high",
+      280
+    ],
+    [
+      "retired",
+      265
+    ],
+    [
+      "testnet_only",
+      178
+    ],
+    [
+      "challenge_mismatch",
+      145
+    ],
+    [
+      "price_above_advertised",
+      129
+    ]
+  ],
+  "payto_sanctioned": 0,
+  "payto_burn": 2,
+  "sanctions": {
+    "list": "OFAC SDN",
+    "published": "2026-12-10",
+    "addresses": 1065
+  },
+  "submitted": 140,
+  "scan_seconds": 459,
+  "shares": {
+    "finished": 4,
+    "of": 4
+  }
+}
