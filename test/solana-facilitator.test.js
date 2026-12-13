@@ -142,6 +142,7 @@ function settleBody(transaction) {
   return { x402Version: 2, paymentPayload: { x402Version: 2, resource: { url: 'https://seller.example/paid' }, accepted: requirements, payload: { transaction } }, paymentRequirements: requirements };
 }
 
+let coreArgs;
 const post = (path, b) => fetch(`${url}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
 
 before(async () => {
@@ -155,7 +156,8 @@ before(async () => {
   secret.set(kit.getAddressEncoder().encode(feePayer), 32);
   const rpcServer = await listen(rpc);
   const quiet = { log() {}, error() {} };
-  const core = createSolanaFacilitator({ privateKey: kit.getBase58Decoder().decode(secret), rpcUrl: `http://127.0.0.1:${rpcServer.address().port}`, log: quiet });
+  coreArgs = { privateKey: kit.getBase58Decoder().decode(secret), rpcUrl: `http://127.0.0.1:${rpcServer.address().port}`, log: quiet };
+  const core = createSolanaFacilitator(coreArgs);
   const sanctions = { enabled: true, ready: async () => ({}), check: () => ({ listed: false }) };
   const svc = createFacilitatorService({ env: {}, core, sanctions, log: quiet });
   const app = express();
@@ -329,4 +331,38 @@ test('other smart-wallet programs stay refused: only Lighthouse, the token progr
   const out = await (await post('/facilitator/verify', settleBody(await metaplexPayment({ ...a, program: squads })))).json();
   assert.equal(out.isValid, false);
   assert.match(out.invalidReason, /program_not_allowed/);
+});
+
+test('a program listed in extraPrograms (e.g. fizzl-limits) is allowed; the same checks still apply', async () => {
+  const a = await agent();
+  rpcState.inner = await innerTransfer({ assetSigner: a.assetSigner });
+  const limits = 'HJXqJq92JvqqXENBsRVMYw6tv6eLFSoGpdGuRExnRM1Q';
+  const core = createSolanaFacilitator({ ...coreArgs, extraPrograms: [limits] });
+  const body = settleBody(await metaplexPayment({ ...a, program: limits }));
+  const out = await core.verify(body.paymentPayload, body.paymentRequirements);
+  assert.equal(out.isValid, true, JSON.stringify(out));
+  // ...but not with the fee payer inside it.
+  const bad = settleBody(await metaplexPayment({ ...a, program: limits, extraAccount: feePayer }));
+  const refused = await core.verify(bad.paymentPayload, bad.paymentRequirements);
+  assert.equal(refused.isValid, false);
+  assert.match(refused.invalidReason, /fee_payer/);
+});
+
+test('extraPrograms: comma list, de-duplicated; a bad address throws', () => {
+  const { extraProgramsFrom } = require('../lib/solana-facilitator.js');
+  const p = 'HJXqJq92JvqqXENBsRVMYw6tv6eLFSoGpdGuRExnRM1Q';
+  assert.deepEqual(extraProgramsFrom(` ${p},${p}, `), [p]);
+  assert.deepEqual(extraProgramsFrom(''), []);
+  assert.throws(() => extraProgramsFrom('not-an-address!'), /not a Solana program address/);
+});
+
+test('SOLANA_FACILITATOR_EXTRA_PROGRAMS with a bad address leaves the Solana lane off, the service still starts', () => {
+  const logged = [];
+  const svc = createFacilitatorService({
+    env: { SOLANA_FACILITATOR_KEY: coreArgs.privateKey, SOLANA_FACILITATOR_EXTRA_PROGRAMS: 'nope!' },
+    sanctions: { enabled: true, ready: async () => ({}), check: () => ({ listed: false }) },
+    log: { log() {}, error: (...m) => logged.push(m.join(' ')) },
+  });
+  assert.ok(svc);
+  assert.ok(logged.some((l) => /Solana facilitator off: not a Solana program address/.test(l)), logged.join('\n'));
 });

@@ -11,16 +11,21 @@
 //                            (refused: not on the list), a stranger's key asks (refused), seller 2 twice (ok, the day
 //                            is at 0.06), one more (refused: over the day limit)
 //   node limits.mjs close    the owner closes the policy: every payment after it is refused
+//   node limits.mjs x402     the same payment as an x402 payment settled by Fizzl's Solana facilitator (devnet, with
+//                            this program allowed through SOLANA_FACILITATOR_EXTRA_PROGRAMS): the agent's hot key signs,
+//                            the facilitator pays the fee and settles; a payment over the limit is refused at verify,
+//                            because the chain would refuse it
 //
 // Uses the agent asset, owner, mint and sellers of delegate.mjs (.devnet-exec/state.json). Devnet only.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { createUmi } from '@metaplex-foundation/umi-bundle-defaults';
-import { createSignerFromKeypair, generateSigner, keypairIdentity, publicKey, transactionBuilder } from '@metaplex-foundation/umi';
-import { base58, string, publicKey as pkSer } from '@metaplex-foundation/umi/serializers';
+import { createNoopSigner, createSignerFromKeypair, generateSigner, keypairIdentity, publicKey, sol, transactionBuilder } from '@metaplex-foundation/umi';
+import { base58, base64, string, publicKey as pkSer } from '@metaplex-foundation/umi/serializers';
 import { mplCore } from '@metaplex-foundation/mpl-core';
-import { findAssociatedTokenPda, mplToolbox } from '@metaplex-foundation/mpl-toolbox';
+import { findAssociatedTokenPda, mplToolbox, setComputeUnitLimit, setComputeUnitPrice, transferSol } from '@metaplex-foundation/mpl-toolbox';
 import {
   delegateExecutionV1, findAgentIdentityV1Pda, findExecutionDelegateRecordV1Pda, findExecutiveProfileV1Pda,
   mplAgentIdentity, mplAgentTools, safeFetchExecutionDelegateRecordV1,
@@ -39,7 +44,7 @@ const ERRORS = { 1: 'over the per-payment limit', 2: 'over the day limit', 3: 's
 const MAX_PER_PAYMENT = 20_000n; // 0.02 of the 6-decimal test token
 const MAX_PER_DAY = 60_000n; // 0.06 a UTC day
 const mode = process.argv[2] || 'run';
-if (!['run', 'close'].includes(mode)) throw new Error('usage: node limits.mjs [run | close]');
+if (!['run', 'close', 'x402'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402]');
 
 const umi = createUmi(RPC).use(mplCore()).use(mplToolbox()).use(mplAgentIdentity()).use(mplAgentTools());
 const genesis = await umi.rpc.call('getGenesisHash', []);
@@ -90,11 +95,13 @@ async function refused(items, label) {
   console.log(`${label}: refused on chain (error ${code ?? JSON.stringify(err)}: ${ERRORS[code] || 'see logs'})${why ? ` [${why.replace(/^Program log: /, '')}]` : ''}`);
 }
 
-const payIx = (amount, destination, signer = agentKey) => ix([
+// payer: who pays Core's execute fee (the fee payer here; the agent's own key in an x402 payment, where the
+// facilitator's fee payer must not appear in any instruction).
+const payIx = (amount, destination, signer = agentKey, payer = feePayer) => ix([
   meta(policy, false, true), meta(signer.publicKey, true), meta(executive), meta(CORE), meta(s.asset, false, true),
-  meta(s.assetSigner), meta(feePayer.publicKey, true, true), meta(SYSTEM), meta(TOKEN), meta(record),
+  meta(s.assetSigner), meta(payer.publicKey, true, true), meta(SYSTEM), meta(TOKEN), meta(record),
   meta(s.signerAta, false, true), meta(s.mint), meta(destination, false, true),
-], [4, ...u64(amount)], [signer, feePayer]);
+], [4, ...u64(amount)], [signer, payer]);
 
 const exists = async (address) => (await umi.rpc.getAccount(publicKey(address))).exists;
 
@@ -119,6 +126,48 @@ if (!(await exists(policy))) {
     [1, ...limitsData()], [owner])], 'owner writes the policy (0.02 a payment, 0.06 a day, 2 sellers)');
 }
 console.log(`program ${PROGRAM}  executive PDA ${executive} (no key exists)  policy ${policy}`);
+
+if (mode === 'x402') {
+  const require = createRequire(import.meta.url);
+  const { createSolanaFacilitator } = require('../../lib/solana-facilitator.js');
+  const DEVNET = `solana:${DEVNET_GENESIS}`;
+  const facilitator = createSolanaFacilitator({
+    privateKey: sig58(loadOrCreate('fee-payer').secretKey), rpcUrl: RPC, network: DEVNET,
+    log: { log() {}, error: console.error }, extraPrograms: [PROGRAM],
+  });
+  // The agent's key pays Core's small execute fee itself: give it a little devnet SOL once.
+  if ((await umi.rpc.getBalance(agentKey.publicKey)).basisPoints < sol(0.005).basisPoints) {
+    await send([transferSol(umi, { destination: agentKey.publicKey, amount: sol(0.01) })], 'fund the agent key with 0.01 devnet SOL');
+  }
+  // The owner raises the day limit to 0.10 (the run above spent 0.06 today); spending so far is kept.
+  const dayData = [...u64(MAX_PER_PAYMENT), ...u64(100_000n), sellerAtas.length, ...sellerAtas.flatMap((k) => [...pkSer().serialize(k)])];
+  await send([ix([meta(policy, false, true), meta(owner.publicKey, true), meta(agentKey.publicKey)], [2, ...dayData], [owner])], 'owner updates the policy: 0.10 a day');
+  const requirementsFor = (amount) => ({
+    scheme: 'exact', network: DEVNET, asset: s.mint, amount: String(amount), payTo: s.sellers[1], maxTimeoutSeconds: 300,
+    extra: { feePayer: String(feePayer.publicKey) },
+  });
+  async function x402Pay(amount) {
+    const requirements = requirementsFor(amount);
+    const tx = await transactionBuilder()
+      .add(setComputeUnitLimit(umi, { units: 120_000 }))
+      .add(setComputeUnitPrice(umi, { microLamports: 1 }))
+      .add(payIx(amount, sellerAtas[1], agentKey, agentKey))
+      .setFeePayer(createNoopSigner(feePayer.publicKey))
+      .buildAndSign(umi);
+    const transaction = base64.deserialize(umi.transactions.serialize(tx))[0];
+    const payload = { x402Version: 2, resource: { url: 'https://x402-doctor.fizzl.eu/devnet-test' }, accepted: requirements, payload: { transaction } };
+    const verified = await facilitator.verify(payload, requirements);
+    if (!verified.isValid) return { verified };
+    return { verified, settled: await facilitator.settle(payload, requirements) };
+  }
+  const ok = await x402Pay(20_000n);
+  console.log(`x402 pay 0.02 to seller 2: verify ${ok.verified.isValid}, settle ${ok.settled?.success} ${ok.settled?.transaction || ok.settled?.errorReason || ''}`);
+  if (!ok.settled?.success) process.exitCode = 1;
+  const over = await x402Pay(30_000n);
+  console.log(`x402 pay 0.03: verify ${over.verified.isValid} (${over.verified.invalidReason || 'accepted'})`);
+  if (over.verified.isValid) process.exitCode = 1;
+  process.exit(process.exitCode || 0);
+}
 
 await send([payIx(20_000n, sellerAtas[0])], 'pay 0.02 to seller 1, inside the limits');
 await refused([payIx(30_000n, sellerAtas[0])], 'pay 0.03');
