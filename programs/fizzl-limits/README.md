@@ -58,3 +58,7 @@ cd tests && npm ci && npm test   # the built program in LiteSVM: init (also pre-
   and allocates and assigns it, instead of failing.
 - Threat model: [THREAT-MODEL.md](THREAT-MODEL.md). Devnet only so far; mainnet needs an outside audit first.
 - Devnet upgrade 13 Dec 2026 ~21:45 UTC (both fixes): x402 pay 0.02 settled `4i1MGx8Z…`, 0.03 refused with 0x4c11.
+- Upgrade key in a multisig (13 Dec 2026, devnet): the upgrade authority is the vault of a Squads v4 multisig
+  (`Djp8EVLq…`, 2 of 3, 10-minute time lock, no config authority); the first upgrade through it needed two approvals,
+  was refused inside the time lock and ran after it (`2vVgEQ1w…`). /limits shows the multisig. Mainnet: Fizzl's own
+  hardware keys and a 24 h+ time lock, or no key after the audit. See `scripts/metaplex-devnet/multisig.mjs`.

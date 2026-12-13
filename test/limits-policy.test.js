@@ -3,8 +3,8 @@
 // lib/limits-policy.js: an agent's spending limits read from the fizzl-limits program on Solana, and the routes.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getAddressEncoder, getAddressDecoder } = require('@solana/kit');
-const { decodePolicy, createLimitsReader, POLICY_LEN } = require('../lib/limits-policy');
+const { getAddressEncoder, getAddressDecoder, getProgramDerivedAddress, address } = require('@solana/kit');
+const { decodePolicy, decodeSquads, createLimitsReader, POLICY_LEN } = require('../lib/limits-policy');
 const { createApp } = require('../server');
 
 const enc = getAddressEncoder();
@@ -49,7 +49,7 @@ const LOADER = 'BPFLoaderUpgradeab1e11111111111111111111111';
 const PROGRAM_DATA = addr(7);
 const UPGRADE_KEY = addr(8);
 // upgradeKey: the ProgramData authority (null: none left); 'fail': the program account can't be read.
-function fakeRpc(accounts, mintDecimals = 6, upgradeKey = UPGRADE_KEY) {
+function fakeRpc(accounts, mintDecimals = 6, upgradeKey = UPGRADE_KEY, extra = {}) {
   const calls = [];
   const fetchImpl = async (_url, init) => {
     const { method, params } = JSON.parse(init.body);
@@ -63,6 +63,8 @@ function fakeRpc(accounts, mintDecimals = 6, upgradeKey = UPGRADE_KEY) {
       const b = Buffer.alloc(45); b.writeUInt32LE(3, 0); b[12] = upgradeKey ? 1 : 0;
       if (upgradeKey) b.set(enc.encode(upgradeKey), 13);
       result = { value: { owner: LOADER, data: [b.toString('base64'), 'base64'] } };
+    } else if (method === 'getAccountInfo' && extra[params[0]]) {
+      result = { value: extra[params[0]] };
     } else if (method === 'getProgramAccounts') result = accounts.map(([pubkey, data]) => ({ pubkey, account: { data: [data, 'base64'] } }));
     else if (method === 'getAccountInfo' && params[1].dataSlice) result = { value: { data: [Buffer.from([mintDecimals]).toString('base64'), 'base64'] } };
     else if (method === 'getAccountInfo') result = { value: accounts.length ? { owner: PROGRAM, data: [accounts[0][1], 'base64'] } : null };
@@ -112,6 +114,42 @@ test('the upgrade key: none left reads as nobody; an unreadable program is unkno
   const before = rpc.calls.filter((m) => m === 'getAccountInfo').length;
   await down.forAsset(addr(2));
   assert.ok(rpc.calls.filter((m) => m === 'getAccountInfo').length > before + 1); // tried again
+});
+
+const SQUADS = 'SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf';
+// A Squads v4 Multisig account: discriminator, create key, config authority, threshold, time lock, indexes, rent
+// collector (none), bump, 3 members.
+function squadsBytes({ threshold = 2, timeLock = 600, configAuthority = '11111111111111111111111111111111', members = 3 } = {}) {
+  const b = Buffer.alloc(8 + 32 + 32 + 2 + 4 + 16 + 1 + 1 + 4 + members * 33);
+  let o = 8 + 32;
+  b.set(enc.encode(configAuthority), o); o += 32;
+  b.writeUInt16LE(threshold, o); o += 2;
+  b.writeUInt32LE(timeLock, o); o += 4 + 16;
+  b[o] = 0; o += 1; b[o] = 255; o += 1;
+  b.writeUInt32LE(members, o);
+  return b.toString('base64');
+}
+
+test('decodeSquads reads threshold, members, time lock; the default key means no config authority', () => {
+  assert.deepEqual(decodeSquads(squadsBytes()), { threshold: 2, members: 3, time_lock_s: 600, config_authority: null });
+  assert.equal(decodeSquads(squadsBytes({ configAuthority: addr(4) })).config_authority, addr(4));
+  assert.equal(decodeSquads(Buffer.alloc(20).toString('base64')), null);
+});
+
+test('the upgrade key held by the configured Squads multisig is shown as one; anything else is not', async () => {
+  const MS = addr(11);
+  const [vault] = await getProgramDerivedAddress({ programAddress: address(SQUADS), seeds: ['multisig', enc.encode(address(MS)), 'vault', new Uint8Array([0])] });
+  const msAccount = { owner: SQUADS, data: [squadsBytes(), 'base64'] };
+  const held = createLimitsReader({ env: { LIMITS_UPGRADE_MULTISIG: MS }, fetchImpl: fakeRpc([], 6, String(vault), { [MS]: msAccount }).fetchImpl, now: () => DAY * 86_400_000 });
+  const v = await held.policies();
+  assert.equal(v.upgrade_key, String(vault));
+  assert.deepEqual(v.upgrade_multisig, { kind: 'squads-v4', address: MS, vault: String(vault), threshold: 2, members: 3, time_lock_s: 600, config_authority: null });
+  // A plain key as upgrade authority: no multisig claimed.
+  const plain = createLimitsReader({ env: { LIMITS_UPGRADE_MULTISIG: MS }, fetchImpl: fakeRpc([], 6, UPGRADE_KEY, { [MS]: msAccount }).fetchImpl, now: () => DAY * 86_400_000 });
+  assert.equal((await plain.policies()).upgrade_multisig, null);
+  // The address is not owned by Squads: no multisig claimed.
+  const fake = createLimitsReader({ env: { LIMITS_UPGRADE_MULTISIG: MS }, fetchImpl: fakeRpc([], 6, String(vault), { [MS]: { ...msAccount, owner: addr(12) } }).fetchImpl, now: () => DAY * 86_400_000 });
+  assert.equal((await fake.policies()).upgrade_multisig, null);
 });
 
 test('GET /api/v1/limits and /limits', async () => {

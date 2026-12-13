@@ -169,3 +169,9 @@ See `programs/fizzl-limits/README.md`.
 `node limits.mjs x402`: the same payment as an x402 payment that Fizzl's Solana facilitator verifies and settles (devnet,
 program allowed via `extraPrograms` / `SOLANA_FACILITATOR_EXTRA_PROGRAMS`): 0.02 settled (`2VrA4a3s…`), 0.03 refused at
 verify because the chain would refuse it.
+
+`node multisig.mjs create | upgrade | show`: the mainnet plan for the upgrade key, rehearsed on devnet (13 Dec 2026).
+`create` makes a Squads v4 multisig (2 of 3 throwaway member keys, 10-minute time lock, no config authority,
+`Djp8EVLq…`) and moves the program's upgrade authority to its vault `5vFE1hmH…`. `upgrade` writes the local build to a
+buffer, hands the buffer to the vault, and proposes the upgrade: two approvals, execute refused inside the time lock,
+executed after it (`2vVgEQ1w…`). A run that stops half-way resumes its own proposal.
