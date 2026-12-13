@@ -130,8 +130,26 @@ Devnet run, 13 Dec 2026:
   (tx `4TdJcDvd…wFAX`): delivered `true`, status `200`, answer sha256 `6d28d0b4…3d01`;
 - credential `3WWnxsdx…4BVqv`, schema `ANiWEHSC…AEfQ` (created in the same run).
 
-On mainnet the issuer would be Fizzl's own key, and Fizzl Buy would attest its purchases after its delivery check.
-That waits for Frits's yes.
+On mainnet the issuer is Fizzl's own key, and Fizzl Buy attests its purchases after its delivery check (x402-doctor#750,
+off until `SAS_ATTEST=on`).
+
+### Mainnet issuer: one-time setup (the key's owner runs it)
+
+`sas-setup.mjs` creates the "Fizzl" credential and its `x402-purchase` v1 schema on mainnet. It runs on the owner's
+own machine with a keypair file; the key is never printed or sent anywhere.
+
+```sh
+npm ci
+solana-keygen new -o ~/fizzl-sas-issuer.json        # or any keypair file (a JSON array of 64 bytes)
+node sas-setup.mjs ~/fizzl-sas-issuer.json          # check only: address, balance, the two addresses; sends nothing
+# send 0.02 SOL to the issuer address it prints
+node sas-setup.mjs ~/fizzl-sas-issuer.json --create # two transactions, ~0.01 SOL of rent; a second run creates nothing
+```
+
+It prints the env lines for Render: `SAS_CLUSTER`, `SAS_RPC_URL`, `SAS_CREDENTIAL`, `SAS_SCHEMA` for x402 Doctor (reads
+the record at /reputation), and the same plus `SAS_ATTEST=on` and `SAS_ISSUER_KEY` (the file's contents, pasted by the
+owner) for Fizzl Buy. `SAS_RPC_URL` picks another cluster (devnet check, 13 Dec: it finds the devnet credential
+`3WWnxsdx…` and schema `ANiWEHSC…` and creates nothing).
 
 ### Seller reputation from the attestations (13 Dec 2026)
 
