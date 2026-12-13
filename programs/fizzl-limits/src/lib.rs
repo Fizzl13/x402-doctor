@@ -60,19 +60,21 @@ const SELLER_COUNT: usize = 162; // u8
 const SELLERS: usize = 163; // 4 x 32
 pub const POLICY_LEN: usize = SELLERS + MAX_SELLERS * 32; // 291
 
-/// Custom errors (`custom program error: 0x..` in a failed transaction).
+/// Custom errors (`custom program error: 0x4c1n` in a failed transaction).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LimitError {
-    OverPaymentLimit = 1,
-    OverDayLimit = 2,
-    SellerNotAllowed = 3,
-    WrongMint = 4,
-    NotAgentKey = 5,
-    NotOwner = 6,
-    BadAccount = 7,
-    BadData = 8,
-    PolicyClosed = 9,
+    // 0x4c10 + n ("L" for limits): a range of our own, so a refusal can't be mistaken for a token program error
+    // (SPL Token's InsufficientFunds is also custom error 1).
+    OverPaymentLimit = 0x4c11,
+    OverDayLimit = 0x4c12,
+    SellerNotAllowed = 0x4c13,
+    WrongMint = 0x4c14,
+    NotAgentKey = 0x4c15,
+    NotOwner = 0x4c16,
+    BadAccount = 0x4c17,
+    BadData = 0x4c18,
+    PolicyClosed = 0x4c19,
 }
 
 impl From<LimitError> for ProgramError {
@@ -230,22 +232,59 @@ fn init_policy(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Pr
     if *policy.key != pda || *system.key != SYSTEM {
         return fail(LimitError::BadAccount, "wrong policy or system account");
     }
-    if policy.lamports() > 0 {
+    if *policy.owner == *program_id {
         return fail(LimitError::BadAccount, "policy exists: use update_policy");
     }
     let lamports = Rent::get()?.minimum_balance(POLICY_LEN);
-    // System CreateAccount: u32 0, lamports, space, owner.
-    let mut create = Vec::with_capacity(52);
-    create.extend_from_slice(&0u32.to_le_bytes());
-    create.extend_from_slice(&lamports.to_le_bytes());
-    create.extend_from_slice(&(POLICY_LEN as u64).to_le_bytes());
-    create.extend_from_slice(program_id.as_ref());
-    let ix = Instruction {
-        program_id: SYSTEM,
-        accounts: vec![AccountMeta::new(*owner.key, true), AccountMeta::new(*policy.key, true)],
-        data: create,
-    };
-    invoke_signed(&ix, &[owner.clone(), policy.clone(), system.clone()], &[&[POLICY_SEED, asset.key.as_ref(), &[bump]]])?;
+    let seeds: &[&[u8]] = &[POLICY_SEED, asset.key.as_ref(), &[bump]];
+    if policy.lamports() == 0 {
+        // System CreateAccount: u32 0, lamports, space, owner.
+        let mut create = Vec::with_capacity(52);
+        create.extend_from_slice(&0u32.to_le_bytes());
+        create.extend_from_slice(&lamports.to_le_bytes());
+        create.extend_from_slice(&(POLICY_LEN as u64).to_le_bytes());
+        create.extend_from_slice(program_id.as_ref());
+        let ix = Instruction {
+            program_id: SYSTEM,
+            accounts: vec![AccountMeta::new(*owner.key, true), AccountMeta::new(*policy.key, true)],
+            data: create,
+        };
+        invoke_signed(&ix, &[owner.clone(), policy.clone(), system.clone()], &[seeds])?;
+    } else {
+        // Someone sent lamports to the address first (CreateAccount would fail on it): top it up to rent,
+        // then Allocate + Assign, both signed by the PDA. Only a plain, empty system account qualifies.
+        if *policy.owner != SYSTEM || policy.data_len() != 0 {
+            return fail(LimitError::BadAccount, "policy address is in use");
+        }
+        let short = lamports.saturating_sub(policy.lamports());
+        if short > 0 {
+            let mut transfer = Vec::with_capacity(12);
+            transfer.extend_from_slice(&2u32.to_le_bytes());
+            transfer.extend_from_slice(&short.to_le_bytes());
+            let ix = Instruction {
+                program_id: SYSTEM,
+                accounts: vec![AccountMeta::new(*owner.key, true), AccountMeta::new(*policy.key, false)],
+                data: transfer,
+            };
+            invoke_signed(&ix, &[owner.clone(), policy.clone(), system.clone()], &[])?;
+        }
+        let mut allocate = Vec::with_capacity(12);
+        allocate.extend_from_slice(&8u32.to_le_bytes());
+        allocate.extend_from_slice(&(POLICY_LEN as u64).to_le_bytes());
+        invoke_signed(
+            &Instruction { program_id: SYSTEM, accounts: vec![AccountMeta::new(*policy.key, true)], data: allocate },
+            &[policy.clone(), system.clone()],
+            &[seeds],
+        )?;
+        let mut assign = Vec::with_capacity(36);
+        assign.extend_from_slice(&1u32.to_le_bytes());
+        assign.extend_from_slice(program_id.as_ref());
+        invoke_signed(
+            &Instruction { program_id: SYSTEM, accounts: vec![AccountMeta::new(*policy.key, true)], data: assign },
+            &[policy.clone(), system.clone()],
+            &[seeds],
+        )?;
+    }
     let mut d = policy.try_borrow_mut_data()?;
     d[VERSION] = 1;
     d[BUMP] = bump;

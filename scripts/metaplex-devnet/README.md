@@ -163,7 +163,7 @@ Devnet on 13 Dec: 3 attestations for seller HZ2GPwd3â€¦, 2 delivered (BwAcra9Câ€
 
 `node limits.mjs` uses `programs/fizzl-limits`: the owner delegates execution to the program's PDA instead of a key,
 writes the policy on chain, and every payment goes through the program, which refuses anything outside it. Devnet run:
-one payment inside the limits, then 0.03 (error 1), a seller not on the list (3), a stranger's key (5), two more
+one payment inside the limits, then 0.03 (error 1, now 0x4c11), a seller not on the list (3), a stranger's key (5), two more
 payments, and the day limit (2). `node limits.mjs close`: the owner closes the policy, every payment after it fails.
 See `programs/fizzl-limits/README.md`.
 `node limits.mjs x402`: the same payment as an x402 payment that Fizzl's Solana facilitator verifies and settles (devnet,
