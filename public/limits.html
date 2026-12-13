@@ -33,6 +33,7 @@
 <h1>Agent spending limits, read from Solana</h1>
 <p class="sub">A Metaplex agent's owner can make the program <span class="mono">fizzl-limits</span> the agent's executive. No executive key exists then: the program signs a payment only inside the owner's policy, which lives on chain. This page reads those policies straight from Solana. A payment outside them is refused by the chain itself.</p>
 <p class="note" id="src">Loading…</p>
+<p class="note" id="upgrade"></p>
 <h2>Policies</h2>
 <div id="list"><p class="note">Loading…</p></div>
 <h2>Check it yourself</h2>
@@ -46,6 +47,10 @@ fetch('/api/v1/limits').then((r) => r.json()).then((d) => {
   if (!d.configured) { document.getElementById('src').textContent = 'Not configured.'; return; }
   const ex = (kind, id) => `https://explorer.solana.com/${kind}/${id}${cl(d.cluster)}`;
   document.getElementById('src').innerHTML = `Solana ${esc(d.cluster)}${d.cluster === 'devnet' ? ' (test network, no real money)' : ''} · program <a class="mono" href="${ex('address', d.program)}">${esc(d.program.slice(0, 8))}…</a> · executive PDA <a class="mono" href="${ex('address', d.executive)}">${esc(d.executive.slice(0, 8))}…</a> (no key exists) · read ${esc(d.read_at.slice(0, 16).replace('T', ' '))} UTC`;
+  const up = document.getElementById('upgrade');
+  if (d.upgradeable === false) up.innerHTML = '<b class="ok">Nobody can change the program.</b> It has no upgrade key left, so these limits can only change through the owner\'s own policy.';
+  else if (d.upgradeable === true) up.innerHTML = `<b>Who can change the program:</b> its upgrade key <a class="mono" href="${ex('address', d.upgrade_key)}">${esc(d.upgrade_key.slice(0, 8))}…</a> can replace the code, and with it these limits. ${d.cluster === 'devnet' ? 'On devnet that is our deploy key. On mainnet the key goes to a multisig with a timelock, or is removed after the audit, and this line will say which.' : ''} <a href="https://github.com/Fizzl13/x402-doctor/blob/master/programs/fizzl-limits/THREAT-MODEL.md">Threat model</a>.`;
+  else up.textContent = 'Who can change the program: could not be read right now.';
   document.getElementById('list').innerHTML = d.policies.length ? d.policies.map((p) => {
     const full = p.spent != null && p.per_day != null && p.spent >= p.per_day;
     return `<div class="card">
