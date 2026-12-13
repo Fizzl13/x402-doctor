@@ -169,7 +169,11 @@ See `programs/fizzl-limits/README.md`.
 `node limits.mjs x402`: the same payment as an x402 payment that Fizzl's Solana facilitator verifies and settles (devnet,
 program allowed via `extraPrograms` / `SOLANA_FACILITATOR_EXTRA_PROGRAMS`): 0.02 settled (`2VrA4a3s…`), 0.03 refused at
 verify because the chain would refuse it.
-
+`node limits.mjs t22`: Token-2022. The owner points the policy at a test mint with a 1% transfer fee: 0.02 to seller 1
+(the seller gets 0.0198, the policy counts 0.02), 0.03 refused (0x4c11), the day filled with two more, then one base
+unit more refused (0x4c12) and a payment to the other token's account refused (0x4c13). A mint with a transfer hook:
+refused by Token-2022 (`MissingAccount`), nothing moves. Then the original policy is restored (0.02 / 0.10 a day; the
+day's spending starts at 0 again).
 `node multisig.mjs create | upgrade | show`: the mainnet plan for the upgrade key, rehearsed on devnet (13 Dec 2026).
 `create` makes a Squads v4 multisig (2 of 3 throwaway member keys, 10-minute time lock, no config authority,
 `Djp8EVLq…`) and moves the program's upgrade authority to its vault `5vFE1hmH…`. `upgrade` writes the local build to a

@@ -11,6 +11,11 @@
 //                            (refused: not on the list), a stranger's key asks (refused), seller 2 twice (ok, the day
 //                            is at 0.06), one more (refused: over the day limit)
 //   node limits.mjs close    the owner closes the policy: every payment after it is refused
+//   node limits.mjs t22      Token-2022 (threat model, open point): the owner points the policy at a Token-2022 test
+//                            mint with a 1% transfer fee: 0.02 is counted at 0.02 although the seller receives
+//                            0.0198, so a fee never lets more through; over the payment and day limits is still
+//                            refused. Then a mint with a transfer hook: the payment fails closed (the program passes
+//                            no hook accounts), nothing moves. Finally the original policy is restored.
 //   node limits.mjs x402     the same payment as an x402 payment settled by Fizzl's Solana facilitator (devnet, with
 //                            this program allowed through SOLANA_FACILITATOR_EXTRA_PROGRAMS): the agent's hot key signs,
 //                            the facilitator pays the fee and settles; a payment over the limit is refused at verify,
@@ -36,6 +41,9 @@ const RPC = process.env.DEVNET_RPC_URL || 'https://api.devnet.solana.com';
 const DEVNET_GENESIS = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
 const PROGRAM = publicKey(process.env.LIMITS_PROGRAM || 'HJXqJq92JvqqXENBsRVMYw6tv6eLFSoGpdGuRExnRM1Q');
 const TOKEN = publicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+const TOKEN_2022 = publicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
+const ATA_PROGRAM = publicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+const MEMO = publicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
 const CORE = publicKey('CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d');
 const TOOLS = publicKey('TLREGni9ZEyGC3vnPZtqUh95xQ8oPqJSvNjvB7FGK8S');
 const SYSTEM = publicKey('11111111111111111111111111111111');
@@ -45,7 +53,7 @@ const ERRORS = { 0x4c11: 'over the per-payment limit', 0x4c12: 'over the day lim
 const MAX_PER_PAYMENT = 20_000n; // 0.02 of the 6-decimal test token
 const MAX_PER_DAY = 60_000n; // 0.06 a UTC day
 const mode = process.argv[2] || 'run';
-if (!['run', 'close', 'x402'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402]');
+if (!['run', 'close', 'x402', 't22'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402 | t22]');
 
 const umi = createUmi(RPC).use(mplCore()).use(mplToolbox()).use(mplAgentIdentity()).use(mplAgentTools());
 const genesis = await umi.rpc.call('getGenesisHash', []);
@@ -98,10 +106,11 @@ async function refused(items, label) {
 
 // payer: who pays Core's execute fee (the fee payer here; the agent's own key in an x402 payment, where the
 // facilitator's fee payer must not appear in any instruction).
-const payIx = (amount, destination, signer = agentKey, payer = feePayer) => ix([
+// coin: { token program, mint, source } of the policy's token (default: the SPL test token of delegate.mjs).
+const payIx = (amount, destination, signer = agentKey, payer = feePayer, coin = { token: TOKEN, mint: s.mint, source: s.signerAta }) => ix([
   meta(policy, false, true), meta(signer.publicKey, true), meta(executive), meta(CORE), meta(s.asset, false, true),
-  meta(s.assetSigner), meta(payer.publicKey, true, true), meta(SYSTEM), meta(TOKEN), meta(record),
-  meta(s.signerAta, false, true), meta(s.mint), meta(destination, false, true),
+  meta(s.assetSigner), meta(payer.publicKey, true, true), meta(SYSTEM), meta(coin.token), meta(record),
+  meta(coin.source, false, true), meta(coin.mint), meta(destination, false, true),
 ], [4, ...u64(amount)], [signer, payer]);
 
 const exists = async (address) => (await umi.rpc.getAccount(publicKey(address))).exists;
@@ -116,6 +125,63 @@ if (!(await safeFetchExecutionDelegateRecordV1(umi, record))) {
     executiveProfile: profile, agentAsset: publicKey(s.asset), agentIdentity: findAgentIdentityV1Pda(umi, { asset: publicKey(s.asset) }),
     payer: feePayer, authority: owner,
   })], 'owner delegates execution to the program PDA');
+}
+if (mode === 't22') {
+  const raw = (programId, keys, data, signers) => ({ instruction: { programId, keys, data: Uint8Array.from(data) }, signers, bytesCreatedOnChain: 0 });
+  const ata22 = (owner_, mint) => umi.eddsa.findPda(ATA_PROGRAM, [pkSer().serialize(owner_), pkSer().serialize(TOKEN_2022), pkSer().serialize(mint)])[0];
+  const u16 = (n) => [n & 0xff, n >> 8];
+  const policyBytes = async () => (await umi.rpc.getAccount(policy)).data;
+  const spentToday = async () => new DataView((await policyBytes()).buffer).getBigUint64(154, true);
+  const balance = async (a) => BigInt((await umi.rpc.call('getTokenAccountBalance', [String(a), { commitment: 'confirmed' }])).value.amount);
+  const setPolicy = async (mint, sellers, perDay, label) => {
+    if (await exists(policy)) await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true)], [3], [owner])], 'owner closes the policy');
+    const data = [...u64(MAX_PER_PAYMENT), ...u64(perDay), sellers.length, ...sellers.flatMap((k) => [...pkSer().serialize(k)])];
+    await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true), meta(s.asset), meta(agentKey.publicKey), meta(mint), meta(SYSTEM)], [1, ...data], [owner])], label);
+  };
+  // A Token-2022 test mint with one extension (6 decimals, the fee payer mints), the agent's and the sellers' token
+  // accounts, and 0.20 minted to the agent's wallet (its asset signer).
+  async function makeMint(kind) {
+    const mint = generateSigner(umi);
+    const space = kind === 'fee' ? 278 : 234; // 165 + account type + TLV: TransferFeeConfig 108 / TransferHook 64
+    const ext = kind === 'fee'
+      ? [26, 0, 1, ...pkSer().serialize(feePayer.publicKey), 1, ...pkSer().serialize(feePayer.publicKey), ...u16(100), ...u64(1_000_000n)] // 1%, max 1.0
+      : [36, 0, ...pkSer().serialize(feePayer.publicKey), ...pkSer().serialize(MEMO)]; // hook program: any program; no extra accounts set up
+    const { createAccount } = await import('@metaplex-foundation/mpl-toolbox');
+    const lamports = await umi.rpc.getRent(space);
+    const holders = [s.assetSigner, ...s.sellers];
+    const accounts = holders.map((h) => ata22(h, mint.publicKey));
+    await send([
+      createAccount(umi, { newAccount: mint, payer: feePayer, lamports, space, programId: TOKEN_2022 }),
+      raw(TOKEN_2022, [meta(mint.publicKey, false, true)], ext, []),
+      raw(TOKEN_2022, [meta(mint.publicKey, false, true)], [20, 6, ...pkSer().serialize(feePayer.publicKey), 0], []),
+      ...holders.map((h, i) => raw(ATA_PROGRAM, [meta(feePayer.publicKey, true, true), meta(accounts[i], false, true), meta(h), meta(mint.publicKey), meta(SYSTEM), meta(TOKEN_2022)], [1], [feePayer])),
+      raw(TOKEN_2022, [meta(mint.publicKey, false, true), meta(accounts[0], false, true), meta(feePayer.publicKey, true)], [14, ...u64(200_000n), 6], [feePayer]),
+    ], `Token-2022 test mint with a transfer ${kind === 'fee' ? 'fee (1%)' : 'hook'}: ${mint.publicKey}`);
+    return { token: TOKEN_2022, mint: mint.publicKey, source: accounts[0], sellers: accounts.slice(1) };
+  }
+
+  const fee = await makeMint('fee');
+  await setPolicy(fee.mint, fee.sellers, MAX_PER_DAY, 'owner points the policy at it (0.02 a payment, 0.06 a day)');
+  const before = await balance(fee.sellers[0]);
+  await send([payIx(20_000n, fee.sellers[0], agentKey, feePayer, fee)], 'pay 0.02 to seller 1');
+  const got = (await balance(fee.sellers[0])) - before;
+  const counted = await spentToday();
+  console.log(`  seller received ${Number(got) / 1e6} (fee ${Number(20_000n - got) / 1e6} withheld), policy counted ${Number(counted) / 1e6}`);
+  if (got !== 19_800n || counted !== 20_000n) { console.error('FAIL: expected 0.0198 received and 0.02 counted'); process.exitCode = 1; }
+  await refused([payIx(30_000n, fee.sellers[0], agentKey, feePayer, fee)], 'pay 0.03');
+  await send([payIx(20_000n, fee.sellers[1], agentKey, feePayer, fee)], 'pay 0.02 to seller 2 (day 0.04)');
+  await send([payIx(20_000n, fee.sellers[1], agentKey, feePayer, fee)], 'pay 0.02 to seller 2 (day 0.06)');
+  await refused([payIx(1n, fee.sellers[0], agentKey, feePayer, fee)], 'pay 0.000001 more today (the fees did not free any room)');
+  await refused([payIx(10_000n, sellerAtas[0], agentKey, feePayer, fee)], 'pay to the seller\'s account of the OTHER token');
+
+  const hook = await makeMint('hook');
+  await setPolicy(hook.mint, hook.sellers, MAX_PER_DAY, 'owner points the policy at the hook mint');
+  const hookBefore = await balance(hook.source);
+  await refused([payIx(10_000n, hook.sellers[0], agentKey, feePayer, hook)], 'pay 0.01 in a token with a transfer hook');
+  if ((await balance(hook.source)) !== hookBefore) { console.error('FAIL: tokens moved'); process.exitCode = 1; }
+
+  await setPolicy(s.mint, sellerAtas, 100_000n, 'restore: the original policy (test token, 0.02 a payment, 0.10 a day)');
+  process.exit(process.exitCode || 0);
 }
 if (mode === 'close') {
   await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true)], [3], [owner])], 'owner closes the policy');
