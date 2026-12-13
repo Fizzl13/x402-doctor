@@ -132,3 +132,11 @@ Devnet run, 13 Dec 2026:
 
 On mainnet the issuer would be Fizzl's own key, and Fizzl Buy would attest its purchases after its delivery check.
 That waits for Frits's yes.
+
+### Seller reputation from the attestations (13 Dec 2026)
+
+`node delegate.mjs topup` mints 0.20 more of the test token to the agent wallet (the fee payer is the test mint's
+authority). `ATTEST_SELLER_FAILS=1 node delegate.mjs attest` runs a purchase where the seller takes the payment and
+answers 500: the attestation then says `delivered: false`. x402 Doctor reads all of them back from the chain
+(`lib/sas-reputation.js`) and counts per seller: https://x402-doctor.fizzl.eu/reputation and `/api/v1/reputation`.
+Devnet on 13 Dec: 3 attestations for seller HZ2GPwd3…, 2 delivered (BwAcra9C…, 6Ez3R4Ux…), 1 not (GgMrezoJ…, HTTP 500).
