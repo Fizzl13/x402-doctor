@@ -104,3 +104,31 @@ Devnet runs, 12 Dec 2026:
 
 Before mainnet: a security review, then the owner (Frits) creates the executive key, sets the env himself, and signs
 the delegation and the policy in Phantom.
+
+## Week 3: a public record of each purchase (Solana Attestation Service)
+
+`node delegate.mjs attest` runs one whole purchase on devnet and leaves a record of it on chain:
+
+1. A seller (a small x402 server inside the script) answers `402` with its price.
+2. The Doctor's executive signer pays it within the owner's limits (as in step 3). The seller has our facilitator
+   verify and settle the payment, then delivers its answer.
+3. The buyer checks the delivery: a `200` with a JSON answer. The sha256 of that answer goes into the record.
+4. The payment is read back from the chain (`getTransaction`): a `transferChecked` from the agent wallet to the
+   seller's token account, of exactly this mint and amount. If it is not there, nothing is attested.
+5. `sas.mjs` writes a [Solana Attestation Service](https://github.com/solana-foundation/solana-attestation-service)
+   attestation (program `22zoJMtdu4tQc2PzL74ZUT7FrwgB1Udec8DdW4yw4BdG`, `sas-lib` 1.0.10). The issuer is a Fizzl
+   credential with one schema, `x402-purchase` v1: `payment_tx`, `network`, `agent_wallet`, `seller`, `mint`,
+   `amount`, `resource`, `delivered`, `http_status`, `response_sha256`, `checked_at`. Its nonce is
+   sha256(payment tx), so anyone who has the payment can find the attestation (`deriveAttestationPda`), and a payment
+   can be attested only once.
+6. The script reads the attestation back and checks that it matches the purchase.
+
+Devnet run, 13 Dec 2026:
+- payment [`RSTkeZ7Y…SGnr`](https://explorer.solana.com/tx/RSTkeZ7YRdnzMDZtn7nHnubUAbPjYCBQQpCCjGpz9oy6M553RLVrubqwhWdkLVQ4aXio72i1NYEfMWv5YG9SGnr?cluster=devnet)
+  (0.02 test USDC from the agent wallet, signed by the executive);
+- attestation [`BwAcra9C…WPk89`](https://explorer.solana.com/address/BwAcra9CokMQ2VKYMCDUCg1ExR9E9d3JojgxRdwWPk89?cluster=devnet)
+  (tx `4TdJcDvd…wFAX`): delivered `true`, status `200`, answer sha256 `6d28d0b4…3d01`;
+- credential `3WWnxsdx…4BVqv`, schema `ANiWEHSC…AEfQ` (created in the same run).
+
+On mainnet the issuer would be Fizzl's own key, and Fizzl Buy would attest its purchases after its delivery check.
+That waits for Frits's yes.

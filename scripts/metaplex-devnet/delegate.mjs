@@ -19,6 +19,10 @@
 //                                    (lib/executive-signer.js) under a policy the owner signed; then over the limit
 //   node delegate.mjs revoke         the owner revokes the delegation: the executive's next payment is refused;
 //                                    then the owner delegates again, so the other modes keep working
+//   node delegate.mjs attest         a whole purchase: the agent asks a seller (in-process, devnet) for its 402, the
+//                                    executive signer pays, the seller settles through the facilitator and answers;
+//                                    the payment is read back from the chain, then attested with the Solana
+//                                    Attestation Service (sas.mjs): a public record anyone can check
 //
 // First run: it prints the fee payer's address if it has too little devnet SOL; send it some and run again.
 import fs from 'node:fs';
@@ -48,7 +52,7 @@ const RPC = process.env.DEVNET_RPC_URL || 'https://api.devnet.solana.com';
 const DEVNET = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
 const DIR = path.join(HERE, '.devnet-exec');
 const PRICE = 20_000n; // 0.02 of a 6-decimal test token (stands in for USDC)
-const MODES = ['ok', 'over-limit', 'wrong-seller', 'day-limit', 'stranger', 'server', 'revoke'];
+const MODES = ['ok', 'over-limit', 'wrong-seller', 'day-limit', 'stranger', 'server', 'revoke', 'attest'];
 const mode = process.argv[2] || 'ok';
 if (!MODES.includes(mode)) throw new Error(`unknown mode ${mode} (${MODES.join(' | ')})`);
 
@@ -180,9 +184,9 @@ const expectRefusal = (result, by) => {
   process.exit(0);
 };
 
-if (mode === 'server') {
-  // The owner signs the policy (as a wallet's signMessage would); the Doctor's signer gets it through env, exactly as
-  // it would on the server, with an in-memory day ledger (devnet only; mainnet needs Redis).
+// The Doctor's executive signer under a policy the owner signed (as a wallet's signMessage would); it gets the policy
+// through env, exactly as it would on the server, with an in-memory day ledger (devnet only; mainnet needs Redis).
+async function executiveSigner() {
   const policyText = JSON.stringify({ version: 1, expires: new Date(Date.now() + 7 * 86400_000).toISOString(), network: DEVNET, asset: s.asset, owner: s.owner, mint: s.mint, decimals: 6, maxPerPayment: '20000', maxPerDay: '100000', sellers: s.sellers });
   const env = {
     EXECUTIVE_ROUTE: 'on', EXECUTIVE_KEY: sig58(executiveKp.secretKey), EXECUTIVE_API_TOKEN: sig58(umi.eddsa.generateKeypair().secretKey),
@@ -192,6 +196,11 @@ if (mode === 'server') {
   if (!(await signer.ready)) { console.error(`FAIL: signer off: ${(await signer.status()).reason}`); process.exit(1); }
   const st = await signer.status();
   if (st.delegateRecord !== s.delegateRecord || st.agentWallet !== s.assetSigner) { console.error('FAIL: the signer derived other accounts than the setup'); process.exit(1); }
+  return signer;
+}
+
+if (mode === 'server') {
+  const signer = await executiveSigner();
   const requirements = requirementsFor(s.sellers[1], PRICE);
   const signed = await signer.sign(requirements);
   if (!signed.ok) { console.error(`FAIL: ${JSON.stringify(signed)}`); process.exit(1); }
@@ -205,6 +214,79 @@ if (mode === 'server') {
   const over = await signer.sign(requirementsFor(s.sellers[0], PRICE + 10_000n));
   console.log(`server over the limit: ${JSON.stringify(over)}`);
   process.exit(settled.success && over.reason === 'over_payment_limit' ? 0 : 1);
+}
+
+if (mode === 'attest') {
+  const http = await import('node:http');
+  const crypto = await import('node:crypto');
+  const { createSas, keyPairSigner, readPayment, nonceFor } = await import('./sas.mjs');
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
+  const unb64 = (h) => JSON.parse(Buffer.from(String(h), 'base64').toString());
+
+  // The seller: a small x402 server on this machine. Without a payment it answers 402; with one, it has the
+  // facilitator verify and settle it, then delivers its answer.
+  const offer = requirementsFor(s.sellers[0], PRICE);
+  const answer = JSON.stringify({ pair: 'BTC-USDT', signal: 'devnet test answer', at: new Date().toISOString() });
+  const server = http.createServer(async (req, res) => {
+    const resource = { url: 'https://x402-doctor.fizzl.eu/devnet-test' };
+    const header = req.headers['payment-signature'];
+    if (!header) { res.writeHead(402, { 'content-type': 'application/json', 'payment-required': b64({ x402Version: 2, resource, accepts: [offer] }) }); return res.end('{}'); }
+    const payload = { ...unb64(header), resource };
+    const verified = await facilitator.verify(payload, offer);
+    if (!verified.isValid) { res.writeHead(402, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: verified.invalidReason })); }
+    const settled = await facilitator.settle(payload, offer);
+    if (!settled.success) { res.writeHead(402, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: settled.errorReason })); }
+    res.writeHead(200, { 'content-type': 'application/json', 'payment-response': b64(settled) });
+    res.end(answer);
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const url = `http://127.0.0.1:${server.address().port}/signal`;
+
+  // The agent buys: it reads the 402, the executive signer pays within the owner's limits, the seller answers.
+  const signer = await executiveSigner();
+  const first = await fetch(url);
+  if (first.status !== 402) { console.error(`FAIL: expected 402, got ${first.status}`); process.exit(1); }
+  const [requirements] = unb64(first.headers.get('payment-required')).accepts;
+  const signed = await signer.sign(requirements);
+  if (!signed.ok) { console.error(`FAIL: the signer refused: ${JSON.stringify(signed)}`); process.exit(1); }
+  const paid = await fetch(url, { headers: { 'payment-signature': b64(signed.payment) } });
+  const body = await paid.text();
+  server.close();
+  const receipt = paid.headers.get('payment-response') ? unb64(paid.headers.get('payment-response')) : null;
+  console.log(`attest: seller answered ${paid.status}, payment ${receipt?.transaction || 'none'}`);
+  if (!receipt?.success) { console.error(`FAIL: not settled: ${body}`); process.exit(1); }
+
+  // Delivery: a 200 with a JSON answer. Its sha256 goes into the record, so the buyer can later show what it got.
+  let delivered = paid.status === 200;
+  try { JSON.parse(body); } catch { delivered = false; }
+
+  // The payment as the chain has it: the agent wallet paid this seller exactly the price, in this mint.
+  const [sellerAta] = findAssociatedTokenPda(umi, { mint: publicKey(s.mint), owner: publicKey(s.sellers[0]) });
+  const onChain = await readPayment({ rpcUrl: RPC, signature: receipt.transaction, mint: s.mint, agentWallet: s.assetSigner, sellerAta: String(sellerAta), amount: PRICE });
+  console.log(`attest: on chain ${JSON.stringify(onChain)}`);
+  if (!onChain.ok) { console.error('FAIL: the payment is not on chain as claimed; nothing attested'); process.exit(1); }
+
+  // The attestation. The issuer is a throwaway devnet key (the Fizzl credential's authority); the fee payer pays rent.
+  const sas = createSas({ rpcUrl: RPC });
+  const payer = await keyPairSigner(feePayerKp.secretKey);
+  const issuer = await keyPairSigner(loadOrCreate('issuer').secretKey);
+  const { credential, schema, made } = await sas.setup({ payer, issuer });
+  for (const [what, sig] of made) console.log(`attest: created the ${what}: ${sig}`);
+  const purchase = {
+    payment_tx: receipt.transaction, network: DEVNET, agent_wallet: s.assetSigner, seller: s.sellers[0], mint: s.mint,
+    amount: PRICE, resource: 'https://x402-doctor.fizzl.eu/devnet-test', delivered, http_status: paid.status,
+    response_sha256: crypto.createHash('sha256').update(body).digest('hex'), checked_at: BigInt(Math.floor(Date.now() / 1000)),
+  };
+  const done = await sas.attest({ payer, issuer, credential, schema, purchase });
+  console.log(`attest: attestation ${done.attestation}${done.signature ? ` (tx ${done.signature})` : ' (existed)'}`);
+  const back = await sas.read(done.attestation);
+  console.log(`attest: read back ${JSON.stringify(back, (k, v) => (typeof v === 'bigint' ? String(v) : v))}`);
+  const same = back.signer === issuer.address && back.data.payment_tx === receipt.transaction && String(back.data.amount) === String(PRICE) && back.data.delivered === delivered;
+  console.log(`credential ${credential}, schema ${schema}, nonce sha256(payment tx) = ${nonceFor(receipt.transaction)}`);
+  console.log(`https://explorer.solana.com/address/${done.attestation}?cluster=devnet`);
+  console.log(`https://explorer.solana.com/tx/${receipt.transaction}?cluster=devnet`);
+  if (!same) { console.error('FAIL: the attestation read back does not match the purchase'); process.exit(1); }
+  process.exit(0);
 }
 
 if (mode === 'revoke') {
