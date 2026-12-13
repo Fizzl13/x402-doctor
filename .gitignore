@@ -8,3 +8,7 @@ deweb-state.json
 scripts/metaplex-devnet/.devnet/
 scripts/metaplex-devnet/.devnet-exec/
 scripts/metaplex-devnet/node_modules/
+
+# fizzl-limits build output
+programs/fizzl-limits/target/
+scripts/metaplex-devnet/.devnet-exec
