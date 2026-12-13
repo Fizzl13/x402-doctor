@@ -40,7 +40,8 @@ const CORE = publicKey('CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d');
 const TOOLS = publicKey('TLREGni9ZEyGC3vnPZtqUh95xQ8oPqJSvNjvB7FGK8S');
 const SYSTEM = publicKey('11111111111111111111111111111111');
 const DIR = path.join(HERE, '.devnet-exec');
-const ERRORS = { 1: 'over the per-payment limit', 2: 'over the day limit', 3: 'seller not on the owner\'s list', 4: 'wrong token', 5: 'not the agent\'s key', 6: 'not the owner', 7: 'bad account', 8: 'bad data', 9: 'policy closed' };
+// fizzl-limits errors are 0x4c10 + n, apart from token program errors (SPL Token's InsufficientFunds is also 1).
+const ERRORS = { 0x4c11: 'over the per-payment limit', 0x4c12: 'over the day limit', 0x4c13: 'seller not on the owner\'s list', 0x4c14: 'wrong token', 0x4c15: 'not the agent\'s key', 0x4c16: 'not the owner', 0x4c17: 'bad account', 0x4c18: 'bad data', 0x4c19: 'policy closed' };
 const MAX_PER_PAYMENT = 20_000n; // 0.02 of the 6-decimal test token
 const MAX_PER_DAY = 60_000n; // 0.06 a UTC day
 const mode = process.argv[2] || 'run';
@@ -92,7 +93,7 @@ async function refused(items, label) {
   const code = err?.InstructionError?.[1]?.Custom;
   const why = (sim.value?.logs || []).find((l) => l.includes('fizzl-limits:'));
   if (!err) { console.error(`FAIL ${label}: the chain would have accepted it`); process.exitCode = 1; return; }
-  console.log(`${label}: refused on chain (error ${code ?? JSON.stringify(err)}: ${ERRORS[code] || 'see logs'})${why ? ` [${why.replace(/^Program log: /, '')}]` : ''}`);
+  console.log(`${label}: refused on chain (error ${code != null ? `0x${Number(code).toString(16)}` : JSON.stringify(err)}: ${ERRORS[code] || 'see logs'})${why ? ` [${why.replace(/^Program log: /, '')}]` : ''}`);
 }
 
 // payer: who pays Core's execute fee (the fee payer here; the agent's own key in an x402 payment, where the
@@ -161,7 +162,7 @@ if (mode === 'x402') {
     return { verified, settled: await facilitator.settle(payload, requirements) };
   }
   const ok = await x402Pay(20_000n);
-  console.log(`x402 pay 0.02 to seller 2: verify ${ok.verified.isValid}, settle ${ok.settled?.success} ${ok.settled?.transaction || ok.settled?.errorReason || ''}`);
+  console.log(`x402 pay 0.02 to seller 2: verify ${ok.verified.isValid}${ok.verified.invalidReason ? ` (${ok.verified.invalidReason})` : ''}, settle ${ok.settled?.success} ${ok.settled?.transaction || ok.settled?.errorReason || ''}`);
   if (!ok.settled?.success) process.exitCode = 1;
   const over = await x402Pay(30_000n);
   console.log(`x402 pay 0.03: verify ${over.verified.isValid} (${over.verified.invalidReason || 'accepted'})`);

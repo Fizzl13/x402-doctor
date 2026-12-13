@@ -19,9 +19,11 @@ the delegation is `pay`, and `pay` signs only inside the policy the owner wrote:
 | 3 | `close_policy` | the policy's owner | rent back to the owner; every `pay` after it fails |
 | 4 | `pay(amount)` | the agent key, payer | checks the policy, then Core `ExecuteV1` around `transferChecked`, signed by the PDA |
 
-`limits` = `max_per_payment u64, max_per_day u64, n u8, n x 32-byte seller token accounts`. Errors: 1 over the
-per-payment limit, 2 over the day limit, 3 seller not on the list, 4 wrong token, 5 not the agent's key, 6 not the
-owner, 7 bad account, 8 bad data, 9 policy closed.
+`limits` = `max_per_payment u64, max_per_day u64, n u8, n x 32-byte seller token accounts`. Errors (custom
+program error 0x4c10 + n, a range apart from token program errors): 0x4c11 over the per-payment limit, 0x4c12 over
+the day limit, 0x4c13 seller not on the list, 0x4c14 wrong token, 0x4c15 not the agent's key, 0x4c16 not the owner,
+0x4c17 bad account, 0x4c18 bad data, 0x4c19 policy closed. (Until 13 Dec 2026 ~21:45 UTC they were 1-9, which
+collided with SPL Token's own error 1, InsufficientFunds.)
 
 The program builds the inner `transferChecked` itself from `amount` and the mint's decimals, so nothing the caller
 sends can change what is signed beyond the checked amount and destination.
@@ -34,14 +36,15 @@ payment, 0.06 a day, 2 sellers). `node scripts/metaplex-devnet/limits.mjs`:
 
 - pay 0.02 to seller 1: `4cXQnG95…ztUKd` (fizzl-limits → Core ExecuteV1 → transferChecked; signers: fee payer and
   the agent's hot key only)
-- 0.03: refused on chain, error 1; a seller not on the list: error 3; a stranger's key: error 5
+- 0.03: refused on chain, error 1; a seller not on the list: error 3; a stranger's key: error 5 (the codes of that version; now 0x4c11, 0x4c13, 0x4c15)
 - 0.02 + 0.02 to seller 2 (`5ffVbKcx…`, `3TWYmh2t…`), then 0.01 more: refused on chain, error 2 (day at 0.06)
 
 ## Build and test
 
 ```sh
 cargo test                     # the policy checks (limits, day roll-over, closed policy, input parsing)
-cargo-build-sbf                # target/deploy/fizzl_limits.so (49 KB)
+cargo-build-sbf                # target/deploy/fizzl_limits.so (~51 KB)
+cd tests && npm ci && npm test   # the built program in LiteSVM: init (also pre-funded), update, close, every refusal
 ```
 
 ## Status and limits
@@ -50,6 +53,8 @@ cargo-build-sbf                # target/deploy/fizzl_limits.so (49 KB)
   `SOLANA_FACILITATOR_EXTRA_PROGRAMS` names it (empty by default, so mainnet is unchanged). The agent's hot key also
   pays Core's small execute fee, so the facilitator's fee payer stays out of every instruction. Devnet
   (`node limits.mjs x402`): 0.02 verified and settled `2VrA4a3s…dC2eP7`; 0.03 refused at verify
-  (`smart_wallet_simulation_failed`, the program's error 1). Mainnet: deploy after an audit, then list it in the env.
-- Someone could send lamports to a not-yet-created policy address to make `init_policy` fail; the owner then uses a
-  new asset or we add the allocate/assign path. Devnet only so far; mainnet needs an audit first.
+  (`smart_wallet_simulation_failed`, the program's over-the-limit error). Mainnet: deploy after an audit, then list it in the env.
+- Pre-funded policy address (fixed 13 Dec 2026): `init_policy` now tops a plain system account at the PDA up to rent
+  and allocates and assigns it, instead of failing.
+- Threat model: [THREAT-MODEL.md](THREAT-MODEL.md). Devnet only so far; mainnet needs an outside audit first.
+- Devnet upgrade 13 Dec 2026 ~21:45 UTC (both fixes): x402 pay 0.02 settled `4i1MGx8Z…`, 0.03 refused with 0x4c11.
