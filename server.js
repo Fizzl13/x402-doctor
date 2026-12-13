@@ -13,6 +13,7 @@ const { buildFixes } = require('./lib/recipes');
 const { createPassVerifier, limitKeyOf } = require('./lib/fizzl-pass');
 const { createFacilitatorService } = require('./lib/facilitator-service');
 const { createExecutiveSigner } = require('./lib/executive-signer');
+const { createMetaplexPayments } = require('./lib/metaplex-payments');
 const { createReputation } = require('./lib/sas-reputation');
 const { createNearFacilitator, nearConfig } = require('./lib/near-facilitator');
 const { facilitatorOf, summarizeFacilitator } = require('./lib/facilitator-usage');
@@ -278,7 +279,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), reputation: reputationOverride = null } = {}) {
+function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -612,6 +613,17 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     res.status(code).set('cache-control', 'no-store').json(result);
   });
   app.get('/api/v1/executive/status', executiveLimit, executiveGate, async (_req, res) => res.set('cache-control', 'no-store').json(await executive.status()));
+  // Payments by Metaplex agents through our Solana facilitator, counted from the chain (lib/metaplex-payments.js).
+  // Free, cached 10 minutes; CORS open so other pages (ichimoku-signal.fizzl.eu/metaplex-agent) can show the count.
+  const metaplexLimit = rateLimit({ windowMs: limits.windowMs, max: limits.max });
+  app.get('/api/v1/metaplex/payments', metaplexLimit, async (_req, res) => {
+    res.set('access-control-allow-origin', '*');
+    try {
+      res.set('cache-control', 'public, max-age=120').json(await metaplexPayments.summary());
+    } catch (err) {
+      res.status(502).json({ error: 'chain_unreachable', message: err.message });
+    }
+  });
   // Seller reputation read from Solana (lib/sas-reputation.js): Fizzl's x402-purchase attestations per seller. Free;
   // SAS_CLUSTER (devnet by default), SAS_RPC_URL, SAS_CREDENTIAL and SAS_SCHEMA pick the record.
   const reputation = reputationOverride || createReputation({ env });
