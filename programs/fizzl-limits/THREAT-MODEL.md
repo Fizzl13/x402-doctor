@@ -56,8 +56,13 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
   closed. The new owner should revoke the delegation in Metaplex (which stops `pay` at once) and write a new policy.
 - **Seller account vs seller.** Sellers are token accounts, not wallets. A seller who changes token account needs a
   policy update.
-- **Token-2022 extensions.** Transfer fees or hooks run inside `transferChecked`; a hook could fail a payment but
-  cannot raise the amount the policy counted. Not tested on devnet yet.
+- **Token-2022 extensions.** Tested on devnet 13 Dec 2026 (`node limits.mjs t22`): with a 1% transfer fee the seller
+  received 0.0198 while the policy counted the full 0.02 (`4R3LN6G4…`), so a fee never frees room; 0.03 and one more
+  base unit after the day limit were still refused (0x4c11, 0x4c12). A mint with a transfer hook fails closed: the
+  program passes no hook accounts, Token-2022 refuses (`MissingAccount`), nothing moves. Other extensions are the
+  owner's choice of mint and stay outside the program: a permanent delegate can take tokens from the agent's wallet
+  without any payment, a pausable or non-transferable mint makes every payment fail, CPI guard on the source account
+  refuses the CPI transfer, and a scaled UI amount shows different numbers than the raw base units the policy counts.
 - **No Core in the LiteSVM tests.** The successful payment path through Core is tested on devnet
   (`scripts/metaplex-devnet/limits.mjs`), not in CI.
 
