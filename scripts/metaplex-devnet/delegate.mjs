@@ -287,7 +287,19 @@ if (mode === 'attest') {
     amount: PRICE, resource: 'https://x402-doctor.fizzl.eu/devnet-test', delivered, http_status: paid.status,
     response_sha256: crypto.createHash('sha256').update(body).digest('hex'), checked_at: BigInt(Math.floor(Date.now() / 1000)),
   };
-  const done = await sas.attest({ payer, issuer, credential, schema, purchase });
+  // ATTEST_WITH_SERVER=1: write it with lib/sas-attester.js (what Fizzl Buy runs; no sas-lib) instead of sas.mjs.
+  let done;
+  if (process.env.ATTEST_WITH_SERVER === '1') {
+    const { createAttester } = require('../../lib/sas-attester.js');
+    const attester = createAttester({ env: { SAS_ATTEST: 'on', SAS_ISSUER_KEY: JSON.stringify([...loadOrCreate('issuer').secretKey]), SAS_PAYER_KEY: JSON.stringify([...feePayerKp.secretKey]), SAS_CREDENTIAL: credential, SAS_SCHEMA: schema, SAS_RPC_URL: RPC } });
+    const r = await attester.attest({ ...purchase, checked_at: Number(purchase.checked_at) });
+    if (!r.ok) { console.error(`FAIL: server attester: ${r.reason}`); process.exit(1); }
+    for (let i = 0; i < 20 && !(await sas.read(r.attestation).catch(() => null)); i++) await new Promise((ok) => setTimeout(ok, 1500));
+    done = { attestation: r.attestation, signature: r.signature };
+    console.log('attest: written by lib/sas-attester.js');
+  } else {
+    done = await sas.attest({ payer, issuer, credential, schema, purchase });
+  }
   console.log(`attest: attestation ${done.attestation}${done.signature ? ` (tx ${done.signature})` : ' (existed)'}`);
   const back = await sas.read(done.attestation);
   console.log(`attest: read back ${JSON.stringify(back, (k, v) => (typeof v === 'bigint' ? String(v) : v))}`);
