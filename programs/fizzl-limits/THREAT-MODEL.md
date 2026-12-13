@@ -48,7 +48,8 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 
 - **Upgrade key.** The program is upgradeable; whoever holds the upgrade authority could ship a version without
   limits. For mainnet: either make it immutable after the audit, or hold the authority in a multisig with a timelock,
-  and say which on /limits (x402 Doctor already reports this for token programs).
+  and say which on /limits. /limits and `/api/v1/limits` already show the current upgrade key (`upgrade_key`,
+  `upgradeable`), read from the program's ProgramData account on every check (cached 10 minutes).
 - **Hot key compromise.** A leaked `agent_key` can spend up to the day limit to listed sellers. That is the designed
   bound; the owner rotates the key with `update_policy`.
 - **Owner changes.** If the Core asset is transferred, the old owner still controls an existing policy until it is

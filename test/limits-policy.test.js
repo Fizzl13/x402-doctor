@@ -45,13 +45,25 @@ test('decodePolicy reads the program layout; spending counts only on its own UTC
   assert.equal(decodePolicy('x', Buffer.alloc(10).toString('base64')), null); // not a policy
 });
 
-function fakeRpc(accounts, mintDecimals = 6) {
+const LOADER = 'BPFLoaderUpgradeab1e11111111111111111111111';
+const PROGRAM_DATA = addr(7);
+const UPGRADE_KEY = addr(8);
+// upgradeKey: the ProgramData authority (null: none left); 'fail': the program account can't be read.
+function fakeRpc(accounts, mintDecimals = 6, upgradeKey = UPGRADE_KEY) {
   const calls = [];
   const fetchImpl = async (_url, init) => {
     const { method, params } = JSON.parse(init.body);
     calls.push(method);
     let result;
-    if (method === 'getProgramAccounts') result = accounts.map(([pubkey, data]) => ({ pubkey, account: { data: [data, 'base64'] } }));
+    if (method === 'getAccountInfo' && params[0] === PROGRAM) {
+      if (upgradeKey === 'fail') return { ok: false, status: 503, json: async () => ({}) };
+      const b = Buffer.alloc(36); b.writeUInt32LE(2, 0); b.set(enc.encode(PROGRAM_DATA), 4);
+      result = { value: { owner: LOADER, data: [b.toString('base64'), 'base64'] } };
+    } else if (method === 'getAccountInfo' && params[0] === PROGRAM_DATA) {
+      const b = Buffer.alloc(45); b.writeUInt32LE(3, 0); b[12] = upgradeKey ? 1 : 0;
+      if (upgradeKey) b.set(enc.encode(upgradeKey), 13);
+      result = { value: { owner: LOADER, data: [b.toString('base64'), 'base64'] } };
+    } else if (method === 'getProgramAccounts') result = accounts.map(([pubkey, data]) => ({ pubkey, account: { data: [data, 'base64'] } }));
     else if (method === 'getAccountInfo' && params[1].dataSlice) result = { value: { data: [Buffer.from([mintDecimals]).toString('base64'), 'base64'] } };
     else if (method === 'getAccountInfo') result = { value: accounts.length ? { owner: PROGRAM, data: [accounts[0][1], 'base64'] } : null };
     return { ok: true, json: async () => ({ jsonrpc: '2.0', id: 1, result }) };
@@ -67,6 +79,8 @@ test('createLimitsReader lists policies with amounts in token units, and caches'
   assert.equal(v.cluster, 'devnet');
   assert.equal(v.program, PROGRAM);
   assert.ok(v.executive); // the program's executive PDA
+  assert.equal(v.upgradeable, true); // who can still replace the program
+  assert.equal(v.upgrade_key, UPGRADE_KEY);
   assert.equal(v.policies.length, 1);
   assert.equal(v.policies[0].per_payment, 0.02);
   assert.equal(v.policies[0].per_day, 0.1);
@@ -84,6 +98,20 @@ test('forAsset reads one agent; none yet gives policy null; an unknown cluster i
   const none = createLimitsReader({ env: {}, fetchImpl: fakeRpc([]).fetchImpl });
   assert.equal((await none.forAsset(addr(2))).policy, null);
   assert.deepEqual(await createLimitsReader({ env: { LIMITS_CLUSTER: 'mainnet' } }).policies(), { configured: false, cluster: 'mainnet' });
+});
+
+test('the upgrade key: none left reads as nobody; an unreadable program is unknown and not cached', async () => {
+  const fixed = createLimitsReader({ env: {}, fetchImpl: fakeRpc([], 6, null).fetchImpl, now: () => DAY * 86_400_000 });
+  const v = await fixed.policies();
+  assert.equal(v.upgradeable, false);
+  assert.equal(v.upgrade_key, null);
+  const rpc = fakeRpc([], 6, 'fail');
+  const down = createLimitsReader({ env: {}, fetchImpl: rpc.fetchImpl, cacheMs: 0, now: () => DAY * 86_400_000 });
+  const d = await down.forAsset(addr(2));
+  assert.equal(d.upgradeable, null);
+  const before = rpc.calls.filter((m) => m === 'getAccountInfo').length;
+  await down.forAsset(addr(2));
+  assert.ok(rpc.calls.filter((m) => m === 'getAccountInfo').length > before + 1); // tried again
 });
 
 test('GET /api/v1/limits and /limits', async () => {
