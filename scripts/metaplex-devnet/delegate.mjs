@@ -52,7 +52,7 @@ const RPC = process.env.DEVNET_RPC_URL || 'https://api.devnet.solana.com';
 const DEVNET = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
 const DIR = path.join(HERE, '.devnet-exec');
 const PRICE = 20_000n; // 0.02 of a 6-decimal test token (stands in for USDC)
-const MODES = ['ok', 'over-limit', 'wrong-seller', 'day-limit', 'stranger', 'server', 'revoke', 'attest'];
+const MODES = ['ok', 'over-limit', 'wrong-seller', 'day-limit', 'stranger', 'server', 'revoke', 'attest', 'topup'];
 const mode = process.argv[2] || 'ok';
 if (!MODES.includes(mode)) throw new Error(`unknown mode ${mode} (${MODES.join(' | ')})`);
 
@@ -216,6 +216,13 @@ if (mode === 'server') {
   process.exit(settled.success && over.reason === 'over_payment_limit' ? 0 : 1);
 }
 
+// topup: mint 0.20 more of the test token to the agent wallet (the fee payer is the test mint's authority; devnet only).
+if (mode === 'topup') {
+  umi.use(keypairIdentity(feePayerKp));
+  await send(mintTokensTo(umi, { mint: publicKey(s.mint), token: publicKey(s.signerAta), amount: 200_000n }), 'mint 0.20 test tokens to the agent wallet');
+  process.exit(0);
+}
+
 if (mode === 'attest') {
   const http = await import('node:http');
   const crypto = await import('node:crypto');
@@ -236,6 +243,9 @@ if (mode === 'attest') {
     if (!verified.isValid) { res.writeHead(402, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: verified.invalidReason })); }
     const settled = await facilitator.settle(payload, offer);
     if (!settled.success) { res.writeHead(402, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: settled.errorReason })); }
+    // ATTEST_SELLER_FAILS=1: a bad seller that takes the payment and then fails to deliver (HTTP 500). The record
+    // then says delivered=false, which is what seller reputation is for.
+    if (process.env.ATTEST_SELLER_FAILS === '1') { res.writeHead(500, { 'content-type': 'text/plain', 'payment-response': b64(settled) }); return res.end('internal error'); }
     res.writeHead(200, { 'content-type': 'application/json', 'payment-response': b64(settled) });
     res.end(answer);
   });
