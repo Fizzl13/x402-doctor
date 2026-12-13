@@ -74,3 +74,59 @@ test('a classic SPL token with only a freeze authority, or no parsed mint, repor
   assert.equal(await readTokenControls(PYUSD, { owner: TOKEN_2022_PROGRAM, data: ['AAAA', 'base64'] }), null);
   assert.deepEqual(describeTokenControls(null), []);
 });
+
+// Program upgrade keys, read from the first bytes of the program and ProgramData accounts (getAccountInfo base64).
+const { readProgramKeys, readUpgradeKey } = require('../lib/token-controls');
+const { getAddressEncoder } = require('@solana/kit');
+const enc = getAddressEncoder();
+const UPGRADEABLE = 'BPFLoaderUpgradeab1e11111111111111111111111';
+const b64 = (bytes) => [Buffer.from(bytes).toString('base64'), 'base64'];
+const programAcct = (programData) => ({ owner: UPGRADEABLE, data: b64(Buffer.concat([Buffer.from([2, 0, 0, 0]), Buffer.from(enc.encode(programData))])) });
+const programDataAcct = (authority) => ({ owner: UPGRADEABLE, data: b64(Buffer.concat([Buffer.from([3, 0, 0, 0]), Buffer.alloc(8), authority ? Buffer.concat([Buffer.from([1]), Buffer.from(enc.encode(authority))]) : Buffer.from([0])])) });
+// As on mainnet on 13 Dec 2026: SPL Token without an upgrade key, Token-2022 with one.
+const TOKENKEG = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+const T22_KEY = 'AeLmXCbPaQHGWRLr2saFsEVfmMNuKnxRAbWCT9P5twgz';
+const HOOK = 'Hook111111111111111111111111111111111111111';
+const HOOK_KEY = 'DXtFpbPjcn2hxPnw79x1Pfoj35vXh5AsWBkS37YnXMVv';
+const accounts = {
+  [TOKENKEG]: programAcct('3gvYRKWyXRR9xKWe1ZjPhLY5ZJRN7KDB4rFZFGoJfFk2'),
+  '3gvYRKWyXRR9xKWe1ZjPhLY5ZJRN7KDB4rFZFGoJfFk2': programDataAcct(null),
+  [TOKEN_2022_PROGRAM]: programAcct('DoU57AYuPFu2QU514RktNPG22QhApEjnKxnBcu4BHDTY'),
+  DoU57AYuPFu2QU514RktNPG22QhApEjnKxnBcu4BHDTY: programDataAcct(T22_KEY),
+  [HOOK]: programAcct('GEC5tu9eaZQrNS7ohERwZRqyvLvV8k2iVZqqt6VuwvJu'),
+  GEC5tu9eaZQrNS7ohERwZRqyvLvV8k2iVZqqt6VuwvJu: programDataAcct(HOOK_KEY),
+};
+const getAccount = async (address) => accounts[address] || null;
+
+test('upgrade keys: none on SPL Token, one on Token-2022; old loaders are immutable; unknown owners say nothing', async () => {
+  assert.deepEqual(await readUpgradeKey(TOKENKEG, getAccount), { program: TOKENKEG, upgradeKey: null });
+  assert.deepEqual(await readUpgradeKey(TOKEN_2022_PROGRAM, getAccount), { program: TOKEN_2022_PROGRAM, upgradeKey: T22_KEY });
+  assert.deepEqual(await readUpgradeKey('Old', async () => ({ owner: 'BPFLoader2111111111111111111111111111111111', data: b64([]) })), { program: 'Old', upgradeKey: null });
+  assert.equal(await readUpgradeKey('Gone', getAccount), null);
+  assert.equal(await readUpgradeKey('Odd', async () => ({ owner: '11111111111111111111111111111111', data: b64([]) })), null);
+});
+
+test('a final SPL token says no key can change its program either; Token-2022 names its maintainers key', async () => {
+  const genesis = mintValue(TOKENKEG, { decimals: 6, freezeAuthority: null, mintAuthority: null });
+  const f = describeTokenControls(await readProgramKeys(await readTokenControls(PYUSD, genesis), TOKENKEG, getAccount));
+  assert.deepEqual(f.map((x) => x.code), ['token_payment_final']);
+  assert.match(f[0].message, /SPL Token program itself has no upgrade key left/);
+  assert.match(f[0].message, /quantum/);
+  const t22 = mintValue(TOKEN_2022_PROGRAM, { decimals: 6, freezeAuthority: null, mintAuthority: null, extensions: [] });
+  const g = describeTokenControls(await readProgramKeys(await readTokenControls(PYUSD, t22), TOKEN_2022_PROGRAM, getAccount));
+  assert.match(g[0].message, new RegExp(`Token-2022 program itself can still be upgraded by its maintainers' key ${T22_KEY}`));
+  // Program keys unreadable (RPC down): the old message, no claim about the program.
+  const h = describeTokenControls(await readProgramKeys(await readTokenControls(PYUSD, genesis), TOKENKEG, async () => { throw new Error('down'); }));
+  assert.doesNotMatch(h[0].message, /program itself/);
+});
+
+test('an upgradeable transfer hook is its own finding; an immutable one says so in the hook line', async () => {
+  const hooked = (hook) => mintValue(TOKEN_2022_PROGRAM, { decimals: 6, freezeAuthority: null, extensions: [{ extension: 'transferHook', state: { authority: null, programId: hook } }] });
+  const f = describeTokenControls(await readProgramKeys(await readTokenControls(PYUSD, hooked(HOOK)), TOKEN_2022_PROGRAM, getAccount));
+  assert.deepEqual(f.map((x) => [x.level, x.code]), [['info', 'transfer_hook'], ['info', 'transfer_hook_upgradeable']]);
+  assert.match(f[1].message, new RegExp(HOOK_KEY));
+  const frozenHook = { ...accounts, GEC5tu9eaZQrNS7ohERwZRqyvLvV8k2iVZqqt6VuwvJu: programDataAcct(null) };
+  const g = describeTokenControls(await readProgramKeys(await readTokenControls(PYUSD, hooked(HOOK)), TOKEN_2022_PROGRAM, async (a) => frozenHook[a] || null));
+  assert.deepEqual(g.map((x) => x.code), ['transfer_hook']);
+  assert.match(g[0].message, /can no longer be changed by anyone/);
+});
