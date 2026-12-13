@@ -1,0 +1,445 @@
+//! fizzl-limits: owner-signed spending limits for a Metaplex Core agent wallet, enforced on chain.
+//!
+//! Metaplex lets an agent's owner hand an *executive* the right to run Core `ExecuteV1` for the agent's asset
+//! (mpl-agent-tools `DelegateExecutionV1`). That right has no amount or seller limit of its own. Here the executive is
+//! a PDA of this program (seeds `["executive"]`): no private key for it exists, so the only way to spend from the agent
+//! wallet through the delegation is this program's `pay`, and `pay` only signs inside the owner's policy:
+//!
+//! - at most `max_per_payment` per payment and `max_per_day` per UTC day, in one mint;
+//! - only to the token accounts the owner listed (up to 4 sellers);
+//! - only when the agent's own runtime key (`agent_key`, a hot key) asks.
+//!
+//! A leaked agent key can therefore spend at most the day limit, and only to the owner's sellers. The owner changes
+//! the policy (`update_policy`), closes it (`close_policy`), or revokes the delegation in Metaplex.
+//!
+//! Instructions (first byte):
+//! - 0 `register`: create the executive's Metaplex profile (CPI RegisterExecutiveV1, signed by the PDA). Once.
+//! - 1 `init_policy`: the asset's owner writes the policy PDA `["policy", asset]`.
+//! - 2 `update_policy`: the owner changes limits, sellers or agent key (the day's spending is kept).
+//! - 3 `close_policy`: the owner closes the policy; `pay` is impossible after it.
+//! - 4 `pay(amount)`: check the policy, then Core `ExecuteV1` around `transferChecked`, signed by the executive PDA.
+#![allow(unexpected_cfgs)]
+
+use solana_program::{
+    account_info::AccountInfo,
+    entrypoint::ProgramResult,
+    instruction::{AccountMeta, Instruction},
+    msg,
+    program::invoke_signed,
+    program_error::ProgramError,
+    pubkey,
+    pubkey::Pubkey,
+    sysvar::{clock::Clock, rent::Rent, Sysvar},
+};
+
+#[cfg(not(feature = "no-entrypoint"))]
+solana_program::entrypoint!(process_instruction);
+
+pub const CORE: Pubkey = pubkey!("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d");
+pub const AGENT_TOOLS: Pubkey = pubkey!("TLREGni9ZEyGC3vnPZtqUh95xQ8oPqJSvNjvB7FGK8S");
+pub const TOKEN: Pubkey = pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+pub const TOKEN_2022: Pubkey = pubkey!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+pub const SYSTEM: Pubkey = pubkey!("11111111111111111111111111111111");
+
+pub const EXECUTIVE_SEED: &[u8] = b"executive";
+pub const POLICY_SEED: &[u8] = b"policy";
+pub const MAX_SELLERS: usize = 4;
+
+// Policy account layout (fixed size).
+const VERSION: usize = 0; // u8 = 1
+const BUMP: usize = 1; // u8
+const OWNER: usize = 2; // 32
+const ASSET: usize = 34; // 32
+const AGENT_KEY: usize = 66; // 32
+const MINT: usize = 98; // 32
+const MAX_PAYMENT: usize = 130; // u64
+const MAX_DAY: usize = 138; // u64
+const DAY: usize = 146; // i64, UTC day number of `spent`
+const SPENT: usize = 154; // u64
+const SELLER_COUNT: usize = 162; // u8
+const SELLERS: usize = 163; // 4 x 32
+pub const POLICY_LEN: usize = SELLERS + MAX_SELLERS * 32; // 291
+
+/// Custom errors (`custom program error: 0x..` in a failed transaction).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitError {
+    OverPaymentLimit = 1,
+    OverDayLimit = 2,
+    SellerNotAllowed = 3,
+    WrongMint = 4,
+    NotAgentKey = 5,
+    NotOwner = 6,
+    BadAccount = 7,
+    BadData = 8,
+    PolicyClosed = 9,
+}
+
+impl From<LimitError> for ProgramError {
+    fn from(e: LimitError) -> Self {
+        ProgramError::Custom(e as u32)
+    }
+}
+
+fn fail(e: LimitError, what: &str) -> ProgramResult {
+    msg!("fizzl-limits: {}", what);
+    Err(e.into())
+}
+
+fn key_at(data: &[u8], at: usize) -> Pubkey {
+    let mut k = [0u8; 32];
+    k.copy_from_slice(&data[at..at + 32]);
+    Pubkey::new_from_array(k)
+}
+
+fn u64_at(data: &[u8], at: usize) -> u64 {
+    let mut b = [0u8; 8];
+    b.copy_from_slice(&data[at..at + 8]);
+    u64::from_le_bytes(b)
+}
+
+fn i64_at(data: &[u8], at: usize) -> i64 {
+    let mut b = [0u8; 8];
+    b.copy_from_slice(&data[at..at + 8]);
+    i64::from_le_bytes(b)
+}
+
+/// The limits an owner signs: per payment, per day and up to four seller token accounts.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub max_per_payment: u64,
+    pub max_per_day: u64,
+    pub sellers: Vec<Pubkey>,
+}
+
+/// `max_per_payment u64, max_per_day u64, n u8, n x 32-byte seller token accounts`.
+pub fn parse_limits(data: &[u8]) -> Result<Limits, ProgramError> {
+    if data.len() < 17 {
+        return Err(LimitError::BadData.into());
+    }
+    let max_per_payment = u64_at(data, 0);
+    let max_per_day = u64_at(data, 8);
+    let n = data[16] as usize;
+    if n == 0 || n > MAX_SELLERS || data.len() != 17 + n * 32 || max_per_payment == 0 || max_per_day < max_per_payment {
+        return Err(LimitError::BadData.into());
+    }
+    let sellers = (0..n).map(|i| key_at(data, 17 + i * 32)).collect();
+    Ok(Limits { max_per_payment, max_per_day, sellers })
+}
+
+fn write_limits(d: &mut [u8], limits: &Limits) {
+    d[MAX_PAYMENT..MAX_PAYMENT + 8].copy_from_slice(&limits.max_per_payment.to_le_bytes());
+    d[MAX_DAY..MAX_DAY + 8].copy_from_slice(&limits.max_per_day.to_le_bytes());
+    d[SELLER_COUNT] = limits.sellers.len() as u8;
+    d[SELLERS..POLICY_LEN].fill(0);
+    for (i, s) in limits.sellers.iter().enumerate() {
+        d[SELLERS + i * 32..SELLERS + (i + 1) * 32].copy_from_slice(s.as_ref());
+    }
+}
+
+/// What `pay` decides, without touching accounts (also used by the tests).
+/// Returns the new (day, spent) to store.
+pub fn check_payment(policy: &[u8], amount: u64, destination: &Pubkey, mint: &Pubkey, today: i64) -> Result<(i64, u64), LimitError> {
+    if policy[VERSION] != 1 {
+        return Err(LimitError::PolicyClosed);
+    }
+    if key_at(policy, MINT) != *mint {
+        return Err(LimitError::WrongMint);
+    }
+    let n = (policy[SELLER_COUNT] as usize).min(MAX_SELLERS);
+    if !(0..n).any(|i| key_at(policy, SELLERS + i * 32) == *destination) {
+        return Err(LimitError::SellerNotAllowed);
+    }
+    if amount == 0 || amount > u64_at(policy, MAX_PAYMENT) {
+        return Err(LimitError::OverPaymentLimit);
+    }
+    let spent = if i64_at(policy, DAY) == today { u64_at(policy, SPENT) } else { 0 };
+    let total = spent.checked_add(amount).ok_or(LimitError::OverDayLimit)?;
+    if total > u64_at(policy, MAX_DAY) {
+        return Err(LimitError::OverDayLimit);
+    }
+    Ok((today, total))
+}
+
+pub fn process_instruction(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
+    let (&tag, rest) = data.split_first().ok_or(ProgramError::InvalidInstructionData)?;
+    match tag {
+        0 => register(program_id, accounts),
+        1 => init_policy(program_id, accounts, rest),
+        2 => update_policy(program_id, accounts, rest),
+        3 => close_policy(program_id, accounts),
+        4 => pay(program_id, accounts, rest),
+        _ => Err(ProgramError::InvalidInstructionData),
+    }
+}
+
+fn executive(program_id: &Pubkey, account: &AccountInfo) -> Result<u8, ProgramError> {
+    let (pda, bump) = Pubkey::find_program_address(&[EXECUTIVE_SEED], program_id);
+    if *account.key != pda {
+        msg!("fizzl-limits: not the executive PDA");
+        return Err(LimitError::BadAccount.into());
+    }
+    Ok(bump)
+}
+
+/// 0 register: [executive PDA, executive profile (w), payer (s, w), agent tools program, system program]
+fn register(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
+    let [exec, profile, payer, tools, system, ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+    let bump = executive(program_id, exec)?;
+    if *tools.key != AGENT_TOOLS || *system.key != SYSTEM {
+        return fail(LimitError::BadAccount, "wrong program account");
+    }
+    let ix = Instruction {
+        program_id: AGENT_TOOLS,
+        accounts: vec![
+            AccountMeta::new(*profile.key, false),
+            AccountMeta::new(*payer.key, true),
+            AccountMeta::new_readonly(*exec.key, true),
+            AccountMeta::new_readonly(SYSTEM, false),
+        ],
+        data: vec![0, 0, 0, 0, 0, 0, 0, 0],
+    };
+    invoke_signed(&ix, &[profile.clone(), payer.clone(), exec.clone(), system.clone(), tools.clone()], &[&[EXECUTIVE_SEED, &[bump]]])
+}
+
+/// The asset's owner, read from the Core asset account (Key::AssetV1 = 1, then the owner).
+fn asset_owner(asset: &AccountInfo) -> Result<Pubkey, ProgramError> {
+    let d = asset.try_borrow_data()?;
+    if *asset.owner != CORE || d.len() < 33 || d[0] != 1 {
+        msg!("fizzl-limits: not a Core asset");
+        return Err(LimitError::BadAccount.into());
+    }
+    Ok(key_at(&d, 1))
+}
+
+fn policy_pda(program_id: &Pubkey, asset: &Pubkey) -> (Pubkey, u8) {
+    Pubkey::find_program_address(&[POLICY_SEED, asset.as_ref()], program_id)
+}
+
+/// 1 init_policy: [policy (w), owner (s, w), asset, agent key, mint, system program]; data = limits
+fn init_policy(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
+    let [policy, owner, asset, agent, mint, system, ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+    let limits = parse_limits(data)?;
+    if !owner.is_signer || asset_owner(asset)? != *owner.key {
+        return fail(LimitError::NotOwner, "the asset's owner must sign");
+    }
+    if *mint.owner != TOKEN && *mint.owner != TOKEN_2022 {
+        return fail(LimitError::WrongMint, "not a token mint");
+    }
+    let (pda, bump) = policy_pda(program_id, asset.key);
+    if *policy.key != pda || *system.key != SYSTEM {
+        return fail(LimitError::BadAccount, "wrong policy or system account");
+    }
+    if policy.lamports() > 0 {
+        return fail(LimitError::BadAccount, "policy exists: use update_policy");
+    }
+    let lamports = Rent::get()?.minimum_balance(POLICY_LEN);
+    // System CreateAccount: u32 0, lamports, space, owner.
+    let mut create = Vec::with_capacity(52);
+    create.extend_from_slice(&0u32.to_le_bytes());
+    create.extend_from_slice(&lamports.to_le_bytes());
+    create.extend_from_slice(&(POLICY_LEN as u64).to_le_bytes());
+    create.extend_from_slice(program_id.as_ref());
+    let ix = Instruction {
+        program_id: SYSTEM,
+        accounts: vec![AccountMeta::new(*owner.key, true), AccountMeta::new(*policy.key, true)],
+        data: create,
+    };
+    invoke_signed(&ix, &[owner.clone(), policy.clone(), system.clone()], &[&[POLICY_SEED, asset.key.as_ref(), &[bump]]])?;
+    let mut d = policy.try_borrow_mut_data()?;
+    d[VERSION] = 1;
+    d[BUMP] = bump;
+    d[OWNER..OWNER + 32].copy_from_slice(owner.key.as_ref());
+    d[ASSET..ASSET + 32].copy_from_slice(asset.key.as_ref());
+    d[AGENT_KEY..AGENT_KEY + 32].copy_from_slice(agent.key.as_ref());
+    d[MINT..MINT + 32].copy_from_slice(mint.key.as_ref());
+    write_limits(&mut d, &limits);
+    msg!("fizzl-limits: policy set, {} per payment, {} per day, {} seller(s)", limits.max_per_payment, limits.max_per_day, limits.sellers.len());
+    Ok(())
+}
+
+fn owned_policy<'a>(program_id: &Pubkey, policy: &AccountInfo<'a>, owner: &AccountInfo<'a>) -> ProgramResult {
+    if policy.owner != program_id || policy.data_len() != POLICY_LEN {
+        return fail(LimitError::BadAccount, "not a policy account");
+    }
+    let d = policy.try_borrow_data()?;
+    if !owner.is_signer || key_at(&d, OWNER) != *owner.key {
+        return fail(LimitError::NotOwner, "the policy's owner must sign");
+    }
+    Ok(())
+}
+
+/// 2 update_policy: [policy (w), owner (s), agent key]; data = limits. The day's spending is kept.
+fn update_policy(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
+    let [policy, owner, agent, ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+    let limits = parse_limits(data)?;
+    owned_policy(program_id, policy, owner)?;
+    let mut d = policy.try_borrow_mut_data()?;
+    d[AGENT_KEY..AGENT_KEY + 32].copy_from_slice(agent.key.as_ref());
+    write_limits(&mut d, &limits);
+    msg!("fizzl-limits: policy updated");
+    Ok(())
+}
+
+/// 3 close_policy: [policy (w), owner (s, w)]. Rent goes back to the owner; the account is emptied.
+fn close_policy(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
+    let [policy, owner, ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+    owned_policy(program_id, policy, owner)?;
+    let lamports = policy.lamports();
+    **owner.try_borrow_mut_lamports()? += lamports;
+    **policy.try_borrow_mut_lamports()? = 0;
+    policy.try_borrow_mut_data()?.fill(0);
+    policy.resize(0)?;
+    msg!("fizzl-limits: policy closed");
+    Ok(())
+}
+
+/// 4 pay(amount u64):
+/// [policy (w), agent key (s), executive PDA, Core program, asset (w), asset signer, payer (s, w), system program,
+///  token program, execution delegate record, source token account (w), mint, destination token account (w)]
+fn pay(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
+    let [policy, agent, exec, core, asset, asset_signer, payer, system, token, record, source, mint, destination, ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    if data.len() != 8 {
+        return Err(LimitError::BadData.into());
+    }
+    let amount = u64_at(data, 0);
+    let bump = executive(program_id, exec)?;
+    if *core.key != CORE || *system.key != SYSTEM || (*token.key != TOKEN && *token.key != TOKEN_2022) {
+        return fail(LimitError::BadAccount, "wrong program account");
+    }
+    if policy.owner != program_id || policy.data_len() != POLICY_LEN || *policy.key != policy_pda(program_id, asset.key).0 {
+        return fail(LimitError::BadAccount, "not this asset's policy");
+    }
+    if *mint.owner != *token.key || mint.data_len() < 45 {
+        return fail(LimitError::WrongMint, "mint not of this token program");
+    }
+    let decimals = mint.try_borrow_data()?[44];
+    let today = Clock::get()?.unix_timestamp.div_euclid(86_400);
+    {
+        let mut d = policy.try_borrow_mut_data()?;
+        if key_at(&d, ASSET) != *asset.key {
+            return fail(LimitError::BadAccount, "policy is for another asset");
+        }
+        if !agent.is_signer || key_at(&d, AGENT_KEY) != *agent.key {
+            return fail(LimitError::NotAgentKey, "the agent key must sign");
+        }
+        match check_payment(&d, amount, destination.key, mint.key, today) {
+            Ok((day, spent)) => {
+                d[DAY..DAY + 8].copy_from_slice(&day.to_le_bytes());
+                d[SPENT..SPENT + 8].copy_from_slice(&spent.to_le_bytes());
+            }
+            Err(e) => {
+                return fail(e, match e {
+                    LimitError::OverPaymentLimit => "over the per-payment limit",
+                    LimitError::OverDayLimit => "over the day limit",
+                    LimitError::SellerNotAllowed => "seller not on the owner's list",
+                    LimitError::WrongMint => "not the policy's token",
+                    _ => "policy closed",
+                })
+            }
+        }
+    }
+    // transferChecked: 12, amount, decimals; accounts source, mint, destination, authority (the asset signer).
+    let mut inner = Vec::with_capacity(10);
+    inner.push(12u8);
+    inner.extend_from_slice(&amount.to_le_bytes());
+    inner.push(decimals);
+    // Core ExecuteV1: 31, u32 length, the inner data. Remaining accounts: the delegate record first (Core reads and
+    // strips it), then the inner instruction's accounts.
+    let mut exec_data = Vec::with_capacity(15);
+    exec_data.push(31u8);
+    exec_data.extend_from_slice(&(inner.len() as u32).to_le_bytes());
+    exec_data.extend_from_slice(&inner);
+    let ix = Instruction {
+        program_id: CORE,
+        accounts: vec![
+            AccountMeta::new(*asset.key, false),
+            AccountMeta::new_readonly(CORE, false), // no collection
+            AccountMeta::new_readonly(*asset_signer.key, false),
+            AccountMeta::new(*payer.key, true),
+            AccountMeta::new_readonly(*exec.key, true),
+            AccountMeta::new_readonly(SYSTEM, false),
+            AccountMeta::new_readonly(*token.key, false),
+            AccountMeta::new_readonly(*record.key, false),
+            AccountMeta::new(*source.key, false),
+            AccountMeta::new_readonly(*mint.key, false),
+            AccountMeta::new(*destination.key, false),
+            AccountMeta::new_readonly(*asset_signer.key, false),
+        ],
+        data: exec_data,
+    };
+    invoke_signed(
+        &ix,
+        &[asset.clone(), core.clone(), asset_signer.clone(), payer.clone(), exec.clone(), system.clone(), token.clone(), record.clone(), source.clone(), mint.clone(), destination.clone()],
+        &[&[EXECUTIVE_SEED, &[bump]]],
+    )?;
+    msg!("fizzl-limits: paid {} within the owner's limits", amount);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn policy(max_payment: u64, max_day: u64, sellers: &[Pubkey], mint: &Pubkey, day: i64, spent: u64) -> Vec<u8> {
+        let mut d = vec![0u8; POLICY_LEN];
+        d[VERSION] = 1;
+        d[MINT..MINT + 32].copy_from_slice(mint.as_ref());
+        write_limits(&mut d, &Limits { max_per_payment: max_payment, max_per_day: max_day, sellers: sellers.to_vec() });
+        d[DAY..DAY + 8].copy_from_slice(&day.to_le_bytes());
+        d[SPENT..SPENT + 8].copy_from_slice(&spent.to_le_bytes());
+        d
+    }
+
+    #[test]
+    fn limits_hold() {
+        let (mint, a, b, other) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
+        let p = policy(20_000, 100_000, &[a, b], &mint, 100, 0);
+        assert_eq!(check_payment(&p, 20_000, &a, &mint, 100), Ok((100, 20_000)));
+        assert_eq!(check_payment(&p, 20_001, &a, &mint, 100), Err(LimitError::OverPaymentLimit));
+        assert_eq!(check_payment(&p, 0, &a, &mint, 100), Err(LimitError::OverPaymentLimit));
+        assert_eq!(check_payment(&p, 10_000, &other, &mint, 100), Err(LimitError::SellerNotAllowed));
+        assert_eq!(check_payment(&p, 10_000, &b, &Pubkey::new_unique(), 100), Err(LimitError::WrongMint));
+    }
+
+    #[test]
+    fn day_limit_and_rollover() {
+        let (mint, a) = (Pubkey::new_unique(), Pubkey::new_unique());
+        let p = policy(20_000, 100_000, &[a], &mint, 100, 90_000);
+        assert_eq!(check_payment(&p, 10_000, &a, &mint, 100), Ok((100, 100_000)));
+        assert_eq!(check_payment(&p, 10_001, &a, &mint, 100), Err(LimitError::OverDayLimit));
+        // A new UTC day starts from zero.
+        assert_eq!(check_payment(&p, 20_000, &a, &mint, 101), Ok((101, 20_000)));
+    }
+
+    #[test]
+    fn closed_policy_pays_nothing() {
+        let (mint, a) = (Pubkey::new_unique(), Pubkey::new_unique());
+        let mut p = policy(20_000, 100_000, &[a], &mint, 100, 0);
+        p[VERSION] = 0;
+        assert_eq!(check_payment(&p, 1, &a, &mint, 100), Err(LimitError::PolicyClosed));
+    }
+
+    #[test]
+    fn parse_limits_rejects_bad_input() {
+        let a = Pubkey::new_unique();
+        let mut ok = Vec::new();
+        ok.extend_from_slice(&20_000u64.to_le_bytes());
+        ok.extend_from_slice(&100_000u64.to_le_bytes());
+        ok.push(1);
+        ok.extend_from_slice(a.as_ref());
+        assert_eq!(parse_limits(&ok).unwrap(), Limits { max_per_payment: 20_000, max_per_day: 100_000, sellers: vec![a] });
+        assert!(parse_limits(&ok[..ok.len() - 1]).is_err()); // short
+        let mut none = ok.clone();
+        none[16] = 0;
+        assert!(parse_limits(&none[..17]).is_err()); // no sellers
+        let mut five = ok.clone();
+        five[16] = 5;
+        assert!(parse_limits(&five).is_err()); // too many / wrong length
+        let mut inverted = ok.clone();
+        inverted[8..16].copy_from_slice(&10_000u64.to_le_bytes());
+        assert!(parse_limits(&inverted).is_err()); // day < payment
+    }
+}

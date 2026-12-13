@@ -158,3 +158,11 @@ authority). `ATTEST_SELLER_FAILS=1 node delegate.mjs attest` runs a purchase whe
 answers 500: the attestation then says `delivered: false`. x402 Doctor reads all of them back from the chain
 (`lib/sas-reputation.js`) and counts per seller: https://x402-doctor.fizzl.eu/reputation and `/api/v1/reputation`.
 Devnet on 13 Dec: 3 attestations for seller HZ2GPwd3…, 2 delivered (BwAcra9C…, 6Ez3R4Ux…), 1 not (GgMrezoJ…, HTTP 500).
+
+### On-chain limits: the program is the executive (13 Dec 2026)
+
+`node limits.mjs` uses `programs/fizzl-limits`: the owner delegates execution to the program's PDA instead of a key,
+writes the policy on chain, and every payment goes through the program, which refuses anything outside it. Devnet run:
+one payment inside the limits, then 0.03 (error 1), a seller not on the list (3), a stranger's key (5), two more
+payments, and the day limit (2). `node limits.mjs close`: the owner closes the policy, every payment after it fails.
+See `programs/fizzl-limits/README.md`.

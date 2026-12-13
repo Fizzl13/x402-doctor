@@ -1,0 +1,52 @@
+# fizzl-limits: the owner's spending limits, on chain
+
+A Solana program (native Rust, `solana-program` 6) that is a Metaplex Core agent's **executive**. Metaplex lets an
+agent's owner delegate the right to run Core `ExecuteV1` for the agent's asset (mpl-agent-tools
+`DelegateExecutionV1`); that right has no amount or seller limit of its own. Here the executive is the PDA
+`["executive"]` of this program, so **no executive key exists**. The only way to spend from the agent wallet through
+the delegation is `pay`, and `pay` signs only inside the policy the owner wrote:
+
+- at most `max_per_payment` per payment and `max_per_day` per UTC day, in one mint;
+- only to the token accounts the owner listed (up to 4 sellers);
+- only when the agent runtime's own key (`agent_key`, a hot key) asks. A leaked agent key can still spend at most the
+  day limit, and only to the owner's sellers.
+
+| # | Instruction | Signers | What |
+|---|---|---|---|
+| 0 | `register` | payer | the PDA's executive profile (CPI `RegisterExecutiveV1`, signed by the PDA). Once. |
+| 1 | `init_policy(limits)` | the asset's owner | policy PDA `["policy", asset]`: agent key, mint, limits, sellers |
+| 2 | `update_policy(limits)` | the policy's owner | new limits, sellers or agent key; the day's spending is kept |
+| 3 | `close_policy` | the policy's owner | rent back to the owner; every `pay` after it fails |
+| 4 | `pay(amount)` | the agent key, payer | checks the policy, then Core `ExecuteV1` around `transferChecked`, signed by the PDA |
+
+`limits` = `max_per_payment u64, max_per_day u64, n u8, n x 32-byte seller token accounts`. Errors: 1 over the
+per-payment limit, 2 over the day limit, 3 seller not on the list, 4 wrong token, 5 not the agent's key, 6 not the
+owner, 7 bad account, 8 bad data, 9 policy closed.
+
+The program builds the inner `transferChecked` itself from `amount` and the mint's decimals, so nothing the caller
+sends can change what is signed beyond the checked amount and destination.
+
+## Devnet (13 Dec 2026)
+
+Program `HJXqJq92JvqqXENBsRVMYw6tv6eLFSoGpdGuRExnRM1Q`, executive PDA `CK9EbVnhmVdzioKNgxcMkRJeSzBvnSM6XUSQChdvUK1D`,
+policy `CZrdQQaeFdbLnEujSAHz4DVqF7j6Muha1tBiyK44kr5V` for the agent asset of `scripts/metaplex-devnet` (0.02 a
+payment, 0.06 a day, 2 sellers). `node scripts/metaplex-devnet/limits.mjs`:
+
+- pay 0.02 to seller 1: `4cXQnG95…ztUKd` (fizzl-limits → Core ExecuteV1 → transferChecked; signers: fee payer and
+  the agent's hot key only)
+- 0.03: refused on chain, error 1; a seller not on the list: error 3; a stranger's key: error 5
+- 0.02 + 0.02 to seller 2 (`5ffVbKcx…`, `3TWYmh2t…`), then 0.01 more: refused on chain, error 2 (day at 0.06)
+
+## Build and test
+
+```sh
+cargo test                     # the policy checks (limits, day roll-over, closed policy, input parsing)
+cargo-build-sbf                # target/deploy/fizzl_limits.so (49 KB)
+```
+
+## Not yet
+
+- Fizzl's facilitator settles `ExecuteV1` payments; a payment wrapped in this program needs the
+  facilitator to accept the `pay` instruction too before it works as an x402 payment. Devnet here sends it directly.
+- Someone could send lamports to a not-yet-created policy address to make `init_policy` fail; the owner then uses a
+  new asset or we add the allocate/assign path. Devnet only so far; mainnet needs an audit first.
