@@ -166,3 +166,6 @@ writes the policy on chain, and every payment goes through the program, which re
 one payment inside the limits, then 0.03 (error 1), a seller not on the list (3), a stranger's key (5), two more
 payments, and the day limit (2). `node limits.mjs close`: the owner closes the policy, every payment after it fails.
 See `programs/fizzl-limits/README.md`.
+`node limits.mjs x402`: the same payment as an x402 payment that Fizzl's Solana facilitator verifies and settles (devnet,
+program allowed via `extraPrograms` / `SOLANA_FACILITATOR_EXTRA_PROGRAMS`): 0.02 settled (`2VrA4a3s…`), 0.03 refused at
+verify because the chain would refuse it.

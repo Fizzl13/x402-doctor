@@ -44,9 +44,12 @@ cargo test                     # the policy checks (limits, day roll-over, close
 cargo-build-sbf                # target/deploy/fizzl_limits.so (49 KB)
 ```
 
-## Not yet
+## Status and limits
 
-- Fizzl's facilitator settles `ExecuteV1` payments; a payment wrapped in this program needs the
-  facilitator to accept the `pay` instruction too before it works as an x402 payment. Devnet here sends it directly.
+- x402 through Fizzl's facilitator (13 Dec 2026): the facilitator allows this program as a smart-wallet program when
+  `SOLANA_FACILITATOR_EXTRA_PROGRAMS` names it (empty by default, so mainnet is unchanged). The agent's hot key also
+  pays Core's small execute fee, so the facilitator's fee payer stays out of every instruction. Devnet
+  (`node limits.mjs x402`): 0.02 verified and settled `2VrA4a3s…dC2eP7`; 0.03 refused at verify
+  (`smart_wallet_simulation_failed`, the program's error 1). Mainnet: deploy after an audit, then list it in the env.
 - Someone could send lamports to a not-yet-created policy address to make `init_policy` fail; the owner then uses a
   new asset or we add the allocate/assign path. Devnet only so far; mainnet needs an audit first.
