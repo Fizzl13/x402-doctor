@@ -65,6 +65,8 @@ const { merchantExtension, builderCodeExtension } = require('./lib/merchant');
 const { createPaymentRetry, paymentIdentifierExtension } = require('./lib/payment-retry');
 const { createSigner, signPaidResponses, paymentOf } = require('./lib/receipt');
 const { createUsageLog, mcpPayment, agentOf, setTokenPrice } = require('./lib/usage-log');
+const { createAttester } = require('./lib/sas-attester');
+const { attestHook } = require('./lib/buy/attest-hook');
 const { createFeedback } = require('./lib/feedback');
 const { createSafeFetch } = require('./lib/safe-fetch');
 const { createSanctions } = require('./lib/sanctions');
@@ -455,6 +457,9 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // Fizzl Pay's "Try it" page on checkout.fizzl.eu pays /v1/pay from the browser (lib/pay-cors.js).
   app.use(PAY_ROUTE, payCors);
 
+  // A Solana Attestation Service record per delivered purchase paid on Solana (lib/buy/attest-hook.js). Off unless
+  // SAS_ATTEST=on with SAS_ISSUER_KEY, SAS_CREDENTIAL and SAS_SCHEMA (lib/sas-attester.js).
+  app.use(attestHook(deps.attester ?? createAttester({ env })));
   app.use(usageLog.middleware((req, res, body) => {
     if (req.method === 'POST' && req.path === REFUSAL_PATH) return { route: 'refusal received', via: 'api', input: res.locals.refusal || {}, result: { status: res.statusCode, error: body && body.error } };
     const via = res.locals.vaultPaid || req.fizzlCredits?.vault ? 'vault' : req.path === '/mcp' ? 'mcp' : 'api';
