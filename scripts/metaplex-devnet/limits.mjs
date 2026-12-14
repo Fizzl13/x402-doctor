@@ -16,6 +16,10 @@
 //                            0.0198, so a fee never lets more through; over the payment and day limits is still
 //                            refused. Then a mint with a transfer hook: the payment fails closed (the program passes
 //                            no hook accounts), nothing moves. Finally the original policy is restored.
+//   node limits.mjs v2       policy v2 (Merkle root of sellers): the owner swaps the policy for a v2 policy whose seller
+//                            root covers 200 token accounts (the two real sellers among them); the agent pays seller 2
+//                            with its proof (ok), a stranger's account with a borrowed proof (refused), 0.03 (refused),
+//                            a v1-style payment without a proof (refused); then the original v1 policy is restored
 //   node limits.mjs x402     the same payment as an x402 payment settled by Fizzl's Solana facilitator (devnet, with
 //                            this program allowed through SOLANA_FACILITATOR_EXTRA_PROGRAMS): the agent's hot key signs,
 //                            the facilitator pays the fee and settles; a payment over the limit is refused at verify,
@@ -53,7 +57,7 @@ const ERRORS = { 0x4c11: 'over the per-payment limit', 0x4c12: 'over the day lim
 const MAX_PER_PAYMENT = 20_000n; // 0.02 of the 6-decimal test token
 const MAX_PER_DAY = 60_000n; // 0.06 a UTC day
 const mode = process.argv[2] || 'run';
-if (!['run', 'close', 'x402', 't22'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402 | t22]');
+if (!['run', 'close', 'x402', 't22', 'v2'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402 | t22 | v2]');
 
 const umi = createUmi(RPC).use(mplCore()).use(mplToolbox()).use(mplAgentIdentity()).use(mplAgentTools());
 const genesis = await umi.rpc.call('getGenesisHash', []);
@@ -181,6 +185,37 @@ if (mode === 't22') {
   if ((await balance(hook.source)) !== hookBefore) { console.error('FAIL: tokens moved'); process.exitCode = 1; }
 
   await setPolicy(s.mint, sellerAtas, 100_000n, 'restore: the original policy (test token, 0.02 a payment, 0.10 a day)');
+  process.exit(process.exitCode || 0);
+}
+if (mode === 'v2') {
+  const { createHash, randomBytes } = await import('node:crypto');
+  const sha = (...parts) => createHash('sha256').update(Buffer.concat(parts.map((p) => Buffer.from(p)))).digest();
+  // The program's Merkle rules (lib.rs): leaf sha256(0x00 || account), node sha256(0x01 || lower || higher).
+  const leaf = (k) => sha([0], pkSer().serialize(k));
+  const node = (a, b) => (Buffer.compare(a, b) <= 0 ? sha([1], a, b) : sha([1], b, a));
+  const up = (level) => Array.from({ length: Math.ceil(level.length / 2) }, (_, i) => (level[2 * i + 1] ? node(level[2 * i], level[2 * i + 1]) : level[2 * i]));
+  const rootOf = (keys) => { let l = keys.map(leaf); while (l.length > 1) l = up(l); return l[0]; };
+  const proofOf = (keys, index) => { let l = keys.map(leaf); let i = index; const p = []; while (l.length > 1) { if ((i ^ 1) < l.length) p.push(l[i ^ 1]); l = up(l); i >>= 1; } return p; };
+  // 200 sellers: the two real seller accounts at 17 and 143, the rest random addresses (never paid).
+  const sellers = Array.from({ length: 200 }, () => publicKey(randomBytes(32)));
+  sellers[17] = sellerAtas[0];
+  sellers[143] = sellerAtas[1];
+  const root = rootOf(sellers);
+  const v2Limits = [...u64(MAX_PER_PAYMENT), ...u64(100_000n), ...root, ...[200, 0, 0, 0]];
+  const pay2 = (amount, destination, proof) => { const p = payIx(amount, destination); p.instruction.data = Uint8Array.from([4, ...u64(amount), proof.length, ...proof.flatMap((x) => [...x])]); return p; };
+  if (await exists(policy)) await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true)], [3], [owner])], 'owner closes the v1 policy');
+  await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true), meta(s.asset), meta(agentKey.publicKey), meta(s.mint), meta(SYSTEM)], [5, ...v2Limits], [owner])],
+    `owner writes a v2 policy: 0.02 a payment, 0.10 a day, 200 sellers under root ${root.toString('hex').slice(0, 16)}…`);
+  const acct = await umi.rpc.getAccount(policy);
+  console.log(`  policy is now ${acct.data.length} bytes, version ${acct.data[0]} (a v1 reader refuses it: size and version)`);
+  await send([pay2(20_000n, sellerAtas[1], proofOf(sellers, 143))], `pay 0.02 to seller 2 with its ${proofOf(sellers, 143).length}-step proof`);
+  await refused([pay2(10_000n, notListed, proofOf(sellers, 143))], 'pay 0.01 to a stranger\'s account with seller 2\'s proof');
+  await refused([pay2(30_000n, sellerAtas[0], proofOf(sellers, 17))], 'pay 0.03 to seller 1 (proof ok, over the per-payment limit)');
+  await refused([payIx(10_000n, sellerAtas[0])], 'pay 0.01 the v1 way (no proof) to a v2 policy');
+  await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true)], [3], [owner])], 'owner closes the v2 policy');
+  await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true), meta(s.asset), meta(agentKey.publicKey), meta(s.mint), meta(SYSTEM)],
+    [1, ...u64(MAX_PER_PAYMENT), ...u64(100_000n), sellerAtas.length, ...sellerAtas.flatMap((k) => [...pkSer().serialize(k)])], [owner])],
+    'restore: the original v1 policy (0.02 a payment, 0.10 a day, 2 sellers)');
   process.exit(process.exitCode || 0);
 }
 if (mode === 'close') {

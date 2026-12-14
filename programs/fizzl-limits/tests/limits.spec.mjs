@@ -74,7 +74,7 @@ async function world() {
   const pay = (amount, destination, signer = agent, opts = {}) => send([
     w(policy), s(signer), ro(opts.executive || executive), ro(opts.core || CORE), w(asset), ro(assetSigner),
     ws(payer), ro(SYSTEM), ro(opts.token || TOKEN), ro(record), w(source), ro(opts.mint || mint), w(destination),
-  ], [4, ...u64(amount)]);
+  ], opts.proof ? [4, ...u64(amount), opts.proof.length, ...opts.proof.flatMap((x) => [...x])] : [4, ...u64(amount)]);
   const policyAccount = () => svm.getAccount(policy);
   return { svm, payer, owner, agent, stranger, asset, mint, sellers, notListed, policy, executive, send, init, pay, policyAccount };
 }
@@ -175,4 +175,61 @@ test('register refuses a wrong agent-tools program', async () => {
   const fake = (await generateKeyPairSigner()).address;
   const profile = (await generateKeyPairSigner()).address;
   assert.equal((await t.send([ro(t.executive), w(profile), ws(t.payer), ro(fake), ro(SYSTEM)], [0])).code, E.account);
+});
+
+// Policy v2: a Merkle root of seller token accounts (any number) instead of a list of four.
+import { createHash } from 'node:crypto';
+const sha = (...parts) => createHash('sha256').update(Buffer.concat(parts.map((p) => Buffer.from(p)))).digest();
+const leaf = (a) => sha([0], enc.encode(a));
+const node = (a, b) => (Buffer.compare(a, b) <= 0 ? sha([1], a, b) : sha([1], b, a));
+const up = (l) => Array.from({ length: Math.ceil(l.length / 2) }, (_, i) => (l[2 * i + 1] ? node(l[2 * i], l[2 * i + 1]) : l[2 * i]));
+const rootOf = (keys) => { let l = keys.map(leaf); while (l.length > 1) l = up(l); return l[0]; };
+const proofOf = (keys, index) => { let l = keys.map(leaf); let i = index; const p = []; while (l.length > 1) { if ((i ^ 1) < l.length) p.push(l[i ^ 1]); l = up(l); i >>= 1; } return p; };
+const v2Data = (perPayment, perDay, root, total) => { const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, total, true); return [...u64(perPayment), ...u64(perDay), ...root, ...t]; };
+
+async function worldV2(count = 300) {
+  const t = await world();
+  const many = await Promise.all(Array.from({ length: count }, async () => (await generateKeyPairSigner()).address));
+  many[3] = t.sellers[0];
+  many[250] = t.sellers[1];
+  const initV2 = (signer = t.owner, perPayment = 20_000, perDay = 60_000, root = rootOf(many), total = many.length) =>
+    t.send([w(t.policy), ws(signer), ro(t.asset), ro(t.agent.address), ro(t.mint), ro(SYSTEM)], [5, ...v2Data(perPayment, perDay, root, total)]);
+  return { ...t, many, initV2 };
+}
+
+test('v2: the owner writes a 198-byte version-2 policy; a v1 update can\'t touch it', async () => {
+  const t = await worldV2();
+  assert.equal((await t.initV2(t.stranger)).code, E.owner);
+  assert.equal((await t.initV2(t.owner, 20_000, 60_000, new Uint8Array(32), 300)).code, E.data, 'empty root');
+  assert.equal((await t.initV2(t.owner, 20_000, 60_000, rootOf(t.many), 0)).code, E.data, 'no sellers');
+  const r = await t.initV2();
+  assert.ok(r.ok, r.text);
+  const acct = t.policyAccount();
+  assert.equal(acct.data.length, 198);
+  assert.equal(acct.data[0], 2);
+  assert.deepEqual([...acct.data.slice(162, 194)], [...rootOf(t.many)]);
+  assert.equal(new DataView(acct.data.buffer, acct.data.byteOffset).getUint32(194, true), 300);
+  const v1Update = await t.send([w(t.policy), s(t.owner), ro(t.agent.address)], [2, ...limitsData(20_000, 60_000, t.sellers)]);
+  assert.equal(v1Update.code, E.account, 'update_policy (v1) refuses a v2 account');
+  const v2Update = await t.send([w(t.policy), s(t.owner), ro(t.agent.address)], [6, ...v2Data(10_000, 50_000, rootOf(t.many), 300)]);
+  assert.ok(v2Update.ok, v2Update.text);
+  const closed = await t.send([w(t.policy), ws(t.owner)], [3]);
+  assert.ok(closed.ok, 'close works for v2 too');
+  assert.equal(t.policyAccount()?.data?.length ?? 0, 0);
+});
+
+test('v2 pay: a listed seller with its proof reaches the Core CPI; a borrowed or missing proof, or over the limit, is refused first', async () => {
+  const t = await worldV2();
+  assert.ok((await t.initV2()).ok);
+  const payProof = (amount, destination, proof, signer = t.agent) => t.pay(amount, destination, signer, { proof });
+  const good = await payProof(10_000, t.sellers[1], proofOf(t.many, 250));
+  assert.ok(!good.ok, 'no Core program in LiteSVM');
+  // Core is not loaded here, so the CPI itself fails (ExecuteV1 is in the inner instructions); every check passed.
+  assert.equal(good.code, undefined, `no fizzl-limits error expected, got ${good.code}: ${good.text}`);
+  assert.ok(!good.logs.some((l) => l.includes('fizzl-limits:')), good.logs.join('\n'));
+  assert.equal((await payProof(10_000, t.notListed, proofOf(t.many, 250))).code, E.seller, 'another seller\'s proof');
+  assert.equal((await payProof(10_000, t.sellers[0], proofOf(t.many, 250))).code, E.seller, 'a proof for the wrong position');
+  assert.equal((await payProof(30_000, t.sellers[0], proofOf(t.many, 3))).code, E.payment);
+  assert.equal((await t.pay(10_000, t.sellers[0])).code, E.data, 'v1-style pay data (no proof) on a v2 policy');
+  assert.equal((await payProof(10_000, t.sellers[0], Array(17).fill(new Uint8Array(32)))).code, E.data, 'a proof longer than 16');
 });

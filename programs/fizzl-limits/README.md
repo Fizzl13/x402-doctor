@@ -64,11 +64,45 @@ decoded values, sha256 `c619a0f9…5e5c`), checked by `cargo test` (`v1_vector_l
 
 Reader rules: account owner is the program, length 291, version 1; a closed policy has no account.
 
+## Policy v2: a Merkle root of sellers (14 Dec 2026, devnet)
+
+v1 lists at most four seller token accounts. v2 lets the owner allow any number (up to 65,536) by signing one
+Merkle root instead. The policy sits at the same PDA, so an agent has one policy, v1 or v2. v1 is not touched:
+same bytes, same instructions, and the frozen vector still passes. A v1 reader refuses a v2 account on size and
+version (fail closed).
+
+| Offset | Field | Type |
+|---|---|---|
+| 0-161 | as v1, with version 2 | |
+| 162 | sellers root | 32 bytes |
+| 194 | seller total | u32 LE, how many sit under the root (shown only; `pay` trusts the proof, not this) |
+
+198 bytes. Leaf = sha256(0x00 ‖ seller token account). Node = sha256(0x01 ‖ lower ‖ higher), with the pair sorted so a
+proof needs no left/right flags. The different prefixes stop a node from passing as a seller. An odd node at a level
+is carried up unchanged.
+
+- `5 init_policy_v2`: the same accounts as `init_policy`. Data: max per payment u64, max per day u64, root [32],
+  seller total u32. Refused: an empty root, 0 or more than 65,536 sellers, a day limit below the payment limit.
+- `6 update_policy_v2`: the owner changes limits, root or agent key. The day's spending is kept. `update_policy` (v1)
+  refuses a v2 account, and the other way round.
+- `4 pay`: for a v2 policy the data is amount u64, n u8, then n × 32-byte proof (n ≤ 16). The destination must fold to
+  the root with the proof. Everything else is checked as in v1. v1-style data (no proof) on a v2 policy is refused.
+- `3 close_policy`: closes either version.
+
+Devnet, 14 Dec 2026: the program data was extended by 10,240 bytes, then the v2 build went in through the Squads
+multisig as proposal #2. Two approvals; execute was refused inside the time lock (`TimeLockNotReleased`) and ran
+after it (`2ji6V6q6…`). The multisig steps used the hand-written instructions of
+`scripts/metaplex-devnet/squads.mjs`. Then `node limits.mjs v2` ran against the agent `AH4nTvX8…`:
+- a v2 policy with 200 sellers (`2AWVmG6f…`), 198 bytes, version 2;
+- 0.02 paid to seller 2 with its 8-step proof (`4M2fmhh5…`);
+- refused: a stranger's account with that proof (0x4c13), 0.03 (0x4c11), and a v1-style payment without a proof (0x4c18);
+- then the v1 policy was restored (`keVa32ft…`): the same 291 bytes as the frozen vector (sha256 `c619a0f9…5e5c`).
+
 ## Build and test
 
 ```sh
 cargo test                     # the policy checks (limits, day roll-over, closed policy, input parsing)
-cargo-build-sbf                # target/deploy/fizzl_limits.so (~51 KB)
+cargo-build-sbf                # target/deploy/fizzl_limits.so (~58 KB with v2)
 cd tests && npm ci && npm test   # the built program in LiteSVM: init (also pre-funded), update, close, every refusal
 ```
 
