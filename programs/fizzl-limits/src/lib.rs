@@ -432,6 +432,29 @@ mod tests {
         d
     }
 
+    // The frozen v1 layout (vectors/policy-v1-devnet-2026-12-14.*): the devnet policy's real bytes. If an offset
+    // moves, this fails; outside readers (Agent OS) lock against the same bytes.
+    #[test]
+    fn v1_vector_layout() {
+        let hex = include_str!("../vectors/policy-v1-devnet-2026-12-14.hex").trim();
+        let p: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        assert_eq!(p.len(), POLICY_LEN);
+        assert_eq!(p[VERSION], 1);
+        assert_eq!(key_at(&p, OWNER), pubkey!("2RzagFfY6Yud84woYhra5E3GSqnMDKjxZEeYbbDTt4jF"));
+        assert_eq!(key_at(&p, ASSET), pubkey!("AH4nTvX8RzJYd4TsPgRReKubcrVraM2zUDUzA2XdCHM1"));
+        assert_eq!(key_at(&p, AGENT_KEY), pubkey!("3RtTjV5afsbDDHJPwhhf95k1yuN486uDPdQzsoBR5hhj"));
+        let mint = pubkey!("GG3iTfvbsSeVjTxYPN8mFdmrDe8HEaQtNM1vB51HUFhc");
+        assert_eq!(key_at(&p, MINT), mint);
+        assert_eq!(p[SELLER_COUNT], 2);
+        let seller = pubkey!("AsE8t6fG17vmS5frLEshNva8Rr5s7prpZZkEtvjg34mv");
+        assert_eq!(key_at(&p, SELLERS), seller);
+        assert_eq!(key_at(&p, SELLERS + 32), pubkey!("BeN4wtvHDbMvgLpRGrvUUrwmajnXWJjFbAoeCgy9QhJf"));
+        assert!(p[SELLERS + 64..].iter().all(|b| *b == 0));
+        // 0.02 a payment, 0.10 a day, nothing spent yet (day 0).
+        assert_eq!(check_payment(&p, 20_000, &seller, &mint, 20_436), Ok((20_436, 20_000)));
+        assert_eq!(check_payment(&p, 20_001, &seller, &mint, 20_436), Err(LimitError::OverPaymentLimit));
+    }
+
     #[test]
     fn limits_hold() {
         let (mint, a, b, other) = (Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique(), Pubkey::new_unique());
