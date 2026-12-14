@@ -20,6 +20,10 @@
 //                            root covers 200 token accounts (the two real sellers among them); the agent pays seller 2
 //                            with its proof (ok), a stranger's account with a borrowed proof (refused), 0.03 (refused),
 //                            a v1-style payment without a proof (refused); then the original v1 policy is restored
+//   node limits.mjs agentos  the v2 run with an outside reader: Agent OS Protocol 4.5.0 (AOS_MODULE = path to
+//                            @agent-os-protocol/concordium-commerce's dist/fizzl-limits-solana.js) builds the root, the
+//                            proofs and the pay data, decodes the on-chain policy and pre-checks each payment; the
+//                            program must give the same answer; then the v1 policy is restored byte for byte
 //   node limits.mjs x402     the same payment as an x402 payment settled by Fizzl's Solana facilitator (devnet, with
 //                            this program allowed through SOLANA_FACILITATOR_EXTRA_PROGRAMS): the agent's hot key signs,
 //                            the facilitator pays the fee and settles; a payment over the limit is refused at verify,
@@ -57,7 +61,7 @@ const ERRORS = { 0x4c11: 'over the per-payment limit', 0x4c12: 'over the day lim
 const MAX_PER_PAYMENT = 20_000n; // 0.02 of the 6-decimal test token
 const MAX_PER_DAY = 60_000n; // 0.06 a UTC day
 const mode = process.argv[2] || 'run';
-if (!['run', 'close', 'x402', 't22', 'v2'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402 | t22 | v2]');
+if (!['run', 'close', 'x402', 't22', 'v2', 'agentos'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402 | t22 | v2 | agentos]');
 
 const umi = createUmi(RPC).use(mplCore()).use(mplToolbox()).use(mplAgentIdentity()).use(mplAgentTools());
 const genesis = await umi.rpc.call('getGenesisHash', []);
@@ -216,6 +220,52 @@ if (mode === 'v2') {
   await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true), meta(s.asset), meta(agentKey.publicKey), meta(s.mint), meta(SYSTEM)],
     [1, ...u64(MAX_PER_PAYMENT), ...u64(100_000n), sellerAtas.length, ...sellerAtas.flatMap((k) => [...pkSer().serialize(k)])], [owner])],
     'restore: the original v1 policy (0.02 a payment, 0.10 a day, 2 sellers)');
+  process.exit(process.exitCode || 0);
+}
+if (mode === 'agentos') {
+  // Agent OS Protocol 4.5.0 (@agent-os-protocol/concordium-commerce, src/fizzl-limits-solana.ts) against the live program:
+  // root, proof and pay data built by Agent OS, the on-chain v2 policy decoded and the spend pre-checked by Agent OS.
+  const { createHash, randomBytes } = await import('node:crypto');
+    if (!process.env.AOS_MODULE) throw new Error('set AOS_MODULE to the path of Agent OS dist/fizzl-limits-solana.js');
+  const AOS = await import(process.env.AOS_MODULE);
+  const shaHex = (b) => createHash('sha256').update(b).digest('hex');
+  const before = await umi.rpc.getAccount(policy);
+  if (!before.exists || before.data.length !== 291) throw new Error('expected the v1 policy to restore afterwards');
+  const v1Sha = shaHex(Buffer.from(before.data));
+  console.log(`v1 policy ${policy}: 291 bytes, sha256 ${v1Sha.slice(0, 8)}…${v1Sha.slice(-4)}`);
+  const v1Args = Buffer.from(before.data).subarray(130, 146); // max per payment + max per day, as signed by the owner
+  const sellers = Array.from({ length: 300 }, () => publicKey(randomBytes(32)));
+  sellers[5] = sellerAtas[0]; sellers[290] = sellerAtas[1];
+  const root = AOS.computeFizzlLimitsSellersRoot(sellers.map(String));
+  const total = [300 & 255, 300 >> 8, 0, 0];
+  await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true)], [3], [owner])], 'owner closes the v1 policy');
+  await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true), meta(s.asset), meta(agentKey.publicKey), meta(s.mint), meta(SYSTEM)], [5, ...u64(MAX_PER_PAYMENT), ...u64(100_000n), ...root, ...total], [owner])],
+    `owner writes a v2 policy: 300 sellers under the Agent OS root ${root.toString('hex').slice(0, 16)}…`);
+  const decode = async () => { const a = await umi.rpc.getAccount(policy); return AOS.decodeFizzlLimitsV2Policy({ data: Buffer.from(a.data), ownerProgram: String(a.owner), expectedProgram: String(PROGRAM), expectedAsset: String(s.asset), expectedAgentKey: String(agentKey.publicKey), policyAddress: String(policy) }); };
+  let d = await decode();
+  if (!d.ok) throw new Error(`Agent OS decoder refused our v2 policy: ${d.code} ${d.reason}`);
+  console.log(`Agent OS decodes it: v${d.policy.version}, root ${d.policy.sellersRootHex === root.toString('hex') ? 'matches' : 'DIFFERS'}, ${d.policy.sellerTotal} sellers, PDA bound to the asset and agent key`);
+  const proof2 = AOS.buildFizzlLimitsSellerProof(sellers.map(String), 290);
+  const proof1 = AOS.buildFizzlLimitsSellerProof(sellers.map(String), 5);
+  const check = (amountRaw, seller, proof) => AOS.evaluateFizzlLimitsSpend({ policy: d.policy, expectedAsset: String(s.asset), agentKey: String(agentKey.publicKey), amountRaw, sellerTokenAccount: String(seller), sellerMerkleProofHex: proof });
+  const aosPay = (amount, destination, proof) => { const p = payIx(amount, destination); p.instruction.data = Uint8Array.from(AOS.encodeFizzlLimitsV2PayInstructionData(amount, proof)); return p; };
+  let e = check(20_000n, sellerAtas[1], proof2);
+  console.log(`Agent OS pre-check, 0.02 to seller 2 with its ${proof2.length}-step proof: ${e.allowed ? 'allowed' : `refused ${e.code}`}`);
+  if (e.allowed) await send([aosPay(20_000n, sellerAtas[1], proof2)], '  paid on chain with the pay data Agent OS encoded');
+  e = check(30_000n, sellerAtas[0], proof1);
+  console.log(`Agent OS pre-check, 0.03 to seller 1: ${e.allowed ? 'ALLOWED (wrong)' : `refused ${e.code}`}`);
+  await refused([aosPay(30_000n, sellerAtas[0], proof1)], '  the same payment on chain');
+  e = check(10_000n, notListed, proof2);
+  console.log(`Agent OS pre-check, 0.01 to a stranger's account with seller 2's proof: ${e.allowed ? 'ALLOWED (wrong)' : `refused ${e.code}`}`);
+  await refused([aosPay(10_000n, notListed, proof2)], '  the same payment on chain');
+  d = await decode();
+  console.log(`Agent OS reads the policy again: spent today ${d.policy.spent} (0.02 = 20000)`);
+  await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true)], [3], [owner])], 'owner closes the v2 policy');
+  await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true), meta(s.asset), meta(agentKey.publicKey), meta(s.mint), meta(SYSTEM)],
+    [1, ...v1Args, sellerAtas.length, ...sellerAtas.flatMap((k) => [...pkSer().serialize(k)])], [owner])], 'restore the v1 policy');
+  const after = await umi.rpc.getAccount(policy);
+  const v1After = shaHex(Buffer.from(after.data));
+  console.log(`v1 policy restored: ${v1After === v1Sha ? 'byte for byte' : `DIFFERS (${v1After})`}`);
   process.exit(process.exitCode || 0);
 }
 if (mode === 'close') {

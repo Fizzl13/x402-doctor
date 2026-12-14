@@ -98,6 +98,21 @@ after it (`2ji6V6q6…`). The multisig steps used the hand-written instructions 
 - refused: a stranger's account with that proof (0x4c13), 0.03 (0x4c11), and a v1-style payment without a proof (0x4c18);
 - then the v1 policy was restored (`keVa32ft…`): the same 291 bytes as the frozen vector (sha256 `c619a0f9…5e5c`).
 
+## Outside readers: Agent OS (14 Dec 2026)
+
+[Agent OS Protocol 4.5.0](https://agent-os-protocol.com/news/v4.5.0.html) (`@agent-os-protocol/concordium-commerce`,
+`src/fizzl-limits-solana.ts`, by Ronni K. G. Christiansen) reads v1 and v2 policies straight from the chain, binds them
+to the agent (PDA `["policy", asset]`, agent key), builds v2 roots and proofs, encodes `pay`, and checks a payment
+before the agent signs. Tested against this program on 14 Dec 2026:
+- offline, against the reference helpers in `presign-guard-solana-agent-kit/limits.js`: 268/268 equal (roots and
+  proofs for 1 to 65,536 sellers, pay data byte for byte; 65,537 sellers, a 17-step proof and a node posing as a
+  seller refused);
+- devnet, `node limits.mjs agentos` with `AOS_MODULE` pointing at the package's `dist/fizzl-limits-solana.js`: a v2
+  policy with 300 sellers under a root Agent OS built (`2yaV8cYu…`), decoded by Agent OS (root and total match);
+  0.02 paid with the pay data Agent OS encoded (`5gNHLTnx…`); 0.03 and a stranger with a borrowed proof refused by
+  Agent OS before signing and by the program on chain (0x4c11, 0x4c13), the same answer both times; v1 restored byte
+  for byte (`2AE3JDDQ…`).
+
 ## Build and test
 
 ```sh
