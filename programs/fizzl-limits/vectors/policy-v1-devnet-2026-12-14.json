@@ -1,0 +1,108 @@
+{
+  "name": "fizzl-limits policy, layout v1",
+  "note": "Snapshot of the devnet policy account on 14 Dec 2026 04:44 UTC. The live account changes with every payment (day, spent); lock against these bytes. Layout v1 is frozen: a change becomes v2 with version byte 2 and a different size.",
+  "cluster": "devnet",
+  "program": "HJXqJq92JvqqXENBsRVMYw6tv6eLFSoGpdGuRExnRM1Q",
+  "policy_address": "CZrdQQaeFdbLnEujSAHz4DVqF7j6Muha1tBiyK44kr5V",
+  "pda_seeds": [
+    "policy",
+    "<asset>"
+  ],
+  "length": 291,
+  "sha256": "c619a0f9209b7ef3d1696cffafc81f8b81b7fdd6297520493c5040aca98b5e5c",
+  "base64": "Af4VQrukOTDY3rDwrGndh1/K24QiT8Xk9mlxrAo9Wrh8lonWwPNM2SYAkj0Ax+k6JF+hzvaDFAp4p2KpPKVSvqlAJBeAE70o0Q+1f9shdyS9tvwbi/COj5vnnPQ+qDqmzLriuhXwBrgJPFIv0sO+axdfeUVIhyAkjfIk3kRCLCPzYyBOAAAAAAAAoIYBAAAAAAAAAAAAAAAAAAAAAAAAAAAAApKXE1kBeHcyHGOBE8uZAYNIPCfsk3qBYbW6iaxxRa1ZnicuUC5AM7OA+jXV5iv3QDpMBv6NLEKcMdlQUVFv+vgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "hex_file": "policy-v1-devnet-2026-12-14.hex",
+  "layout": [
+    {
+      "field": "version",
+      "offset": 0,
+      "type": "u8",
+      "note": "1 = v1"
+    },
+    {
+      "field": "bump",
+      "offset": 1,
+      "type": "u8"
+    },
+    {
+      "field": "owner",
+      "offset": 2,
+      "type": "pubkey"
+    },
+    {
+      "field": "asset",
+      "offset": 34,
+      "type": "pubkey",
+      "note": "Metaplex Core agent asset"
+    },
+    {
+      "field": "agent_key",
+      "offset": 66,
+      "type": "pubkey",
+      "note": "the only key that may ask for a payment"
+    },
+    {
+      "field": "mint",
+      "offset": 98,
+      "type": "pubkey",
+      "note": "SPL Token or Token-2022 mint; decimals at offset 44 of the mint"
+    },
+    {
+      "field": "max_per_payment",
+      "offset": 130,
+      "type": "u64 LE",
+      "note": "raw base units"
+    },
+    {
+      "field": "max_per_day",
+      "offset": 138,
+      "type": "u64 LE",
+      "note": "raw base units"
+    },
+    {
+      "field": "day",
+      "offset": 146,
+      "type": "i64 LE",
+      "note": "UTC day number (unix seconds / 86400) of spent; 0 = never"
+    },
+    {
+      "field": "spent",
+      "offset": 154,
+      "type": "u64 LE",
+      "note": "counts only when day == today"
+    },
+    {
+      "field": "seller_count",
+      "offset": 162,
+      "type": "u8",
+      "note": "1..4"
+    },
+    {
+      "field": "sellers",
+      "offset": 163,
+      "type": "4 x pubkey",
+      "note": "token accounts (ATAs of the mint), not wallets; unused slots are zero"
+    }
+  ],
+  "reader_rules": [
+    "account owner == program",
+    "data length == 291",
+    "version == 1",
+    "a closed policy is deleted (no account), not version 0"
+  ],
+  "decoded": {
+    "version": 1,
+    "owner": "2RzagFfY6Yud84woYhra5E3GSqnMDKjxZEeYbbDTt4jF",
+    "asset": "AH4nTvX8RzJYd4TsPgRReKubcrVraM2zUDUzA2XdCHM1",
+    "agent_key": "3RtTjV5afsbDDHJPwhhf95k1yuN486uDPdQzsoBR5hhj",
+    "mint": "GG3iTfvbsSeVjTxYPN8mFdmrDe8HEaQtNM1vB51HUFhc",
+    "max_per_payment": "20000",
+    "max_per_day": "100000",
+    "day": 0,
+    "spent": "0",
+    "sellers": [
+      "AsE8t6fG17vmS5frLEshNva8Rr5s7prpZZkEtvjg34mv",
+      "BeN4wtvHDbMvgLpRGrvUUrwmajnXWJjFbAoeCgy9QhJf"
+    ]
+  }
+}

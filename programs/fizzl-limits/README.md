@@ -39,6 +39,31 @@ payment, 0.06 a day, 2 sellers). `node scripts/metaplex-devnet/limits.mjs`:
 - 0.03: refused on chain, error 1; a seller not on the list: error 3; a stranger's key: error 5 (the codes of that version; now 0x4c11, 0x4c13, 0x4c15)
 - 0.02 + 0.02 to seller 2 (`5ffVbKcx…`, `3TWYmh2t…`), then 0.01 more: refused on chain, error 2 (day at 0.06)
 
+## Policy layout v1 (frozen)
+
+The policy PDA `["policy", asset]` is 291 bytes and stays this way: a change becomes v2 with version byte 2 and a
+different account size, so a v1 reader can refuse anything else. Outside readers (Agent OS) decode it straight from
+`getAccountInfo`. Fixed vector, the devnet policy's bytes on 14 Dec 2026:
+[vectors/policy-v1-devnet-2026-12-14.json](vectors/policy-v1-devnet-2026-12-14.json) (offsets, reader rules,
+decoded values, sha256 `c619a0f9…5e5c`), checked by `cargo test` (`v1_vector_layout`) and the root `npm test`.
+
+| Offset | Field | Type |
+|---|---|---|
+| 0 | version (1) | u8 |
+| 1 | bump | u8 |
+| 2 | owner | pubkey |
+| 34 | asset | pubkey |
+| 66 | agent key | pubkey |
+| 98 | mint | pubkey |
+| 130 | max per payment | u64 LE, base units |
+| 138 | max per day | u64 LE, base units |
+| 146 | day of `spent` | i64 LE, UTC day number |
+| 154 | spent | u64 LE, counts only on its own day |
+| 162 | seller count | u8, 1-4 |
+| 163 | sellers | 4 x pubkey (token accounts) |
+
+Reader rules: account owner is the program, length 291, version 1; a closed policy has no account.
+
 ## Build and test
 
 ```sh

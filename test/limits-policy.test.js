@@ -152,6 +152,25 @@ test('the upgrade key held by the configured Squads multisig is shown as one; an
   assert.equal((await fake.policies()).upgrade_multisig, null);
 });
 
+test('the frozen v1 vector (programs/fizzl-limits/vectors) decodes to its recorded values', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const crypto = require('node:crypto');
+  const dir = path.join(__dirname, '..', 'programs', 'fizzl-limits', 'vectors');
+  const v = JSON.parse(fs.readFileSync(path.join(dir, 'policy-v1-devnet-2026-12-14.json'), 'utf8'));
+  const bytes = Buffer.from(v.base64, 'base64');
+  assert.equal(bytes.length, v.length);
+  assert.equal(bytes.length, POLICY_LEN);
+  assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), v.sha256);
+  assert.equal(fs.readFileSync(path.join(dir, v.hex_file), 'utf8').trim(), bytes.toString('hex')); // same bytes as the Rust test
+  const p = decodePolicy(v.policy_address, v.base64, 20_436);
+  for (const k of ['owner', 'asset', 'agent_key', 'mint', 'max_per_payment', 'max_per_day', 'sellers']) assert.deepEqual(p[k], v.decoded[k], k);
+  assert.equal(p.active, v.decoded.version === 1);
+  assert.equal(p.spent_today, v.decoded.spent);
+  assert.equal(p.last_day, null); // day 0: never spent
+  for (const f of v.layout) assert.equal(typeof f.offset, 'number');
+});
+
 test('GET /api/v1/limits and /limits', async () => {
   const limitsReader = {
     policies: async () => ({ configured: true, cluster: 'devnet', program: PROGRAM, executive: addr(9), policies: [], read_at: new Date().toISOString() }),
