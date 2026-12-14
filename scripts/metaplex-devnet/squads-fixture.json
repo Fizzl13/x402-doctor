@@ -1,0 +1,244 @@
+{
+ "inputs": {
+  "createKey": "GM4eCsQuaLNXApYz6YYUQVMxajTaJ7dB4TbroFGBaou9",
+  "creator": "GyfFHe77pcZtdgGnWGw4T1VxCPB6JJyGLfjzMagDdsz3",
+  "members": [
+   "8u8LCMQvMKrFxHbn326Ltcqv72HDPEC5FPMgPC3mXvxV",
+   "Hy6psfgdEAs9KVVxgG1i9WXhpzQ1BjGus4AZXzdJwwSE",
+   "35tSDZHhdqCYVYyWN6LRya9d98BPZMhac6cQ9TUddjkD"
+  ],
+  "treasury": "GzHT99AEYAusoZNg87VTf8qCZBcBhfcerRJojD8cFSDz",
+  "multisig": "GvU86RqrxviVQ2N5vU6qgp3taSznd7GpdgnjfaVBoynY",
+  "vault": "8swg6gMcg4PuUxMwvCgYsVw73DMAo58mHskMbbLpi7Mf",
+  "program": "F5vXjRhA7SDmpHXnrscpr8898P6LHxLFGMDY6qzJPpY1",
+  "buffer": "8Aj1rgaT6ufUhjuStxMbpPzyDsBhssJz6MhYDbBPb9kM"
+ },
+ "pdas": {
+  "programConfig": "BSTq9w3kZwNwpBXJEvTZz2G9ZTNyKBvoSeXMvwb4cNZr",
+  "transaction5": "GEo1MjbDuChqqSAKE8oiRhjouP7hd8HoQtrsPTHwfeP",
+  "proposal5": "DakctTNqenywW8gyyV6GMaMkAnduvF7TouZuHhHo1Y7m"
+ },
+ "multisigCreateV2": {
+  "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+  "keys": [
+   [
+    "BSTq9w3kZwNwpBXJEvTZz2G9ZTNyKBvoSeXMvwb4cNZr",
+    false,
+    false
+   ],
+   [
+    "GzHT99AEYAusoZNg87VTf8qCZBcBhfcerRJojD8cFSDz",
+    true,
+    false
+   ],
+   [
+    "GvU86RqrxviVQ2N5vU6qgp3taSznd7GpdgnjfaVBoynY",
+    true,
+    false
+   ],
+   [
+    "GM4eCsQuaLNXApYz6YYUQVMxajTaJ7dB4TbroFGBaou9",
+    false,
+    true
+   ],
+   [
+    "GyfFHe77pcZtdgGnWGw4T1VxCPB6JJyGLfjzMagDdsz3",
+    true,
+    true
+   ],
+   [
+    "11111111111111111111111111111111",
+    false,
+    false
+   ]
+  ],
+  "data": "32ddc75d28f58be900020003000000755c4cb9256ca7cdc4acfdc6cfeeda849017e5b9f9514e99191bd67e0b0d427607fc1a1a5a21a34c58b446db5f6a90ea48d5d8cdcc2506012f4a513a6c67ff5d8f071ef7dac4d02588a8225565b1e0efcefeddc4f59f7b2e55493f9b4f307e3474f207580200000000"
+ },
+ "vaultTransactionCreate": {
+  "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+  "keys": [
+   [
+    "GvU86RqrxviVQ2N5vU6qgp3taSznd7GpdgnjfaVBoynY",
+    true,
+    false
+   ],
+   [
+    "GEo1MjbDuChqqSAKE8oiRhjouP7hd8HoQtrsPTHwfeP",
+    true,
+    false
+   ],
+   [
+    "8u8LCMQvMKrFxHbn326Ltcqv72HDPEC5FPMgPC3mXvxV",
+    false,
+    true
+   ],
+   [
+    "GyfFHe77pcZtdgGnWGw4T1VxCPB6JJyGLfjzMagDdsz3",
+    true,
+    true
+   ],
+   [
+    "11111111111111111111111111111111",
+    false,
+    false
+   ]
+  ],
+  "data": "30fa4ea8d0e2dad300001501000001010408750eab4ce7e16d09b2a21362bd398be6c864221f9d318842e67d857ed40f983ecc0a7fc8217627d125b0c9fa83ea9a7c65d755c04e5c1a8596f4340dd8c14253d14677734c5b63da629572f3eab9b927babf833c27ff3da13bf0d723281ebe426a7f8ac19b807c1640e3298a0e6d206a886af4c94f540ceb0e4d2b7f50568d62ed63130feea84741fa8851b93eadff95eb6cd11db819f8650c1259b4118a30f402a8f6914e88a1b0e210153ef763ae2b00c2b93d16c124d2c0537a100480000006a7d517192c5c51218cc94c3d4af17f58daee089ba1fd44e3dbd98a0000000006a7d51718c774c928566398691d5eb68b5eb8a39b4b6d5c73555b210000000001050701020304060700040003000000000114000000757067726164652066697a7a6c2d6c696d697473"
+ },
+ "proposalCreate": {
+  "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+  "keys": [
+   [
+    "GvU86RqrxviVQ2N5vU6qgp3taSznd7GpdgnjfaVBoynY",
+    false,
+    false
+   ],
+   [
+    "DakctTNqenywW8gyyV6GMaMkAnduvF7TouZuHhHo1Y7m",
+    true,
+    false
+   ],
+   [
+    "8u8LCMQvMKrFxHbn326Ltcqv72HDPEC5FPMgPC3mXvxV",
+    false,
+    true
+   ],
+   [
+    "GyfFHe77pcZtdgGnWGw4T1VxCPB6JJyGLfjzMagDdsz3",
+    true,
+    true
+   ],
+   [
+    "11111111111111111111111111111111",
+    false,
+    false
+   ]
+  ],
+  "data": "dc3c49e01e6c4f9f050000000000000000"
+ },
+ "proposalApprove": {
+  "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+  "keys": [
+   [
+    "GvU86RqrxviVQ2N5vU6qgp3taSznd7GpdgnjfaVBoynY",
+    false,
+    false
+   ],
+   [
+    "Hy6psfgdEAs9KVVxgG1i9WXhpzQ1BjGus4AZXzdJwwSE",
+    true,
+    true
+   ],
+   [
+    "DakctTNqenywW8gyyV6GMaMkAnduvF7TouZuHhHo1Y7m",
+    true,
+    false
+   ]
+  ],
+  "data": "9025a488bcd82af800"
+ },
+ "devnet": {
+  "multisig": "Djp8EVLqeQ4PQC6x6x2JNEJtiYyjYhzsBcsi7unDxWPj",
+  "vault": "5vFE1hmHZoepJGvCbb6cBcfLLuM1JnuRZUYRZ43wbzQY",
+  "member": "FNsBKEiHZwqyNHDnnGG6LvzR7wczxCSpmEGeovUJPmgW",
+  "messageKeys": [
+   "5vFE1hmHZoepJGvCbb6cBcfLLuM1JnuRZUYRZ43wbzQY",
+   "4jxidF4gBrWp88YgypM7T4DbshitCdJetFH2tmfVDgtx",
+   "HJXqJq92JvqqXENBsRVMYw6tv6eLFSoGpdGuRExnRM1Q",
+   "J4bf1cDRMcba6aFLQTt8aXkVzYXwvomUfFutUF7a1374",
+   "yLu9pXgFr4btW3YnpL6k16yVrAdr2mY6gXRHdXP3yHy",
+   "BPFLoaderUpgradeab1e11111111111111111111111",
+   "SysvarRent111111111111111111111111111111111",
+   "SysvarC1ock11111111111111111111111111111111"
+  ],
+  "execute": {
+   "programId": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+   "keys": [
+    [
+     "Djp8EVLqeQ4PQC6x6x2JNEJtiYyjYhzsBcsi7unDxWPj",
+     false,
+     false
+    ],
+    [
+     "HbrNZ9fZVeLmA83sud5gZHGvcxiVrXEq9EVSojNJbuYW",
+     true,
+     false
+    ],
+    [
+     "DpRWLH8r2TnwjxTSUkQBBqcticUcGMcH4Ekj4UKTuMzx",
+     false,
+     false
+    ],
+    [
+     "FNsBKEiHZwqyNHDnnGG6LvzR7wczxCSpmEGeovUJPmgW",
+     false,
+     true
+    ],
+    [
+     "5vFE1hmHZoepJGvCbb6cBcfLLuM1JnuRZUYRZ43wbzQY",
+     true,
+     false
+    ],
+    [
+     "4jxidF4gBrWp88YgypM7T4DbshitCdJetFH2tmfVDgtx",
+     true,
+     false
+    ],
+    [
+     "HJXqJq92JvqqXENBsRVMYw6tv6eLFSoGpdGuRExnRM1Q",
+     true,
+     false
+    ],
+    [
+     "J4bf1cDRMcba6aFLQTt8aXkVzYXwvomUfFutUF7a1374",
+     true,
+     false
+    ],
+    [
+     "yLu9pXgFr4btW3YnpL6k16yVrAdr2mY6gXRHdXP3yHy",
+     true,
+     false
+    ],
+    [
+     "BPFLoaderUpgradeab1e11111111111111111111111",
+     false,
+     false
+    ],
+    [
+     "SysvarRent111111111111111111111111111111111",
+     false,
+     false
+    ],
+    [
+     "SysvarC1ock11111111111111111111111111111111",
+     false,
+     false
+    ]
+   ],
+   "data": "c208a15799a419ab"
+  },
+  "multisigAccount": "4HR5ukShT+yEc/rDmubxduLreSo0aBSL2rhHyaxY2HFRFETTQXLyIgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgBYAgAAAQAAAAAAAAAAAAAAAAAAAAD/AwAAADTZ+Ym+/p3ijtoEQwTU/z184OQNAU4qA8WzCbNJ6T0nB4nXcZglw/8bHR/YV/5kGQxtzRYfZhAhHc/7lJr+FDL/B9WdjNsaUxtxaDTEOqSQIF7k7DC/n61X+RDo9iNKXu3DBwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "multisigDecoded": {
+   "threshold": 2,
+   "timeLock": 600,
+   "transactionIndex": "1",
+   "members": [
+    [
+     "4ZJyjtAq6NSQZbgwezx11bVuRnWETc3DQQyVuFio9tMt",
+     7
+    ],
+    [
+     "AH5PrpDoRHBjJk1MTe6txvz2DCUJqXmRvGWS9veZ7bXU",
+     7
+    ],
+    [
+     "FNsBKEiHZwqyNHDnnGG6LvzR7wczxCSpmEGeovUJPmgW",
+     7
+    ]
+   ],
+   "configAuthority": "11111111111111111111111111111111"
+  },
+  "programConfigAccount": "xNJa55CVjD/y4DkJcttfEtTBz1IxzaY5194JtJU/4aL4ooeXbGx+0AAAAAAAAAAA8uA5CXLbXxLUwc9SMc2mOdfeCbSVP+Gi+KKHl2xsftAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "treasury": "HM5y4mz3Bt9JY9mr1hkyhnvqxSH4H2u2451j7Hc2dtvK"
+ }
+}

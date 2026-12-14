@@ -17,10 +17,10 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  Connection, Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, SYSVAR_RENT_PUBKEY, Transaction, TransactionInstruction,
-  TransactionMessage, sendAndConfirmTransaction,
+  Connection, Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY, SYSVAR_RENT_PUBKEY, Transaction, TransactionInstruction,
+  sendAndConfirmTransaction,
 } from '@solana/web3.js';
-import * as multisig from '@sqds/multisig';
+import * as sq from './squads.mjs'; // hand-written Squads v4 instructions (no @sqds/multisig), checked by squads-check.mjs
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DIR = path.join(HERE, '.devnet-exec');
@@ -53,13 +53,25 @@ async function upgradeAuthority() {
   return info.data[12] === 1 ? new PublicKey(info.data.subarray(13, 45)) : null;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const send = (ixs, signers = []) => sendAndConfirmTransaction(connection, new Transaction().add(...ixs), [feePayer, ...signers]);
+const readMultisig = async (address) => sq.decodeMultisig((await connection.getAccountInfo(new PublicKey(address))).data);
+// BPF upgradeable loader Upgrade (3): [programdata (w), program (w), buffer (w), spill (w), rent, clock, authority (s)].
+const upgradeIx = (buffer, vault) => new TransactionInstruction({
+  programId: LOADER, data: u32(3),
+  keys: [
+    { pubkey: programData, isSigner: false, isWritable: true }, { pubkey: PROGRAM, isSigner: false, isWritable: true },
+    { pubkey: new PublicKey(buffer), isSigner: false, isWritable: true }, { pubkey: feePayer.publicKey, isSigner: false, isWritable: true },
+    { pubkey: SYSVAR_RENT_PUBKEY, isSigner: false, isWritable: false }, { pubkey: SYSVAR_CLOCK_PUBKEY, isSigner: false, isWritable: false },
+    { pubkey: vault, isSigner: true, isWritable: false },
+  ],
+});
 
 if (mode === 'show' || (mode !== 'create' && !state.multisig)) {
   if (!state.multisig) { console.log(`no multisig yet; upgrade authority ${await upgradeAuthority()}`); process.exit(0); }
 }
 if (mode === 'show') {
-  const ms = await multisig.accounts.Multisig.fromAccountAddress(connection, new PublicKey(state.multisig));
-  console.log(`multisig ${state.multisig}: ${ms.threshold} of ${ms.members.length}, time lock ${ms.timeLock} s, config authority ${ms.configAuthority}`);
+  const ms = await readMultisig(state.multisig);
+  console.log(`multisig ${state.multisig}: ${ms.threshold} of ${ms.members.length}, time lock ${ms.timeLock} s, config authority ${ms.configAuthority ?? 'none'}`);
   console.log(`vault ${state.multisigVault}; program ${PROGRAM} upgrade authority ${await upgradeAuthority()}`);
   process.exit(0);
 }
@@ -69,17 +81,13 @@ if (mode === 'create') {
   const current = await upgradeAuthority();
   if (!current?.equals(feePayer.publicKey)) throw new Error(`upgrade authority is ${current}, not our devnet deploy key`);
   const createKey = Keypair.generate();
-  const [multisigPda] = multisig.getMultisigPda({ createKey: createKey.publicKey });
-  const [vault] = multisig.getVaultPda({ multisigPda, index: 0 });
-  const [programConfigPda] = multisig.getProgramConfigPda({});
-  const programConfig = await multisig.accounts.ProgramConfig.fromAccountAddress(connection, programConfigPda);
-  const { Permissions } = multisig.types;
-  const sig = await multisig.rpc.multisigCreateV2({
-    connection, createKey, creator: feePayer, multisigPda, configAuthority: null, timeLock: TIME_LOCK, threshold: 2,
-    members: members.map((m) => ({ key: m.publicKey, permissions: Permissions.all() })), rentCollector: null,
-    treasury: programConfig.treasury, sendOptions: { skipPreflight: false },
-  });
-  await connection.confirmTransaction(sig, 'confirmed');
+  const [multisigPda] = sq.multisigPda(createKey.publicKey);
+  const [vault] = sq.vaultPda(multisigPda, 0);
+  const { treasury } = sq.decodeProgramConfig((await connection.getAccountInfo(sq.programConfigPda()[0])).data);
+  const sig = await send([sq.multisigCreateV2({
+    treasury, multisig: multisigPda, createKey: createKey.publicKey, creator: feePayer.publicKey, configAuthority: null,
+    threshold: 2, timeLock: TIME_LOCK, rentCollector: null, members: members.map((m) => ({ key: m.publicKey, permissions: sq.PERMISSIONS_ALL })),
+  })], [createKey]);
   console.log(`multisig ${multisigPda} (2 of 3, time lock ${TIME_LOCK} s, no config authority): ${sig}`);
   Object.assign(state, { multisig: String(multisigPda), multisigVault: String(vault) });
   fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
@@ -98,60 +106,45 @@ if (mode === 'create') {
 const multisigPda = new PublicKey(state.multisig);
 const vault = new PublicKey(state.multisigVault);
 if (!(await upgradeAuthority())?.equals(vault)) throw new Error('the program\'s upgrade authority is not the multisig vault');
-const confirm = async (p, label) => { const s = await p; await connection.confirmTransaction(s, 'confirmed'); console.log(`${label}: ${s}`); return s; };
-// Members pay the rent of what they open (proposal accounts): give each a little devnet SOL once.
-for (const [i, m] of members.entries()) {
-  if ((await connection.getBalance(m.publicKey)) < 5_000_000) {
-    await sendAndConfirmTransaction(connection, new Transaction().add(SystemProgram.transfer({ fromPubkey: feePayer.publicKey, toPubkey: m.publicKey, lamports: 10_000_000 })), [feePayer]);
-    console.log(`member ${i + 1} funded with 0.01 devnet SOL`);
-  }
-}
+const run = async (ixs, signers, label) => { const sig = await send(ixs, signers); console.log(`${label}: ${sig}`); return sig; };
 const exists = async (address) => (await connection.getAccountInfo(address)) !== null;
 // A run that stopped half-way picks up its own proposal (state.pendingUpgrade) instead of writing a new buffer.
 let transactionIndex;
-if (state.pendingUpgrade && await exists(multisig.getTransactionPda({ multisigPda, index: BigInt(state.pendingUpgrade.index) })[0])) {
+let buffer;
+if (state.pendingUpgrade && await exists(sq.transactionPda(multisigPda, BigInt(state.pendingUpgrade.index))[0])) {
   transactionIndex = BigInt(state.pendingUpgrade.index);
-  console.log(`resuming proposal #${transactionIndex} (buffer ${state.pendingUpgrade.buffer})`);
+  buffer = state.pendingUpgrade.buffer;
+  console.log(`resuming proposal #${transactionIndex} (buffer ${buffer})`);
 } else {
   if (!fs.existsSync(SO)) throw new Error(`no build at ${SO} (cargo-build-sbf first)`);
   const solana = (...args) => execFileSync('solana', [...args, '-u', RPC, '-k', keyFile('fee-payer'), '--output', 'json'], { encoding: 'utf8' });
-  const buffer = JSON.parse(solana('program', 'write-buffer', SO, '--use-rpc', '--max-sign-attempts', '60', '--with-compute-unit-price', '1000')).buffer;
+  buffer = JSON.parse(solana('program', 'write-buffer', SO, '--use-rpc', '--max-sign-attempts', '60', '--with-compute-unit-price', '1000')).buffer;
   solana('program', 'set-buffer-authority', buffer, '--new-buffer-authority', String(vault));
   console.log(`buffer ${buffer}, authority handed to the vault`);
-  // Upgrade (3): [programdata (w), program (w), buffer (w), spill (w), rent, clock, authority (s)]; spill = fee payer.
-  const upgradeIx = new TransactionInstruction({
-    programId: LOADER, data: u32(3),
-    keys: [
-      { pubkey: programData, isSigner: false, isWritable: true }, { pubkey: PROGRAM, isSigner: false, isWritable: true },
-      { pubkey: new PublicKey(buffer), isSigner: false, isWritable: true }, { pubkey: feePayer.publicKey, isSigner: false, isWritable: true },
-      { pubkey: SYSVAR_RENT_PUBKEY, isSigner: false, isWritable: false }, { pubkey: SYSVAR_CLOCK_PUBKEY, isSigner: false, isWritable: false },
-      { pubkey: vault, isSigner: true, isWritable: false },
-    ],
-  });
-  const ms = await multisig.accounts.Multisig.fromAccountAddress(connection, multisigPda);
-  transactionIndex = BigInt(Number(ms.transactionIndex) + 1);
-  const { blockhash } = await connection.getLatestBlockhash();
-  const message = new TransactionMessage({ payerKey: vault, recentBlockhash: blockhash, instructions: [upgradeIx] });
-  await confirm(multisig.rpc.vaultTransactionCreate({ connection, feePayer, multisigPda, transactionIndex, creator: members[0].publicKey, rentPayer: feePayer.publicKey, vaultIndex: 0, ephemeralSigners: 0, transactionMessage: message, memo: 'upgrade fizzl-limits', signers: [members[0]] }), `proposal #${transactionIndex}: upgrade fizzl-limits from buffer`);
+  transactionIndex = (await readMultisig(multisigPda)).transactionIndex + 1n;
+  // The fee payer pays the rent of the transaction and proposal accounts, so the members need no SOL.
+  await run([sq.vaultTransactionCreate({ multisig: multisigPda, transactionIndex, creator: members[0].publicKey, rentPayer: feePayer.publicKey, instructions: [upgradeIx(buffer, vault)], memo: 'upgrade fizzl-limits' })], [members[0]], `proposal #${transactionIndex}: upgrade fizzl-limits from buffer`);
   state.pendingUpgrade = { index: String(transactionIndex), buffer };
   fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
 }
-if (!(await exists(multisig.getProposalPda({ multisigPda, transactionIndex })[0]))) {
-  await confirm(multisig.rpc.proposalCreate({ connection, feePayer, multisigPda, transactionIndex, creator: members[0] }), 'proposal opened');
+if (!(await exists(sq.proposalPda(multisigPda, transactionIndex)[0]))) {
+  await run([sq.proposalCreate({ multisig: multisigPda, transactionIndex, creator: members[0].publicKey, rentPayer: feePayer.publicKey })], [members[0]], 'proposal opened');
 }
-await confirm(multisig.rpc.proposalApprove({ connection, feePayer, multisigPda, transactionIndex, member: members[0] }), 'member 1 approves');
-await confirm(multisig.rpc.proposalApprove({ connection, feePayer, multisigPda, transactionIndex, member: members[1] }), 'member 2 approves (2 of 2 needed)');
+await run([sq.proposalApprove({ multisig: multisigPda, transactionIndex, member: members[0].publicKey })], [members[0]], 'member 1 approves');
+await run([sq.proposalApprove({ multisig: multisigPda, transactionIndex, member: members[1].publicKey })], [members[1]], 'member 2 approves (2 of 2 needed)');
 const approvedAt = Date.now();
+const execute = () => sq.vaultTransactionExecute({ multisig: multisigPda, transactionIndex, member: members[0].publicKey, instructions: [upgradeIx(buffer, vault)] });
 try {
-  await multisig.rpc.vaultTransactionExecute({ connection, feePayer, multisigPda, transactionIndex, member: members[0].publicKey, signers: [members[0]] });
+  await send([execute()], [members[0]]);
   console.error('FAIL: executed inside the time lock'); process.exitCode = 1;
 } catch (e) {
-  console.log(`execute right away: refused (${String(e.message || e).match(/TimeLockNotReleased|time ?lock/i)?.[0] || String(e.message || e).slice(0, 80)})`);
+  const text = `${e.message || e} ${(e.logs || []).join(' ')}`;
+  console.log(`execute right away: refused (${text.match(/TimeLockNotReleased|time ?lock/i)?.[0] || text.slice(0, 80)})`);
 }
 const wait = TIME_LOCK * 1000 - (Date.now() - approvedAt) + 15_000;
 console.log(`waiting ${Math.round(wait / 1000)} s for the time lock…`);
 await sleep(wait);
-await confirm(multisig.rpc.vaultTransactionExecute({ connection, feePayer, multisigPda, transactionIndex, member: members[0].publicKey, signers: [members[0]] }), 'executed after the time lock: program upgraded');
+await run([execute()], [members[0]], 'executed after the time lock: program upgraded');
 delete state.pendingUpgrade;
 fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
 console.log(`upgrade authority still ${await upgradeAuthority()}`);

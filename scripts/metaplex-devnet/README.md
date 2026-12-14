@@ -179,3 +179,8 @@ day's spending starts at 0 again).
 `Djp8EVLq…`) and moves the program's upgrade authority to its vault `5vFE1hmH…`. `upgrade` writes the local build to a
 buffer, hands the buffer to the vault, and proposes the upgrade: two approvals, execute refused inside the time lock,
 executed after it (`2vVgEQ1w…`). A run that stops half-way resumes its own proposal.
+The Squads instructions are written by hand in `squads.mjs` (14 Dec 2026), so this folder no longer needs
+`@sqds/multisig`, whose dependency tree brought four high-severity advisories (bigint-buffer); `npm audit` is back to
+9 moderate, 0 high. `npm test` here runs `squads-check.mjs`: every encoder byte for byte against what the SDK built
+for the same inputs (`squads-fixture.json`, written once by `squads-fixture.mjs` while the SDK was installed, including
+the execute of the real devnet proposal #1).
