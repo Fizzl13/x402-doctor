@@ -482,3 +482,19 @@ test('purchase: a seller whose 402 names a refusal url hears why it was not paid
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(got.length, 1, 'the same refusal again the same day is not sent twice');
 });
+
+test('server: every response carries the security headers (HSTS, nosniff, no framing)', async () => {
+  const noLog = { middleware: () => (_req, _res, next) => next() };
+  const app = createBuyApp({ env: { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO }, deps: { sanctions: null, trustIndex: null, lure: null, usageLog: noLog, signer: null } });
+  const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  servers.push(server);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  for (const path of ['/health', '/', '/v1/pick?need=x', '/does-not-exist']) {
+    const res = await fetch(`${base}${path}`);
+    assert.match(res.headers.get('strict-transport-security') ?? '', /max-age=31536000/, path);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff', path);
+    assert.equal(res.headers.get('x-frame-options'), 'DENY', path);
+    // Express's own 404 page swaps in a stricter CSP (default-src 'none'); both forbid framing.
+    assert.match(res.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'|default-src 'none'/, path);
+  }
+});

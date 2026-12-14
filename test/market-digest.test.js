@@ -86,3 +86,32 @@ test('market digest needs the Bazaar\'s still-paid counts', async () => {
   const map = await atlasMap();
   assert.throws(() => marketDigest({ map, bazaar: { ...week1, active: null } }), /still-paid/);
 });
+
+test('market digest: a heavy route with the same 30-day count as last week is not counted as still paid, whatever its last-paid date', async () => {
+  const map = await atlasMap();
+  const { snapshot } = marketDigest({ map, bazaar: week1 });
+  assert.equal(snapshot.heavy_calls[Object.keys(snapshot.heavy_calls)[0]], 400_000, 'the snapshot keeps each heavy route\'s count');
+  const at2 = at + 7 * 864e5;
+  const week2 = {
+    ...week1,
+    at: at2,
+    calls: new Map([['seller.ai', 56_000], ['quest.example', 400_000], ['search.example', 12_000]]),
+    // The Bazaar says the quest route was paid an hour ago, but its 30-day count did not move.
+    active: new Map([['seller.ai', 56_000], ['search.example', 12_000], ['quest.example', 400_000]]),
+    top: [{ route: 'https://quest.example/verdict', site: 'quest.example', calls: 400_000, payers: 4_000, last: new Date(at2 - 3600e3).toISOString() }],
+  };
+  const { stats, markdown, posts } = marketDigest({ map, bazaar: week2, previous: snapshot });
+  const [q] = stats.heavy_routes;
+  assert.equal(q.unchanged, true);
+  assert.equal(q.still_paid, false);
+  assert.equal(stats.unchanged_calls, 400_000);
+  assert.equal(stats.calls_active, 68_000, 'only the two sellers with moving counts');
+  assert.equal(stats.active_pct, 14.5);
+  assert.ok(!stats.kinds.some((k) => /on-chain/i.test(k.name)), 'its kind drops out of still-paid');
+  assert.match(markdown, /Not counted as still paid: 400,000 calls on a route whose 30-day count is the same as last week/);
+  assert.match(markdown, /Week on week, still-paid calls went up by 8,000 \(13% → 14\.5%/);
+  assert.match(posts.x, /same count as last week/);
+  assert.match(posts.linkedin, /the same count as last week/);
+  assert.ok(posts.x_length <= 280);
+  assert.doesNotMatch(markdown + posts.x + posts.linkedin, /quest\.example/);
+});

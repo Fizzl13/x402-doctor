@@ -1,0 +1,13 @@
+{
+  "name": "fizzl-limits-tests",
+  "private": true,
+  "type": "module",
+  "description": "Runs the built fizzl-limits program in LiteSVM (no network): policy instructions and every refusal path.",
+  "scripts": {
+    "test": "node --test limits.spec.mjs"
+  },
+  "dependencies": {
+    "litesvm": "1.6.4",
+    "@solana/kit": "8.6.0"
+  }
+}
