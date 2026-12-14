@@ -437,7 +437,7 @@ record is the one registered that day, without trusting us.
 ### Lock destinations: `POST /api/v1/concordium/destinations` (free)
 
 For the sellers an agent may pay, the payout addresses Concordium vouches for, as an allow-list per network.
-Concordium's Protocol-Level Locks (announced for early 2027) ring-fence an agent's funds to pre-defined destinations;
+Concordium's Protocol-Level Locks (announced for early 2027, held back by Concordium on 14 Dec 2026 for further security review, no new date yet) ring-fence an agent's funds to pre-defined destinations;
 this says which destinations belong on that list. Until locks ship, it is the allow-list of a wallet's spend rules.
 
 - `POST { "urls": ["https://seller.example/paid", …] }` (1 to 10 sellers). Each is checked as `POST /api/v1/concordium/seller`
