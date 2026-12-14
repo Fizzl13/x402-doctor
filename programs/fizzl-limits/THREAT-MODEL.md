@@ -43,6 +43,10 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 | 14 | Pay after the owner closed the policy | the account is gone; `pay` needs a program-owned 291-byte policy | `close_policy…` (0x4c17) |
 | 16 | Mistake a token error for a policy refusal (or the reverse) | own error range 0x4c10 + n; SPL Token's errors are small numbers | `tests/limits.spec.mjs` asserts the codes |
 | 15 | Use the facilitator's fee payer as a source of funds | the facilitator refuses any instruction that names its fee payer (library check, test in x402-doctor) | `test/solana-facilitator.test.js` |
+| 17 | v2: pay an account that isn't under the owner's root | the destination's leaf must fold to the stored root with the proof given | `check_payment_v2`, `v2 pay…` (0x4c13) |
+| 18 | v2: pass an inner node as a seller (second preimage) | leaves are hashed with 0x00, nodes with 0x01 | `v2_a_node_cannot_pass_as_a_seller` |
+| 19 | v2: a huge proof to burn compute | at most 16 proof steps; data length must be exactly 9 + 32n | `v2 pay…` (0x4c18) |
+| 20 | v2: mix up versions (v1 pay or update on a v2 policy, or the reverse) | each path checks the account size and version byte | `v2_limits_hold_and_versions_do_not_mix`, `v2: … a v1 update can't touch it` |
 
 ## Known limits and open points
 

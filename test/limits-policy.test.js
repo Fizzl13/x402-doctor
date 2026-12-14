@@ -65,7 +65,10 @@ function fakeRpc(accounts, mintDecimals = 6, upgradeKey = UPGRADE_KEY, extra = {
       result = { value: { owner: LOADER, data: [b.toString('base64'), 'base64'] } };
     } else if (method === 'getAccountInfo' && extra[params[0]]) {
       result = { value: extra[params[0]] };
-    } else if (method === 'getProgramAccounts') result = accounts.map(([pubkey, data]) => ({ pubkey, account: { data: [data, 'base64'] } }));
+    } else if (method === 'getProgramAccounts') {
+      const size = params[1]?.filters?.find((f) => f.dataSize)?.dataSize;
+      result = accounts.filter(([, data]) => !size || Buffer.from(data, 'base64').length === size).map(([pubkey, data]) => ({ pubkey, account: { data: [data, 'base64'] } }));
+    }
     else if (method === 'getAccountInfo' && params[1].dataSlice) result = { value: { data: [Buffer.from([mintDecimals]).toString('base64'), 'base64'] } };
     else if (method === 'getAccountInfo') result = { value: accounts.length ? { owner: PROGRAM, data: [accounts[0][1], 'base64'] } : null };
     return { ok: true, json: async () => ({ jsonrpc: '2.0', id: 1, result }) };
@@ -187,4 +190,29 @@ test('GET /api/v1/limits and /limits', async () => {
   const page = await fetch(`${url}/limits`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Agent spending limits, read from Solana/);
+});
+
+test('decodePolicy and the reader understand a v2 policy (seller root), next to v1', async () => {
+  const b = Buffer.alloc(198);
+  b[0] = 2;
+  b.set(enc.encode(addr(1)), 2);
+  b.set(enc.encode(addr(2)), 34);
+  b.set(enc.encode(addr(3)), 66);
+  b.set(enc.encode(addr(4)), 98);
+  b.writeBigUInt64LE(20_000n, 130);
+  b.writeBigUInt64LE(100_000n, 138);
+  b.writeBigInt64LE(BigInt(DAY), 146);
+  b.writeBigUInt64LE(20_000n, 154);
+  b.fill(0xab, 162, 194);
+  b.writeUInt32LE(200, 194);
+  const p = decodePolicy('P2', b.toString('base64'), DAY);
+  assert.equal(p.version, 2);
+  assert.equal(p.active, true);
+  assert.deepEqual(p.sellers, []);
+  assert.equal(p.sellers_root, 'ab'.repeat(32));
+  assert.equal(p.seller_total, 200);
+  assert.equal(p.spent_today, '20000');
+  assert.equal(decodePolicy('P1', policyBytes(), DAY).version, 1);
+  const v = await createLimitsReader({ env: {}, fetchImpl: fakeRpc([['Policy1', policyBytes()], ['P2', b.toString('base64')]]).fetchImpl, now: () => DAY * 86_400_000 }).policies();
+  assert.deepEqual(v.policies.map((x) => [x.policy, x.version]).sort(), [['P2', 2], ['Policy1', 1]], 'each listed once');
 });

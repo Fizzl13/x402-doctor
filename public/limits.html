@@ -37,7 +37,7 @@
 <h2>Policies</h2>
 <div id="list"><p class="note">Loading…</p></div>
 <h2>Check it yourself</h2>
-<p class="note">One RPC call: <span class="mono">getProgramAccounts</span> on the program with <span class="mono">dataSize 291</span>. One agent: the account at PDA <span class="mono">["policy", asset]</span>. Layout: version, bump, owner, asset, agent key, mint, max per payment (u64), max per day (u64), UTC day (i64), spent (u64), seller count, sellers. JSON: <a href="/api/v1/limits">/api/v1/limits</a>, one agent: <span class="mono">/api/v1/limits?asset=&lt;address&gt;</span>. Source: <a href="https://github.com/Fizzl13/x402-doctor/tree/master/programs/fizzl-limits">programs/fizzl-limits</a>.</p>
+<p class="note">One RPC call: <span class="mono">getProgramAccounts</span> on the program with <span class="mono">dataSize 291</span> (v2: 198). One agent: the account at PDA <span class="mono">["policy", asset]</span>. Layout: version, bump, owner, asset, agent key, mint, max per payment (u64), max per day (u64), UTC day (i64), spent (u64), seller count, sellers. JSON: <a href="/api/v1/limits">/api/v1/limits</a>, one agent: <span class="mono">/api/v1/limits?asset=&lt;address&gt;</span>. Source: <a href="https://github.com/Fizzl13/x402-doctor/tree/master/programs/fizzl-limits">programs/fizzl-limits</a>.</p>
 </div>
 <script>
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
@@ -61,7 +61,7 @@ fetch('/api/v1/limits').then((r) => r.json()).then((d) => {
     <div class="row"><span>Agent <a class="mono" href="${ex('address', p.asset)}">${esc(p.asset)}</a></span><span class="rate ${p.active ? 'ok' : 'no'}">${p.active ? 'active' : 'closed'}</span></div>
     <ul>
       <li>Per payment: <b>${esc(amt(p.per_payment, p.max_per_payment))}</b> · per UTC day: <b>${esc(amt(p.per_day, p.max_per_day))}</b> · spent today: <b class="${full ? 'no' : 'ok'}">${esc(amt(p.spent, p.spent_today))}</b></li>
-      <li>Token <a class="mono" href="${ex('address', p.mint)}">${esc(p.mint.slice(0, 8))}…</a> · sellers: ${p.sellers.map((s) => `<a class="mono" href="${ex('address', s)}">${esc(s.slice(0, 8))}…</a>`).join(', ')}</li>
+      <li>Token <a class="mono" href="${ex('address', p.mint)}">${esc(p.mint.slice(0, 8))}…</a> · sellers: ${p.version === 2 ? `${Number(p.seller_total).toLocaleString('en-US')} under root <span class="mono">${esc(String(p.sellers_root).slice(0, 12))}…</span> (each payment carries a proof)` : p.sellers.map((s) => `<a class="mono" href="${ex('address', s)}">${esc(s.slice(0, 8))}…</a>`).join(', ')}</li>
       <li>Only this key may ask: <a class="mono" href="${ex('address', p.agent_key)}">${esc(p.agent_key.slice(0, 8))}…</a> · owner <a class="mono" href="${ex('address', p.owner)}">${esc(p.owner.slice(0, 8))}…</a> · policy <a class="mono" href="${ex('address', p.policy)}">${esc(p.policy.slice(0, 8))}…</a></li>
     </ul>
   </div>`; }).join('') : '<p class="note">No policies yet.</p>';
