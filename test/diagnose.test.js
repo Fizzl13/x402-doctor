@@ -166,6 +166,9 @@ test('healthy v2 service: no failures, every group covered', async () => {
   assert.match(byId(report)['accepts[1]-amount'][0].message, /\$0\.02 USDC/);
   // PayAI settles Solana here, so Phantom users are warned about
   assert.deepEqual(statusOf(report, 'solana-wallets'), ['warn']);
+  // and Metaplex Core agents can likely pay (PayAI verified a Core Execute payment in Fizzl's check)
+  assert.deepEqual(statusOf(report, 'solana-metaplex-agents'), ['info']);
+  assert.match(byId(report)['solana-metaplex-agents'][0].message, /Metaplex Core agents can likely pay.*PayAI verified a Core Execute payment/);
   assert.equal(report.overall, 'warn');
   assert.deepEqual([...new Set(report.checks.map((c) => c.group))], ['challenge', 'accepts', 'resource', 'settlement', 'wallets', 'discovery', 'browser']);
 
@@ -1839,4 +1842,19 @@ test('a Cloudflare Monetization Gateway 402 (v2 header, exact on Base, extra {})
   const report = await diagnose(`${url}/paid`, { safeFetch, rpcUrl });
   assert.deepEqual(statusOf(report, 'returns-402'), ['pass']);
   assert.equal(report.x402Version ?? report.protocol?.version ?? 2, 2);
+});
+
+test('Metaplex Core agents: Fizzl\'s facilitator settles them, GoPlausible refuses them, an unknown fee payer gets no line', async () => {
+  const { checkSolana } = require('../lib/diagnose');
+  const option = (feePayer) => ({ scheme: 'exact', network: SOLANA, amount: '10000', asset: USDC_SOLANA, payTo: PAYOUT_WITH_ATA, maxTimeoutSeconds: 300, extra: { feePayer } });
+  const run = async (feePayer) => { const checks = []; await checkSolana([option(feePayer)], checks, { rpcUrl, emptyRetryMs: 0 }); return checks.filter((c) => c.id === 'solana-metaplex-agents'); };
+  const fizzl = await run('ATWJ82T8nRdQwZnaysB68N5EpaSvLRsQP4h6eWmaJBH9');
+  assert.equal(fizzl.length, 1);
+  assert.equal(fizzl[0].status, 'info');
+  assert.match(fizzl[0].message, /can pay this from their own wallet: Fizzl's facilitator settles Core Execute payments/);
+  const goplausible = await run('8a8fFNfk2AGS7rgVv1BoqPUWnzQuoCrShJV8tSE6RAYi');
+  assert.equal(goplausible[0].status, 'info', 'information for buyers, never a verdict on the seller');
+  assert.match(goplausible[0].message, /can't pay this: GoPlausible refused a Core Execute payment/);
+  assert.match(goplausible[0].hint, /enableSmartWalletVerification/);
+  assert.deepEqual(await run('9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin'), [], 'unknown facilitator: nothing said');
 });
