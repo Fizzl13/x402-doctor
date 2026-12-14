@@ -1,0 +1,527 @@
+{
+  "window": {
+    "from": "2026-12-08",
+    "to": "2026-12-14",
+    "days": 7
+  },
+  "resources": 62951,
+  "hosts": 5300,
+  "payable": 60289,
+  "payable_pct": 95.8,
+  "clean": 56168,
+  "clean_pct": 89.2,
+  "caution_pct": 6.5,
+  "payable_pct_week_start": 95.8,
+  "no_go": 2662,
+  "no_go_pct": 4.2,
+  "caution": 4121,
+  "hosts_with_payable": 4888,
+  "reasons": [
+    {
+      "code": "gateway_only",
+      "count": 2442,
+      "why": "offer only Circle Gateway options, paid from a Gateway balance that standard x402 clients don't have",
+      "short": "are Circle Gateway only",
+      "fix": "add a plain \"exact\" option next to Gateway if standard x402 agents should pay too"
+    },
+    {
+      "code": "no_402",
+      "count": 1301,
+      "why": "don't answer 402 at all, so there is nothing to pay",
+      "short": "don't answer 402",
+      "fix": "make the listed route answer 402 (a moved or renamed endpoint stays listed under its old URL until a payment goes through the new one)"
+    },
+    {
+      "code": "resource_mismatch",
+      "count": 869,
+      "why": "name another URL in their 402 than the one requested",
+      "short": "name the wrong URL in their 402",
+      "fix": "build resource.url from your public origin (behind a TLS proxy: trust proxy, so it stays https)"
+    },
+    {
+      "code": "unreachable",
+      "count": 596,
+      "why": "timed out or could not be reached",
+      "short": "are unreachable",
+      "fix": "check that the host is up and answers within 10 seconds"
+    },
+    {
+      "code": "server_error",
+      "count": 303,
+      "why": "answered with a server error (5xx): down or failing",
+      "short": "answer with a server error",
+      "fix": "check the server and its hosting (behind Cloudflare, a 52x or 530 means Cloudflare could not reach your origin)"
+    },
+    {
+      "code": "price_very_high",
+      "count": 281,
+      "why": "price very high",
+      "fix": ""
+    },
+    {
+      "code": "retired",
+      "count": 233,
+      "why": "answer 410 Gone: the seller retired them",
+      "short": "are retired (410 Gone)",
+      "fix": "delist retired routes from the Bazaar and directories, or point them at the successor"
+    },
+    {
+      "code": "challenge_mismatch",
+      "count": 143,
+      "why": "send a 402 whose JSON body asks for a different payment than its PAYMENT-REQUIRED header",
+      "short": "ask for one payment in the header and another in the body",
+      "fix": "put the same accepts in the body as in the header (or leave the body out)"
+    },
+    {
+      "code": "price_above_advertised",
+      "count": 133,
+      "why": "charge more than their OpenAPI advertises",
+      "short": "charge more than advertised",
+      "fix": "keep the price in openapi.json in step with the 402"
+    },
+    {
+      "code": "host_disabled",
+      "count": 105,
+      "why": "answer with Vercel's own 402: Vercel has switched the deployment off (DEPLOYMENT_DISABLED)",
+      "short": "have their hosting switched off",
+      "fix": "turn the deployment back on in Vercel (check the plan's limits and billing); until then agents get Vercel's page, not your 402"
+    },
+    {
+      "code": "mpp_realm_mismatch",
+      "count": 99,
+      "why": "name another host as the MPP realm than the one they're served on",
+      "short": "name the wrong MPP realm",
+      "fix": "set realm to the public host name of the endpoint"
+    },
+    {
+      "code": "testnet_only",
+      "count": 91,
+      "why": "offer only testnet payment options",
+      "short": "are testnet only",
+      "fix": "add a mainnet option (for example Base, eip155:8453) or delist the test endpoint"
+    },
+    {
+      "code": "price_depends_on_request",
+      "count": 70,
+      "why": "price depends on request",
+      "fix": ""
+    },
+    {
+      "code": "invalid_challenge",
+      "count": 68,
+      "why": "answer 402 without a valid x402 challenge",
+      "short": "send a broken 402",
+      "fix": "send the PaymentRequired object (base64 JSON in the PAYMENT-REQUIRED header, mirrored in the body)"
+    },
+    {
+      "code": "priced_in_xrp",
+      "count": 39,
+      "why": "priced in xrp",
+      "fix": ""
+    },
+    {
+      "code": "price_far_above_advertised",
+      "count": 29,
+      "why": "charge 10 times what their OpenAPI advertises or more",
+      "short": "charge 10x what they advertise",
+      "fix": "check the amount in atomic units, and keep the price in openapi.json in step with the 402"
+    },
+    {
+      "code": "no_payable_option",
+      "count": 27,
+      "why": "list payment options that would all fail",
+      "short": "offer no working payment option",
+      "fix": "fix the blocking problem per option (network name, payTo, amount in atomic units)"
+    },
+    {
+      "code": "suspicious_amount",
+      "count": 11,
+      "why": "write the amount as dollars (\"0.01\") instead of atomic units",
+      "short": "write dollars instead of atomic units",
+      "fix": "use atomic units: \"10000\" is $0.01 USDC"
+    },
+    {
+      "code": "unknown_asset",
+      "count": 3,
+      "why": "ask to be paid in a token that isn't a known USDC contract",
+      "short": "ask for a non-USDC token",
+      "fix": "use the network's USDC contract as the asset"
+    },
+    {
+      "code": "unknown_network",
+      "count": 2,
+      "why": "unknown network",
+      "fix": ""
+    },
+    {
+      "code": "payto_burn",
+      "count": 2,
+      "why": "pay out to the zero address or another burn address, a placeholder left in the config",
+      "short": "pay out to a burn address",
+      "fix": "set payTo to the wallet you want to be paid in"
+    },
+    {
+      "code": "priced_in_xno",
+      "count": 1,
+      "why": "priced in xno",
+      "fix": ""
+    }
+  ],
+  "networks": [
+    {
+      "network": "eip155:8453",
+      "count": 58170,
+      "pct": 96.5
+    },
+    {
+      "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      "count": 16788,
+      "pct": 27.8
+    },
+    {
+      "network": "eip155:137",
+      "count": 11361,
+      "pct": 18.8
+    },
+    {
+      "network": "eip155:42161",
+      "count": 10137,
+      "pct": 16.8
+    },
+    {
+      "network": "eip155:5042",
+      "count": 5980,
+      "pct": 9.9
+    },
+    {
+      "network": "eip155:480",
+      "count": 4979,
+      "pct": 8.3
+    },
+    {
+      "network": "tempo",
+      "count": 4777,
+      "pct": 7.9
+    },
+    {
+      "network": "eip155:10",
+      "count": 3514,
+      "pct": 5.8
+    },
+    {
+      "network": "eip155:43114",
+      "count": 3313,
+      "pct": 5.5
+    },
+    {
+      "network": "xrpl:0",
+      "count": 2613,
+      "pct": 4.3
+    },
+    {
+      "network": "eip155:1329",
+      "count": 2250,
+      "pct": 3.7
+    },
+    {
+      "network": "eip155:143",
+      "count": 2194,
+      "pct": 3.6
+    },
+    {
+      "network": "stellar:pubnet",
+      "count": 2172,
+      "pct": 3.6
+    },
+    {
+      "network": "eip155:42220",
+      "count": 2020,
+      "pct": 3.4
+    },
+    {
+      "network": "eip155:999",
+      "count": 1557,
+      "pct": 2.6
+    },
+    {
+      "network": "eip155:1",
+      "count": 1474,
+      "pct": 2.4
+    },
+    {
+      "network": "eip155:130",
+      "count": 1401,
+      "pct": 2.3
+    },
+    {
+      "network": "eip155:146",
+      "count": 1401,
+      "pct": 2.3
+    },
+    {
+      "network": "eip155:4663",
+      "count": 1388,
+      "pct": 2.3
+    },
+    {
+      "network": "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=",
+      "count": 1347,
+      "pct": 2.2
+    },
+    {
+      "network": "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k",
+      "count": 1081,
+      "pct": 1.8
+    },
+    {
+      "network": "eip155:56",
+      "count": 758,
+      "pct": 1.3
+    },
+    {
+      "network": "eip155:57073",
+      "count": 661,
+      "pct": 1.1
+    },
+    {
+      "network": "null",
+      "count": 596,
+      "pct": 1
+    },
+    {
+      "network": "eip155:196",
+      "count": 537,
+      "pct": 0.9
+    },
+    {
+      "network": "eip155:84532",
+      "count": 486,
+      "pct": 0.8
+    },
+    {
+      "network": "aws:base",
+      "count": 349,
+      "pct": 0.6
+    },
+    {
+      "network": "mpp:tempo",
+      "count": 340,
+      "pct": 0.6
+    },
+    {
+      "network": "lightning:bitcoin",
+      "count": 266,
+      "pct": 0.4
+    },
+    {
+      "network": "starknet:SN_MAIN",
+      "count": 213,
+      "pct": 0.4
+    },
+    {
+      "network": "eip155:1776",
+      "count": 153,
+      "pct": 0.3
+    },
+    {
+      "network": "eip155:5042002",
+      "count": 142,
+      "pct": 0.2
+    },
+    {
+      "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+      "count": 138,
+      "pct": 0.2
+    },
+    {
+      "network": "eip155:80002",
+      "count": 134,
+      "pct": 0.2
+    },
+    {
+      "network": "eip155:1952",
+      "count": 132,
+      "pct": 0.2
+    },
+    {
+      "network": "eip155:1187947933",
+      "count": 107,
+      "pct": 0.2
+    },
+    {
+      "network": "stripe",
+      "count": 65,
+      "pct": 0.1
+    },
+    {
+      "network": "icp:1",
+      "count": 64,
+      "pct": 0.1
+    },
+    {
+      "network": "xrpl:21337",
+      "count": 63,
+      "pct": 0.1
+    },
+    {
+      "network": "mvx:1",
+      "count": 62,
+      "pct": 0.1
+    },
+    {
+      "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqWZvdp",
+      "count": 42,
+      "pct": 0.1
+    },
+    {
+      "network": "hedera:mainnet",
+      "count": 36,
+      "pct": 0.1
+    },
+    {
+      "network": "eip155:4326",
+      "count": 28,
+      "pct": 0
+    },
+    {
+      "network": "near:mainnet",
+      "count": 26,
+      "pct": 0
+    },
+    {
+      "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=",
+      "count": 24,
+      "pct": 0
+    },
+    {
+      "network": "stacks:1",
+      "count": 22,
+      "pct": 0
+    },
+    {
+      "network": "lnbtc:000000000019d6689c085ae165831e93",
+      "count": 22,
+      "pct": 0
+    },
+    {
+      "network": "kadena:mainnet01",
+      "count": 17,
+      "pct": 0
+    },
+    {
+      "network": "xrpl:1",
+      "count": 14,
+      "pct": 0
+    },
+    {
+      "network": "bsv:mainnet",
+      "count": 11,
+      "pct": 0
+    },
+    {
+      "network": "hyperliquid:mainnet",
+      "count": 11,
+      "pct": 0
+    },
+    {
+      "network": "mpp:stripe",
+      "count": 6,
+      "pct": 0
+    },
+    {
+      "network": "ccd:9dd9ca4d19e9393877d2c44b70f89acb",
+      "count": 5,
+      "pct": 0
+    },
+    {
+      "network": "eip155:1868",
+      "count": 4,
+      "pct": 0
+    },
+    {
+      "network": "eip155:8217",
+      "count": 3,
+      "pct": 0
+    },
+    {
+      "network": "eip155:42793",
+      "count": 3,
+      "pct": 0
+    },
+    {
+      "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+      "count": 3,
+      "pct": 0
+    },
+    {
+      "network": "eip155:50",
+      "count": 3,
+      "pct": 0
+    },
+    {
+      "network": "mpp:evm:8453",
+      "count": 2,
+      "pct": 0
+    },
+    {
+      "network": "nano:mainnet",
+      "count": 2,
+      "pct": 0
+    },
+    {
+      "network": "mpp:solana",
+      "count": 1,
+      "pct": 0
+    },
+    {
+      "network": "sui:mainnet",
+      "count": 1,
+      "pct": 0
+    },
+    {
+      "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147wwSaGf",
+      "count": 1,
+      "pct": 0
+    },
+    {
+      "network": "eip155:3338",
+      "count": 1,
+      "pct": 0
+    }
+  ],
+  "median_price_usd": 0.005,
+  "this_week": {
+    "broke": 479,
+    "fixed": 118,
+    "added": 609,
+    "flaky": 263
+  },
+  "left_out_test": {
+    "resources": 306,
+    "hosts": 94
+  },
+  "not_judged_needs_input": 1311,
+  "protocols": [
+    {
+      "protocol": "x402",
+      "resources": 62496,
+      "clean_pct": 89.5,
+      "payable_pct": 95.9
+    },
+    {
+      "protocol": "mpp",
+      "resources": 455,
+      "clean_pct": 53.6,
+      "payable_pct": 75.4
+    }
+  ],
+  "spot": {
+    "date": "2026-12-14",
+    "bought": 27,
+    "delivered": 24,
+    "pct": 88.9,
+    "lost": 1,
+    "lost_usd": 0.03,
+    "errors": 2
+  }
+}
