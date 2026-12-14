@@ -174,3 +174,8 @@ verify because the chain would refuse it.
 unit more refused (0x4c12) and a payment to the other token's account refused (0x4c13). A mint with a transfer hook:
 refused by Token-2022 (`MissingAccount`), nothing moves. Then the original policy is restored (0.02 / 0.10 a day; the
 day's spending starts at 0 again).
+`node multisig.mjs create | upgrade | show`: the mainnet plan for the upgrade key, rehearsed on devnet (13 Dec 2026).
+`create` makes a Squads v4 multisig (2 of 3 throwaway member keys, 10-minute time lock, no config authority,
+`Djp8EVLq…`) and moves the program's upgrade authority to its vault `5vFE1hmH…`. `upgrade` writes the local build to a
+buffer, hands the buffer to the vault, and proposes the upgrade: two approvals, execute refused inside the time lock,
+executed after it (`2vVgEQ1w…`). A run that stops half-way resumes its own proposal.

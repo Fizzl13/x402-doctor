@@ -47,9 +47,13 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 ## Known limits and open points
 
 - **Upgrade key.** The program is upgradeable; whoever holds the upgrade authority could ship a version without
-  limits. For mainnet: either make it immutable after the audit, or hold the authority in a multisig with a timelock,
-  and say which on /limits. /limits and `/api/v1/limits` already show the current upgrade key (`upgrade_key`,
-  `upgradeable`), read from the program's ProgramData account on every check (cached 10 minutes).
+  limits. Since 13 Dec 2026 the devnet program's upgrade authority is the vault of a Squads v4 multisig
+  (`Djp8EVLq…`, 2 of 3 members, 10-minute time lock, no config authority), rehearsed with
+  `scripts/metaplex-devnet/multisig.mjs`: an upgrade needed a proposal and two approvals, executing it inside the time
+  lock was refused, and it ran after the lock (`2vVgEQ1w…`). /limits and `/api/v1/limits` show this from the chain
+  (`upgrade_key`, `upgrade_multisig` with threshold, members and time lock). For mainnet: the members are Fizzl's
+  own hardware keys and the time lock long enough to react (24 h or more), or the key is removed after the audit.
+  Open point: the devnet member keys are throwaway files on one machine, which is fine for a rehearsal only.
 - **Hot key compromise.** A leaked `agent_key` can spend up to the day limit to listed sellers. That is the designed
   bound; the owner rotates the key with `update_policy`.
 - **Owner changes.** If the Core asset is transferred, the old owner still controls an existing policy until it is

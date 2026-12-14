@@ -15,6 +15,7 @@
     "@metaplex-foundation/umi": "1.6.0",
     "@metaplex-foundation/umi-bundle-defaults": "1.6.0",
     "@solana/kit": "5.5.1",
+    "@sqds/multisig": "2.1.4",
     "sas-lib": "1.0.10"
   }
 }
