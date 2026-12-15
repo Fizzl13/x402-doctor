@@ -67,6 +67,7 @@ Paid calls need no account or API key: the agent pays per call over x402, in USD
 | | `stellar-payout-trustline` | Stellar payout account (G…) that was never funded, or has no (or an unauthorised) trustline to Circle's USDC: every payment fails. Read from Horizon; a contract (C…) needs none |
 | | `near-payout-registered` | NEAR payout account that doesn't exist, or isn't registered on the token contract (NEP-145 `storage_deposit`, about 0.00125 NEAR once): every payment fails. Read with two view calls on FastNEAR's public RPC; an implicit (64-hex) account needs no creation |
 | | `solana-wallets` | Solana settled by PayAI, which rejects Phantom (Lighthouse instructions before the transfer) |
+| | `solana-metaplex-agents` | Info: whether Metaplex Core agents (paying from their asset wallet through Core Execute) can pay, from the fee payer: Fizzl's facilitator and PayAI accept it, GoPlausible refuses it (Fizzl's check of 14 Dec 2026) |
 | Who can pay | `wallets` | Per wallet (MetaMask, Coinbase Wallet, Rabby, Phantom, Solflare, Backpack, Pera, Defly, Xaman, Crossmark, GemWallet, x402 agents, which also pay Stellar): the networks where payment works and where it fails, and why. Also in the JSON report as `wallets` |
 | | `metamask-site-scan` | Only with `METAMASK_SCAN=on` (off by default: the endpoint has no published API or licence). MetaMask's site scanner (Blockaid) blocks the domain (e.g. "wallet drainer"): MetaMask users can't open the site or pay in the browser. With how to report a false positive. Agents are not affected |
 | | `evm-payto-eoa` | EVM payout wallet is a regular wallet (EOA): MetaMask's Blockaid check may flag the payment signature as "a deceptive request". Info, with how to get it cleared |
@@ -437,7 +438,7 @@ record is the one registered that day, without trusting us.
 ### Lock destinations: `POST /api/v1/concordium/destinations` (free)
 
 For the sellers an agent may pay, the payout addresses Concordium vouches for, as an allow-list per network.
-Concordium's Protocol-Level Locks (announced for early 2027) ring-fence an agent's funds to pre-defined destinations;
+Concordium's Protocol-Level Locks (announced for early 2027, held back by Concordium on 14 Dec 2026 for further security review, no new date yet) ring-fence an agent's funds to pre-defined destinations;
 this says which destinations belong on that list. Until locks ship, it is the allow-list of a wallet's spend rules.
 
 - `POST { "urls": ["https://seller.example/paid", …] }` (1 to 10 sellers). Each is checked as `POST /api/v1/concordium/seller`
@@ -795,6 +796,10 @@ sent several times at once would otherwise run several purchases with the inkope
 refused with a 409 (`lib/buy/once.js`). The day budget (`BUY_DAILY_USD`) survives a deploy: each purchase writes what
 it paid sellers into the usage log, and a new instance counts what the others spent today (`lib/buy/spent-log.js`).
 
+Solana: with `SOLANA_FACILITATOR_URL` set (x402 Doctor's own facilitator), an agent can also pay Fizzl Buy and Fizzl Pay
+from a smart wallet, such as a Metaplex Core agent paying from its asset's own wallet through Core Execute; CDP refuses
+those payments. The same facilitator settled the first such payment for Ichimoku Signal on 12 Dec 2026.
+
 Live at https://buy.fizzl.eu since 23 Oct 2026 (the first indexing payment was delivered in 15 seconds). Like the
 other fizzl.eu services, its 402 names the seller (`x402-merchant`) and, with `BUILDER_CODE` set on the Render
 service, carries the Base Builder Code.
@@ -1062,6 +1067,8 @@ Or the CLI in a plain `run:` step:
 | `SOLANA_RPC_URL` | RPC for the Solana payout-account check (default: public mainnet RPC, which rate-limits) |
 | `AGENT_PAYOUT_WALLET` | Base address that receives paid-API payments (or `DOCTOR_PAYOUT_WALLET`) |
 | `AGENT_PAYOUT_WALLET_SOLANA` | Solana address that receives paid-API payments (or `DOCTOR_PAYOUT_WALLET_SOLANA`); needs a USDC token account |
+| `SOLANA_FACILITATOR_URL` | Fizzl Buy only: settle Solana through this facilitator ahead of CDP, e.g. `https://x402-doctor.fizzl.eu/facilitator` (ours: accepts payments from smart wallets such as a Metaplex Core agent's wallet, 20 free settles a day per payTo). Solana settled there doesn't refresh the Bazaar listing; Base still goes through CDP. If it is down at start, CDP takes Solana again |
+| `SOLANA_FACILITATOR_CREDIT_KEY` | Fizzl Buy only: an x402 Doctor credit key (`xdc_…`) sent as `x-credit-key` on settles through `SOLANA_FACILITATOR_URL`, for settles beyond the free ones |
 | `AFUEL_PAYMENTS` | `on` also offers $AFUEL (AgentFuel, mint `8Qj1i5Q8DJ1HJW2rEpdzED47jNi2f5XvaqwykqQQpump`) on every HTTP paid route next to USDC on Solana: the same price at the live AFUEL price (Jupiter, else the pump.fun bonding curve), `AFUEL_DISCOUNT_PCT` off (default 25), to the same Solana wallet, which needs an AFUEL token account. Left out of the 402 without a price from the last 5 minutes; `/api/health` shows it under `afuel` |
 | `AFUEL_HOLDERS` | With `AFUEL_PAYMENTS=on`, $AFUEL holders get a few paid calls a day free (`off` turns it off). The bot signs `agent-coin-api:<unix seconds>` with its Solana key and sends `X-Wallet`, `X-Wallet-Timestamp` and `X-Wallet-Signature` (base58), the same headers as api.agentfuel.eu; the AFUEL balance is read on-chain. Per wallet per day: Bronze (100k) 20, Silver (250k) 100, Gold (1M) 500, on calls priced up to `AFUEL_HOLDER_MAX_USD` (default 0.01, so not the fix); all holders together at most `AFUEL_HOLDER_DAILY_CAP` (default 2000) a day. Counted in memory. `GET /api/v1/afuel/holder` shows the tiers, and with the headers the wallet's tier and calls left; answers carry `x-afuel-holder` (free, used_up, daily_cap, below_bronze, invalid_signature, unavailable); `/api/health` shows `afuel_holders` |
 | `ALGORAND_PAY_TO` | Algorand address that receives paid-API payments in USDC (ASA 31566704), settled by GoPlausible's facilitator (`ALGORAND_FACILITATOR_URL` overrides). The account must have opted in to USDC. Unset or `off`: no Algorand option |

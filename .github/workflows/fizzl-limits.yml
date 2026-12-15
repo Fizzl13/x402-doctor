@@ -1,0 +1,32 @@
+name: fizzl-limits program
+
+# Builds programs/fizzl-limits for Solana (SBF) and runs it in LiteSVM: the policy checks, init (also on a pre-funded
+# address), update, close and every refusal path. No network, no keys.
+on:
+  pull_request:
+    paths: ['programs/fizzl-limits/**', '.github/workflows/fizzl-limits.yml']
+  push:
+    branches: [master]
+    paths: ['programs/fizzl-limits/**', '.github/workflows/fizzl-limits.yml']
+
+jobs:
+  program:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: programs/fizzl-limits
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Solana toolchain (Anza)
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v4.4.2/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - run: cargo test
+      - run: cargo-build-sbf
+      - run: npm ci
+        working-directory: programs/fizzl-limits/tests
+      - run: npm test
+        working-directory: programs/fizzl-limits/tests

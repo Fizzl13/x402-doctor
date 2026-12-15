@@ -1,0 +1,21 @@
+{
+  "name": "metaplex-devnet-pay",
+  "private": true,
+  "type": "module",
+  "description": "Devnet tests: a Metaplex Core agent wallet pays an x402 price through Fizzl's Solana facilitator (ExecuteV1), signed by its owner or by a delegated executive.",
+  "scripts": {
+    "pay": "node pay.mjs",
+    "delegate": "node delegate.mjs",
+    "sas-setup": "node sas-setup.mjs",
+    "test": "node --test squads-check.mjs"
+  },
+  "dependencies": {
+    "@metaplex-foundation/mpl-agent-registry": "0.2.6",
+    "@metaplex-foundation/mpl-core": "1.10.0",
+    "@metaplex-foundation/mpl-toolbox": "0.12.0",
+    "@metaplex-foundation/umi": "1.6.0",
+    "@metaplex-foundation/umi-bundle-defaults": "1.6.0",
+    "@solana/kit": "5.5.1",
+    "sas-lib": "1.0.10"
+  }
+}

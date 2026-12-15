@@ -39,3 +39,32 @@ test('canonical host: wired into the app before everything else', async () => {
     assert.notEqual((await get(base, '/api/v1/preflight?url=https://example.com')).status, 308, 'any other host is answered as before');
   } finally { server.close(); }
 });
+
+// The Railway address (…up.railway.app): sent on by the live copy, answered by a copy under test (BACKGROUND_JOBS=off).
+test('canonical host: the Railway address goes to x402-doctor.fizzl.eu too, unless redirectRailway is off', () => {
+  const runWith = (opts, host, originalUrl) => {
+    let out = null;
+    const res = { redirect: (status, url) => { out = { status, url }; } };
+    canonicalHost('https://x402-doctor.fizzl.eu', opts)({ headers: { host }, originalUrl, path: originalUrl.split('?')[0] }, res, () => { out = { next: true }; });
+    return out;
+  };
+  assert.deepEqual(run('x402-doctor-production.up.railway.app', '/api/v1/preflight?url=https://example.com'), { status: 308, url: 'https://x402-doctor.fizzl.eu/api/v1/preflight?url=https://example.com' });
+  assert.deepEqual(run('x402-doctor-production.up.railway.app', '/health'), { next: true }, "Railway's own probe");
+  assert.deepEqual(runWith({ redirectRailway: false }, 'x402-doctor-production.up.railway.app', '/api/v1/preflight'), { next: true }, 'a copy under test answers itself');
+  assert.deepEqual(runWith({ redirectRailway: false }, 'x402-doctor.onrender.com', '/'), { status: 308, url: 'https://x402-doctor.fizzl.eu/' }, 'the Render address always goes on');
+  assert.deepEqual(run('up.railway.app.example.com', '/'), { next: true }, 'a look-alike host stays');
+});
+
+test('canonical host: a copy with BACKGROUND_JOBS=off answers on its Railway address, and its discovery names the public domain', async () => {
+  const trustIndex = { lookup: async () => null, refresh: () => Promise.resolve(), summary: () => null };
+  const live = createApp({ allowPrivate: true, env: {}, trustIndex });
+  const testing = createApp({ allowPrivate: true, env: { BACKGROUND_JOBS: 'off' }, trustIndex });
+  const servers = await Promise.all([live, testing].map((app) => new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); })));
+  const [a, b] = servers.map((s) => `http://127.0.0.1:${s.address().port}`);
+  try {
+    assert.equal((await get(a, '/.well-known/x402', 'x402-doctor-production.up.railway.app')).status, 308);
+    assert.equal((await get(b, '/.well-known/x402', 'x402-doctor-production.up.railway.app')).status, 200);
+    const doc = await (await fetch(`${b}/.well-known/x402`, { headers: { 'x-forwarded-host': 'x402-doctor-production.up.railway.app' } })).json();
+    assert.ok(doc.resources.every((r) => r.url.startsWith('https://x402-doctor.fizzl.eu/')), JSON.stringify(doc.resources[0]));
+  } finally { servers.forEach((s) => s.close()); }
+});
