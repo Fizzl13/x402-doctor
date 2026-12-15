@@ -1,0 +1,294 @@
+{
+  "date": "2026-12-15",
+  "read_at": "2026-12-15T02:38:46.041Z",
+  "sellers": 4016,
+  "calls_30d": 4993747,
+  "calls_active": 4863021,
+  "active_pct": 97.4,
+  "unchanged_calls": 0,
+  "kinds": [
+    {
+      "id": "ai",
+      "name": "AI models & text generation",
+      "calls": 3798003,
+      "calls_active": 3788799,
+      "share_active": 77.9,
+      "top_seller_share": 0.483,
+      "payers": 12870
+    },
+    {
+      "id": "data",
+      "name": "Other data & lookups",
+      "calls": 551929,
+      "calls_active": 505715,
+      "share_active": 10.4,
+      "top_seller_share": 0.399,
+      "payers": 36794
+    },
+    {
+      "id": "crypto",
+      "name": "Crypto prices & trading",
+      "calls": 217740,
+      "calls_active": 194985,
+      "share_active": 4,
+      "top_seller_share": 0.319,
+      "payers": 33375
+    },
+    {
+      "id": "search",
+      "name": "Search, web & news",
+      "calls": 163162,
+      "calls_active": 153509,
+      "share_active": 3.2,
+      "top_seller_share": 0.346,
+      "payers": 5168
+    },
+    {
+      "id": "places",
+      "name": "Weather, maps & places",
+      "calls": 115656,
+      "calls_active": 112461,
+      "share_active": 2.3,
+      "top_seller_share": 0.901,
+      "payers": 874
+    },
+    {
+      "id": "dev",
+      "name": "Developer tools",
+      "calls": 55586,
+      "calls_active": 48810,
+      "share_active": 1,
+      "top_seller_share": 0.412,
+      "payers": 6404
+    },
+    {
+      "id": "social",
+      "name": "Social & people",
+      "calls": 32906,
+      "calls_active": 27908,
+      "share_active": 0.6,
+      "top_seller_share": 0.358,
+      "payers": 1119
+    },
+    {
+      "id": "onchain",
+      "name": "Wallets & on-chain data",
+      "calls": 23362,
+      "calls_active": 17488,
+      "share_active": 0.4,
+      "top_seller_share": 0.242,
+      "payers": 5907
+    },
+    {
+      "id": "security",
+      "name": "Security & risk checks",
+      "calls": 14441,
+      "calls_active": 7328,
+      "share_active": 0.2,
+      "top_seller_share": 0.13,
+      "payers": 5014
+    },
+    {
+      "id": "finance",
+      "name": "Stocks, macro & finance",
+      "calls": 15593,
+      "calls_active": 3838,
+      "share_active": 0.1,
+      "top_seller_share": 0.459,
+      "payers": 3207
+    },
+    {
+      "id": "media",
+      "name": "Images, audio & video",
+      "calls": 5369,
+      "calls_active": 2180,
+      "share_active": 0,
+      "top_seller_share": 0.199,
+      "payers": 1463
+    }
+  ],
+  "heavy_routes": [
+    {
+      "id": "dfcef3b664bc",
+      "kind": "AI models & text generation",
+      "calls": 1833375,
+      "wallets": 5233,
+      "calls_per_wallet": 350,
+      "share_of_market": 36.7,
+      "last_paid": "2026-12-15",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "3959712e6a68",
+      "kind": "AI models & text generation",
+      "calls": 565279,
+      "wallets": 1837,
+      "calls_per_wallet": 308,
+      "share_of_market": 11.3,
+      "last_paid": "2026-12-14",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "bb269ad99f0a",
+      "kind": "Other data & lookups",
+      "calls": 209866,
+      "wallets": 939,
+      "calls_per_wallet": 223,
+      "share_of_market": 4.2,
+      "last_paid": "2026-12-15",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "f29808ffb4f1",
+      "kind": "AI models & text generation",
+      "calls": 154383,
+      "wallets": 347,
+      "calls_per_wallet": 445,
+      "share_of_market": 3.1,
+      "last_paid": "2026-12-15",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "a6086bf28f50",
+      "kind": "AI models & text generation",
+      "calls": 152922,
+      "wallets": 340,
+      "calls_per_wallet": 450,
+      "share_of_market": 3.1,
+      "last_paid": "2026-12-15",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "f5c5d1dcd570",
+      "kind": "AI models & text generation",
+      "calls": 152835,
+      "wallets": 331,
+      "calls_per_wallet": 462,
+      "share_of_market": 3.1,
+      "last_paid": "2026-12-15",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "8c297cc7f35d",
+      "kind": "AI models & text generation",
+      "calls": 152727,
+      "wallets": 326,
+      "calls_per_wallet": 468,
+      "share_of_market": 3.1,
+      "last_paid": "2026-12-15",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "92c52df979f0",
+      "kind": "AI models & text generation",
+      "calls": 152667,
+      "wallets": 329,
+      "calls_per_wallet": 464,
+      "share_of_market": 3.1,
+      "last_paid": "2026-12-15",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "b11bcab44e25",
+      "kind": "AI models & text generation",
+      "calls": 152612,
+      "wallets": 329,
+      "calls_per_wallet": 464,
+      "share_of_market": 3.1,
+      "last_paid": "2026-12-15",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "ff67f86d7cb7",
+      "kind": "AI models & text generation",
+      "calls": 152539,
+      "wallets": 324,
+      "calls_per_wallet": 471,
+      "share_of_market": 3.1,
+      "last_paid": "2026-12-15",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "60cb84ed3717",
+      "kind": "AI models & text generation",
+      "calls": 152521,
+      "wallets": 325,
+      "calls_per_wallet": 469,
+      "share_of_market": 3.1,
+      "last_paid": "2026-12-15",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "f8bd838f0451",
+      "kind": "AI models & text generation",
+      "calls": 152452,
+      "wallets": 327,
+      "calls_per_wallet": 466,
+      "share_of_market": 3.1,
+      "last_paid": "2026-12-15",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "0bf4f1904793",
+      "kind": "Crypto prices & trading",
+      "calls": 59248,
+      "wallets": 312,
+      "calls_per_wallet": 190,
+      "share_of_market": 1.2,
+      "last_paid": "2026-12-15",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    }
+  ],
+  "risers": [
+    {
+      "site": "losbeto.xyz",
+      "kind": "Crypto prices & trading",
+      "gained": 2523,
+      "active": 3656
+    },
+    {
+      "site": "agent402.tools",
+      "kind": "Developer tools",
+      "gained": 2489,
+      "active": 19486
+    },
+    {
+      "site": "agent-data-tools.revmesh2074.workers.dev",
+      "kind": "Wallets & on-chain data",
+      "gained": 1603,
+      "active": 5023
+    }
+  ],
+  "previous": {
+    "date": "2026-12-14",
+    "calls_30d": 4970991,
+    "calls_active": 4847736,
+    "active_pct": 97.5
+  }
+}
