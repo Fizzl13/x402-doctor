@@ -67,6 +67,7 @@ Paid calls need no account or API key: the agent pays per call over x402, in USD
 | | `stellar-payout-trustline` | Stellar payout account (G…) that was never funded, or has no (or an unauthorised) trustline to Circle's USDC: every payment fails. Read from Horizon; a contract (C…) needs none |
 | | `near-payout-registered` | NEAR payout account that doesn't exist, or isn't registered on the token contract (NEP-145 `storage_deposit`, about 0.00125 NEAR once): every payment fails. Read with two view calls on FastNEAR's public RPC; an implicit (64-hex) account needs no creation |
 | | `solana-wallets` | Solana settled by PayAI, which rejects Phantom (Lighthouse instructions before the transfer) |
+| | `solana-metaplex-agents` | Info: whether Metaplex Core agents (paying from their asset wallet through Core Execute) can pay, from the fee payer: Fizzl's facilitator and PayAI accept it, GoPlausible refuses it (Fizzl's check of 14 Dec 2026) |
 | Who can pay | `wallets` | Per wallet (MetaMask, Coinbase Wallet, Rabby, Phantom, Solflare, Backpack, Pera, Defly, Xaman, Crossmark, GemWallet, x402 agents, which also pay Stellar): the networks where payment works and where it fails, and why. Also in the JSON report as `wallets` |
 | | `metamask-site-scan` | Only with `METAMASK_SCAN=on` (off by default: the endpoint has no published API or licence). MetaMask's site scanner (Blockaid) blocks the domain (e.g. "wallet drainer"): MetaMask users can't open the site or pay in the browser. With how to report a false positive. Agents are not affected |
 | | `evm-payto-eoa` | EVM payout wallet is a regular wallet (EOA): MetaMask's Blockaid check may flag the payment signature as "a deceptive request". Info, with how to get it cleared |
@@ -437,7 +438,7 @@ record is the one registered that day, without trusting us.
 ### Lock destinations: `POST /api/v1/concordium/destinations` (free)
 
 For the sellers an agent may pay, the payout addresses Concordium vouches for, as an allow-list per network.
-Concordium's Protocol-Level Locks (announced for early 2027) ring-fence an agent's funds to pre-defined destinations;
+Concordium's Protocol-Level Locks (announced for early 2027, held back by Concordium on 14 Dec 2026 for further security review, no new date yet) ring-fence an agent's funds to pre-defined destinations;
 this says which destinations belong on that list. Until locks ship, it is the allow-list of a wallet's spend rules.
 
 - `POST { "urls": ["https://seller.example/paid", …] }` (1 to 10 sellers). Each is checked as `POST /api/v1/concordium/seller`

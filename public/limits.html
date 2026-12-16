@@ -37,7 +37,7 @@
 <h2>Policies</h2>
 <div id="list"><p class="note">Loading…</p></div>
 <h2>Check it yourself</h2>
-<p class="note">One RPC call: <span class="mono">getProgramAccounts</span> on the program with <span class="mono">dataSize 291</span> (v2: 198). One agent: the account at PDA <span class="mono">["policy", asset]</span>. Layout: version, bump, owner, asset, agent key, mint, max per payment (u64), max per day (u64), UTC day (i64), spent (u64), seller count, sellers. JSON: <a href="/api/v1/limits">/api/v1/limits</a>, one agent: <span class="mono">/api/v1/limits?asset=&lt;address&gt;</span>. Source: <a href="https://github.com/Fizzl13/x402-doctor/tree/master/programs/fizzl-limits">programs/fizzl-limits</a>.</p>
+<p class="note">One RPC call: <span class="mono">getProgramAccounts</span> on the program with <span class="mono">dataSize 291</span> (v2: 198). One agent: the account at PDA <span class="mono">["policy", asset]</span>. Layout: version, bump, owner, asset, agent key, mint, max per payment (u64), max per day (u64), UTC day (i64), spent (u64), seller count, sellers. JSON: <a href="/api/v1/limits">/api/v1/limits</a>, one agent: <span class="mono">/api/v1/limits?asset=&lt;address&gt;</span>. Source: <a href="https://github.com/Fizzl13/x402-doctor/tree/master/programs/fizzl-limits">programs/fizzl-limits</a>. Also read by <a href="https://agent-os-protocol.com/news/v4.5.0.html">Agent OS Protocol 4.5.0</a>: it decodes v1 and v2 policies and checks a payment against them before the agent signs (tested on devnet against this program, 14 Dec 2026).</p>
 </div>
 <script>
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
