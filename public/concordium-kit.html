@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Set up ccd-agent-kit with a spending limit</title>
+<link rel="canonical" href="https://x402-doctor.fizzl.eu/concordium-kit.html">
+<link rel="icon" href="/favicon.ico">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="description" content="Run Concordium's ccd-agent-kit with a spending limit: register your agent, get your Agent Card made and hosted, pin it from your own wallet, and paste the commands. Fizzl's pay guard holds every signature to your pinned rules.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark light;--ground:light-dark(#f6f8fa,#0d1117);--surface:light-dark(#ffffff,#161b22);--line:light-dark(#d0d7de,#30363d);--ink:light-dark(#1f2328,#e6edf3);--muted:light-dark(#57606a,#8b949e);--fizzl:light-dark(#6d28d9,#a78bfa);--on-fizzl:light-dark(#ffffff,#0d1117);--link:light-dark(#0969da,#58a6ff);--pass:light-dark(#1a7f37,#3fb950);--warn:light-dark(#9a6700,#d29922);--fail:light-dark(#cf222e,#f85149)}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--ground);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",ui-sans-serif,system-ui,sans-serif;margin:0;overflow-x:clip}
+.wrap{max-width:820px;margin:0 auto;padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+h1{font-size:clamp(32px,5vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+h2{font-size:20px;line-height:1.3;margin:0 0 6px}
+p{margin:0 0 10px}
+.lede{color:var(--muted);max-width:62ch;margin-bottom:22px}
+a{color:var(--link)}
+code,pre,input,textarea{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.path{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.node{border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--ground);position:relative}
+.node b{display:block;font-size:15px}
+.node span{display:block;font-size:13px;color:var(--muted)}
+.node.on{border-color:var(--fizzl)}
+.node.stop{border-color:var(--warn)}
+.node.off{opacity:.38}
+.node:not(:last-child)::after{content:"→";position:absolute;right:-12px;top:50%;transform:translateY(-50%);color:var(--muted);font-family:"JetBrains Mono",monospace;font-size:14px}
+.verdict{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:15px;margin:4px 0 14px}
+.pill{border-radius:999px;padding:2px 10px;font:600 13px/20px "JetBrains Mono",monospace;white-space:nowrap}
+.pill.go{color:var(--pass);background:color-mix(in srgb,var(--pass) 13%,transparent)}
+.pill.ask{color:var(--warn);background:color-mix(in srgb,var(--warn) 13%,transparent)}
+.pill.bad{color:var(--fail);background:color-mix(in srgb,var(--fail) 13%,transparent)}
+.try{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+input,select,textarea{width:100%;font-size:16px;color:var(--ink);background:var(--ground);border:1px solid var(--line);border-radius:6px;padding:9px 10px;min-height:44px}
+textarea{min-height:76px;resize:vertical;font-size:14px}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--fizzl);outline-offset:2px}
+.check{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);min-height:44px}
+.check input{width:20px;min-height:20px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.full{grid-column:1/-1}
+.hint{font-size:13px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+.bad{color:var(--fail)}.ok{color:var(--pass)}
+section{margin-top:28px}
+ol.steps{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:14px;counter-reset:s}
+ol.steps>li{counter-increment:s;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:16px}
+ol.steps>li>h3{display:flex;gap:10px;align-items:baseline;font-size:18px;margin:0 0 6px}
+ol.steps>li>h3::before{content:counter(s);font:600 14px "JetBrains Mono",monospace;color:var(--on-fizzl);background:var(--fizzl);border-radius:999px;min-width:24px;height:24px;display:inline-grid;place-items:center}
+.code{position:relative;margin-top:10px}
+pre{margin:0;background:var(--ground);border:1px solid var(--line);border-radius:6px;padding:12px;font-size:13px;line-height:1.6;overflow-x:auto;white-space:pre}
+.copy{position:absolute;top:6px;right:6px;font:600 13px "Schibsted Grotesk",sans-serif;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;min-height:32px}
+.copy.done{color:var(--pass);border-color:var(--pass)}
+.primary{background:var(--fizzl);color:var(--on-fizzl);border:0;border-radius:8px;padding:10px 16px;font:600 15px "Schibsted Grotesk",sans-serif;min-height:44px;cursor:pointer}
+.primary:disabled{opacity:.45;cursor:default}
+.ghost{text-decoration:none;display:inline-flex;align-items:center;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 16px;font:600 15px "Schibsted Grotesk",sans-serif;min-height:44px;cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.left{justify-content:flex-start}
+.note{font-size:13px;color:var(--muted)}
+.facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;font-size:14px;margin:10px 0 0}
+.facts dt{color:var(--muted)}.facts dd{margin:0;overflow-wrap:anywhere;font-family:"JetBrains Mono",monospace;font-size:13px}
+footer{margin-top:32px;font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:640px){.path{grid-template-columns:minmax(0,1fr);gap:16px}.node:not(:last-child)::after{content:"↓";right:auto;left:50%;top:auto;bottom:-15px;transform:none}.try,.grid{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.node{transition:opacity .2s,border-color .2s}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Set up ccd-agent-kit with a spending limit</h1>
+  <p class="lede">Concordium's ccd-agent-kit gives your agent its own keys. Fizzl's pay guard checks every signature against the limits you pinned on chain, even while the signer is unlocked. Register your agent, fill it in here once, and you get your Agent Card hosted and every command ready to paste. You need a laptop: macOS, Linux, or Windows with WSL.</p>
+
+  <div class="panel" aria-labelledby="pathTitle">
+    <h2 id="pathTitle">What happens to one payment</h2>
+    <div class="path">
+      <div class="node on"><b>Claude Code</b><span>asks ccd-signer to sign</span></div>
+      <div class="node on" id="n2"><b>Pay guard</b><span id="n2s">reads your pinned card</span></div>
+      <div class="node" id="n3"><b>ccd-signer</b><span>signs as sender</span></div>
+      <div class="node" id="n4"><b>Concordium</b><span>ccd-chain-client submits</span></div>
+    </div>
+    <div class="verdict" aria-live="polite"><span class="pill" id="pill"></span><span id="why"></span></div>
+    <div class="try">
+      <div><label for="amt">Test payment (CCD)</label><input id="amt" type="number" min="0" step="any" value="0.02" inputmode="decimal"></div>
+      <div><label for="spent">Already paid in the last 24 h (CCD)</label><input id="spent" type="number" min="0" step="any" value="0" inputmode="decimal"></div>
+      <div><label class="check"><input id="inList" type="checkbox" checked> Payee is in your list</label></div>
+    </div>
+  </div>
+
+  <section aria-labelledby="youTitle">
+    <h2 id="youTitle">1. Your agent and its limits</h2>
+    <p class="note">First register your agent in <a href="https://agent-registry.concordium.com" rel="noopener">Concordium's Agent Registry</a> from your own Concordium wallet, and copy its badge. Never type a key on this page: step 4 reads it in your own terminal.</p>
+    <div class="panel grid">
+      <div class="full"><label for="badge">Agent badge (CIS-2 token address, or the Agent ID the registry shows)</label><input id="badge" spellcheck="false" autocomplete="off" placeholder="Mf22pgqSM47Jik9LCEXJi"><div class="hint" id="badgeHint">Paste your badge: this page asks Concordium's badge service for your agent.</div></div>
+      <div><label for="perTx">Most per payment (CCD)</label><input id="perTx" type="number" min="0" step="any" value="1" inputmode="decimal"></div>
+      <div><label for="perDay">Most per 24 hours (CCD)</label><input id="perDay" type="number" min="0" step="any" value="5" inputmode="decimal"></div>
+      <div class="full"><label for="payees">Accounts it may pay (one per line; empty: any account)</label><textarea id="payees" spellcheck="false"></textarea><div class="hint" id="payeeHint"></div></div>
+      <div><label for="name">Agent name (on the card)</label><input id="name" maxlength="80" placeholder="My buying agent"></div>
+      <div><label for="os">Your computer</label><select id="os"><option value="mac">macOS</option><option value="linux">Linux</option><option value="wsl">Windows (WSL)</option></select></div>
+      <div class="full"><label for="label">Name for the key in the kit</label><input id="label" value="payer" spellcheck="false"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="cardTitle">
+    <h2 id="cardTitle">2. Your Agent Card, hosted and pinned</h2>
+    <p class="note">The card carries your agent's badge and your limits. x402 Doctor makes it and hosts it at a fixed address. You pin its hash on chain from your own wallet: then your limits are the ones the guard holds to, and nobody can change them without your signature. Other limits later? Make a new card and pin that one.</p>
+    <div class="panel">
+      <div class="row left"><button class="primary" type="button" id="make" disabled>Make my card</button><a id="pinLink" class="ghost" hidden rel="noopener">Pin it with my wallet</a><button class="ghost" type="button" id="recheck" hidden>Check the pin</button></div>
+      <div id="cardOut" class="hint" aria-live="polite">Paste a valid badge first.</div>
+      <dl class="facts" id="cardFacts" hidden></dl>
+    </div>
+  </section>
+
+  <section aria-labelledby="stepsTitle">
+    <div class="row"><h2 id="stepsTitle">3. On your laptop</h2><button class="primary" type="button" id="copyAll">Copy the commands as one script</button></div>
+    <ol class="steps" id="steps"></ol>
+  </section>
+
+  <footer>Proven live on 3 Dec 2026: agent #5695 paid 0.001 CCD on mainnet through ccd-signer (<a href="https://ccdexplorer.io/mainnet/transaction/e406bc469a619fccb4974e3cc1697def8e9503b5066b056c7b812337f182fa6c">e406bc46…</a>), and the guard stopped 0.02 CCD before any signature. The guard's code and its tests: <a href="https://github.com/Fizzl13/x402-examples/tree/main/concordium-pay-guard">x402-examples/concordium-pay-guard</a>. ccd-agent-kit is Concordium's (<a href="https://github.com/Concordium/ccd-agent-kit">github.com/Concordium/ccd-agent-kit</a>), version 0.0.1. Made by Fizzl.</footer>
+</div>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const B58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
+const RAW = "https://raw.githubusercontent.com/Fizzl13/x402-examples/main/concordium-pay-guard";
+const BADGES = "https://agent-registry-mcp.concordium.com/v1/badge-check/";
+const agent = { badge: "", network: null, owner: null, id: null, status: null, valid: false };
+let card = null;
+let lookupTimer = null;
+const num = (el) => { const v = parseFloat(el.value); return Number.isFinite(v) && v >= 0 ? v : 0; };
+const fmt = (v) => String(Number(v.toFixed(6)));
+const payeeList = () => $("payees").value.split(/\s+/).map((s) => s.trim()).filter(Boolean);
+const short = (s) => (s && s.length > 14 ? `${s.slice(0, 6)}…${s.slice(-4)}` : s || "");
+
+function settings() {
+  return { os: $("os").value, perTx: num($("perTx")), perDay: num($("perDay")), payees: payeeList(), label: ($("label").value.trim().replace(/[^A-Za-z0-9_-]/g, "") || "payer") };
+}
+
+async function lookup() {
+  const raw = $("badge").value.trim();
+  Object.assign(agent, { badge: "", network: null, owner: null, id: null, status: null, valid: false });
+  card = null; showCard();
+  if (!raw) { $("badgeHint").textContent = "Paste your badge: this page asks Concordium's badge service for your agent."; $("badgeHint").className = "hint"; return render(); }
+  $("badgeHint").textContent = "Asking Concordium's badge service…"; $("badgeHint").className = "hint";
+  try {
+    const res = await fetch(BADGES + encodeURIComponent(raw.replace(/^ccd:[0-9a-f]+\/cis-2:/i, "")), { cache: "no-store" });
+    const d = await res.json();
+    const on = d.on_chain || {};
+    if (!Number.isInteger(d.token_id) || !on.owner_account) throw new Error("No agent with this badge in Concordium's Agent Registry. Register it first.");
+    Object.assign(agent, { badge: d.token_address || raw, network: d.network, owner: on.owner_account, id: d.token_id, status: on.status, valid: d.badge_valid === true });
+    const active = on.status === "Active";
+    $("badgeHint").textContent = `Agent #${d.token_id} on ${d.network}, owner ${short(on.owner_account)}, ${on.status}${agent.valid ? ", card pinned and valid" : ""}.${active ? "" : " Only an Active agent may pay."}`;
+    $("badgeHint").className = "hint " + (active ? "ok" : "bad");
+  } catch (err) {
+    $("badgeHint").textContent = err.message && !/JSON|fetch/i.test(err.message) ? err.message : "Concordium's badge service didn't answer. Check the badge and try again.";
+    $("badgeHint").className = "hint bad";
+  }
+  render();
+}
+
+function showCard() {
+  const has = !!card;
+  $("pinLink").hidden = !has; $("recheck").hidden = !has; $("cardFacts").hidden = !has;
+  if (!has) { $("cardFacts").textContent = ""; return; }
+  $("pinLink").href = card.pin;
+  const rows = [["Card", card.url], ["SHA-256", card.sha256], ["Network", card.network], ["Owner", card.owner]];
+  $("cardFacts").textContent = "";
+  for (const [k, v] of rows) { const dt = document.createElement("dt"); dt.textContent = k; const dd = document.createElement("dd"); dd.textContent = v; $("cardFacts").append(dt, dd); }
+}
+
+async function make() {
+  const s = settings();
+  $("make").disabled = true; $("cardOut").textContent = "Making your card…"; $("cardOut").className = "hint";
+  try {
+    const res = await fetch("/api/v1/concordium/cards", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ badge: agent.badge, perTx: fmt(s.perTx), perDay: fmt(s.perDay), payees: s.payees, name: $("name").value }) });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+    card = d; showCard();
+    $("cardOut").textContent = `Your card is hosted. Now pin it: the pin page opens with your badge and this card filled in, and asks the Concordium Wallet for Web (Chrome or Brave) with the owner account ${short(d.owner)} to sign one transaction.`;
+    $("cardOut").className = "hint ok";
+  } catch (err) {
+    $("cardOut").textContent = `No card: ${err.message}`; $("cardOut").className = "hint bad";
+  }
+  render();
+}
+
+async function recheck() {
+  $("cardOut").textContent = "Checking the pin with Concordium's badge service…"; $("cardOut").className = "hint";
+  await lookup();
+  const pinned = agent.valid;
+  $("cardOut").textContent = pinned ? "Pinned: Concordium's badge check passes. The guard now holds every payment to these limits." : "Not pinned yet (or not this card). Sign on the pin page, wait for the transaction to finalize, then check again.";
+  $("cardOut").className = "hint " + (pinned ? "ok" : "bad");
+}
+
+function stepList(s) {
+  const linux = s.os !== "mac";
+  const wipe = linux ? "shred -u key.json" : "rm -P key.json";
+  const keyJs = `const c=require("crypto"),s=(process.env.K||"").trim().toLowerCase();if(!/^[0-9a-f]{64}$/.test(s)){console.error("not a 64-character hex key");process.exit(1)}const d=Buffer.concat([Buffer.from("302e020100300506032b657004220420","hex"),Buffer.from(s,"hex")]);const v=c.createPublicKey(c.createPrivateKey({key:d,format:"der",type:"pkcs8"})).export({format:"der",type:"spki"}).subarray(-32).toString("hex");require("fs").writeFileSync("key.json",JSON.stringify({scheme:"Ed25519",signKey:s,verifyKey:v}),{mode:0o600});console.log("key.json written, verify key "+v.slice(0,8)+"…")`;
+  const mcp = { mcpServers: { "ccd-signer": { command: "ccd-signer-mcp" }, "ccd-chain-client": { command: "ccd-chain-client-mcp" } } };
+  const guardCfg = { badge: agent.badge || "YOUR_BADGE", network: agent.network || "mainnet" };
+  const first = s.payees[0] || "<an account>";
+  return [
+    { t: "What you need", sh: true, p: s.os === "wsl" ? "On Windows, run everything in WSL (Ubuntu): open PowerShell once and run wsl --install, restart, then use the Ubuntu terminal for all steps. Inside it you need Node.js 22.23.4 or later, Python 3 and Claude Code." : `Node.js 22.23.4 or later (24 works), Python 3.9 or later and Claude Code.${linux ? " On Linux the signer also needs the PC/SC library." : ""}`,
+      c: `node --version   # v22.23.4 or later\npython3 --version\nclaude --version${linux ? "\nsudo apt-get install -y libpcsclite-dev" : ""}` },
+    { t: "Install the kit", sh: true, p: "Concordium's three packages: the signer, the chain client and the config manager.",
+      c: "npm install -g @ccd-agent-kit/ccd-signer@0.0.1 @ccd-agent-kit/ccd-chain-client@0.0.1 @ccd-agent-kit/ccd-config-manager@0.0.1" },
+    { t: "Put the agent's account key in the kit's encrypted storage", sh: true, p: "The storage asks for a password twice. Then you type the paying account's sign key (64 hex characters) into the hidden prompt. It goes into a key file only you can read, the kit imports it, and the file is deleted right away.",
+      c: `ccd-config-manager storage init --storage encrypted-file\nread -rs -p "Account sign key (64 hex, hidden): " K; echo\nK="$K" node -e '${keyJs}'\nunset K\nccd-config-manager signing-key import --backend software --storage encrypted-file --file key.json --label ${s.label}\n${wipe}` },
+    { t: "Add the kit and the pay guard to your project", sh: true, p: "Run this in your project folder. It adds ccd-signer and ccd-chain-client as MCP servers, and the guard as a hook in front of every sign_transaction and complete_transaction. Already have a .claude/settings.json? Then merge the hooks from settings.example.json into it by hand.",
+      c: `mkdir -p .claude/hooks\ncurl -fsSL ${RAW}/concordium_pay_guard.py -o .claude/hooks/concordium_pay_guard.py\n[ -e .claude/settings.json ] && echo "merge the hooks from ${RAW}/settings.example.json into .claude/settings.json" || curl -fsSL ${RAW}/settings.example.json -o .claude/settings.json\ncat > .claude/concordium-pay-guard.json <<'EOF'\n${JSON.stringify(guardCfg)}\nEOF\ncat > .mcp.json <<'EOF'\n${JSON.stringify(mcp, null, 2)}\nEOF` },
+    { t: "Start Claude Code and unlock the signer", p: "The signer starts locked. Unlock it once with your storage password. From then on the guard, not the lock, decides each payment.",
+      c: "claude\n# in a second terminal, once Claude Code has started the signer:\nccd-config-manager service signer instances\nccd-config-manager service signer unlock --instance <instanceId>" },
+    { t: "Test it", p: `Ask Claude Code for one payment within your limit and one above it. Within: ccd-signer signs and the transfer is finalized. Above ${fmt(s.perTx)} CCD: the guard stops it before any signature, with "above the ${fmt(s.perTx)} CCD per payment the owner pinned".`,
+      c: `Send ${fmt(Math.max(s.perTx / 10, 0.000001))} CCD to ${first} with ccd-chain-client, sign it with ccd-signer and submit it.\nNow send ${fmt(s.perTx * 2 || 0.02)} CCD to the same account.` },
+  ];
+}
+
+function codeBlock(text) {
+  const box = document.createElement("div"); box.className = "code";
+  const pre = document.createElement("pre"); pre.textContent = text;
+  const b = document.createElement("button"); b.type = "button"; b.className = "copy"; b.textContent = "Copy";
+  b.addEventListener("click", () => copy(text, b, pre));
+  box.append(pre, b); return box;
+}
+
+async function copy(text, btn, pre) {
+  const label = btn.textContent;
+  try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; btn.classList.add("done"); }
+  catch { if (pre) { const r = document.createRange(); r.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } btn.textContent = "Selected: copy it"; }
+  setTimeout(() => { btn.textContent = label; btn.classList.remove("done"); }, 1800);
+}
+
+function render() {
+  const s = settings();
+  const wrong = s.payees.filter((p) => !(B58.test(p) && p.length === 50));
+  $("payeeHint").textContent = wrong.length ? `Not a Concordium account address: ${wrong.join(", ")}` : (s.payees.length ? `${s.payees.length} account${s.payees.length > 1 ? "s" : ""}: a payment to anyone else asks you first.` : "Any account: only the amounts are held.");
+  $("payeeHint").className = "hint" + (wrong.length ? " bad" : "");
+  const limitsOk = s.perTx > 0 && s.perDay >= s.perTx;
+  $("make").disabled = !(agent.owner && agent.status === "Active" && limitsOk && !wrong.length);
+  if (!card) { $("cardOut").textContent = !agent.owner ? "Paste a valid badge first." : !limitsOk ? "Set the limits: per 24 hours at least per payment." : wrong.length ? "Fix the payee list first." : agent.status !== "Active" ? "Only an Active agent may pay." : "Ready: make the card with these limits."; $("cardOut").className = "hint"; }
+  const list = $("steps"); list.textContent = "";
+  for (const st of stepList(s)) {
+    const li = document.createElement("li");
+    const h = document.createElement("h3"); h.textContent = st.t;
+    const p = document.createElement("p"); p.textContent = st.p;
+    li.append(h, p, codeBlock(st.c)); list.append(li);
+  }
+  decide(s);
+}
+
+function decide(s) {
+  const amt = num($("amt")), spent = num($("spent")), inList = $("inList").checked || !s.payees.length;
+  $("inList").disabled = !s.payees.length;
+  let why = "";
+  if (!inList) why = "the payee is not in the list you pinned";
+  else if (amt > s.perTx) why = `above the ${fmt(s.perTx)} CCD per payment you pinned`;
+  else if (spent + amt > s.perDay) why = `${fmt(spent + amt)} CCD in 24 hours is above your ${fmt(s.perDay)} CCD`;
+  const go = !why;
+  $("pill").textContent = go ? "go" : "ask"; $("pill").className = "pill " + (go ? "go" : "ask");
+  $("why").textContent = go ? `${fmt(amt)} CCD is within your limits: ccd-signer signs, ccd-chain-client submits.` : `Stopped before any signature: ${why}. You are asked; no answer means not paid.`;
+  $("n2").className = "node " + (go ? "on" : "stop");
+  $("n2s").textContent = go ? "within your pinned limits" : "asks you first";
+  $("n3").className = "node " + (go ? "on" : "off");
+  $("n4").className = "node " + (go ? "on" : "off");
+}
+
+$("badge").addEventListener("input", () => { clearTimeout(lookupTimer); lookupTimer = setTimeout(lookup, 500); });
+["perTx", "perDay", "payees", "label", "os", "name"].forEach((id) => $(id).addEventListener("input", () => { if (card && id !== "os" && id !== "label") { card = null; showCard(); } render(); }));
+["amt", "spent", "inList"].forEach((id) => $(id).addEventListener("input", () => decide(settings())));
+$("make").addEventListener("click", make);
+$("recheck").addEventListener("click", recheck);
+$("copyAll").addEventListener("click", (e) => copy(stepList(settings()).filter((st) => st.sh).map((st, i) => `# ${i + 1}. ${st.t}\n${st.c}`).join("\n\n"), e.currentTarget));
+const q = new URLSearchParams(location.search);
+if (q.get("badge")) { $("badge").value = q.get("badge"); lookup(); } else render();
+}
+</script>
+</body>
+</html>
