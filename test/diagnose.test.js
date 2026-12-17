@@ -1676,6 +1676,26 @@ test('X Layer, Celo and Robinhood Chain: their dollar tokens, decimals and EIP-7
   assert.match(get('accepts[6]-asset').message, /\(USDG\) on Robinhood Chain/);
 });
 
+test('Celo: USD₮ next to USDC is a known dollar token, with its own EIP-712 domain', () => {
+  const checks = [];
+  const payTo = '0x6B0F4651eD42893ab58139938175E4a69f175F25';
+  const option = (asset, extra) => ({ scheme: 'exact', network: 'eip155:42220', amount: '1000', asset, payTo, maxTimeoutSeconds: 120, extra });
+  checkAccepts([
+    option('0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e', { name: 'Tether USD', version: '1' }), // USD₮ on Celo, as our own 402s offer it
+    option('0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e', { name: 'USD₮0', version: '1' }), // X Layer's domain, copied
+    option('0x1111111111111111111111111111111111111111', { name: 'X', version: '1' }), // unknown token
+  ], checks);
+  const get = (id) => checks.find((c) => c.id === id);
+  assert.equal(get('accepts[0]-asset'), undefined, 'USD₮ on Celo is known: no "not USDC" warning');
+  assert.match(get('accepts[0]-amount').message, /\$0\.001 USD₮/);
+  assert.equal(get('accepts[0]-extra').status, 'pass');
+  assert.equal(get('accepts[1]-extra').status, 'fail');
+  assert.match(get('accepts[1]-extra').message, /Tether USD/);
+  assert.equal(get('accepts[2]-asset').status, 'warn');
+  assert.match(get('accepts[2]-asset').message, /not a dollar stablecoin x402 Doctor knows \(USDC, USD₮\) on Celo/);
+  assert.match(get('accepts[2]-asset').hint, /USDC 0xcebA.*USD₮ 0x4806/i);
+});
+
 test('Base: RLUSD (Permit2) and EURC (EIP-3009) next to USDC are known stablecoins, not unknown assets', () => {
   const checks = [];
   const payTo = '0x408C4610F6879a75c25722cfCd18A2Eff99dc20F';
