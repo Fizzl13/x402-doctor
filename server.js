@@ -397,10 +397,14 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   const examJson = express.json({ limit: '64kb' });
   app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/v1/outcome' ? examJson(req, res, () => examForward(req, res, next)) : examForward(req, res, next)));
 
+  // The post-quantum receipt key (lib/pq-cosign.js): published even when off, so a client can see it is off.
+  const pqKeys = () => (signer && signer.pq ? signer.pq.keyFile(SERVICE) : { service: SERVICE, keys: [], note: 'Post-quantum cosignatures are off (no PQ_SIGNER_SEED).' });
+  app.get('/.well-known/fizzl-pq-keys.json', (_req, res) => res.set('cache-control', 'public, max-age=300').set('access-control-allow-origin', '*').json({ ...pqKeys(), how: 'Ask for a cosignature with the header X-Fizzl-PQ: 1 or ?pq=1 on a paid route; it is in receipt.pq_cosignature. Signed bytes: UTF-8 of domainPrefix + payload_digest, payload_digest = SHA-256 of the message the EIP-191 signature covers (canonical JSON of the body with the receipt minus signature and pq_cosignature). key id = SHA-256 of the public key. POST /api/v1/verify checks both signatures.' }));
+  app.get('/.well-known/jwks.json', (_req, res) => res.set('cache-control', 'public, max-age=300').set('access-control-allow-origin', '*').json({ keys: signer && signer.pq ? [signer.pq.jwk()] : [] }));
   app.post('/api/v1/verify', express.json({ limit: '256kb' }), async (req, res) => {
     const { response, route, input } = req.body || {};
     const body = response && typeof response === 'object' ? response : req.body;
-    res.json(await verifyReceipt(body, { signers: signer ? signer.signers : [], route, input, authority }));
+    res.json(await verifyReceipt(body, { signers: signer ? signer.signers : [], route, input, authority, pqKeyIds: signer && signer.pq ? [signer.pq.keyId] : null }));
   });
   // Free: report what happened after paying an endpoint that a paid preflight
   // checked. The signed preflight travels along (its own 64 kB parser).
