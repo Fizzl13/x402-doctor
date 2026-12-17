@@ -110,6 +110,7 @@ test('Doctor\'s own 402 names the refusal endpoint, and the endpoint answers', a
   assert.equal(res.status, 402);
   const challenge = JSON.parse(Buffer.from(res.headers.get('payment-required'), 'base64').toString());
   assert.equal(challenge.extensions.refusal.info.url, 'https://x402-doctor.fizzl.eu/.well-known/x402-refusal');
+  assert.deepEqual(challenge.extensions.contact.info, { email: 'frits@fizzl.eu', note: 'Running this check on every payment in your product? Ask about a monthly plan.' }, 'the 402 says how to reach us about a monthly plan');
   const report = refusalReport({ resource: 'https://x402-doctor.fizzl.eu/api/v1/preflight', accept: challenge.accepts[0], acceptIndex: 0, reason: 'network_unsupported' });
   const posted = await fetch(`${base}${PATH}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(report) });
   assert.equal(posted.status, 204);
