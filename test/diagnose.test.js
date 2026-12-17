@@ -1858,3 +1858,27 @@ test('Metaplex Core agents: Fizzl\'s facilitator settles them, GoPlausible refus
   assert.match(goplausible[0].hint, /enableSmartWalletVerification/);
   assert.deepEqual(await run('9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin'), [], 'unknown facilitator: nothing said');
 });
+
+// AllUnity's EURAU, CHFAU and SEKAU on Base (read on chain 17 Dec 2026): known stablecoins in their own currency, and their
+// EIP-712 domain is "AllUnity EUR" v1 although the contract's version() returns "1.1.0".
+test('Base: AllUnity EURAU, CHFAU and SEKAU are known, priced in their currency, domain version 1 (not version() 1.1.0)', () => {
+  const checks = [];
+  const payTo = '0x408C4610F6879a75c25722cfCd18A2Eff99dc20F';
+  const option = (asset, amount, extra) => ({ scheme: 'exact', network: 'eip155:8453', amount, asset, payTo, maxTimeoutSeconds: 120, extra });
+  checkAccepts([
+    option('0x4933A85b5b5466Fbaf179F72D3DE273c287EC2c2', '10000', { name: 'AllUnity EUR', version: '1' }),
+    option('0xBD4DfC058eb95b8De5ceAF39966A1a70F5556F78', '50000', { name: 'AllUnity CHF', version: '1' }),
+    option('0x0297B579B0CB603B5eE814EB7322b960D3ae7A66', '1000000', { name: 'AllUnity SEK', version: '1' }),
+    option('0x4933A85b5b5466Fbaf179F72D3DE273c287EC2c2', '10000', { name: 'AllUnity EUR', version: '1.1.0' }), // version() copied
+  ], checks);
+  const get = (id) => checks.find((c) => c.id === id);
+  for (const i of [0, 1, 2]) {
+    assert.equal(get(`accepts[${i}]-asset`), undefined, `option ${i} is a known token`);
+    assert.equal(get(`accepts[${i}]-extra`).status, 'pass');
+  }
+  assert.match(get('accepts[0]-amount').message, /€0\.01 EURAU/);
+  assert.match(get('accepts[1]-amount').message, /CHF 0\.05 CHFAU/);
+  assert.match(get('accepts[2]-amount').message, /SEK 1 SEKAU/);
+  assert.equal(get('accepts[3]-extra').status, 'fail');
+  assert.match(get('accepts[3]-extra').message, /EURAU on Base signs as "AllUnity EUR" v1/);
+});
