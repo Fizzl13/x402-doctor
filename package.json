@@ -14,6 +14,7 @@
   "dependencies": {
     "@coinbase/x402": "^2.1.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@noble/post-quantum": "0.7.1",
     "@solana/kit": "^8.6.0",
     "@x402/avm": "^2.34.0",
     "@x402/core": "^2.34.0",
