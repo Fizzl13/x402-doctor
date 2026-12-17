@@ -9,6 +9,9 @@ name: Spot-buy sample
 # max 0.10), SPOT_BUY_BUDGET_USD (per run, default 2, max 5), SPOT_BUY_RETEST (default 3, max 10, 0 = off): after
 # the random sample, that many sellers whose last purchase failed on their side are bought again within the same budget
 # and reported apart (retests in the run's report), so the sample's own numbers stay those of a random sample.
+# SPOT_BUY_BLIND (optional, "<date> <url>"): one endpoint drawn beforehand with scripts/spot-buy-blind.js for an
+# outside reviewer's blind cross-check; bought by the run on that date (or the backup a day later), reported apart
+# (blind). Ignored on any other date, so a value left behind does nothing. The blind input overrides it by hand.
 #
 # GitHub sometimes skips or delays a scheduled run, so two backup schedules follow the Sunday one. Every scheduled
 # run first looks at the spot-data branch and stands down when a run since the last Sunday is already there, so a
@@ -29,6 +32,10 @@ on:
         description: "Buy even if this week's sample was already bought"
         type: boolean
         default: false
+      blind:
+        description: 'Blind cross-check, "<date> <url>" (overrides the SPOT_BUY_BLIND variable)'
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -96,6 +103,7 @@ jobs:
           SPOT_BUY_MAX_USD: ${{ vars.SPOT_BUY_MAX_USD }}
           SPOT_BUY_BUDGET_USD: ${{ vars.SPOT_BUY_BUDGET_USD }}
           SPOT_BUY_RETEST: ${{ vars.SPOT_BUY_RETEST }}
+          SPOT_BUY_BLIND: ${{ github.event.inputs.blind || vars.SPOT_BUY_BLIND }}
           # Whether each answer is what was paid for (lib/jev-answer.js); without them it isn't judged.
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

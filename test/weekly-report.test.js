@@ -154,3 +154,25 @@ test('weekly report: the spot-buy of the window (or the Sunday before it) is add
   const lost = weeklyReport(index, { spot: run('2026-09-28', { charged_without_answer: { count: 2, usd: 0.006 } }) });
   assert.match(lost.markdown, /\*\*2\*\* took the money without an answer \(\$0\.006 in total\)/);
 });
+
+test('weekly report: a reason mostly carried by one host says so, never naming it; price_very_high has a fix', () => {
+  const many = (host, n, code, h = 'cccccccc') => Array.from({ length: n }, (_, i) => res(`https://${host}/r${i}`, h, { verdict: 'caution', codes: [code], price_usd: 1000, networks: [BASE] }));
+  const idx = {
+    days,
+    resources: Object.fromEntries([
+      ...many('pricey.example', 60, 'price_very_high'),
+      ...many('other.example', 5, 'price_very_high'),
+      ...Array.from({ length: 30 }, (_, i) => res(`https://s${i}.example/x`, 'gggggggg', go(0.01))),
+    ]),
+  };
+  const { stats, markdown, posts } = weeklyReport(idx);
+  const r = stats.reasons.find((x) => x.code === 'price_very_high');
+  assert.equal(r.count, 65);
+  assert.equal(r.one_host, 60);
+  assert.match(r.fix, /atomic units/);
+  assert.match(markdown, /\| Ask more than \$100 a call \| 65 \| check the amount in atomic units .*\(60 of them on one host\) \|/);
+  for (const t of [markdown, posts.x, posts.discord, String(posts.reddit)]) assert.doesNotMatch(t, /pricey\.example/);
+  // Spread over many hosts: no note.
+  const spread = { days, resources: Object.fromEntries(Array.from({ length: 60 }, (_, i) => res(`https://h${i}.example/x`, 'nnnnnnnn', { verdict: 'no_go', codes: ['no_402'], networks: [] }))) };
+  assert.equal(weeklyStats(spread).reasons[0].one_host, undefined);
+});

@@ -12,7 +12,8 @@
 //   GET  /.well-known/agent-card.json        the A2A Agent Card (skills buy and pick).
 //
 // Runs as its own Render service from this repository (render.yaml, service fizzl-buy). Env: PUBLIC_URL,
-// AGENT_PAYOUT_WALLET (+ AGENT_PAYOUT_WALLET_SOLANA), CDP_API_KEY_ID/SECRET, BUY_WALLET_KEY (the inkoper's own wallet,
+// AGENT_PAYOUT_WALLET (+ AGENT_PAYOUT_WALLET_SOLANA, and SOLANA_FACILITATOR_URL / SOLANA_FACILITATOR_CREDIT_KEY to settle
+// Solana through our own facilitator), CDP_API_KEY_ID/SECRET, BUY_WALLET_KEY (the inkoper's own wallet,
 // kept small), BUY_DAILY_USD (default 5), ANTHROPIC_API_KEY (fills in requests), TYPESAFE_API_KEY (answer and bait
 // checks), RECEIPT_SIGNER_SECRET, USAGE_LOG_TOKEN. The other networks as on x402 Doctor (lib/paid-api.js): RLUSD on the
 // XRP Ledger to XRPL_PAY_TO (by default Frits's account when the CDP keys are set; off with XRPL_PAY_TO=off), USDC on
@@ -22,6 +23,8 @@
 const fs = require('fs');
 const { poppyRoute } = require('./lib/poppy');
 const { bazaarAliases } = require('./lib/bazaar-aliases');
+const { securityHeaders } = require('./lib/security-headers');
+const { securityTxtRoute } = require('./lib/security-txt');
 const path = require('path');
 const express = require('express');
 // Every async route handler's rejection goes to next(err), so one failing request can't stop the server.
@@ -56,12 +59,16 @@ const { postOnlyTerms } = require('./lib/post-only');
 const { fizzlCors } = require('./lib/fizzl-cors');
 const { payCors } = require('./lib/pay-cors');
 const { createPayStats } = require('./lib/buy/pay-stats');
+const { createDeliveryRecorder } = require('./lib/buy/delivery-recorder');
+const { memoryDeliveryStore, redisDeliveryStore } = require('./lib/delivery-store');
 const { createCcdRefund, withRefundNote } = require('./lib/buy/ccd-refund');
 const { mirrorChallengeIntoBody, onlyNetworks, xrplPayTo, algorandPayTo, stellarPayTo, xlayerPayTo, usdt0Amount, stellarFacilitator, monadPayTo, monadFacilitator, extraEvmAccepts, celoAccepts, celoFacilitator, CELO, EXTRA_EVM, EXTRA_EVM_NAMES, ALGORAND, STELLAR, XLAYER, XLAYER_USDT0, MONAD, DEFAULT_ALGORAND_FACILITATOR } = require('./lib/paid-api');
 const { merchantExtension, builderCodeExtension } = require('./lib/merchant');
 const { createPaymentRetry, paymentIdentifierExtension } = require('./lib/payment-retry');
 const { createSigner, signPaidResponses, paymentOf } = require('./lib/receipt');
 const { createUsageLog, mcpPayment, agentOf, setTokenPrice } = require('./lib/usage-log');
+const { createAttester } = require('./lib/sas-attester');
+const { attestHook } = require('./lib/buy/attest-hook');
 const { createFeedback } = require('./lib/feedback');
 const { createSafeFetch } = require('./lib/safe-fetch');
 const { createSanctions } = require('./lib/sanctions');
@@ -267,7 +274,9 @@ function payRoute(env, quotes, publicUrl, { ccd = createCcd({ env }) } = {}) {
   // rather than "nothing is charged" (1 Dec 2026: that sentence was only true for the coins settled after delivery).
   return {
     accepts,
-    description: `Pay any x402 endpoint that takes USDC on Base with the coin your agent already holds: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand or Stellar, RLUSD or XRP on the XRP Ledger, CCD on Concordium, or USDC on Base itself. Every coin pays every endpoint. Name the endpoint (?url=, ?method=); Fizzl checks it first (sanctions, track record, bait), quotes its price plus ${Math.round(FEE_SHARE * 100)}% (at least $${FEE_MIN_USD}), pays it on Base and returns its answer. Up to $${PAY_CAP_USD} a call; nothing is charged when the endpoint doesn't deliver.${concordiumPayTo(env) ? ` On Concordium${env.CONCORDIUM_PAY_FLOOR !== 'off' ? ` at least $${Number(env.CONCORDIUM_MIN_USD ?? 0.05)}` : ''} (we pay its network fee), your wallet sends the CCD before the endpoint answers, so when it doesn't deliver the CCD is sent back${createCcdRefund(env).enabled ? ' at once' : ' by hand'}.` : ''}`,
+    // CDP's validator and facilitator take at most 500 characters here (learnings, 18 Nov; x402-doctor#731, 11 Dec 2026:
+    // the 680-character text with the Concordium sentence was refused); test/ccd-refund.test.js checks the longest case.
+    description: `Pay any x402 endpoint on Base with the coin your agent holds: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand, Stellar or Base, RLUSD or XRP on XRPL, or CCD. Name it (?url=, ?method=): Fizzl checks it, pays it on Base for its price + ${Math.round(FEE_SHARE * 100)}% (min $${FEE_MIN_USD}, max $${PAY_CAP_USD}) and returns the answer; no charge if it fails.${concordiumPayTo(env) ? ` On Concordium${env.CONCORDIUM_PAY_FLOOR !== 'off' ? ` at least $${Number(env.CONCORDIUM_MIN_USD ?? 0.05)}` : ''} (we pay its network fee), your wallet sends the CCD before the endpoint answers, so when it doesn't deliver the CCD is sent back${createCcdRefund(env).enabled ? ' at once' : ' by hand'}.` : ''}`,
     mimeType: 'application/json',
     serviceName: 'Fizzl Pay',
     // At most 5: the x402 schema refuses a sixth tag (the 26 Nov route had 6, and the Bazaar did not list it).
@@ -348,6 +357,13 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   const trustIndex = deps.trustIndex ?? createTrustReader();
   const lure = deps.lure ?? createLure({ apiKey: env.TYPESAFE_API_KEY });
   const answerCheck = deps.answerCheck ?? createAnswerCheck({ apiKey: env.TYPESAFE_API_KEY, anthropicKey: env.ANTHROPIC_API_KEY, timeoutMs: 5000 });
+  // Delivery records (Q53, lib/buy/delivery-recorder.js): the hash of each paid answer Fizzl Pay passes on, with Jev's
+  // verdict, in the same Redis as the vault; a proof per payment at GET /v1/delivery-proof. DELIVERY_RECORDS=off
+  // turns it off; DELIVERY_JEV=off keeps the records without Jev's verdict (no answer goes to TypeSafe for it).
+  const deliveryStore = deps.deliveryStore !== undefined ? deps.deliveryStore
+    : env.DELIVERY_RECORDS === 'off' ? null
+    : env.CREDITS_REDIS_URL ? redisDeliveryStore(env.CREDITS_REDIS_URL) : memoryDeliveryStore();
+  const deliveries = createDeliveryRecorder({ store: deliveryStore, answerCheck: env.DELIVERY_JEV === 'off' ? null : answerCheck, publicUrl });
   const filler = deps.filler ?? createFiller({ apiKey: env.ANTHROPIC_API_KEY });
   const wallet = deps.wallet ?? (env.BUY_WALLET_KEY ? createSpotWallet({ key: env.BUY_WALLET_KEY, capUsd: CAP_USD, rpc: env.BASE_RPC_URL || undefined }) : null);
   const budget = deps.budget ?? createBudget({ dailyUsd: Number(env.BUY_DAILY_USD) || 5 });
@@ -436,6 +452,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   };
 
   const app = express();
+  // Same security headers as the Doctor (HSTS, nosniff, no framing) on every answer, set first so errors carry them too.
+  app.use(securityHeaders);
   // Search-word path for the Bazaar (lib/bazaar-aliases.js): the same purchase under the words buyers search.
   app.use(bazaarAliases({ '/v1/find-and-buy-api': BUY_ROUTE }));
   app.set('trust proxy', Number(env.TRUST_PROXY_HOPS) || 1);
@@ -443,6 +461,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   app.get('/health', (_req, res) => res.json({ ok: true, wallet: wallet ? wallet.address : null, filler: filler.enabled, answer_check: Boolean(answerCheck?.enabled), spent_today_usd: budget.spent(), memory: memoryOf(), uptime_s: Math.round(process.uptime()) }));
   // Fizzl Pay's public numbers per day (lib/buy/pay-stats.js), from the usage log; open to any page (read-only).
   const payStats = deps.payStats ?? createPayStats({ env });
+  app.get('/v1/delivery-proof', deliveries.proof);
+  app.get('/v1/delivery-root', deliveries.root);
   app.get('/v1/pay-stats', async (_req, res) => {
     res.set('access-control-allow-origin', '*').set('cache-control', 'public, max-age=300');
     if (!payStats.enabled) return res.status(503).json({ error: 'no usage log on this server' });
@@ -451,6 +471,9 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // Fizzl Pay's "Try it" page on checkout.fizzl.eu pays /v1/pay from the browser (lib/pay-cors.js).
   app.use(PAY_ROUTE, payCors);
 
+  // A Solana Attestation Service record per delivered purchase paid on Solana (lib/buy/attest-hook.js). Off unless
+  // SAS_ATTEST=on with SAS_ISSUER_KEY, SAS_CREDENTIAL and SAS_SCHEMA (lib/sas-attester.js).
+  app.use(attestHook(deps.attester ?? createAttester({ env })));
   app.use(usageLog.middleware((req, res, body) => {
     if (req.method === 'POST' && req.path === REFUSAL_PATH) return { route: 'refusal received', via: 'api', input: res.locals.refusal || {}, result: { status: res.statusCode, error: body && body.error } };
     const via = res.locals.vaultPaid || req.fizzlCredits?.vault ? 'vault' : req.path === '/mcp' ? 'mcp' : 'api';
@@ -676,6 +699,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // Discovery: openapi, /.well-known/x402, llms.txt and the homepage.
   const routes = routesFor(env);
   app.get('/openapi.json', (_req, res) => res.json(openApi(publicUrl)));
+  // Where to report a security problem (RFC 9116).
+  for (const p of ['/.well-known/security.txt', '/security.txt']) app.get(p, securityTxtRoute(publicUrl));
   app.get('/.well-known/x402', (_req, res) => res.json({ version: 1, x402Version: 2, name: 'Fizzl Buy', serviceName: 'Fizzl Buy', description: routes[`POST ${BUY_ROUTE}`].description, resources: [{ url: `${publicUrl}${BUY_ROUTE}`, method: 'POST', name: 'Buy for your agent', description: 'One call: the right paid API, bought and checked.' }, { url: `${publicUrl}${PAY_ROUTE}?url={endpoint}`, method: 'POST', name: 'Fizzl Pay: pay any Base x402 endpoint with the coin your agent holds', description: `Pay an x402 endpoint on Base with USDC on 7 other chains, or RLUSD or XRP: its price plus ${Math.round(FEE_SHARE * 100)}% (at least $${FEE_MIN_USD}), up to $${PAY_CAP_USD}.` }], openapi: `${publicUrl}/openapi.json` }));
   app.get('/llms.txt', (_req, res) => res.type('text/plain; charset=utf-8').send(llmsTxt(publicUrl, payText)));
   // Instructions an AI agent can read and follow ("Connect to buy.fizzl.eu/skill.md"), as the other Fizzl services
@@ -804,6 +829,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     try {
       const out = await payUrl(q, { body: q.method === 'POST' ? JSON.stringify(req.body ?? {}) : undefined }, { safeFetch, sanctions, trustIndex, lure, capUsd: payCap, refusals, payFetch: payWallet.payFetch, balance: payWallet.balance, budget });
       res.locals.spentUsd = out.paid.seller_usd;
+      const delivery = deliveries.record(req, out);
+      if (delivery) out.delivery = delivery;
       res.set('Cache-Control', 'no-store').json(out);
     } catch (err) {
       res.locals.spentUsd = err.spent || 0;
@@ -910,13 +937,23 @@ function llmsTxt(publicUrl, payText) {
 `;
 }
 
-if (require.main === module) {
-  const env = process.env;
-  if (!env.AGENT_PAYOUT_WALLET) throw new Error('AGENT_PAYOUT_WALLET is required');
+// The facilitators, in order: a network goes to the first one that offers it.
+// - SOLANA_FACILITATOR_URL (e.g. x402 Doctor's own, https://x402-doctor.fizzl.eu/facilitator): Solana first, so an
+//   agent can pay from a smart wallet too (a Metaplex Core agent's wallet through Core Execute), which CDP refuses.
+//   Doctor's facilitator settles 20 a day per payTo for free; SOLANA_FACILITATOR_CREDIT_KEY (a Doctor credit key)
+//   pays the rest. Solana settled here doesn't refresh the Bazaar listing; Base still settles through CDP.
+// - As on x402 Doctor: CDP for Base (and Solana), Algorand through GoPlausible and Stellar through OpenZeppelin before
+//   PayAI so PayAI never claims them, then PayAI, and the XRP Ledger in this process (CDP and PayAI don't do XRPL).
+function buyFacilitators(env) {
   const useCdp = Boolean(env.CDP_API_KEY_ID && env.CDP_API_KEY_SECRET);
-  // As on x402 Doctor: CDP for Base (and Solana), Algorand through GoPlausible and Stellar through OpenZeppelin before
-  // PayAI so PayAI never claims them, then PayAI, and the XRP Ledger in this process (CDP and PayAI don't do XRPL).
-  const facilitators = [
+  const solanaUrl = (env.SOLANA_FACILITATOR_URL || '').trim();
+  const solanaCreditKey = (env.SOLANA_FACILITATOR_CREDIT_KEY || '').trim();
+  const solanaClient = solanaUrl ? onlyNetworks(new HTTPFacilitatorClient({
+    url: solanaUrl,
+    ...(solanaCreditKey ? { createAuthHeaders: async () => ({ verify: {}, settle: { 'x-credit-key': solanaCreditKey }, supported: {} }) } : {}),
+  }), (network) => network === SOLANA) : null;
+  return [
+    ...(solanaClient ? [solanaClient] : []),
     ...(useCdp ? [new HTTPFacilitatorClient(createFacilitatorConfig(env.CDP_API_KEY_ID, env.CDP_API_KEY_SECRET))] : []),
     ...(algorandPayTo(env) ? [onlyNetworks(new HTTPFacilitatorClient({ url: env.ALGORAND_FACILITATOR_URL || DEFAULT_ALGORAND_FACILITATOR }), (network) => network.startsWith('algorand:'))] : []),
     ...(stellarPayTo(env) ? [onlyNetworks(stellarFacilitator(env), (network) => network.startsWith('stellar:'))] : []),
@@ -928,7 +965,12 @@ if (require.main === module) {
     // Concordium (Fizzl Pay): our facilitator, only for Concordium.
     ...(concordiumFacilitatorClient(env) ? [onlyNetworks(concordiumFacilitatorClient(env), (network) => network === CONCORDIUM_MAINNET)] : []),
   ];
-  const start = createFacilitatorStart(facilitators);
+}
+
+if (require.main === module) {
+  const env = process.env;
+  if (!env.AGENT_PAYOUT_WALLET) throw new Error('AGENT_PAYOUT_WALLET is required');
+  const start = createFacilitatorStart(buyFacilitators(env));
   const resourceServer = new x402ResourceServer(start.clients)
     .register(BASE, new ExactEvmScheme())
     .register(SOLANA, new ExactSvmScheme())
@@ -952,4 +994,4 @@ if (require.main === module) {
   app.listen(port, () => console.log(`fizzl-buy on :${port}`));
 }
 
-module.exports = { createBuyApp, routesFor, networksText, openApi, PRICE_USD, CAP_USD, BUY_ROUTE, PAY_ROUTE, PAY_CAP_USD };
+module.exports = { createBuyApp, buyFacilitators, routesFor, networksText, openApi, PRICE_USD, CAP_USD, BUY_ROUTE, PAY_ROUTE, PAY_CAP_USD };

@@ -1,0 +1,37 @@
+name: Executive buyer (week 2)
+
+# Started by hand only. A Metaplex agent buys from x402 Doctor through its executive (scripts/executive-buy.js):
+# two preflights of $0.001 are signed and paid; a /api/v1/fix of $0.05, above the owner's 0.02 per payment, must
+# be refused and nothing signed. The money comes from the agent wallet (USDC on Solana), not from this repository.
+#
+# Needs the secret EXECUTIVE_API_TOKEN, the same value as on Render (x402-doctor). Without it the run stops.
+# Start with dry_run on first: it reads the executive's status and the prices and signs nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: read status and prices only, sign and pay nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: executive-buy
+  cancel-in-progress: false
+
+jobs:
+  buy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Buy through the executive
+        env:
+          EXECUTIVE_API_TOKEN: ${{ secrets.EXECUTIVE_API_TOKEN }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: node scripts/executive-buy.js

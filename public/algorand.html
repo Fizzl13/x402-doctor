@@ -46,6 +46,9 @@
   .reason .bar { height: 100%; min-width: 3px; background: var(--accent); border-radius: 0 4px 4px 0; }
   .reason .n { font-size: 13.5px; font-variant-numeric: tabular-nums; text-align: right; color: var(--text); }
   .note { color: var(--text-soft); font-size: 12.5px; margin-top: 10px; }
+  .listed { font-size: 13.5px; margin: -12px 0 24px; color: var(--text-soft); }
+  .causes { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 12px; font-size: 14px; }
+  .causes button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
   details { margin-top: 10px; font-size: 13.5px; } summary { cursor: pointer; color: var(--text-soft); }
   table { border-collapse: collapse; margin-top: 8px; width: 100%; font-size: 13.5px; }
   td, th { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); } td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -100,9 +103,11 @@
 <div class="wrap">
   <h1>x402 on Algorand</h1>
   <p class="sub">Every x402 endpoint that takes USDC on Algorand, checked once a day by x402 Doctor the way a paying agent would, plus what Algorand itself says about the seller's payout account. Read-only: it stops at the 402 challenge and never pays.</p>
+  <p class="listed">Listed on <a href="https://github.com/awesome-algorand/awesome-algorand#ai--agentic-infrastructure" rel="noopener">awesome-algorand</a>, under AI &amp; Agentic Infrastructure.</p>
 
   <h2>Today</h2>
   <div class="stats" id="stats"><div><div class="k">Endpoints</div><div class="v">…</div></div><div><div class="k">Payable on Algorand now</div><div class="v">…</div></div><div><div class="k">Sellers</div><div class="v">…</div></div><div><div class="k">Distinct services</div><div class="v">…</div></div></div>
+  <p class="causes" id="causes" hidden></p>
   <p class="note" id="updated"></p>
 
   <h2>What kind of services</h2>
@@ -182,6 +187,23 @@
     $('more').textContent = items.length > shown ? `Showing ${shown} of ${fmt(items.length)} rows (${fmt(rows.length)} endpoints).` : `${fmt(rows.length)} endpoint${rows.length === 1 ? '' : 's'}.`;
     if (items.length > shown) { const b = el('button', null, 'Show more'); b.type = 'button'; b.onclick = () => { shown += PAGE; render(); }; $('more').append(' ', b); }
   }
+  // Why endpoints are not payable today, in one line: the missing USDC opt-in is the common cause on Algorand.
+  const OPT_IN = /^payTo (\S+) has not opted in to ASA/;
+  function causes(resources) {
+    const down = resources.filter((r) => !r.payable);
+    if (!down.length) return;
+    const optIn = down.filter((r) => OPT_IN.test(r.problem || ''));
+    const addrs = new Set(optIn.map((r) => r.problem.match(OPT_IN)[1]));
+    const box = $('causes');
+    box.append(el('b', null, `${fmt(down.length)} not payable today. `));
+    if (optIn.length) box.append(`${optIn.length === down.length ? 'All of them' : fmt(optIn.length)}: the payout address has no USDC opt-in (${fmt(addrs.size)} address${addrs.size === 1 ? '' : 'es'}), so every payment to ${optIn.length === 1 ? 'it' : 'them'} would fail. `);
+    const rest = down.length - optIn.length;
+    if (rest) box.append(`${fmt(rest)} for other reasons. `);
+    const b = el('button', null, 'Show them'); b.type = 'button';
+    b.onclick = () => { $('broken').checked = true; shown = PAGE; render(); $('list').scrollIntoView({ behavior: 'smooth' }); };
+    box.append(b);
+    box.hidden = false;
+  }
   function endpoint(r) {
     const row = el('div', 'ep');
     row.append(el('span', `dot ${r.payable ? 'ok' : 'bad'}`));
@@ -204,6 +226,7 @@
     v[0].textContent = fmt(d.endpoints); v[1].textContent = fmt(d.payable_now); v[2].textContent = fmt(d.sellers.length);
     v[3].textContent = d.services == null ? '–' : fmt(d.services);
     for (const c of d.categories || []) { const li = el('li'); li.append(el('b', null, fmt(c.services)), ` ${c.name}`); $('cats').append(li); }
+    causes(d.resources);
     $('updated').textContent = `From the daily scan of ${d.days[d.days.length - 1]} (updated ${new Date(d.updated).toLocaleString()}). The 14 bars per endpoint are the last 14 scans, newest right. The USDC opt-in of the payout account is checked in every scan since 7 Oct 2026.`;
     const tb = $('sellers').tBodies[0];
     for (const s of d.sellers.slice(0, 25)) { const tr = el('tr'); tr.append(el('td', null, s.host), el('td', 'num', fmt(s.endpoints)), el('td', 'num', s.services == null ? '' : fmt(s.services)), el('td', 'num', fmt(s.payable))); tb.append(tr); }

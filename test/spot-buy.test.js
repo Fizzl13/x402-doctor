@@ -10,7 +10,7 @@ const { ExactEvmScheme } = require('@x402/evm/exact/client');
 const { createSafeFetch } = require('../lib/safe-fetch');
 const { createSanctions } = require('../lib/sanctions');
 const { recordPayments } = require('../lib/spot-wallet');
-const { selectCandidates, selectRetests, summarizeRetests, runSpotBuy, classify, summarize, reasonOf, cacheRisk, exampleRequest, isoWeek, ownTarget, INDEX_PAYMENT, indexCapFor, staleRoutes, FORGE, forgeTargets, LIMITS, USER_AGENT } = require('../lib/spot-buy');
+const { selectCandidates, selectRetests, summarizeRetests, drawBlind, parseBlind, blindCandidate, runSpotBuy, classify, summarize, reasonOf, cacheRisk, exampleRequest, isoWeek, ownTarget, INDEX_PAYMENT, indexCapFor, staleRoutes, FORGE, forgeTargets, LIMITS, USER_AGENT } = require('../lib/spot-buy');
 
 const BASE = 'eip155:8453';
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
@@ -38,6 +38,35 @@ test('selection: go x402 resources on Base under the cap, https, not ours or tes
   assert.deepEqual(selectCandidates(index, { n: 10, capUsd: 0.05, seed: 'w1' }).picks, one.picks, 'same seed, same sample');
   assert.equal(selectCandidates(index, { n: 1, capUsd: 0.05, seed: 'w1' }).picks.length, 1);
   assert.match(isoWeek(new Date('2026-10-12T00:00:00Z')), /^2026-W42$/);
+});
+
+test('blind cross-check: a reproducible pre-draw from the eligible pool, registered for one run date (+1 backup day)', () => {
+  const r = (h, price, networks = [BASE]) => ({ h, last: { verdict: 'go', price_usd: price, networks } });
+  const index = { days: ['2026-12-19'], resources: {
+    'https://a.example/x': r('ggg', 0.01),
+    'https://a.example/y': r('ggg', 0.01),
+    'https://b.example/x': r('ggc', 0.01), // caution: not eligible
+    'https://c.example/x': r('ggg', 0.2), // over the cap
+    'https://i.example/x': r('ggg', 0.05),
+  } };
+  const one = drawBlind(index, { date: '2026-12-20', capUsd: 0.05 });
+  assert.ok(['https://a.example/x', 'https://a.example/y', 'https://i.example/x'].includes(one.url), one.url);
+  assert.equal(one.seed, 'blind:2026-12-20');
+  assert.deepEqual(drawBlind(index, { date: '2026-12-20', capUsd: 0.05 }), one, 'same date and index, same draw');
+  assert.throws(() => drawBlind(index, { date: 'sunday' }), /date/);
+  assert.equal(drawBlind({ resources: {} }, { date: '2026-12-20' }), null);
+
+  const reg = `2026-12-20 ${one.url}`;
+  assert.deepEqual(parseBlind(reg, '2026-12-20'), { date: '2026-12-20', url: one.url });
+  assert.deepEqual(parseBlind(reg, '2026-12-21'), { date: '2026-12-20', url: one.url }, 'the Monday backup run');
+  assert.equal(parseBlind(reg, '2026-12-19'), null, 'not before its date');
+  assert.equal(parseBlind(reg, '2026-12-27'), null, 'a value left behind does nothing next week');
+  assert.equal(parseBlind('2026-12-20 http://a.example/x', '2026-12-20'), null, 'https only');
+  assert.equal(parseBlind('', '2026-12-20'), null);
+
+  assert.equal(blindCandidate(index, parseBlind(reg, '2026-12-20'), { capUsd: 0.05 }).url, one.url);
+  assert.equal(blindCandidate(index, { date: '2026-12-20', url: 'https://b.example/x' }, { capUsd: 0.05 }), null, 'no longer eligible: not bought');
+  assert.equal(blindCandidate(index, null), null);
 });
 
 test('re-checks: sellers whose last purchase failed on their side, still eligible, once per failure, apart from the sample', () => {

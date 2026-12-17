@@ -1,0 +1,22 @@
+[package]
+name = "fizzl-limits"
+version = "0.1.0"
+edition = "2021"
+description = "Owner-signed spending limits for a Metaplex Core agent wallet, enforced on chain: the program itself is the agent's executive."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+no-entrypoint = []
+
+[dependencies]
+solana-program = "6"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+opt-level = "z"

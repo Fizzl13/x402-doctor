@@ -11,7 +11,10 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Amsterdam"
-    open-pull-requests-limit: 5
+    # Version PRs off (0): Dependabot cannot keep our npm overrides, so its lock files fail `npm ci` (x402-doctor
+    # #609 #723 #761, x402-examples #550 #667 #674 #699). npm updates are done by hand; the weekly audit workflow
+    # (audit.yml) opens an issue on any high or critical advisory. GitHub Actions updates below stay on.
+    open-pull-requests-limit: 0
     groups:
       npm-minor-and-patch:
         applies-to: version-updates

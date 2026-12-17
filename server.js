@@ -12,12 +12,17 @@ const path = require('path');
 const { buildFixes } = require('./lib/recipes');
 const { createPassVerifier, limitKeyOf } = require('./lib/fizzl-pass');
 const { createFacilitatorService } = require('./lib/facilitator-service');
+const { createExecutiveSigner } = require('./lib/executive-signer');
+const { createMetaplexPayments } = require('./lib/metaplex-payments');
+const { createReputation } = require('./lib/sas-reputation');
+const { createLimitsReader } = require('./lib/limits-policy');
 const { createNearFacilitator, nearConfig } = require('./lib/near-facilitator');
 const { facilitatorOf, summarizeFacilitator } = require('./lib/facilitator-usage');
 const PAYEE_DELEGATIONS = require('./lib/payee-delegations.json');
 const { x402TrustTxtRoute } = require('./lib/x402-trust-txt');
 const { ALGORITHM, verifyReceipt, AUTHORITY, SERVICE } = require('./lib/receipt');
 const { securityHeaders } = require('./lib/security-headers');
+const { securityTxtRoute } = require('./lib/security-txt');
 const { headGuard } = require('./lib/head-guard');
 const { nohumansClaim } = require('./lib/nohumans-claim');
 const { siteOf } = require('./lib/site');
@@ -27,6 +32,7 @@ const diagnoseLib = require('./lib/diagnose');
 const { concordiumSeller, cleanAccepts, cleanNetworks } = require('./lib/concordium-seller');
 const { concordiumDestinations } = require('./lib/concordium-destinations');
 const { createTrustProof } = require('./lib/trust-proof');
+const { createAnchorCosignatures } = require('./lib/anchor-pq');
 const { lookupBadge } = require('./lib/concordium-agent');
 const { receiptCheckAnswer, receiptBacksReport, decodeReceiptParam } = require('./lib/concordium-receipt');
 const { normaliseBody } = require('./lib/request-body');
@@ -50,7 +56,9 @@ const { createDeliveryElsewhere } = require('./lib/delivery-elsewhere');
 const { createDeliveryResults } = require('./lib/delivery-results');
 const { latestDelivery } = require('./lib/delivery-evidence');
 const { canonicalHost } = require('./lib/canonical-host');
+const { onHostingAddress } = require('./lib/public-host');
 const { createMediaCache } = require('./lib/media');
+const { createCardStore, createCardRoutes } = require('./lib/concordium-cards');
 const crypto = require('crypto');
 const { createUsageLog, mcpToolCall, mcpPayment, agentOf, visitorOf } = require('./lib/usage-log');
 const { NETWORKS } = require('./lib/networks');
@@ -274,7 +282,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), refunds: refundsOverride = null, agentReviews = null } = {}) {
+function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -352,7 +360,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // was the Render hop, and the per-IP admin lockout and rate limits were shared.
   app.set('trust proxy', trustProxyHops(env));
   // The Render address sends every request to x402-doctor.fizzl.eu (lib/canonical-host.js), the health check aside.
-  app.use(canonicalHost(env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu'));
+  app.use(canonicalHost(env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu', { redirectRailway: env.BACKGROUND_JOBS !== 'off' }));
   // Search-word paths for the Bazaar (lib/bazaar-aliases.js): the same paid preflight under the words buyers search.
   app.use(bazaarAliases(DOCTOR_ALIASES));
   app.disable('x-powered-by');
@@ -390,10 +398,14 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   const examJson = express.json({ limit: '64kb' });
   app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/v1/outcome' ? examJson(req, res, () => examForward(req, res, next)) : examForward(req, res, next)));
 
+  // The post-quantum receipt key (lib/pq-cosign.js): published even when off, so a client can see it is off.
+  const pqKeys = () => (signer && signer.pq ? signer.pq.keyFile(SERVICE) : { service: SERVICE, keys: [], note: 'Post-quantum cosignatures are off (no PQ_SIGNER_SEED).' });
+  app.get('/.well-known/fizzl-pq-keys.json', (_req, res) => res.set('cache-control', 'public, max-age=300').set('access-control-allow-origin', '*').json({ ...pqKeys(), how: 'Ask for a cosignature with the header X-Fizzl-PQ: 1 or ?pq=1 on a paid route; it is in receipt.pq_cosignature. Signed bytes: UTF-8 of domainPrefix + payload_digest, payload_digest = SHA-256 of the message the EIP-191 signature covers (canonical JSON of the body with the receipt minus signature and pq_cosignature). key id = SHA-256 of the public key. POST /api/v1/verify checks both signatures.' }));
+  app.get('/.well-known/jwks.json', (_req, res) => res.set('cache-control', 'public, max-age=300').set('access-control-allow-origin', '*').json({ keys: signer && signer.pq ? [signer.pq.jwk()] : [] }));
   app.post('/api/v1/verify', express.json({ limit: '256kb' }), async (req, res) => {
     const { response, route, input } = req.body || {};
     const body = response && typeof response === 'object' ? response : req.body;
-    res.json(await verifyReceipt(body, { signers: signer ? signer.signers : [], route, input, authority }));
+    res.json(await verifyReceipt(body, { signers: signer ? signer.signers : [], route, input, authority, pqKeyIds: signer && signer.pq ? [signer.pq.keyId] : null }));
   });
   // Free: report what happened after paying an endpoint that a paid preflight
   // checked. The signed preflight travels along (its own 64 kB parser).
@@ -593,6 +605,61 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // The facilitator for Solana and NEAR, open to any seller (lib/facilitator-service.js). Each network is off
   // without its key (SOLANA_FACILITATOR_KEY; NEAR_FACILITATOR_ACCOUNT + NEAR_FACILITATOR_KEY).
   app.use(facilitatorService.router(express));
+  // A Metaplex agent's executive (lib/executive-signer.js): signs payments for the agent within limits its owner
+  // signed. Off unless EXECUTIVE_ROUTE=on; while off, both routes answer 404. Callers need EXECUTIVE_API_TOKEN.
+  const executiveLimit = rateLimit({ windowMs: limits.windowMs, max: limits.max });
+  const executiveGate = async (req, res, next) => {
+    await executive.ready;
+    if (!executive.enabled) return res.status(404).json({ error: 'not_found' });
+    if (!executive.authorized(req.get('authorization'))) return res.status(401).set('www-authenticate', 'Bearer').json({ error: 'unauthorized' });
+    next();
+  };
+  app.post('/api/v1/executive/sign', executiveLimit, executiveGate, express.json({ limit: '16kb' }), async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const { status: code, ...result } = await executive.sign(body.requirements ?? body);
+    res.status(code).set('cache-control', 'no-store').json(result);
+  });
+  app.get('/api/v1/executive/status', executiveLimit, executiveGate, async (_req, res) => res.set('cache-control', 'no-store').json(await executive.status()));
+  // Payments by Metaplex agents through our Solana facilitator, counted from the chain (lib/metaplex-payments.js).
+  // Free, cached 10 minutes; CORS open so other pages (ichimoku-signal.fizzl.eu/metaplex-agent) can show the count.
+  const metaplexLimit = rateLimit({ windowMs: limits.windowMs, max: limits.max });
+  app.get('/api/v1/metaplex/payments', metaplexLimit, async (_req, res) => {
+    res.set('access-control-allow-origin', '*');
+    try {
+      res.set('cache-control', 'public, max-age=120').json(await metaplexPayments.summary());
+    } catch (err) {
+      res.status(502).json({ error: 'chain_unreachable', message: err.message });
+    }
+  });
+  // Seller reputation read from Solana (lib/sas-reputation.js): Fizzl's x402-purchase attestations per seller. Free;
+  // SAS_CLUSTER (devnet by default), SAS_RPC_URL, SAS_CREDENTIAL and SAS_SCHEMA pick the record.
+  const reputation = reputationOverride || createReputation({ env });
+  const reputationLimit = rateLimit({ windowMs: limits.windowMs, max: limits.max });
+  app.get('/api/v1/reputation', reputationLimit, async (req, res) => {
+    const seller = typeof req.query.seller === 'string' ? req.query.seller.trim() : '';
+    if (seller && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(seller)) return res.status(400).json({ error: 'seller must be a Solana address' });
+    try {
+      res.set('cache-control', 'public, max-age=60').json(seller ? await reputation.seller(seller) : await reputation.sellers());
+    } catch (err) {
+      res.status(502).json({ error: 'chain_unreachable', message: err.message });
+    }
+  });
+  app.get('/reputation', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'reputation.html')));
+  // An agent's spending limits, read from Solana (lib/limits-policy.js, programs/fizzl-limits). Free; LIMITS_CLUSTER
+  // (devnet by default), LIMITS_RPC_URL and LIMITS_PROGRAM pick the program.
+  const limitsPolicies = limitsReader || createLimitsReader({ env });
+  const limitsLimit = rateLimit({ windowMs: limits.windowMs, max: limits.max });
+  app.get('/api/v1/limits', limitsLimit, async (req, res) => {
+    const asset = typeof req.query.asset === 'string' ? req.query.asset.trim() : '';
+    if (asset && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(asset)) return res.status(400).json({ error: 'asset must be a Solana address' });
+    res.set('access-control-allow-origin', '*');
+    try {
+      res.set('cache-control', 'public, max-age=30').json(asset ? await limitsPolicies.forAsset(asset) : await limitsPolicies.policies());
+    } catch (err) {
+      res.status(502).json({ error: 'chain_unreachable', message: err.message });
+    }
+  });
+  app.get('/limits', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'limits.html')));
   // Instructions an AI agent can read and follow ("Connect to x402-doctor.fizzl.eu/skill.md").
   app.get('/skill.md', (_req, res) => res.set('cache-control', 'public, max-age=300').type('text/markdown; charset=utf-8').sendFile(path.join(__dirname, 'public', 'skill.md')));
   app.get('/openapi.json', (req, res) => res.json(openApi(`${req.protocol}://${req.get('host')}`, paidApi.paymentInfo)));
@@ -608,8 +675,10 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     [FIX_ROUTE, 'Fix code', 'Diagnoses an x402 endpoint, then returns per problem the concrete code change for your stack, filled in with your own values.'],
     [DELIVERY_ROUTE, 'Paid delivery check', 'Did the seller deliver after payment? Doctor buys the endpoint once (if it costs at most $0.10) and reports status, response and settlement.'],
   ];
+  // Where to report a security problem (RFC 9116).
+  for (const p of ['/.well-known/security.txt', '/security.txt']) app.get(p, securityTxtRoute(env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu'));
   app.get('/.well-known/x402', (req, res) => {
-    const origin = /\.onrender\.com$/i.test(req.hostname) ? publicUrl : `${req.protocol}://${req.get('host')}`;
+    const origin = onHostingAddress(req.hostname) ? publicUrl : `${req.protocol}://${req.get('host')}`;
     res.json({
       version: 1,
       // Objects with a short name and description: the XRPL AI Hub lists each
@@ -970,9 +1039,29 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     res.set('Access-Control-Allow-Origin', '*');
     try {
       const body = await trustProof.proof(req.query.url);
+      // The day's ML-DSA-65 cosignature over this root (lib/anchor-pq.js), when the anchor has one and it matches.
+      const pq = body.day && body.root && anchorPq?.enabled ? await anchorPq.get('trust', body.day).catch(() => null) : null;
+      if (pq?.pq_cosignature && pq.root === body.root) body.anchor_pq = { pq_cosignature: pq.pq_cosignature, check: pq.check };
       res.set('Cache-Control', 'public, max-age=600').status(body.found ? 200 : 404).json(body);
     } catch (err) {
       res.set('Cache-Control', 'no-store').status(err.status || 502).json({ error: err.status ? err.message : `could not build the proof: ${err.message}` });
+    }
+  });
+  // The post-quantum cosignature over a day's anchored root, Trust Index or deliveries (lib/anchor-pq.js): the file's
+  // root, its Concordium transaction, the envelope and Doctor's own check. Free, read-only, open CORS.
+  app.get('/api/v1/anchor-pq', trustLimit, async (req, res) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    if (!anchorPq?.enabled) return res.set('Cache-Control', 'no-store').status(503).json({ error: 'not configured on this server' });
+    const kind = req.query.kind === undefined ? 'trust' : String(req.query.kind);
+    try {
+      const body = await anchorPq.get(kind, String(req.query.day ?? ''));
+      if (!body) return res.set('Cache-Control', 'no-store').status(502).json({ error: 'the anchor files could not be read right now' });
+      res.set('Cache-Control', 'public, max-age=600').status(body.pq_cosignature ? 200 : 404).json({
+        ...body,
+        how: 'pq_cosignature is Agent OS pq-hybrid-v1 (ML-DSA-65, NIST FIPS 204) over the UTF-8 bytes of domainPrefix + root, so classicalPayloadDigest equals root. key id = SHA-256 of the public key. The root is the one registered on Concordium in tx (FZTI for kind=trust, FZDL for kind=delivery).',
+      });
+    } catch (err) {
+      res.set('Cache-Control', 'no-store').status(err.status || 500).json({ error: err.status ? err.message : 'failed' });
     }
   });
   app.get('/api/trust/atlas', trustLimit, (req, res) => {
@@ -1061,6 +1150,19 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       ? (typeof onchainPayments.sellersEvm === 'function' ? await onchainPayments.sellersEvm(which.evm, { waitMs: 3000 }).catch(() => null) : null)
       : typeof onchainPayments[which.fn] === 'function' ? await onchainPayments[which.fn]({ waitMs: 3000, ...(which.limit ? { limit: which.limit } : {}) }).catch(() => null) : null;
     if (!list) return res.status(503).json({ error: which.none });
+    // One payout address (?pay_to=…): its line in the full list (not only the first 100), with its rank, so anyone can
+    // look up an address the map groups under "other addresses". EVM addresses compare in lower case.
+    if (req.query.pay_to !== undefined) {
+      const want = String(req.query.pay_to).trim();
+      if (!/^[A-Za-z0-9.:_-]{20,100}$/.test(want)) return res.status(400).json({ error: 'pay_to must be a payout address (20 to 100 letters, digits, . : _ -)' });
+      const same = /^0x/i.test(want) ? (a) => String(a).toLowerCase() === want.toLowerCase() : (a) => a === want;
+      const full = which.evm
+        ? await onchainPayments.sellersEvm(which.evm, { waitMs: 3000, limit: Infinity }).catch(() => null)
+        : await onchainPayments[which.fn]({ waitMs: 3000, limit: Infinity }).catch(() => null);
+      const all = full?.sellers || list.sellers;
+      const i = all.findIndex((r) => same(r.pay_to));
+      return res.json({ network: list.network, days: list.days, as_of: list.as_of, paid: list.paid, pay_to: want, found: i >= 0, ...(i >= 0 ? { rank: i + 1, seller: all[i] } : {}) });
+    }
     res.json(list);
   });
 
@@ -1068,6 +1170,12 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // seller in its search and on a receipt, and checks right before an agent pays (with the payTo it is about to pay).
   // Free and read-only: the seller's Agent Card, the registry and a served proof, nothing else (no 402 probe when
   // accepts are given, no outreach draft). Six times the free check's rate, since a wallet asks per seller.
+  // Agent Cards for ccd-agent-kit agents, made from a badge and spending rules and hosted here, for owners without a
+  // website (lib/concordium-cards.js; the setup page /concordium-kit.html). Ten new cards an hour per address.
+  const cardRoutes = createCardRoutes({ store: cardStore, publicUrl: env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu', fetchImpl: cardFetch });
+  app.post('/api/v1/concordium/cards', rateLimit({ windowMs: 60 * 60 * 1000, max: limits.max }), cardRoutes.make);
+  app.get('/concordium/cards/:id.json', rateLimit({ windowMs: 60 * 1000, max: 120 }), cardRoutes.serve);
+
   app.post('/api/v1/concordium/seller', rateLimit({ windowMs: limits.windowMs, max: limits.max * 6 }), async (req, res) => {
     const { url: targetUrl } = req.body || {};
     let accepts, networks;
@@ -1191,7 +1299,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     const { rss, heapUsed, heapTotal, external } = process.memoryUsage();
     const mb = (n) => Math.round(n / 1048576);
     // heap_limit_mb is where V8 stops with "heap out of memory" (exit 134), which can sit well below Render's 512 MB.
-    const memory = { rss_mb: mb(rss), heap_mb: mb(heapUsed), heap_total_mb: mb(heapTotal), heap_limit_mb: mb(require('node:v8').getHeapStatistics().heap_size_limit), external_mb: mb(external) };
+    const memory = { rss_mb: mb(rss), heap_mb: mb(heapUsed), heap_total_mb: mb(heapTotal), heap_limit_mb: mb(require('node:v8').getHeapStatistics().heap_size_limit), external_mb: mb(external), cache_entries: require('./lib/ttl-sweep').cacheSizes() };
     res.json({ ok: true, paid: paidApi.paymentInfo, sanctions: paidApi.sanctions?.status() ?? null, afuel: paidApi.afuel?.status() ?? null, ccd: paidApi.ccd?.status() ?? null, afuel_holders: paidApi.holders?.status() ?? null, memory, uptime_s: Math.round(process.uptime()), facilitator: facilitatorService.status() });
   });
   // Last: a 5xx is answered as JSON and reported to Sentry when SENTRY_DSN is set (lib/error-report.js).
