@@ -32,6 +32,7 @@ const diagnoseLib = require('./lib/diagnose');
 const { concordiumSeller, cleanAccepts, cleanNetworks } = require('./lib/concordium-seller');
 const { concordiumDestinations } = require('./lib/concordium-destinations');
 const { createTrustProof } = require('./lib/trust-proof');
+const { createAnchorCosignatures } = require('./lib/anchor-pq');
 const { lookupBadge } = require('./lib/concordium-agent');
 const { receiptCheckAnswer, receiptBacksReport, decodeReceiptParam } = require('./lib/concordium-receipt');
 const { normaliseBody } = require('./lib/request-body');
@@ -281,7 +282,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch } = {}) {
+function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -1038,9 +1039,29 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     res.set('Access-Control-Allow-Origin', '*');
     try {
       const body = await trustProof.proof(req.query.url);
+      // The day's ML-DSA-65 cosignature over this root (lib/anchor-pq.js), when the anchor has one and it matches.
+      const pq = body.day && body.root && anchorPq?.enabled ? await anchorPq.get('trust', body.day).catch(() => null) : null;
+      if (pq?.pq_cosignature && pq.root === body.root) body.anchor_pq = { pq_cosignature: pq.pq_cosignature, check: pq.check };
       res.set('Cache-Control', 'public, max-age=600').status(body.found ? 200 : 404).json(body);
     } catch (err) {
       res.set('Cache-Control', 'no-store').status(err.status || 502).json({ error: err.status ? err.message : `could not build the proof: ${err.message}` });
+    }
+  });
+  // The post-quantum cosignature over a day's anchored root, Trust Index or deliveries (lib/anchor-pq.js): the file's
+  // root, its Concordium transaction, the envelope and Doctor's own check. Free, read-only, open CORS.
+  app.get('/api/v1/anchor-pq', trustLimit, async (req, res) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    if (!anchorPq?.enabled) return res.set('Cache-Control', 'no-store').status(503).json({ error: 'not configured on this server' });
+    const kind = req.query.kind === undefined ? 'trust' : String(req.query.kind);
+    try {
+      const body = await anchorPq.get(kind, String(req.query.day ?? ''));
+      if (!body) return res.set('Cache-Control', 'no-store').status(502).json({ error: 'the anchor files could not be read right now' });
+      res.set('Cache-Control', 'public, max-age=600').status(body.pq_cosignature ? 200 : 404).json({
+        ...body,
+        how: 'pq_cosignature is Agent OS pq-hybrid-v1 (ML-DSA-65, NIST FIPS 204) over the UTF-8 bytes of domainPrefix + root, so classicalPayloadDigest equals root. key id = SHA-256 of the public key. The root is the one registered on Concordium in tx (FZTI for kind=trust, FZDL for kind=delivery).',
+      });
+    } catch (err) {
+      res.set('Cache-Control', 'no-store').status(err.status || 500).json({ error: err.status ? err.message : 'failed' });
     }
   });
   app.get('/api/trust/atlas', trustLimit, (req, res) => {
