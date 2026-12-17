@@ -434,6 +434,18 @@ record is the one registered that day, without trusting us.
 - `GET /api/trust/proof?url=https://api.example.com/paid` → `{ found, day, key, record, leaf_json, index, count, path: [{ s: "L"|"R", h }], root, anchor: { network, account, tx, block, time, data, explorer } }`; 404 with `found: false` when the endpoint isn't in that day's index.
 - Check it yourself: leaf = sha256(0x00 ‖ utf8(`leaf_json`)); for each step, sha256(0x01 ‖ `h` ‖ node) when `s` is `L`, else sha256(0x01 ‖ node ‖ `h`); the result is `root`. Then read the transaction on chain (Concordium's wallet proxy, `/v0/submissionStatus/<tx>`, gives `registeredData`) and find that root in it.
 - Built from public data only: the trust-data branch (the records exactly as the anchor builds them) and the chain (the anchor's root). The tree is rebuilt once a day, after the new day is anchored, and kept only when its root equals the one on chain. About 22 MB in memory (the records gzipped in blocks of 256).
+- From 18 Dec 2026 the answer also has `anchor_pq` when that day's anchor carries a post-quantum cosignature over the same root: `{ pq_cosignature, check }` (see below).
+
+### Post-quantum cosignature of an anchor: `GET /api/v1/anchor-pq?kind=trust|delivery&day=YYYY-MM-DD` (free)
+
+From 18 Dec 2026 each day's anchored root (Trust Index, `FZTI`, and Fizzl Pay deliveries, `FZDL`) is also signed with
+ML-DSA-65 (NIST FIPS 204), in the Agent OS `pq-hybrid-v1` format: the signature is over the UTF-8 bytes of
+`agent-os-pq-attestation-v1:` + root, so the root stays attributable to Fizzl if elliptic-curve keys are broken. The
+anchor files live in a private repository; this serves the day's root, its Concordium transaction, the envelope and
+Doctor's own check of it.
+
+- `GET /api/v1/anchor-pq?kind=trust&day=2026-12-18` → `{ kind, day, root, tx, pq_cosignature: { algorithm, nistFips, domainPrefix, classicalPayloadDigest, publicKeyBase64Url, signatureBase64Url, signedAt, keyId }, check: { valid, algorithm, key_id } }`; 404 with `pq_cosignature: null` and a reason for a day without one; 503 when the server has no read token.
+- Check it yourself: `classicalPayloadDigest` must equal `root`, and the root must be the one in the Concordium transaction `tx`; verify the ML-DSA-65 signature over `domainPrefix + root` with the public key (Agent OS `verifyPqArtifactCosignature`, or `@noble/post-quantum` `ml_dsa65.verify`). The key id is SHA-256 of the public key bytes.
 
 ### Lock destinations: `POST /api/v1/concordium/destinations` (free)
 
