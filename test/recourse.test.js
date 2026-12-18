@@ -111,4 +111,7 @@ test('evidence needs an authorized signer: an offer only by an unlisted key, or 
   assert.equal(c.any, false, 'a refund deadline in the past is no recourse');
   assert.equal(c.escrow, null);
   assert.equal(c.escrow_closed[0].open, false);
+  const differs = { accepts: [accept({ amount: '20000' })], extensions: { 'offer-receipt': { info: { offers: [await offer(payToKey)] } } } };
+  const d = await recourseOf(differs, URL_, { safeFetch: site() });
+  assert.deepEqual([d.signed_offers.authorized, d.signed_offers.evidence, d.any], [1, 0, false], 'payTo signed other terms than it asks: no evidence of these terms');
 });

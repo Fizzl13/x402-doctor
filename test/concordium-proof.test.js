@@ -118,4 +118,6 @@ test('a wallet proxy that answers an error is not-read, not "another account\'s 
   const r = await checkSellerProof(accepts(), { url: URL_, safeFetch: w.safeFetch, fetchImpl, now: NOW });
   assert.equal(r.status, 'not-read');
   assert.match(r.reason, /503/);
+  const gone = async (u, init) => (u.includes('/v0/accEncryptionKey/') ? { ok: false, status: 404, json: async () => ({ error: 'not found' }) } : w.fetchImpl(u, init));
+  assert.equal((await checkSellerProof(accepts(), { url: URL_, safeFetch: w.safeFetch, fetchImpl: gone, now: NOW })).status, 'invalid', 'no such account: the proof still does not hold');
 });

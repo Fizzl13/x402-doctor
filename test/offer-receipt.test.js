@@ -65,4 +65,6 @@ test('a payment on the hosting address gets a receipt that names the public host
   const ext = createReceiptExtension(signer, { publicUrl: 'https://buy.fizzl.eu' });
   const out = await ext.enrichSettlementResponse({}, ctx({ success: true, payer: PAYER, network: 'eip155:8453', transaction: '0xabc' }, 'https://fizzl-buy-production.up.railway.app/v1/buy?q=1'));
   assert.equal(out.info.receipt.payload.resourceUrl, 'https://buy.fizzl.eu/v1/buy');
+  const other = await ext.enrichSettlementResponse({}, ctx({ success: true, payer: PAYER, network: 'eip155:8453', transaction: '0xabc' }, 'https://status.fizzl.eu/v1/buy'));
+  assert.equal(other.info.receipt.payload.resourceUrl, 'https://status.fizzl.eu/v1/buy', 'a host that is not a hosting address keeps its own name, as its 402 does');
 });

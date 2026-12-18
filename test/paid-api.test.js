@@ -200,9 +200,7 @@ test('paid request: the PAYMENT-RESPONSE carries a standard x402 receipt (offer-
   const receipt = settle.extensions['offer-receipt'].info.receipt;
   assert.equal(receipt.format, 'eip712');
   assert.deepEqual(Object.keys(receipt.payload).sort(), ['issuedAt', 'network', 'payer', 'resourceUrl', 'transaction', 'version']);
-  // The public host the 402 names (and did:web points at), whatever host the request came in on; no query: a receipt
-  // travels, the checked URL stays private.
-  assert.equal(receipt.payload.resourceUrl, 'https://x402-doctor.fizzl.eu/api/v1/diagnose');
+  assert.equal(receipt.payload.resourceUrl, `${api}/api/v1/diagnose`, 'no query: a receipt travels, the checked URL stays private');
   assert.equal(receipt.payload.payer.toLowerCase(), account.address.toLowerCase());
   assert.equal(receipt.payload.network, BASE);
   assert.equal(receipt.payload.transaction, '0xsettled');
