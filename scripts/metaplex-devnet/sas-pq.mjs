@@ -18,18 +18,21 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { deriveCredentialPda, deriveSchemaPda } from 'sas-lib';
-import { createSas, keyPairSigner, CREDENTIAL_NAME, SCHEMA_NAME, SCHEMA_VERSION, SCHEMA_VERSION_PQ, SCHEMA_DESCRIPTION_PQ, FIELDS_V2 } from './sas.mjs';
+import { createSas, keyPairSigner, CREDENTIAL_NAME, SCHEMA_NAME, SCHEMA_VERSION, SCHEMA_VERSION_PQ, FIELDS_V2 } from './sas.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.join(here, '../../package.json'));
 const { createPqSigner } = require('./lib/pq-cosign');
 const { pqFieldsFor, verifyPqRecord, FIELDS_V1, FIELDS_V2: FIELDS_V2_LIB } = require('./lib/sas-pq');
-const { readAttestations } = require('./lib/sas-reputation');
+const { readAttestations, nonceFor } = require('./lib/sas-reputation');
 
 const RPC = process.env.SAS_RPC_URL || 'https://api.devnet.solana.com';
 const KEYS = path.join(here, '.devnet-exec');
 const OUT = path.join(here, 'pq-attestations');
 const check = process.argv.includes('--check');
+// The ML-DSA-65 key ids the Fizzl issuer stands behind (pq-attestations/trusted-keys.json). --check trusts only these:
+// a record signed by any other key fails, however valid its signature.
+const TRUSTED = JSON.parse(fs.readFileSync(path.join(OUT, 'trusted-keys.json'), 'utf8')).keys.map((k) => k.key_id);
 
 const loadKey = (name) => {
   const bytes = JSON.parse(fs.readFileSync(path.join(KEYS, name), 'utf8'));
@@ -51,7 +54,7 @@ async function verifyPublished() {
     const file = path.join(OUT, `${r.address}.json`);
     if (!fs.existsSync(file)) { console.log(`${r.address}  no published envelope`); continue; }
     const { envelope } = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const v = verifyPqRecord(r, envelope);
+    const v = verifyPqRecord(r, envelope, { trustedKeyIds: TRUSTED, nonceFor });
     console.log(`${r.address}  ${v.valid ? `PQ VALID (ML-DSA-65, key ${v.key_id.slice(0, 16)}…)` : `INVALID ${v.code}: ${v.reason}`}`);
     if (v.valid) ok += 1;
   }
@@ -66,7 +69,7 @@ if (!check) {
   if (!fs.existsSync(seedFile)) fs.writeFileSync(seedFile, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
   const signer = createPqSigner({ PQ_SIGNER_SEED: fs.readFileSync(seedFile, 'utf8').trim() }, { label: 'fizzl-sas-devnet' });
 
-  const { made } = await sas.setup({ payer, issuer, version: SCHEMA_VERSION_PQ, fields: FIELDS_V2, description: SCHEMA_DESCRIPTION_PQ });
+  const { made } = await sas.setup({ payer, issuer, version: SCHEMA_VERSION_PQ, fields: FIELDS_V2 });
   for (const [what, sig] of made) console.log(`created ${what}: https://explorer.solana.com/tx/${sig}?cluster=devnet`);
 
   const v1 = (await readAttestations({ rpcUrl: RPC, credential, schema: schemaV1 })).sort((a, b) => b.checked_at - a.checked_at);

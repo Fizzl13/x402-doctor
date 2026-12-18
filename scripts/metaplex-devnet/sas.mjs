@@ -28,7 +28,6 @@ export const FIELDS = [
 
 // x402-purchase v2: the v1 fields plus a post-quantum binding (lib/sas-pq.js): pq_key_id and pq, both hex strings.
 export const SCHEMA_VERSION_PQ = 2;
-export const SCHEMA_DESCRIPTION_PQ = 'As v1, plus pq: SHA-256 of the record digest and its ML-DSA-65 signature (post-quantum).';
 export const FIELDS_V2 = [...FIELDS, ['pq_key_id', 12], ['pq', 12]];
 
 export const nonceFor = (paymentTx) => getAddressDecoder().decode(crypto.createHash('sha256').update(String(paymentTx)).digest());
@@ -67,7 +66,9 @@ export function createSas({ rpcUrl }) {
     }
     if (version > 1 && !(await fetchMaybeSchema(rpc, schema)).exists) {
       // A later version is made from the one before it (SAS ChangeSchemaVersion); CreateSchema only makes version 1.
+      // It takes the new layout and field names only: name and description stay those of version 1.
       const [existingSchema] = await deriveSchemaPda({ credential, name: SCHEMA_NAME, version: version - 1 });
+      if (!(await fetchMaybeSchema(rpc, existingSchema)).exists) throw new Error(`schema v${version - 1} does not exist: make it first`);
       made.push([`schema v${version}`, await send(payer, [getChangeSchemaVersionInstruction({
         payer, authority: issuer, credential, existingSchema, newSchema: schema,
         layout: Uint8Array.from(fields.map(([, code]) => code)), fieldNames: fields.map(([name]) => name),

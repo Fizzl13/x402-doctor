@@ -101,6 +101,32 @@ test('reads through getProgramAccounts with the credential and schema filters, a
   }
 });
 
+test('a failed v2 read leaves the answer on v1 with pq_error; SAS_SCHEMA_PQ=off skips it', async () => {
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async (url, opts) => {
+    calls += 1;
+    const body = JSON.parse(opts.body);
+    if (body.params[1].filters[1].memcmp.bytes !== SCHEMA) return { json: async () => ({ error: { code: 429, message: 'Too many requests' } }) };
+    return { json: async () => ({ result: [{ pubkey: 'att1', account: { data: [account(purchase()), 'base64'] } }] }) };
+  };
+  try {
+    const all = await createReputation({ env: {} }).sellers();
+    assert.equal(all.attestations, 1);
+    assert.equal(all.sellers[0].purchases, 1);
+    assert.match(all.pq_error, /v2 not read: Too many requests/);
+    calls = 0;
+    const off = createReputation({ env: { SAS_SCHEMA_PQ: 'off' } });
+    assert.equal(off.config.schemaPq, null);
+    const v1only = await off.sellers();
+    assert.equal(calls, 1);
+    assert.equal(v1only.pq_error, undefined);
+    assert.equal(v1only.source.schema_pq, undefined);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('a cluster without a record is reported as not configured', async () => {
   const r = createReputation({ env: { SAS_CLUSTER: 'mainnet' } });
   assert.deepEqual(await r.sellers(), { configured: false, cluster: 'mainnet' });
