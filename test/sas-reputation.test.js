@@ -89,9 +89,13 @@ test('reads through getProgramAccounts with the credential and schema filters, a
     const [prog, opts] = calls[0].params;
     assert.equal(prog, '22zoJMtdu4tQc2PzL74ZUT7FrwgB1Udec8DdW4yw4BdG');
     assert.deepEqual(opts.filters, [{ memcmp: { offset: 33, bytes: CRED } }, { memcmp: { offset: 65, bytes: SCHEMA } }]);
+    // the post-quantum v2 schema is read too; a v1 account served for it does not decode as v2
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1].params[1].filters[1], { memcmp: { offset: 65, bytes: 'XhRUfmKvBXLZS6MwfrB9s9f6tEunbwDJA8fYzsGxmry' } });
+    assert.equal(all.source.schema_pq, 'XhRUfmKvBXLZS6MwfrB9s9f6tEunbwDJA8fYzsGxmry');
     const one = await r.seller('Nobody111111111111111111111111111');
     assert.equal(one.seller.purchases, 0);
-    assert.equal(calls.length, 1); // cached
+    assert.equal(calls.length, 2); // cached
   } finally {
     globalThis.fetch = realFetch;
   }
