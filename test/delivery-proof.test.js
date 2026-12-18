@@ -99,7 +99,7 @@ test('the anchor line round-trips and refuses other lines', () => {
   const tree = buildDay('2026-12-12', [rec(1), rec(2)]);
   const text = anchorText(tree);
   assert.deepEqual(JSON.parse(text), { FZDL: 1, index: 'Fizzl deliveries', day: '2026-12-12', records: 2, root: tree.root, verify: 'fizzl.eu/concordium' });
-  assert.deepEqual(parseAnchorText(text), { day: '2026-12-12', root: tree.root, count: 2 });
+  assert.deepEqual(parseAnchorText(text), { version: 1, day: '2026-12-12', root: tree.root, count: 2 });
   assert.equal(parseAnchorText(JSON.stringify({ FZTI: 3, day: '2026-12-12', records: 2, root: tree.root })), null);
   assert.equal(parseAnchorText('not json'), null);
 });
@@ -111,7 +111,7 @@ test('the anchor bytes are one CBOR text string; only our exact line parses back
   assert.equal(b[0], 0x78);
   assert.equal(b[1], b.length - 2);
   assert.ok(b.length <= 256, 'RegisterData takes at most 256 bytes');
-  assert.deepEqual(parseAnchorHex(b.toString('hex')), { day: '2026-12-12', root: tree.root, count: 2 });
+  assert.deepEqual(parseAnchorHex(b.toString('hex')), { version: 1, day: '2026-12-12', root: tree.root, count: 2 });
   const fzti = Buffer.from(JSON.stringify({ FZTI: 3, index: 'x402 Trust Index', day: '2026-12-12', records: 2, root: tree.root, verify: 'fizzl.eu/concordium' }));
   assert.equal(parseAnchorHex(Buffer.concat([Buffer.from([0x78, fzti.length]), fzti]).toString('hex')), null);
   const reordered = Buffer.from(JSON.stringify({ index: 'Fizzl deliveries', FZDL: 1, day: '2026-12-12', records: 2, root: tree.root, verify: 'fizzl.eu/concordium' }));
