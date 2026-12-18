@@ -10,7 +10,7 @@ const { candidatesFor } = require('../lib/buy/search');
 const { buy, createBudget, BuyError } = require('../lib/buy/purchase');
 const { basePurchaseOf } = require('../lib/buy/attest-hook');
 const { authorizationOf, findPayment, AUTHORIZATION_USED } = require('../lib/buy/base-payment');
-const { recordPayments } = require('../lib/spot-wallet');
+const { recordPayments, withPayment, notePayment } = require('../lib/spot-wallet');
 const crypto = require('node:crypto');
 const { aggregate, decodeData, FIELDS } = require('../lib/sas-reputation');
 const { serialize } = require('../lib/sas-attester');
@@ -189,8 +189,8 @@ const NONCE = `0x${'5a'.repeat(32)}`;
 const authHeader = (from = WALLET, nonce = NONCE) => Buffer.from(JSON.stringify({ x402Version: 2, payload: { signature: '0x00', authorization: { from, to: PAY_TO, value: '2000', validAfter: '0', validBefore: '9999999999', nonce } } })).toString('base64');
 
 test('payment proof: the transaction that settled the inkoper\'s own authorization (USDC AuthorizationUsed with its nonce), nothing else', async () => {
-  assert.deepEqual(authorizationOf(authHeader()), { from: WALLET, nonce: NONCE });
-  assert.deepEqual(authorizationOf({ name: 'x-payment', value: authHeader() }), { from: WALLET, nonce: NONCE });
+  assert.deepEqual(authorizationOf(authHeader()), { from: WALLET, to: PAY_TO, value: '2000', nonce: NONCE, validBefore: 9999999999 });
+  assert.equal(authorizationOf({ name: 'x-payment', value: authHeader() }).nonce, NONCE);
   assert.equal(authorizationOf('not base64 json'), null);
   assert.equal(authorizationOf(Buffer.from(JSON.stringify({ payload: { permit2Authorization: {} } })).toString('base64')), null, 'not EIP-3009');
   assert.equal(authorizationOf(null), null);
@@ -208,7 +208,7 @@ test('payment proof: the transaction that settled the inkoper\'s own authorizati
   assert.equal(await findPayment(WALLET, NONCE, { ...now, fetchImpl: rpc(() => [used()]) }), tx);
   const q = calls.find((c) => c.method === 'eth_getLogs').params[0];
   assert.deepEqual(q.topics, [AUTHORIZATION_USED, topic(WALLET), NONCE], 'asked for this wallet and this nonce only');
-  assert.equal(q.fromBlock, `0x${(10000 - 1800).toString(16)}`);
+  assert.equal(q.fromBlock, `0x${(10000 - 3000).toString(16)}`);
   assert.equal(await findPayment(WALLET, NONCE, { ...now, fetchImpl: rpc(() => []) }), null, 'never settled');
   assert.equal(await findPayment(WALLET, NONCE, { ...now, fetchImpl: rpc(() => [used({ topics: [AUTHORIZATION_USED, topic(PAY_TO), NONCE] })]) }), null, 'another wallet\'s authorization');
   assert.equal(await findPayment(WALLET, NONCE, { ...now, fetchImpl: rpc(() => [used({ address: PAY_TO })]) }), null, 'another token');
@@ -225,17 +225,52 @@ test('payment proof: the transaction that settled the inkoper\'s own authorizati
   let n = 0;
   assert.equal(await findPayment(WALLET, NONCE, { waits: [0, 1], wait: async () => {}, fetchImpl: async (u, i) => { if (++n > 2) throw new Error('down'); return rpc(() => [])(u, i); } }), null);
   assert.equal(await findPayment('nope', NONCE, { ...now, fetchImpl: rpc(() => [used()]) }), null);
+  // The default node serves logs (mainnet.base.org refuses eth_getLogs).
+  assert.equal(require('../lib/buy/base-payment').DEFAULT_RPC, 'https://base-rpc.publicnode.com');
 });
 
-test('spot wallet: the payment header last sent to each URL is remembered', async () => {
-  const pay = recordPayments(async () => new Response('ok'));
-  await pay.fetch('https://a.test/x', { headers: { 'payment-signature': 'A1' } });
-  await pay.fetch('https://b.test/y', { headers: { 'x-payment': 'B1' } });
-  await pay.fetch('https://a.test/x', { headers: {} });
-  assert.deepEqual(pay.forUrl('https://a.test/x'), { name: 'payment-signature', value: 'A1' });
-  assert.deepEqual(pay.forUrl('https://b.test/y'), { name: 'x-payment', value: 'B1' });
-  assert.equal(pay.forUrl('https://c.test/'), null);
-  assert.deepEqual(pay.last(), { name: 'x-payment', value: 'B1' });
+test('payment proof: a seller that settles late, while the authorization is still valid, is still found; the lookup ends after validBefore', async () => {
+  const tx = `0x${'cd'.repeat(32)}`;
+  const topic = (a) => `0x${'0'.repeat(24)}${a.slice(2).toLowerCase()}`;
+  let t = 1_000_000_000_000;
+  const clock = { now: () => t, wait: async (ms) => { t += ms; } };
+  let looks = 0;
+  const settledAt = (ms) => async (_url, init) => {
+    const { method } = JSON.parse(init.body);
+    if (method === 'eth_blockNumber') return Response.json({ jsonrpc: '2.0', id: 1, result: '0x2710' });
+    looks += 1;
+    return Response.json({ jsonrpc: '2.0', id: 1, result: t >= ms ? [{ address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', topics: [AUTHORIZATION_USED, topic(WALLET), NONCE], transactionHash: tx }] : [] });
+  };
+  // Valid for 5 minutes; the seller settles after 4 minutes, long after the first looks (0, 5, 20, 60 s).
+  const validBefore = Math.floor(t / 1000) + 300;
+  assert.equal(await findPayment(WALLET, NONCE, { ...clock, validBefore, fetchImpl: settledAt(t + 240_000) }), tx);
+  // Never settled: it stops after validBefore and the margin, not before.
+  const start = t;
+  looks = 0;
+  const vb = Math.floor(t / 1000) + 300;
+  assert.equal(await findPayment(WALLET, NONCE, { ...clock, validBefore: vb, fetchImpl: settledAt(Infinity) }), null);
+  assert.ok(t >= vb * 1000, 'looked until the authorization expired');
+  assert.ok(t - start <= 10 * 60 * 1000 + 60_000, 'and no longer than the cap');
+  // A far validBefore is capped at 10 minutes of looking.
+  const s2 = t;
+  assert.equal(await findPayment(WALLET, NONCE, { ...clock, validBefore: Math.floor(t / 1000) + 86400, fetchImpl: settledAt(Infinity) }), null);
+  assert.ok(t - s2 <= 11 * 60 * 1000);
+});
+
+test('spot wallet: each request sees only its own payment header, also two at once to the same URL, and when the seller hangs', async () => {
+  const pay = recordPayments(async (input) => { await new Promise((r) => setTimeout(r, String(input).includes('slow') ? 30 : 5)); return new Response('ok'); });
+  const [a, b] = await Promise.all([
+    withPayment(() => pay.fetch('https://a.test/x?slow', { headers: { 'payment-signature': 'A1' } })),
+    withPayment(() => pay.fetch('https://a.test/x', { headers: { 'payment-signature': 'B1' } })),
+  ]);
+  assert.deepEqual(a.payment, { name: 'payment-signature', value: 'A1' });
+  assert.deepEqual(b.payment, { name: 'payment-signature', value: 'B1' });
+  assert.equal(await a.result.text(), 'ok');
+  const none = await withPayment(() => pay.fetch('https://c.test/', { headers: {} }));
+  assert.equal(none.payment, null);
+  const hung = recordPayments(async () => { throw new Error('timed out'); });
+  await assert.rejects(withPayment(() => hung.fetch('https://d.test/', { headers: { 'x-payment': 'D1' } })), (e) => e.payment?.value === 'D1');
+  assert.deepEqual(pay.last(), { name: 'payment-signature', value: 'B1' });
 });
 
 test('reputation: last_failed and per-network counts', () => {
@@ -249,9 +284,11 @@ test('reputation: last_failed and per-network counts', () => {
 // The nonce the inkoper signed for a URL, and the transaction that settled it on Base (what findPayment would find).
 const nonceOf = (url) => `0x${crypto.createHash('sha256').update(String(url)).digest('hex')}`;
 const txOf = (nonce) => `0x${crypto.createHash('sha256').update(`tx:${nonce}`).digest('hex')}`;
-function app({ d, env = {}, attester, onchain = null, findPaid = async (_from, nonce) => txOf(nonce), paymentFor = (url) => ({ name: 'payment-signature', value: authHeader(WALLET, nonceOf(url)) }) }) {
+// The wallet's payFetch notes the header it signs for each request, as lib/spot-wallet.js recordPayments does.
+function app({ d, env = {}, attester, onchain = null, findPaid = async (_from, nonce) => txOf(nonce), header = (url) => ({ name: 'payment-signature', value: authHeader(WALLET, nonceOf(url)) }) }) {
   const noLog = { middleware: () => (_req, _res, next) => next() };
-  return createBuyApp({ env: { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO, ...env }, deps: { fetch: d.fetch, safeFetch: d.safeFetch, sanctions: null, trustIndex: null, lure: null, answerCheck: d.answerCheck, filler: { enabled: true, fill: d.fill }, wallet: { address: WALLET, payFetch: d.payFetch, balance: d.balance, paymentFor }, budget: d.budget, usageLog: noLog, signer: null, attester, findPaid, ...(onchain ? { onchain } : {}) } });
+  const payFetch = async (url, init) => { const h = header(url); if (h) notePayment(h); return d.payFetch(url, init); };
+  return createBuyApp({ env: { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO, ...env }, deps: { fetch: d.fetch, safeFetch: d.safeFetch, sanctions: null, trustIndex: null, lure: null, answerCheck: d.answerCheck, filler: { enabled: true, fill: d.fill }, wallet: { address: WALLET, payFetch, balance: d.balance }, budget: d.budget, usageLog: noLog, signer: null, attester, findPaid, ...(onchain ? { onchain } : {}) } });
 }
 async function listen(a) {
   const server = await new Promise((r) => { const s = a.listen(0, '127.0.0.1', () => r(s)); });
@@ -329,9 +366,9 @@ test('server: the seller\'s header is not used; no record without the inkoper\'s
   // A header the inkoper did not sign (another payer) or none at all: nothing looked up.
   const asked = [];
   const other = await two();
-  await postBuy(await listen(app({ d: other.d, env: { SAS_ATTEST_BASE: 'on' }, attester, paymentFor: () => ({ name: 'x-payment', value: authHeader(PAY_TO) }), findPaid: async (...a) => { asked.push(a); return txOf(a[1]); } })));
+  await postBuy(await listen(app({ d: other.d, env: { SAS_ATTEST_BASE: 'on' }, attester, header: () => ({ name: 'x-payment', value: authHeader(PAY_TO) }), findPaid: async (...a) => { asked.push(a); return txOf(a[1]); } })));
   const none = await two();
-  await postBuy(await listen(app({ d: none.d, env: { SAS_ATTEST_BASE: 'on' }, attester, paymentFor: () => null, findPaid: async (...a) => { asked.push(a); return txOf(a[1]); } })));
+  await postBuy(await listen(app({ d: none.d, env: { SAS_ATTEST_BASE: 'on' }, attester, header: () => null, findPaid: async (...a) => { asked.push(a); return txOf(a[1]); } })));
   await settle();
   assert.equal(asked.length, 0);
   assert.equal(attested.length, 0);
@@ -340,7 +377,7 @@ test('server: the seller\'s header is not used; no record without the inkoper\'s
   // base3's app kept its day counters: reuse it.
   await postBuy(base3);
   await settle();
-  assert.ok(attested.length >= 1, 'a seller/outcome slot given back is used by the next purchase');
+  assert.equal(attested.length, 1, 'a purchase whose payment was not found takes no slot: the next one is recorded');
   // The daily cap, and a cap that is not a number falls back to 20 instead of no cap.
   attested.length = 0;
   const capped = await two();
@@ -371,4 +408,37 @@ test('server: when every match is held back, the pick says so', async () => {
   const pick = await (await fetch(`${base}/v1/pick?need=weather%20amsterdam`)).json();
   assert.equal(pick.pick, null);
   assert.match(pick.note, /held back by its on-chain record/);
+});
+
+test('server: two failed purchases of one seller while the first lookup runs: the one that settled is recorded; a seller that hangs after settling is recorded', async () => {
+  const flaky = await seller();
+  const host = new URL(flaky).host;
+  const attested = [];
+  const attester = { enabled: true, maybeAttest: (p) => attested.push(p) };
+  // Purchase 1's payment never settles (its lookup answers late with nothing); purchase 2's does.
+  let n = 0;
+  const lookups = [];
+  const findPaid = async (_from, nonce) => { const i = n++; lookups.push(nonce); await new Promise((r) => setTimeout(r, i === 0 ? 80 : 10)); return i === 0 ? null : txOf(nonce); };
+  let k = 0;
+  const two = await deps({ results: [result(`${flaky}/w`)], answers: [{ status: 500, body: {} }, { status: 500, body: {} }] });
+  const base = await listen(app({ d: two.d, env: { SAS_ATTEST_BASE: 'on' }, attester, findPaid, header: (url) => ({ name: 'payment-signature', value: authHeader(WALLET, nonceOf(`${url}#${k++}`)) }) }));
+  await postBuy(base);
+  // the strike would keep flaky out for six hours: a second app with the same lookups shares nothing, so post again on
+  // a fresh seller list instead
+  const again = await deps({ results: [result(`${flaky}/w`)], answers: [{ status: 500, body: {} }] });
+  const base2 = await listen(app({ d: again.d, env: { SAS_ATTEST_BASE: 'on' }, attester, findPaid, header: (url) => ({ name: 'payment-signature', value: authHeader(WALLET, nonceOf(`${url}#${k++}`)) }) }));
+  await postBuy(base2);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(lookups.length, 2, 'each purchase looks up its own payment');
+  assert.notEqual(lookups[0], lookups[1]);
+  assert.deepEqual(attested.map((p) => [p.seller, p.delivered, p.payment_tx]), [[host, false, txOf(lookups[1])]]);
+
+  // A seller that settles and then hangs: payFetch throws (the 60 s timeout), and the payment is still looked up.
+  attested.length = 0;
+  const hang = await seller();
+  const h = await deps({ results: [result(`${hang}/w`)] });
+  h.d.payFetch = async () => { throw new Error('The operation was aborted due to timeout'); };
+  await postBuy(await listen(app({ d: h.d, env: { SAS_ATTEST_BASE: 'on' }, attester })));
+  await settle();
+  assert.deepEqual(attested.map((p) => [p.seller, p.delivered, p.http_status]), [[new URL(hang).host, false, 0]]);
 });
