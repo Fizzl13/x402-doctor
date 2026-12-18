@@ -70,7 +70,7 @@ const { createSigner, signPaidResponses, paymentOf } = require('./lib/receipt');
 const { createUsageLog, mcpPayment, agentOf, setTokenPrice } = require('./lib/usage-log');
 const { createAttester } = require('./lib/sas-attester');
 const { attestHook, basePurchaseOf } = require('./lib/buy/attest-hook');
-const { paidFromWallet } = require('./lib/buy/base-payment');
+const { authorizationOf, findPayment } = require('./lib/buy/base-payment');
 const { createOnchainRecord } = require('./lib/buy/onchain-record');
 const { createFeedback } = require('./lib/feedback');
 const { createSafeFetch } = require('./lib/safe-fetch');
@@ -402,26 +402,36 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // is charged; a CCD payment sent along is sent back as for any refused quote.
   const payStrikes = deps.payStrikes ?? createStrikes();
   // The Solana Attestation Service record per purchase (lib/sas-attester.js; off unless SAS_ATTEST=on ...). With
-  // SAS_ATTEST_BASE=on it also records each seller the inkoper paid on Base, delivered or not: the seller's settlement
-  // is read back from Base first (it must be a USDC payment from the inkoper's wallet), at most one record per seller,
-  // outcome and UTC day, and at most SAS_ATTEST_BASE_DAILY_MAX (default 20) a day, apart from the attester's own cap.
-  // The on-chain record (below) counts these.
+  // SAS_ATTEST_BASE=on it also records each seller the inkoper paid on Base, delivered or not. The payment is the
+  // inkoper's own: the transaction that settled the authorization it signed for this purchase, looked up on Base by
+  // that authorization's nonce (the seller's PAYMENT-RESPONSE is not trusted: it could name another payment, or none).
+  // At most one record per seller, outcome and UTC day, and at most SAS_ATTEST_BASE_DAILY_MAX (default 20) a day, apart
+  // from the attester's own cap; a slot is given back when no record is written. The on-chain record (below) counts these.
   const attester = deps.attester ?? createAttester({ env });
-  const verifyPaid = deps.verifyPaid ?? ((tx, from) => paidFromWallet(tx, from, { rpcUrl: env.BASE_RPC_URL || undefined }));
-  const baseRecords = { day: '', seen: new Set(), count: 0, max: Number(env.SAS_ATTEST_BASE_DAILY_MAX || 20) };
+  const findPaid = deps.findPaid ?? ((from, nonce) => findPayment(from, nonce, { rpcUrl: env.BASE_RPC_URL || undefined }));
+  const dailyMax = Number(env.SAS_ATTEST_BASE_DAILY_MAX);
+  const baseRecords = { day: '', seen: new Set(), count: 0, max: Number.isFinite(dailyMax) && dailyMax >= 0 && env.SAS_ATTEST_BASE_DAILY_MAX !== '' && env.SAS_ATTEST_BASE_DAILY_MAX != null ? dailyMax : 20 };
   const onPaid = attester.enabled && env.SAS_ATTEST_BASE === 'on' && wallet
     ? ({ url, res, text, usd, delivered }) => {
-      const p = basePurchaseOf({ url, res, text, usd, delivered, wallet: wallet.address });
-      if (!p) return;
+      const auth = authorizationOf(wallet.paymentFor?.(url));
+      if (!auth || auth.from !== String(wallet.address).toLowerCase()) return;
+      let seller;
+      try { seller = new URL(url).host.slice(0, 100); } catch { return; }
       const day = new Date().toISOString().slice(0, 10);
       if (baseRecords.day !== day) Object.assign(baseRecords, { day, seen: new Set(), count: 0 });
-      const key = `${p.seller}|${p.delivered}`;
+      const key = `${seller}|${Boolean(delivered)}`;
       if (baseRecords.seen.has(key) || baseRecords.count >= baseRecords.max) return;
       baseRecords.seen.add(key);
       baseRecords.count += 1;
-      verifyPaid(p.payment_tx, wallet.address).then((ok) => {
-        if (ok) attester.maybeAttest(p);
-        else console.warn(`[sas] not attested: ${p.payment_tx.slice(0, 12)}… is not a USDC payment from the buy wallet on Base`);
+      const giveBack = () => { if (baseRecords.day === day && baseRecords.seen.delete(key)) baseRecords.count -= 1; };
+      findPaid(wallet.address, auth.nonce).then((tx) => {
+        const p = tx && basePurchaseOf({ url, res, text, usd, delivered, wallet: wallet.address, tx });
+        if (p) return attester.maybeAttest(p);
+        giveBack();
+        console.warn(`[sas] not attested: no Base transaction settled the inkoper's payment to ${seller}`);
+      }, (err) => {
+        giveBack();
+        console.warn(`[sas] not attested: Base could not be read (${String(err?.message || err).slice(0, 80)})`);
       }).catch(() => {});
     }
     : null;
