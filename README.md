@@ -498,6 +498,8 @@ Same format as [presign-guard](https://github.com/Fizzl13/presign-guard#signed-v
 
 **Receipts in the x402 standard.** Next to the body `receipt`, every settled payment on Doctor and on Fizzl Pay (buy.fizzl.eu) now also carries the receipt of the [x402 Offer and Receipt extension](https://github.com/x402-foundation/x402/blob/main/specs/extensions/extension-offer-and-receipt.md) in the `PAYMENT-RESPONSE` header: `extensions["offer-receipt"].info.receipt`, EIP-712 (domain `x402 receipt`, version `1`, chainId `1`) over `version, network, resourceUrl, payer, issuedAt, transaction`. Any x402 client verifies it with `verifyReceiptSignatureEIP712` from `@x402/extensions/offer-receipt`. It is signed by the same key as the body receipts, published as did:web at [`/.well-known/did.json`](https://x402-doctor.fizzl.eu/.well-known/did.json) (and `https://buy.fizzl.eu/.well-known/did.json`). `resourceUrl` is the route without its query: a receipt travels, the URL you checked stays yours. No signed offers: one per accepts entry would add about half a kilobyte each to a 402 header that is already ~14.6 kB. The standard receipt says that you paid, not what you got; the body receipt signs the whole answer. `OFFER_RECEIPT=off` turns it off.
 
+**Post-quantum receipts ([x402#4599](https://github.com/x402-foundation/x402/pull/4599), draft).** Ask with the header `X-Fizzl-PQ: 1` or `?pq=1` and the standard receipt comes as `format: "jws"`, signed with ML-DSA-65 (RFC 9964, FIPS 204) over the same fields (JCS-encoded), instead of EIP-712. The key is in `did.json` as an AKP JWK (`#receipt-signer-pq`); the 402 names it under `info.receipt.alternatives`. Our signer reproduces the draft's Appendix A test vector byte for byte (`test/jws-mldsa.test.js`). Needs `PQ_SIGNER_SEED` (the same secret as the PQ cosignatures, another key: its own label).
+
 **Recourse (preflight `signals.recourse`, diagnose check `recourse`).** What a seller declares a buyer can do when a paid call brings nothing, read from its 402 and site; the seller's own statements, never enforced by Doctor:
 - signed offers (`extensions["offer-receipt"].info.offers`): EIP-712 signature checked, the terms compared with the accepts entry, the signer checked against payTo or the seller's `/.well-known/did.json`. Terms that differ: preflight caution `signed_offer_differs`, diagnose warning `signed-offers`;
 - a signed receipt after payment (`extensions["offer-receipt"].info.receipt` declared);
@@ -506,6 +508,10 @@ Same format as [presign-guard](https://github.com/Fizzl13/presign-guard#signed-v
 - escrow: an `auth-capture` option, refundable by the seller until its `refundDeadline`.
 
 The daily Trust Index scan skips it (one more request per endpoint); seller files are read once per 10 minutes.
+
+### Post-quantum readiness (diagnose check `pq-readiness`)
+
+For an `https` resource, Doctor opens one TLS handshake offering only the hybrid post-quantum group `X25519MLKEM768` (ML-KEM-768 + X25519, what browsers and Cloudflare use). A completed handshake means the seller's endpoint keeps what agents send and receive private against "harvest now, decrypt later"; a handshake failure means it negotiates a classical key exchange only. It also reads the 402 for x402 receipts or offers signed with ML-DSA ([x402#4599](https://github.com/x402-foundation/x402/pull/4599)). Information only: `pass` with a post-quantum key exchange, `info` (with how to turn it on) without; the result is in the check's `pq` field (`tls`, `receipts`, `offers`). No request is sent over the probe connection, and it goes through the same private-address guard as every fetch.
 
 ### Sealed delivery: the paid answer only you can read (post-quantum)
 
