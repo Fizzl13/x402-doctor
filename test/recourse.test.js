@@ -99,3 +99,16 @@ test('nothing declared: no recourse, said plainly', async () => {
   assert.match(describe(r), /declares no recourse/);
   assert.equal(await recourseOf(null, URL_, { safeFetch: site() }), null);
 });
+
+test('evidence needs an authorized signer: an offer only by an unlisted key, or a closed escrow, is no recourse (Q105 review)', async () => {
+  const byOther = { accepts: [accept()], extensions: { 'offer-receipt': { info: { offers: [await offer(otherKey)] } } } };
+  const r = await recourseOf(byOther, URL_, { safeFetch: site() });
+  assert.deepEqual([r.signed_offers.verified, r.signed_offers.authorized], [1, 0]);
+  assert.equal(r.any, false, 'a recovered signer that is not payTo or a did.json key proves nothing');
+  assert.match(describe(r), /declares no recourse/);
+  const closed = { accepts: [accept({ scheme: 'auth-capture', extra: { captureDeadline: 1_700_000_000, refundDeadline: 1_700_086_400 } })] };
+  const c = await recourseOf(closed, URL_, { safeFetch: site(), now: 1_800_000_000 });
+  assert.equal(c.any, false, 'a refund deadline in the past is no recourse');
+  assert.equal(c.escrow, null);
+  assert.equal(c.escrow_closed[0].open, false);
+});
