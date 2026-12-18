@@ -69,7 +69,8 @@ const { createPaymentRetry, paymentIdentifierExtension } = require('./lib/paymen
 const { createSigner, signPaidResponses, paymentOf } = require('./lib/receipt');
 const { createUsageLog, mcpPayment, agentOf, setTokenPrice } = require('./lib/usage-log');
 const { createAttester } = require('./lib/sas-attester');
-const { attestHook } = require('./lib/buy/attest-hook');
+const { attestHook, failedPurchaseOf } = require('./lib/buy/attest-hook');
+const { createOnchainRecord } = require('./lib/buy/onchain-record');
 const { createFeedback } = require('./lib/feedback');
 const { createSafeFetch } = require('./lib/safe-fetch');
 const { createSanctions } = require('./lib/sanctions');
@@ -399,6 +400,15 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // (the kit buyer paid x402uselessfacts.vercel.app on 5 Dec and got a second 402). Refused at the quote, so nothing
   // is charged; a CCD payment sent along is sent back as for any refused quote.
   const payStrikes = deps.payStrikes ?? createStrikes();
+  // The Solana Attestation Service record per purchase (lib/sas-attester.js; off unless SAS_ATTEST=on ...). With
+  // SAS_ATTEST_FAILURES=on it also records a seller the inkoper paid on Base that did not deliver (delivered false).
+  const attester = deps.attester ?? createAttester({ env });
+  const onFailedPayment = attester.enabled && env.SAS_ATTEST_FAILURES === 'on'
+    ? ({ url, res, text, usd }) => { const p = failedPurchaseOf({ url, res, text, usd, wallet: wallet?.address }); if (p) attester.maybeAttest(p); }
+    : null;
+  // The sellers' on-chain record (lib/buy/onchain-record.js; BUY_ONCHAIN_RECORD=on): a seller it shows more paid
+  // purchases without delivery than with is not paid again for 30 days. Read with SAS_CLUSTER / SAS_CREDENTIAL / SAS_SCHEMA.
+  const onchain = deps.onchain ?? createOnchainRecord({ env });
   // Declared hosting regions (trust-data regions.json), for region=eu.
   const regions = deps.regions ?? createRegions();
   const payText = networksText(routesFor(env)[`POST ${BUY_ROUTE}`].accepts);
@@ -410,7 +420,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     const counted = { left: () => budget.left(), add: (usd) => { spent = Math.round((spent + usd) * 1e6) / 1e6; budget.add(usd); } };
     if (!wallet) throw Object.assign(new BuyError(503, 'The inkoper has no wallet on this server (BUY_WALLET_KEY). Nothing was charged.'), { spent });
     try {
-      const out = await buy({ need, region }, { fill: filler.fill, payFetch: wallet.payFetch, balance: wallet.balance, budget: counted, answerCheck, safeFetch, sanctions, trustIndex, lure, capUsd: CAP_USD, fetch: searchFetch, strikes, refusals, regions });
+      const record = onchain.enabled ? await onchain.load() : null;
+      const out = await buy({ need, region }, { fill: filler.fill, payFetch: wallet.payFetch, balance: wallet.balance, budget: counted, answerCheck, safeFetch, sanctions, trustIndex, lure, capUsd: CAP_USD, fetch: searchFetch, strikes, refusals, regions, onchain: record, onFailedPayment });
       return { out, spent };
     } catch (err) {
       throw Object.assign(err, { spent });
@@ -434,12 +445,17 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   }
 
   async function pickFor(need, region = null) {
-    const candidates = await candidatesFor(need, { capUsd: CAP_USD, fetch: searchFetch, strikes, refusals, region, regions: region ? await regions.get() : null });
+    const record = onchain.enabled ? await onchain.load() : null;
+    const found = await candidatesFor(need, { capUsd: CAP_USD, fetch: searchFetch, strikes, refusals, region, regions: region ? await regions.get() : null, onchain: record });
+    const candidates = found.filter((c) => !c.held);
+    const held = found.filter((c) => c.held);
     return {
       need,
       ...(region ? { region } : {}),
       pick: candidates[0] ?? null,
       alternatives: candidates.slice(1, MAX_TRIES),
+      ...(held.length ? { held_back: held.map((c) => ({ url: c.url, why: c.held, onchain: c.onchain })) } : {}),
+      ...(record ? { onchain_record: record.error ? { read: false, why: record.error } : { read: true, cluster: record.cluster } } : {}),
       buy: { method: 'POST', url: `${publicUrl}${BUY_ROUTE}`, body: { need, ...(region ? { region } : {}) }, price_usd: PRICE_USD, note: `Buys the pick (or the next one when it doesn't deliver) and returns the answer; nothing is charged when none delivers.` },
       ...(candidates.length ? {} : { note: region === 'eu' ? 'No paid API that declares an EU hosting region answers this within $0.01. Most sellers declare none yet: a seller declares it in its /.well-known/x402 ("hosting_region": "EU") or its OpenAPI (info["x-hosting-region"]).' : 'No paid API with a good track record answers this within $0.01. Try other words.' }),
     };
@@ -480,7 +496,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
 
   // A Solana Attestation Service record per delivered purchase paid on Solana (lib/buy/attest-hook.js). Off unless
   // SAS_ATTEST=on with SAS_ISSUER_KEY, SAS_CREDENTIAL and SAS_SCHEMA (lib/sas-attester.js).
-  app.use(attestHook(deps.attester ?? createAttester({ env })));
+  app.use(attestHook(attester));
   app.use(usageLog.middleware((req, res, body) => {
     if (req.method === 'POST' && req.path === REFUSAL_PATH) return { route: 'refusal received', via: 'api', input: res.locals.refusal || {}, result: { status: res.statusCode, error: body && body.error } };
     const via = res.locals.vaultPaid || req.fizzlCredits?.vault ? 'vault' : req.path === '/mcp' ? 'mcp' : 'api';

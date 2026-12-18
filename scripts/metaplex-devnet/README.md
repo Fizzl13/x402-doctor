@@ -202,3 +202,17 @@ checked signatures.
 First record (18 Dec 2026, devnet): schema v2 `XhRUfmKvBXLZS6MwfrB9s9f6tEunbwDJA8fYzsGxmry` (made from v1 with SAS
 ChangeSchemaVersion), attestation `GGGnh9qGuqJQ3fu73TQbFw7kH1sFFbWqRm8eLcqngyY1`. The devnet ML-DSA-65 key is a
 throwaway (`.devnet-exec/pq-seed.hex`, git-ignored); on mainnet a record would be signed by the buy server's own PQ key.
+
+## Fizzl Buy reads the sellers' on-chain record before it pays
+
+With `BUY_ONCHAIN_RECORD=on` Fizzl Buy reads the x402-purchase records under its own SAS credential
+(lib/buy/onchain-record.js) before each pick and purchase. A seller whose record shows more paid purchases without
+delivery than with, the last within 30 days, is held back: it is not paid and does not use up one of the three tries;
+the pick lists it under `held_back` with the reason. With `SAS_ATTEST_FAILURES=on` (and the attester on) a seller that
+Fizzl Buy paid on Base and that did not deliver gets a record with `delivered: false`, pointing to the seller's own
+settlement transaction. When the chain can't be read, nothing is held back and the pick says `onchain_record.read: false`.
+
+`node onchain-record.mjs` shows it on devnet (18 Dec 2026): two test sellers under the reserved `.test` domain,
+`no-delivery.test` (paid, not delivered: attestation 4Eyh8N3opQ1dyJPgXccAkrm4tV5TxqFVuZEFs16reNBy) and `delivers.test`
+(delivered: DcW7A7nm8piwHEZZ3aM3ssfQLFZhU4ziQvrriLX5TjYu). The catalog ranks no-delivery.test first; read back from
+devnet, it is held back and delivers.test is the pick. `--check` only reads.
