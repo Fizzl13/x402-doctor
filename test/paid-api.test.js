@@ -702,6 +702,25 @@ test('the 402 header carries the Bazaar output schemas without descriptions; ope
   assert.ok(descriptions(openapi.paths['/api/v1/preflight/deep']) > 0, 'openapi.json keeps the descriptions');
 });
 
+test('every paid 402 fits in 16 kB of response headers with the live option list (Node fetch and Python h11 stop there)', async () => {
+  // On 18 Dec 2026 the live preflight 402 reached 16.5 kB of headers and Node clients got "Headers Overflow". This app
+  // offers fewer payment options than production, so the live ones are added as measured that day: 14 accepts entries
+  // (3,438 bytes of JSON) and 1.7 kB of other headers (two MPP WWW-Authenticate, security headers, Cloudflare).
+  const LIVE_ACCEPTS_JSON = 3438;
+  const OTHER_HEADERS = 1700;
+  const LIMIT = 16384;
+  const MARGIN = 1500; // room for a few more options or extensions before this test stops the next one
+  const b64 = (n) => Math.ceil(n / 3) * 4;
+  for (const path of ['/api/v1/diagnose', '/api/v1/preflight', '/api/v1/fix', '/api/v1/preflight/batch', '/api/v1/preflight/deep']) {
+    const res = await fetch(`${api}${path}?url=${encodeURIComponent(targetUrl)}`);
+    assert.equal(res.status, 402, path);
+    const challenge = JSON.parse(Buffer.from(res.headers.get('payment-required'), 'base64').toString());
+    const json = JSON.stringify({ ...challenge, accepts: [] }).length + LIVE_ACCEPTS_JSON;
+    const total = 'payment-required: '.length + b64(json) + OTHER_HEADERS;
+    assert.ok(total <= LIMIT - MARGIN, `${path}: ~${total} bytes of headers live, over ${LIMIT - MARGIN}`);
+  }
+});
+
 test('search-word paths (lib/bazaar-aliases.js): /api/v1/x402-preflight and /api/v1/seller-check are the paid preflight, under their own resource URL', async () => {
   const q = `?url=${encodeURIComponent(targetUrl)}`;
   const decode = (res) => JSON.parse(Buffer.from(res.headers.get('payment-required'), 'base64').toString());
