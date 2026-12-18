@@ -216,6 +216,49 @@ test('paid request: the PAYMENT-RESPONSE carries a standard x402 receipt (offer-
   assert.equal(challenge.extensions['offer-receipt'].info.offers, undefined);
 });
 
+test('paid request with X-Sealed-Delivery: the signed answer arrives sealed to the buyer key, opens, and its receipt verifies', async () => {
+  const sealedDelivery = require('../lib/sealed-delivery');
+  const account = privateKeyToAccount(generatePrivateKey());
+  const client = new x402Client((_version, accepts) => accepts.find((a) => a.network === BASE));
+  client.register(BASE, new ExactEvmScheme(account));
+  let paymentHeader = null;
+  const recording = (input, init) => {
+    const headers = new Headers(input instanceof Request ? input.headers : init && init.headers);
+    if (headers.get('payment-signature')) paymentHeader = headers.get('payment-signature');
+    return fetch(input, init);
+  };
+  const buyer = sealedDelivery.createSealedRequest();
+  const settledBefore = state.settle;
+  const url = diagnoseUrl(targetUrl);
+  const res = await wrapFetchWithPayment(recording, client)(url, { headers: buyer.headers });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type').split(';')[0], 'application/x402-sealed+json');
+  assert.equal(state.settle, settledBefore + 1, 'settled once, like an unsealed answer');
+  assert.ok(paymentHeader, 'the x402 client sent a payment');
+  const body = await res.json();
+  assert.deepEqual(Object.keys(body), ['sealed']);
+  const { pathname, search } = new URL(url);
+  const report = buyer.open(body, { target: `${pathname}${search}`, paymentHeader });
+  assert.equal(report.url, new URL(targetUrl).href);
+  // The receipt inside says who answered (the seal alone cannot: anyone can seal to a public key).
+  const ok = await fetch(`${api}/api/v1/verify`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ response: report, route: 'GET /api/v1/diagnose', input: { url: targetUrl } }) }).then((r) => r.json());
+  assert.deepEqual([ok.valid, ok.known_signer, ok.input_matches], [true, true, true], JSON.stringify(ok));
+  // The standard receipt still rides in the PAYMENT-RESPONSE header.
+  assert.ok(JSON.parse(Buffer.from(res.headers.get('payment-response'), 'base64').toString('utf8')).extensions['offer-receipt']);
+  // The 402 declares the extension.
+  const challenge = JSON.parse(Buffer.from((await fetch(url)).headers.get('payment-required'), 'base64').toString('utf8'));
+  assert.equal(challenge.extensions['sealed-delivery'].info.kem, 'X-Wing');
+});
+
+test('a malformed X-Sealed-Delivery key is a 400 before the 402: nobody pays for an answer they cannot open', async () => {
+  const settledBefore = state.settle;
+  const res = await fetch(diagnoseUrl(targetUrl), { headers: { 'x-sealed-delivery': 'AAAA' } });
+  assert.equal(res.status, 400);
+  assert.equal(res.headers.get('payment-required'), null);
+  assert.equal((await res.json()).error, 'invalid_sealed_delivery_key');
+  assert.equal(state.settle, settledBefore);
+});
+
 test('paid preflight with a blank url: 400 (not a 502) and nothing is settled', async () => {
   const account = privateKeyToAccount(generatePrivateKey());
   const client = new x402Client((_version, accepts) => accepts.find((a) => a.network === BASE));

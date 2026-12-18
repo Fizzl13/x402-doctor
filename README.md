@@ -507,6 +507,10 @@ Same format as [presign-guard](https://github.com/Fizzl13/presign-guard#signed-v
 
 The daily Trust Index scan skips it (one more request per endpoint); seller files are read once per 10 minutes.
 
+### Sealed delivery: the paid answer only you can read (post-quantum)
+
+Send a fresh X-Wing public key (ML-KEM-768 + X25519) in `X-Sealed-Delivery` and the paid `200` answer comes encrypted to it (`application/x402-sealed+json`, HKDF-SHA256 + AES-256-GCM, bound to the request and your payment header). Proxies, gateways and logs on the way see only ciphertext, and a recorded session stays closed to a later quantum computer as long as either ML-KEM-768 or X25519 holds. The seal does not say who answered: open it, then verify the signed receipt inside (`?pq=1` adds the ML-DSA-65 cosignature). A malformed key is a `400` before any payment. The 402 declares it as `extensions["sealed-delivery"]`; spec, AAD and a test vector: [docs/sealed-delivery.md](docs/sealed-delivery.md). `SEALED_DELIVERY=off` turns it off.
+
 ### x402 Trust Index
 
 Once a day, [`trust-scan.yml`](.github/workflows/trust-scan.yml) runs the pre-payment check against every resource in
