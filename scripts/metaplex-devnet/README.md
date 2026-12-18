@@ -184,3 +184,21 @@ The Squads instructions are written by hand in `squads.mjs` (14 Dec 2026), so th
 9 moderate, 0 high. `npm test` here runs `squads-check.mjs`: every encoder byte for byte against what the SDK built
 for the same inputs (`squads-fixture.json`, written once by `squads-fixture.mjs` while the SDK was installed, including
 the execute of the real devnet proposal #1).
+
+## Post-quantum purchase records (x402-purchase v2)
+
+`node sas-pq.mjs` binds a checked purchase to a post-quantum signature on the Solana Attestation Service. It takes the
+newest x402-purchase v1 attestation on devnet, signs its v1 fields with ML-DSA-65 (FIPS 204), and writes the same
+record under schema v2 with two more fields: `pq_key_id` (SHA-256 of the ML-DSA-65 public key) and `pq` (SHA-256 of
+the record digest followed by the signature; the same binding as the daily Concordium anchor lines). The envelope
+(signature and public key, 3.3 kB, too large to keep on chain cheaply) is published in `pq-attestations/`. Anyone can
+check a record without trusting Ed25519: `node sas-pq.mjs --check` reads the v2 records back from devnet and verifies
+each against its published envelope (lib/sas-pq.js `verifyPqRecord`). It trusts only the key ids in
+`pq-attestations/trusted-keys.json` (anyone can make an ML-DSA key and sign a forged record with it), and a record must
+sit at its payment's nonce, so a copy under another nonce fails. The reputation reader counts one purchase per payment:
+a v2 record replaces its v1 record instead of counting twice; `pq_claimed` counts records that carry a binding, not
+checked signatures.
+
+First record (18 Dec 2026, devnet): schema v2 `XhRUfmKvBXLZS6MwfrB9s9f6tEunbwDJA8fYzsGxmry` (made from v1 with SAS
+ChangeSchemaVersion), attestation `GGGnh9qGuqJQ3fu73TQbFw7kH1sFFbWqRm8eLcqngyY1`. The devnet ML-DSA-65 key is a
+throwaway (`.devnet-exec/pq-seed.hex`, git-ignored); on mainnet a record would be signed by the buy server's own PQ key.

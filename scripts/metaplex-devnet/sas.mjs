@@ -12,7 +12,7 @@ import {
 } from '@solana/kit';
 import {
   deriveAttestationPda, deriveCredentialPda, deriveSchemaPda, deserializeAttestationData, fetchAttestation,
-  fetchMaybeAttestation, fetchMaybeCredential, fetchMaybeSchema, fetchSchema, getCreateAttestationInstruction,
+  fetchMaybeAttestation, fetchMaybeCredential, fetchMaybeSchema, fetchSchema, getChangeSchemaVersionInstruction, getCreateAttestationInstruction,
   getCreateCredentialInstruction, getCreateSchemaInstruction, serializeAttestationData,
 } from 'sas-lib';
 
@@ -25,6 +25,10 @@ export const FIELDS = [
   ['payment_tx', 12], ['network', 12], ['agent_wallet', 12], ['seller', 12], ['mint', 12], ['amount', 3],
   ['resource', 12], ['delivered', 10], ['http_status', 1], ['response_sha256', 12], ['checked_at', 8],
 ];
+
+// x402-purchase v2: the v1 fields plus a post-quantum binding (lib/sas-pq.js): pq_key_id and pq, both hex strings.
+export const SCHEMA_VERSION_PQ = 2;
+export const FIELDS_V2 = [...FIELDS, ['pq_key_id', 12], ['pq', 12]];
 
 export const nonceFor = (paymentTx) => getAddressDecoder().decode(crypto.createHash('sha256').update(String(paymentTx)).digest());
 
@@ -53,17 +57,27 @@ export function createSas({ rpcUrl }) {
   }
 
   // The Fizzl credential and the purchase schema, created once (both are PDAs of the issuer key).
-  async function setup({ payer, issuer }) {
+  async function setup({ payer, issuer, version = SCHEMA_VERSION, fields = FIELDS, description = SCHEMA_DESCRIPTION }) {
     const [credential] = await deriveCredentialPda({ authority: issuer.address, name: CREDENTIAL_NAME });
-    const [schema] = await deriveSchemaPda({ credential, name: SCHEMA_NAME, version: SCHEMA_VERSION });
+    const [schema] = await deriveSchemaPda({ credential, name: SCHEMA_NAME, version });
     const made = [];
     if (!(await fetchMaybeCredential(rpc, credential)).exists) {
       made.push(['credential', await send(payer, [getCreateCredentialInstruction({ payer, credential, authority: issuer, name: CREDENTIAL_NAME, signers: [issuer.address] })])]);
     }
+    if (version > 1 && !(await fetchMaybeSchema(rpc, schema)).exists) {
+      // A later version is made from the one before it (SAS ChangeSchemaVersion); CreateSchema only makes version 1.
+      // It takes the new layout and field names only: name and description stay those of version 1.
+      const [existingSchema] = await deriveSchemaPda({ credential, name: SCHEMA_NAME, version: version - 1 });
+      if (!(await fetchMaybeSchema(rpc, existingSchema)).exists) throw new Error(`schema v${version - 1} does not exist: make it first`);
+      made.push([`schema v${version}`, await send(payer, [getChangeSchemaVersionInstruction({
+        payer, authority: issuer, credential, existingSchema, newSchema: schema,
+        layout: Uint8Array.from(fields.map(([, code]) => code)), fieldNames: fields.map(([name]) => name),
+      })])]);
+    }
     if (!(await fetchMaybeSchema(rpc, schema)).exists) {
       made.push(['schema', await send(payer, [getCreateSchemaInstruction({
-        payer, authority: issuer, credential, schema, name: SCHEMA_NAME, description: SCHEMA_DESCRIPTION,
-        layout: Uint8Array.from(FIELDS.map(([, code]) => code)), fieldNames: FIELDS.map(([name]) => name),
+        payer, authority: issuer, credential, schema, name: SCHEMA_NAME, description,
+        layout: Uint8Array.from(fields.map(([, code]) => code)), fieldNames: fields.map(([name]) => name),
       })])]);
     }
     return { credential, schema, made };

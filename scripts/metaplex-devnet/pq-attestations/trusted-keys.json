@@ -1,0 +1,11 @@
+{
+  "about": "ML-DSA-65 (FIPS 204) key ids that sign Fizzl's x402-purchase v2 records. key_id = SHA-256 (hex) of the raw public key. A v2 record is post-quantum valid only when signed by a key listed here.",
+  "keys": [
+    {
+      "key_id": "27e9fff9cc18278e0158f74f17de7803ab8ec078e592f1a51ad149170362124d",
+      "cluster": "devnet",
+      "since": "2026-12-18",
+      "note": "throwaway devnet key (label fizzl-sas-devnet); never used on mainnet"
+    }
+  ]
+}
