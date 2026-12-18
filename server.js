@@ -916,6 +916,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   app.get('/facilitators', page('facilitators.html', '/facilitators'));
   // ERC-8478 walletSetAt for a payee delegation: the block in which an ERC-8004 agent's current agent wallet was set
   // (lib/wallet-events.js). Used by agent-wallet.html before it asks the agent wallet to sign. Free, read-only.
+  const SET_AT_LAG_BLOCKS = 5;
   app.get('/api/v1/agent-wallet-set-at', async (req, res) => {
     const agentId = String(req.query.agentId || '');
     const registry = String(req.query.registry || 'eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432');
@@ -931,7 +932,9 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       return body.result;
     };
     try {
-      const block = parseInt(await rpc('eth_blockNumber', []), 16);
+      // A few blocks behind the head: the node is load balanced, and a backend that is a block or two behind answers
+      // "block not found" for the newest block another backend just reported (seen 18 Dec 2026, 0x44b4ca6).
+      const block = parseInt(await rpc('eth_blockNumber', []), 16) - SET_AT_LAG_BLOCKS;
       const word = await rpc('eth_call', [{ to: m[2], data: `0x00339509${BigInt(agentId).toString(16).padStart(64, '0')}` }, `0x${block.toString(16)}`]);
       const agentWallet = `0x${String(word).slice(-40)}`;
       if (/^0x0{40}$/.test(agentWallet)) return res.status(404).json({ error: `agent #${agentId} has no agent wallet` });
