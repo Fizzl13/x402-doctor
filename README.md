@@ -507,6 +507,10 @@ Same format as [presign-guard](https://github.com/Fizzl13/presign-guard#signed-v
 
 The daily Trust Index scan skips it (one more request per endpoint); seller files are read once per 10 minutes.
 
+### Post-quantum readiness (diagnose check `pq-readiness`)
+
+For an `https` resource, Doctor opens one TLS handshake offering only the hybrid post-quantum group `X25519MLKEM768` (ML-KEM-768 + X25519, what browsers and Cloudflare use). A completed handshake means the seller's endpoint keeps what agents send and receive private against "harvest now, decrypt later"; a handshake failure means it negotiates a classical key exchange only. It also reads the 402 for x402 receipts or offers signed with ML-DSA ([x402#4599](https://github.com/x402-foundation/x402/pull/4599)). Information only: `pass` with a post-quantum key exchange, `info` (with how to turn it on) without; the result is in the check's `pq` field (`tls`, `receipts`, `offers`). No request is sent over the probe connection, and it goes through the same private-address guard as every fetch.
+
 ### x402 Trust Index
 
 Once a day, [`trust-scan.yml`](.github/workflows/trust-scan.yml) runs the pre-payment check against every resource in
