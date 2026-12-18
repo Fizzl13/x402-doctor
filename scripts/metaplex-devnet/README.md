@@ -205,14 +205,20 @@ throwaway (`.devnet-exec/pq-seed.hex`, git-ignored); on mainnet a record would b
 
 ## Fizzl Buy reads the sellers' on-chain record before it pays
 
-With `BUY_ONCHAIN_RECORD=on` Fizzl Buy reads the x402-purchase records under its own SAS credential
-(lib/buy/onchain-record.js) before each pick and purchase. A seller whose record shows more paid purchases without
-delivery than with, the last within 30 days, is held back: it is not paid and does not use up one of the three tries;
-the pick lists it under `held_back` with the reason. With `SAS_ATTEST_FAILURES=on` (and the attester on) a seller that
-Fizzl Buy paid on Base and that did not deliver gets a record with `delivered: false`, pointing to the seller's own
-settlement transaction. When the chain can't be read, nothing is held back and the pick says `onchain_record.read: false`.
+With `SAS_ATTEST_BASE=on` (and the attester on) each seller Fizzl Buy pays on Base gets an x402-purchase record,
+delivered or not. The seller's PAYMENT-RESPONSE is only the seller's word, so the transaction is first read back from
+Base: it must have succeeded and moved USDC out of the buy wallet (lib/buy/base-payment.js). At most one record per
+seller, outcome and UTC day, and at most `SAS_ATTEST_BASE_DAILY_MAX` (default 20) a day.
 
-`node onchain-record.mjs` shows it on devnet (18 Dec 2026): two test sellers under the reserved `.test` domain,
-`no-delivery.test` (paid, not delivered: attestation 4Eyh8N3opQ1dyJPgXccAkrm4tV5TxqFVuZEFs16reNBy) and `delivers.test`
-(delivered: DcW7A7nm8piwHEZZ3aM3ssfQLFZhU4ziQvrriLX5TjYu). The catalog ranks no-delivery.test first; read back from
-devnet, it is held back and delivers.test is the pick. `--check` only reads.
+With `BUY_ONCHAIN_RECORD=on` and `SAS_CLUSTER` named, Fizzl Buy reads those records (network `BUY_ONCHAIN_NETWORK`,
+default eip155:8453; records of purchases agents paid on Solana don't count) before each pick and purchase
+(lib/buy/onchain-record.js). A seller paid at least twice without delivery, more often than with, the last within 30
+days, is held back: it is not paid and does not use up one of the three tries; the pick lists it under `held_back`
+with the reason. A single failure is left to the six-hour strike. When the chain can't be read within 5 s, nothing is
+held back, the pick says `onchain_record.read: false`, and the failed read is remembered for a minute.
+
+`node onchain-record.mjs` shows it on devnet (18 Dec 2026), with two test sellers under the reserved `.test` domain:
+`no-delivery.test` (paid twice, not delivered: attestations 4Eyh8N3opQ1dyJPgXccAkrm4tV5TxqFVuZEFs16reNBy and
+CGyvdEyn9msnaU55zhXFqGuktCgnvjAkgAFDbEcLb8pn) and `delivers.test` (delivered: DcW7A7nm8piwHEZZ3aM3ssfQLFZhU4ziQvrriLX5TjYu).
+The catalog ranks no-delivery.test first; read back from devnet, it is held back and delivers.test is the pick.
+`--check` only reads.

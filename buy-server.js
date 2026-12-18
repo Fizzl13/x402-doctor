@@ -69,7 +69,8 @@ const { createPaymentRetry, paymentIdentifierExtension } = require('./lib/paymen
 const { createSigner, signPaidResponses, paymentOf } = require('./lib/receipt');
 const { createUsageLog, mcpPayment, agentOf, setTokenPrice } = require('./lib/usage-log');
 const { createAttester } = require('./lib/sas-attester');
-const { attestHook, failedPurchaseOf } = require('./lib/buy/attest-hook');
+const { attestHook, basePurchaseOf } = require('./lib/buy/attest-hook');
+const { paidFromWallet } = require('./lib/buy/base-payment');
 const { createOnchainRecord } = require('./lib/buy/onchain-record');
 const { createFeedback } = require('./lib/feedback');
 const { createSafeFetch } = require('./lib/safe-fetch');
@@ -401,10 +402,28 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // is charged; a CCD payment sent along is sent back as for any refused quote.
   const payStrikes = deps.payStrikes ?? createStrikes();
   // The Solana Attestation Service record per purchase (lib/sas-attester.js; off unless SAS_ATTEST=on ...). With
-  // SAS_ATTEST_FAILURES=on it also records a seller the inkoper paid on Base that did not deliver (delivered false).
+  // SAS_ATTEST_BASE=on it also records each seller the inkoper paid on Base, delivered or not: the seller's settlement
+  // is read back from Base first (it must be a USDC payment from the inkoper's wallet), at most one record per seller,
+  // outcome and UTC day, and at most SAS_ATTEST_BASE_DAILY_MAX (default 20) a day, apart from the attester's own cap.
+  // The on-chain record (below) counts these.
   const attester = deps.attester ?? createAttester({ env });
-  const onFailedPayment = attester.enabled && env.SAS_ATTEST_FAILURES === 'on'
-    ? ({ url, res, text, usd }) => { const p = failedPurchaseOf({ url, res, text, usd, wallet: wallet?.address }); if (p) attester.maybeAttest(p); }
+  const verifyPaid = deps.verifyPaid ?? ((tx, from) => paidFromWallet(tx, from, { rpcUrl: env.BASE_RPC_URL || undefined }));
+  const baseRecords = { day: '', seen: new Set(), count: 0, max: Number(env.SAS_ATTEST_BASE_DAILY_MAX || 20) };
+  const onPaid = attester.enabled && env.SAS_ATTEST_BASE === 'on' && wallet
+    ? ({ url, res, text, usd, delivered }) => {
+      const p = basePurchaseOf({ url, res, text, usd, delivered, wallet: wallet.address });
+      if (!p) return;
+      const day = new Date().toISOString().slice(0, 10);
+      if (baseRecords.day !== day) Object.assign(baseRecords, { day, seen: new Set(), count: 0 });
+      const key = `${p.seller}|${p.delivered}`;
+      if (baseRecords.seen.has(key) || baseRecords.count >= baseRecords.max) return;
+      baseRecords.seen.add(key);
+      baseRecords.count += 1;
+      verifyPaid(p.payment_tx, wallet.address).then((ok) => {
+        if (ok) attester.maybeAttest(p);
+        else console.warn(`[sas] not attested: ${p.payment_tx.slice(0, 12)}… is not a USDC payment from the buy wallet on Base`);
+      }).catch(() => {});
+    }
     : null;
   // The sellers' on-chain record (lib/buy/onchain-record.js; BUY_ONCHAIN_RECORD=on): a seller it shows more paid
   // purchases without delivery than with is not paid again for 30 days. Read with SAS_CLUSTER / SAS_CREDENTIAL / SAS_SCHEMA.
@@ -421,7 +440,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     if (!wallet) throw Object.assign(new BuyError(503, 'The inkoper has no wallet on this server (BUY_WALLET_KEY). Nothing was charged.'), { spent });
     try {
       const record = onchain.enabled ? await onchain.load() : null;
-      const out = await buy({ need, region }, { fill: filler.fill, payFetch: wallet.payFetch, balance: wallet.balance, budget: counted, answerCheck, safeFetch, sanctions, trustIndex, lure, capUsd: CAP_USD, fetch: searchFetch, strikes, refusals, regions, onchain: record, onFailedPayment });
+      const out = await buy({ need, region }, { fill: filler.fill, payFetch: wallet.payFetch, balance: wallet.balance, budget: counted, answerCheck, safeFetch, sanctions, trustIndex, lure, capUsd: CAP_USD, fetch: searchFetch, strikes, refusals, regions, onchain: record, onPaid });
       return { out, spent };
     } catch (err) {
       throw Object.assign(err, { spent });
@@ -457,7 +476,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       ...(held.length ? { held_back: held.map((c) => ({ url: c.url, why: c.held, onchain: c.onchain })) } : {}),
       ...(record ? { onchain_record: record.error ? { read: false, why: record.error } : { read: true, cluster: record.cluster } } : {}),
       buy: { method: 'POST', url: `${publicUrl}${BUY_ROUTE}`, body: { need, ...(region ? { region } : {}) }, price_usd: PRICE_USD, note: `Buys the pick (or the next one when it doesn't deliver) and returns the answer; nothing is charged when none delivers.` },
-      ...(candidates.length ? {} : { note: region === 'eu' ? 'No paid API that declares an EU hosting region answers this within $0.01. Most sellers declare none yet: a seller declares it in its /.well-known/x402 ("hosting_region": "EU") or its OpenAPI (info["x-hosting-region"]).' : 'No paid API with a good track record answers this within $0.01. Try other words.' }),
+      ...(candidates.length ? {} : held.length ? { note: 'Every service that answers this is held back by its on-chain record (paid without delivering). Try other words.' } : { note: region === 'eu' ? 'No paid API that declares an EU hosting region answers this within $0.01. Most sellers declare none yet: a seller declares it in its /.well-known/x402 ("hosting_region": "EU") or its OpenAPI (info["x-hosting-region"]).' : 'No paid API with a good track record answers this within $0.01. Try other words.' }),
     };
   }
   // region: only "eu" (sellers that declare an EU or EEA hosting region), or nothing.

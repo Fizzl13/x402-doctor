@@ -4,8 +4,10 @@
 //   node onchain-record.mjs --check   only read the record and pick (writes nothing)
 //
 // The two sellers are test hosts under the reserved .test domain, so no real seller is named:
-//   no-delivery.test  was paid and did not deliver (delivered false)
+//   no-delivery.test  was paid twice and did not deliver (delivered false)
 //   delivers.test     was paid and delivered
+// The records name Base Sepolia (eip155:84532) as the network the inkoper paid on, and the record is read for that
+// network (BUY_ONCHAIN_NETWORK), as Fizzl Buy reads eip155:8453 on mainnet.
 // Then the inkoper's candidate list (lib/buy/search.js, with a stand-in catalog search that ranks no-delivery.test
 // first) is built with the record read back from devnet: no-delivery.test is held back and not paid; delivers.test
 // is the pick. The records are written by the devnet Fizzl issuer (.devnet-exec/issuer.json, git-ignored).
@@ -32,11 +34,13 @@ const loadKey = (name) => {
 
 // Test purchases. payment_tx is a label, not a real transaction: these sellers don't exist.
 const DEMO = [
-  { host: 'no-delivery.test', delivered: false, http_status: 500 },
-  { host: 'delivers.test', delivered: true, http_status: 200 },
+  { host: 'no-delivery.test', delivered: false, http_status: 500, n: '' },
+  { host: 'no-delivery.test', delivered: false, http_status: 502, n: 'b' },
+  { host: 'delivers.test', delivered: true, http_status: 200, n: '' },
 ];
-const purchaseFor = ({ host, delivered, http_status }) => ({
-  payment_tx: `devnet-demo:${host}:2026-12-18`,
+const HOSTS = [...new Set(DEMO.map((d) => d.host))];
+const purchaseFor = ({ host, delivered, http_status, n }) => ({
+  payment_tx: `devnet-demo:${host}:2026-12-18${n}`,
   network: 'eip155:84532',
   agent_wallet: 'devnet-demo-inkoper',
   seller: host,
@@ -65,9 +69,9 @@ if (!check) {
 }
 
 // Read back from devnet, as Fizzl Buy does with BUY_ONCHAIN_RECORD=on (no v2 read: SAS_SCHEMA_PQ=off keeps it to one call).
-const record = await createOnchainRecord({ env: { BUY_ONCHAIN_RECORD: 'on', SAS_CLUSTER: 'devnet', SAS_RPC_URL: RPC, SAS_SCHEMA_PQ: 'off' } }).load();
+const record = await createOnchainRecord({ env: { BUY_ONCHAIN_RECORD: 'on', SAS_CLUSTER: 'devnet', SAS_RPC_URL: RPC, SAS_SCHEMA_PQ: 'off', BUY_ONCHAIN_NETWORK: 'eip155:84532' }, timeoutMs: 30000 }).load();
 if (record.error) throw new Error(`record not read: ${record.error}`);
-for (const d of DEMO) console.log(`record ${d.host.padEnd(17)} ${JSON.stringify(record.record(d.host))}${record.held(d.host) ? `  HELD: ${record.held(d.host)}` : ''}`);
+for (const h of HOSTS) console.log(`record ${h.padEnd(17)} ${JSON.stringify(record.record(h))}${record.held(h) ? `  HELD: ${record.held(h)}` : ''}`);
 
 // The catalog search ranks no-delivery.test first; the record decides.
 const catalog = [
