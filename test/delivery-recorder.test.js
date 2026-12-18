@@ -189,7 +189,7 @@ test('the day root for the anchor: only finished days, only the root leaves; the
   await rec.root({ query: { day: '2026-12-12' } }, res);
   assert.equal(r.code, 200);
   assert.equal(r.body.count, 2);
-  assert.deepEqual(parseAnchorHex(r.body.bytes_hex), { day: '2026-12-12', root: r.body.root, count: 2 });
+  assert.deepEqual(parseAnchorHex(r.body.bytes_hex), { version: 1, day: '2026-12-12', root: r.body.root, count: 2 });
   assert.ok(!JSON.stringify(r.body).includes('seller.test'), 'no record leaves with the root');
   ({ r, res } = resOf());
   await rec.root({ query: { day: '2026-12-11' } }, res);

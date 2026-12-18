@@ -1058,7 +1058,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       if (!body) return res.set('Cache-Control', 'no-store').status(502).json({ error: 'the anchor files could not be read right now' });
       res.set('Cache-Control', 'public, max-age=600').status(body.pq_cosignature ? 200 : 404).json({
         ...body,
-        how: 'pq_cosignature is Agent OS pq-hybrid-v1 (ML-DSA-65, NIST FIPS 204) over the UTF-8 bytes of domainPrefix + root, so classicalPayloadDigest equals root. key id = SHA-256 of the public key. The root is the one registered on Concordium in tx (FZTI for kind=trust, FZDL for kind=delivery).',
+        how: 'pq_cosignature is Agent OS pq-hybrid-v1 (ML-DSA-65, NIST FIPS 204) over the UTF-8 bytes of domainPrefix + root, so classicalPayloadDigest equals root. key id = SHA-256 of the public key. The root is the one registered on Concordium in tx (FZTI for kind=trust, FZDL for kind=delivery). on_chain: from FZTI 4 / FZDL 2 the registered line also carries pq = sha256(root (32 bytes) || ML-DSA-65 signature bytes); binds is true when it matches this cosignature.',
       });
     } catch (err) {
       res.set('Cache-Control', 'no-store').status(err.status || 500).json({ error: err.status ? err.message : 'failed' });
