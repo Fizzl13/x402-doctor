@@ -513,6 +513,10 @@ The daily Trust Index scan skips it (one more request per endpoint); seller file
 
 For an `https` resource, Doctor opens one TLS handshake offering only the hybrid post-quantum group `X25519MLKEM768` (ML-KEM-768 + X25519, what browsers and Cloudflare use). A completed handshake means the seller's endpoint keeps what agents send and receive private against "harvest now, decrypt later"; a handshake failure means it negotiates a classical key exchange only. It also reads the 402 for x402 receipts or offers signed with ML-DSA ([x402#4599](https://github.com/x402-foundation/x402/pull/4599)). Information only: `pass` with a post-quantum key exchange, `info` (with how to turn it on) without; the result is in the check's `pq` field (`tls`, `receipts`, `offers`). No request is sent over the probe connection, and it goes through the same private-address guard as every fetch.
 
+### Sealed delivery: the paid answer only you can read (post-quantum)
+
+Send a fresh X-Wing public key (ML-KEM-768 + X25519) in `X-Sealed-Delivery` and the paid `200` answer comes encrypted to it (`application/x402-sealed+json`, HKDF-SHA256 + AES-256-GCM, bound to the request and your payment header). Proxies, gateways and logs on the way see only ciphertext, and a recorded session stays closed to a later quantum computer as long as either ML-KEM-768 or X25519 holds. The seal does not say who answered: open it, then verify the signed receipt inside (`?pq=1` adds the ML-DSA-65 cosignature). A malformed key is a `400` before any payment. The 402 declares it as `extensions["sealed-delivery"]`; spec, AAD and a test vector: [docs/sealed-delivery.md](docs/sealed-delivery.md). `SEALED_DELIVERY=off` turns it off.
+
 ### x402 Trust Index
 
 Once a day, [`trust-scan.yml`](.github/workflows/trust-scan.yml) runs the pre-payment check against every resource in

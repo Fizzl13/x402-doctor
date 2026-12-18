@@ -102,3 +102,21 @@ test("an answer whose settlement failed is not kept: the retry is a new attempt"
     assert.equal(s.counts().settled, 1);
   } finally { s.close(); }
 });
+
+test("a retry with another X-Sealed-Delivery key (or none) is not handed the stored answer sealed to the first key", async () => {
+  const s = await boot();
+  try {
+    const url = `${s.base}/signal/BTC-USDT`;
+    const buyer = privateKeyToAccount(generatePrivateKey());
+    const header = await pay(url, buyer, "pay_sealedkey000001");
+    const first = await fetch(url, { headers: { "payment-signature": header, "x-sealed-delivery": "key-one" } });
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), { pair: "BTC-USDT", n: 1 });
+    const again = await fetch(url, { headers: { "payment-signature": header, "x-sealed-delivery": "key-one" } });
+    assert.deepEqual(await again.json(), { pair: "BTC-USDT", n: 1 }, "same key: the stored answer");
+    // Another key, or no key: not the stored answer; the payment is then settled again (and fails on chain for real).
+    await fetch(url, { headers: { "payment-signature": header, "x-sealed-delivery": "key-two" } });
+    await fetch(url, { headers: { "payment-signature": header } });
+    assert.equal(s.counts().served, 3);
+  } finally { s.close(); }
+});
