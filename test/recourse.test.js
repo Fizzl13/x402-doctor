@@ -115,3 +115,28 @@ test('evidence needs an authorized signer: an offer only by an unlisted key, or 
   const d = await recourseOf(differs, URL_, { safeFetch: site() });
   assert.deepEqual([d.signed_offers.authorized, d.signed_offers.evidence, d.any], [1, 0, false], 'payTo signed other terms than it asks: no evidence of these terms');
 });
+
+test('acceptIndex is a hint: an offer pointing at another entry counts for the entry its signed terms name', async () => {
+  const ch = { accepts: [accept({ amount: '20000' }), accept()], extensions: { 'offer-receipt': { info: { offers: [await offer(payToKey, {}, 0)] } } } };
+  const r = await recourseOf(ch, URL_, { safeFetch: site() });
+  assert.deepEqual(r.signed_offers.problems, []);
+  assert.deepEqual([r.signed_offers.authorized, r.signed_offers.evidence, r.any], [1, 1, true]);
+  const none = { accepts: [accept({ amount: '20000' })], extensions: { 'offer-receipt': { info: { offers: [await offer(payToKey, {}, 0)] } } } };
+  assert.deepEqual((await recourseOf(none, URL_, { safeFetch: site() })).signed_offers.problems, [{ offer: 0, problem: 'terms_differ', accept_index: 0 }]);
+});
+
+test('an offer signed for another resource of the seller is no evidence here; the 402\'s resource.url also counts', async () => {
+  const elsewhere = await createOfferEIP712('https://seller.example/api/other', { acceptIndex: 0, scheme: 'exact', network: 'eip155:8453', asset: USDC, payTo: payToKey.address, amount: '10000', offerValiditySeconds: 600 }, (args) => payToKey.signTypedData(args));
+  const ch = { accepts: [accept()], extensions: { 'offer-receipt': { info: { offers: [elsewhere] } } } };
+  const r = await recourseOf(ch, URL_, { safeFetch: site() });
+  assert.deepEqual(r.signed_offers.problems.map((p) => p.problem), ['other_resource']);
+  assert.deepEqual([r.signed_offers.authorized, r.signed_offers.evidence, r.any], [1, 0, false]);
+  // The 402 names the resource the offer was signed for (another path on the same origin): it counts.
+  const named = { ...ch, resource: { url: 'https://seller.example/api/other?x=1' } };
+  assert.equal((await recourseOf(named, 'https://seller.example/api/alias', { safeFetch: site() })).signed_offers.evidence, 1);
+  // resource.url is unsigned: another origin replaying the 402 and its offers gets no evidence from it.
+  assert.equal((await recourseOf(named, 'https://copycat.example/api/other', { safeFetch: site() })).signed_offers.evidence, 0);
+  // The query string and a trailing slash do not make it another resource.
+  const same = { accepts: [accept()], extensions: { 'offer-receipt': { info: { offers: [await offer(payToKey)] } } } };
+  assert.equal((await recourseOf(same, 'https://SELLER.example/api/data/?q=2', { safeFetch: site() })).signed_offers.evidence, 1);
+});
