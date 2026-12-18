@@ -229,5 +229,47 @@
    },
    "signature": "0x58bdb14a751f66e6a7e2169a3d3e5093df4d3dbc2b5f50f0ef0147a6fc69b27e40d34ccd2c787d6b529da1f95e83f0d097aaee56ce50819334e3e46358c2addf1b"
   }
+ },
+ {
+  "network": "eip155:42220",
+  "payTo": "0x4998D0F55E97598E1711faC4EB196EC318d8e08c",
+  "delegation": {
+   "message": {
+    "chainId": "8453",
+    "registry": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+    "agentId": "988891",
+    "agentWallet": "0x2c7c52d15339e8b46e0e09245bb247cd7e6b128b",
+    "walletSetAt": "52983479",
+    "network": "eip155:42220",
+    "payTo": "0x4998D0F55E97598E1711faC4EB196EC318d8e08c",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "origin": "https://buy.fizzl.eu",
+    "validAfter": "1797599787",
+    "validUntil": "1804511787",
+    "nonce": "0x006f8e3f85659547fe8b0456918ca80e79431109d73e17168e16a20cbf1c9493"
+   },
+   "signature": "0x27de01c4a1a45fc78098bbf2d68807bca7653775341d75ae1b259c04660ae5357cde5bc38956a111bf0dd07e64bfe5d450a1ef52030aacd2d67646305e7f1f981c"
+  }
+ },
+ {
+  "network": "eip155:42220",
+  "payTo": "0x4998D0F55E97598E1711faC4EB196EC318d8e08c",
+  "delegation": {
+   "message": {
+    "chainId": "8453",
+    "registry": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+    "agentId": "988891",
+    "agentWallet": "0x2c7c52d15339e8b46e0e09245bb247cd7e6b128b",
+    "walletSetAt": "52983479",
+    "network": "eip155:42220",
+    "payTo": "0x4998D0F55E97598E1711faC4EB196EC318d8e08c",
+    "asset": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+    "origin": "https://buy.fizzl.eu",
+    "validAfter": "1797599787",
+    "validUntil": "1804511787",
+    "nonce": "0xa232476de215f400367e1a7b3db79feccfedafbb9a0617a03afe45095e0516e5"
+   },
+   "signature": "0x4d5ec0d4c6c014e739a7198e07ca6ad509c5c31e08735a0499f5fe642a5d22ee32540a56de4541be29414dbb6f7fe107d60aaec75722074c778018b5cea66e231b"
+  }
  }
 ]

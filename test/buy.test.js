@@ -208,7 +208,7 @@ test('server: free pick with its limit, the purchase, bad input, no wallet, disc
   assert.equal(agent.type, 'https://eips.ethereum.org/EIPS/eip-8004#registration-v1');
   assert.equal(agent.name, 'Fizzl Buy');
   assert.deepEqual(agent.services.map((x) => x.endpoint), ['https://buy.test/', 'https://buy.test/mcp', 'https://buy.test/v1/buy']);
-  assert.equal(agent.services[2].payees.length, 11, 'every payTo with its payee delegation (the XRP Ledger twice: RLUSD and XRP)');
+  assert.equal(agent.services[2].payees.length, 13, 'every payTo with its payee delegation (the XRP Ledger twice: RLUSD and XRP; Celo twice: USDC and USD₮)');
   assert.equal(agent.x402Support, true);
   assert.equal(agent.image, 'https://buy.test/icon.png');
   const poppy = await (await fetch(`${base}/.well-known/poppy.json`)).json();
