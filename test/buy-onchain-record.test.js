@@ -453,3 +453,37 @@ test('spot wallet: Fizzl Buy pays only EIP-3009 exact on Base, never a Permit2 r
   assert.equal(pickRequirement([permit2, e3009]), permit2, 'the spot-buy wallet keeps its old choice');
   assert.equal(pickRequirement([{ scheme: 'upto', network: 'eip155:8453' }], { eip3009Only: true }), undefined);
 });
+
+test('purchase: a seller the wallet will not pay (no payment header sent, e.g. Permit2 only) costs no budget and gets no strike', async () => {
+  const s1 = await seller();
+  const s2 = await seller();
+  const struck = [];
+  const strikes = require('../lib/buy/strikes').createStrikes();
+  const realAdd = strikes.add.bind(strikes);
+  strikes.add = (h) => { struck.push(h); realAdd(h); };
+  const { paid, d } = await deps({ results: [result(`${s1}/w`, { relevance: 1 }), result(`${s2}/w`, { relevance: 0.9 })] });
+  const pay = d.payFetch;
+  let n = 0;
+  d.payFetch = async (url, init) => {
+    if (n++ === 0) { const e = new TypeError("Failed to create payment payload: Cannot read properties of undefined (reading 'scheme')"); e.payment = null; throw e; }
+    return pay(url, init);
+  };
+  const left = d.budget.left();
+  const out = await buy({ need: 'weather amsterdam' }, { ...d, strikes });
+  assert.equal(out.service.url, `${s2}/w?place=Amsterdam`, 'the next seller is bought');
+  assert.deepEqual(struck, [], 'no strike for a refusal of our own');
+  assert.equal(Math.round((left - d.budget.left()) * 1e6), 2000, 'only the paid purchase counts');
+  assert.equal(paid.length, 1);
+  // A failure after the payment header was sent still counts and strikes, as before.
+  const { d: d2 } = await deps({ results: [result(`${s1}/w`, { relevance: 1 }), result(`${s2}/w`, { relevance: 0.9 })] });
+  const pay2 = d2.payFetch;
+  let m = 0;
+  d2.payFetch = async (url, init) => { if (m++ === 0) { const e = new Error('The operation was aborted due to timeout'); e.payment = { name: 'payment-signature', value: 'x' }; throw e; } return pay2(url, init); };
+  const left2 = d2.budget.left();
+  const strikes2 = require('../lib/buy/strikes').createStrikes();
+  const add2 = strikes2.add.bind(strikes2);
+  strikes2.add = (h) => { struck.push(h); add2(h); };
+  await buy({ need: 'weather amsterdam' }, { ...d2, strikes: strikes2 });
+  assert.equal(struck.length, 1);
+  assert.equal(Math.round((left2 - d2.budget.left()) * 1e6), 4000);
+});

@@ -158,6 +158,16 @@ test('a partial answer (v2 not read) is kept 30 s, a whole one 5 minutes; purcha
     t += 4 * 60 * 1000;
     await r.sellers();
     assert.equal(calls, 0, 'a whole answer stays 5 minutes');
+    // A partial answer whose re-read fails altogether (v1 rate-limited too) is still served within 5 minutes.
+    const r2 = createReputation({ env: {} });
+    v2fails = true;
+    const part = await r2.sellers();
+    assert.match(part.pq_error, /v2 not read/);
+    globalThis.fetch = async () => ({ json: async () => ({ error: { code: 429, message: 'Too many requests' } }) });
+    t += 60 * 1000;
+    assert.equal(await r2.sellers(), part, 'kept when the re-read fails');
+    t += 5 * 60 * 1000;
+    await assert.rejects(r2.sellers(), /Too many requests/);
   } finally {
     globalThis.fetch = realFetch;
     Date.now = realNow;
