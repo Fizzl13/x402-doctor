@@ -508,3 +508,11 @@ test("Phantom on PayAI: the fix names x402 Doctor's facilitator (free settles as
   assert.match(code(f), /new HTTPFacilitatorClient\(\{ url: "https:\/\/x402-doctor\.fizzl\.eu\/facilitator" \}\),\n  new HTTPFacilitatorClient\(\{ url: "https:\/\/facilitator\.payai\.network" \}\)/);
   assert.match(code(f), /createFacilitatorConfig/, 'CDP stays as the other way');
 });
+
+test('a step-only recipe (concordium-proof) gives a fix without code, not a TypeError on the paid /fix (Q105 review)', () => {
+  const report = { url: 'https://example.com/paid', method: 'GET', overall: 'warn', checks: [{ id: 'concordium-proof', status: 'warn', message: 'the proof is tied to https://other.example' }] };
+  const out = buildFixes(report);
+  const fix = [...out.fixes, ...out.improvements].find((f) => f.recipe === 'concordium-proof' || (f.checks || []).includes('concordium-proof'));
+  assert.ok(fix, 'the concordium-proof recipe applies');
+  assert.deepEqual(fix.code, []);
+});

@@ -60,3 +60,11 @@ test('did:web document lists current and retired signers as EIP-155 accounts; a 
   assert.equal(didWeb('http://127.0.0.1:4021'), 'did:web:127.0.0.1%3A4021');
   assert.equal(resourceUrlOf('not a url'), null);
 });
+
+test('a payment on the hosting address gets a receipt that names the public host (Q105 review)', async () => {
+  const ext = createReceiptExtension(signer, { publicUrl: 'https://buy.fizzl.eu' });
+  const out = await ext.enrichSettlementResponse({}, ctx({ success: true, payer: PAYER, network: 'eip155:8453', transaction: '0xabc' }, 'https://fizzl-buy-production.up.railway.app/v1/buy?q=1'));
+  assert.equal(out.info.receipt.payload.resourceUrl, 'https://buy.fizzl.eu/v1/buy');
+  const other = await ext.enrichSettlementResponse({}, ctx({ success: true, payer: PAYER, network: 'eip155:8453', transaction: '0xabc' }, 'https://status.fizzl.eu/v1/buy'));
+  assert.equal(other.info.receipt.payload.resourceUrl, 'https://status.fizzl.eu/v1/buy', 'a host that is not a hosting address keeps its own name, as its 402 does');
+});

@@ -111,3 +111,13 @@ test('id-document-valid needs a lower bound (a statement without one proves noth
   assert.deepEqual(factsOf(doc(null), NOW), []);
   assert.deepEqual(factsOf(doc('99990101'), NOW), ['id-document-valid']);
 });
+
+test('a wallet proxy that answers an error is not-read, not "another account\'s credential" (Q105 review)', async () => {
+  const w = world();
+  const fetchImpl = async (u, init) => (u.includes('/v0/accEncryptionKey/') ? { ok: false, status: 503, json: async () => ({ error: 'unavailable' }) } : w.fetchImpl(u, init));
+  const r = await checkSellerProof(accepts(), { url: URL_, safeFetch: w.safeFetch, fetchImpl, now: NOW });
+  assert.equal(r.status, 'not-read');
+  assert.match(r.reason, /503/);
+  const gone = async (u, init) => (u.includes('/v0/accEncryptionKey/') ? { ok: false, status: 404, json: async () => ({ error: 'not found' }) } : w.fetchImpl(u, init));
+  assert.equal((await checkSellerProof(accepts(), { url: URL_, safeFetch: w.safeFetch, fetchImpl: gone, now: NOW })).status, 'invalid', 'no such account: the proof still does not hold');
+});
