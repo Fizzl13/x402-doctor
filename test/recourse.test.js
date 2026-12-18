@@ -1,0 +1,101 @@
+// Recourse (lib/recourse.js): signed offers, receipts, refund promise, delivery recovery, escrow.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { generatePrivateKey, privateKeyToAccount } = require('viem/accounts');
+const { createOfferEIP712 } = require('@x402/extensions/offer-receipt');
+const { recourseOf, describe, canonical, clearCache } = require('../lib/recourse');
+
+test.beforeEach(() => clearCache());
+
+const URL_ = 'https://seller.example/api/data?q=1';
+const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+const payToKey = privateKeyToAccount(generatePrivateKey());
+const otherKey = privateKeyToAccount(generatePrivateKey());
+const accept = (over = {}) => ({ scheme: 'exact', network: 'eip155:8453', amount: '10000', asset: USDC, payTo: payToKey.address, maxTimeoutSeconds: 60, ...over });
+const offer = (account, over = {}, index = 0) => createOfferEIP712('https://seller.example/api/data', { acceptIndex: index, scheme: 'exact', network: 'eip155:8453', asset: USDC, payTo: payToKey.address, amount: '10000', offerValiditySeconds: 600, ...over }, (args) => account.signTypedData(args));
+
+// A fake safeFetch serving a few well-known files.
+function site(files = {}) {
+  const calls = [];
+  const fetch = async (url) => {
+    calls.push(url);
+    const body = files[new URL(url).pathname];
+    if (body === undefined) return { status: 404, text: async () => 'not found' };
+    return { status: 200, text: async () => JSON.stringify(body) };
+  };
+  fetch.calls = calls;
+  return fetch;
+}
+
+test('a signed offer by payTo that matches its accepts entry: verified, authorized, recourse', async () => {
+  const ch = { accepts: [accept()], extensions: { 'offer-receipt': { info: { offers: [await offer(payToKey)] } } } };
+  const r = await recourseOf(ch, URL_, { safeFetch: site() });
+  assert.deepEqual([r.signed_offers.count, r.signed_offers.verified, r.signed_offers.authorized, r.signed_offers.problems.length], [1, 1, 1, 0]);
+  assert.equal(r.any, true);
+  assert.match(describe(r), /signs its offers \(1\/1/);
+});
+
+test('an offer with other terms than its accepts entry, or by an unlisted key, is a problem; a did:web key is authorized', async () => {
+  const differs = { accepts: [accept({ amount: '20000' })], extensions: { 'offer-receipt': { info: { offers: [await offer(payToKey)] } } } };
+  assert.deepEqual((await recourseOf(differs, URL_, { safeFetch: site() })).signed_offers.problems.map((p) => p.problem), ['terms_differ']);
+  const byOther = { accepts: [accept()], extensions: { 'offer-receipt': { info: { offers: [await offer(otherKey)] } } } };
+  assert.deepEqual((await recourseOf(byOther, URL_, { safeFetch: site() })).signed_offers.problems.map((p) => p.problem), ['signer_not_authorized']);
+  const did = { verificationMethod: [{ id: 'did:web:seller.example#k', type: 'EcdsaSecp256k1RecoveryMethod2020', blockchainAccountId: `eip155:1:${otherKey.address}` }] };
+  clearCache();
+  const ok = await recourseOf(byOther, URL_, { safeFetch: site({ '/.well-known/did.json': did }) });
+  assert.equal(ok.signed_offers.authorized, 1);
+  assert.equal(ok.signed_offers.problems.length, 0);
+  const tampered = await offer(payToKey);
+  tampered.payload = { ...tampered.payload, payTo: otherKey.address };
+  const bad = await recourseOf({ accepts: [accept()], extensions: { 'offer-receipt': { info: { offers: [tampered] } } } }, URL_, { safeFetch: site() });
+  assert.ok(bad.signed_offers.problems.length > 0, 'a changed payload no longer verifies against payTo');
+});
+
+test('a declared receipt, delivery recovery and an auth-capture option count as recourse', async () => {
+  const ch = {
+    accepts: [accept({ scheme: 'auth-capture', extra: { captureDeadline: 1_900_000_000, refundDeadline: 1_900_086_400 } })],
+    extensions: { 'offer-receipt': { info: { receipt: { format: 'eip712' } } }, 'delivery-recovery': { info: { version: 1, recoveryWindowSeconds: 86400 } } },
+  };
+  const r = await recourseOf(ch, URL_, { safeFetch: site(), now: 1_800_000_000 });
+  assert.equal(r.signed_receipts, true);
+  assert.deepEqual(r.delivery_recovery, { version: 1, window_seconds: 86400 });
+  assert.equal(r.escrow[0].open, true);
+  const text = describe(r);
+  assert.match(text, /signs a receipt after payment/);
+  assert.match(text, /re-fetch a paid deliverable for 24 h/);
+  assert.match(text, /escrow \(auth-capture\)/);
+  assert.match(text, /Doctor does not enforce them/);
+});
+
+test('a refund promise at /.well-known/x402-refund: ES256 signature checked, scope against this payment', async () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1' };
+  const body = {
+    v: 1, kind: 'x402.refund-promise.v1', promise_id: 'p1', issued_at: '2026-12-01T00:00:00Z',
+    seller: { name: 'Seller', contact: 'mailto:x@seller.example' },
+    terms: { basis: 'non-delivery', window_days: 14, window_from: 'payment', remedy: { type: 'refund', percent: 100 } },
+    hosts: ['seller.example'], payees: [payToKey.address], networks: ['eip155:8453'], assets: [USDC],
+  };
+  const signature = crypto.sign('sha256', Buffer.from(canonical(body)), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  const doc = { ...body, signed: true, alg: 'ECDSA-P256-SHA256', key_id: 'k1', signature };
+  const files = { '/.well-known/x402-refund': doc, '/.well-known/x402-refund-keys.json': { keys: [jwk] } };
+  const r = await recourseOf({ accepts: [accept()] }, URL_, { safeFetch: site(files), now: 1_800_000_000 });
+  assert.deepEqual([r.refund_promise.signature, r.refund_promise.covers_this_payment, r.refund_promise.basis, r.refund_promise.percent], ['valid', true, 'non-delivery', 100]);
+  assert.equal(r.any, true);
+  assert.match(describe(r), /refund promise \(non-delivery, 14 days, refund 100%; signature valid\)/);
+  // Another payTo is not covered; a changed document fails the signature.
+  const other = await recourseOf({ accepts: [accept({ payTo: otherKey.address })] }, URL_, { safeFetch: site(files), now: 1_800_000_000 });
+  assert.equal(other.refund_promise.covers_this_payment, false);
+  assert.equal(other.any, false);
+  clearCache();
+  const forged = await recourseOf({ accepts: [accept()] }, URL_, { safeFetch: site({ ...files, '/.well-known/x402-refund': { ...doc, terms: { ...doc.terms, window_days: 365 } } }), now: 1_800_000_000 });
+  assert.equal(forged.refund_promise.signature, 'invalid');
+});
+
+test('nothing declared: no recourse, said plainly', async () => {
+  const r = await recourseOf({ accepts: [accept()] }, URL_, { safeFetch: site() });
+  assert.equal(r.any, false);
+  assert.match(describe(r), /declares no recourse/);
+  assert.equal(await recourseOf(null, URL_, { safeFetch: site() }), null);
+});

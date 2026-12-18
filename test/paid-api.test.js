@@ -189,6 +189,33 @@ test('paid request: a real signed Base payment returns the diagnosis and is sett
   assert.equal(state.settle, 1);
 });
 
+test('paid request: the PAYMENT-RESPONSE carries a standard x402 receipt (offer-receipt, EIP-712) by the receipt signer', async () => {
+  const { verifyReceiptSignatureEIP712 } = require('@x402/extensions/offer-receipt');
+  const account = privateKeyToAccount(generatePrivateKey());
+  const client = new x402Client((_version, accepts) => accepts.find((a) => a.network === BASE));
+  client.register(BASE, new ExactEvmScheme(account));
+  const res = await wrapFetchWithPayment(fetch, client)(diagnoseUrl(targetUrl));
+  assert.equal(res.status, 200);
+  const settle = JSON.parse(Buffer.from(res.headers.get('payment-response'), 'base64').toString('utf8'));
+  const receipt = settle.extensions['offer-receipt'].info.receipt;
+  assert.equal(receipt.format, 'eip712');
+  assert.deepEqual(Object.keys(receipt.payload).sort(), ['issuedAt', 'network', 'payer', 'resourceUrl', 'transaction', 'version']);
+  assert.equal(receipt.payload.resourceUrl, `${api}/api/v1/diagnose`, 'no query: a receipt travels, the checked URL stays private');
+  assert.equal(receipt.payload.payer.toLowerCase(), account.address.toLowerCase());
+  assert.equal(receipt.payload.network, BASE);
+  assert.equal(receipt.payload.transaction, '0xsettled');
+  const verified = await verifyReceiptSignatureEIP712(receipt);
+  const signerFile = await (await fetch(`${api}/.well-known/x402-doctor-signer.json`)).json();
+  assert.equal(verified.signer.toLowerCase(), signerFile.signers[0].address.toLowerCase(), 'the same key as the body receipts');
+  const did = await (await fetch(`${api}/.well-known/did.json`)).json();
+  assert.ok(did.id.startsWith('did:web:'));
+  assert.equal(did.verificationMethod[0].blockchainAccountId.toLowerCase(), `eip155:1:${verified.signer}`.toLowerCase());
+  // The 402 says receipts come after payment, and has no offers (the header stays small).
+  const challenge = JSON.parse(Buffer.from((await fetch(diagnoseUrl(targetUrl))).headers.get('payment-required'), 'base64').toString('utf8'));
+  assert.equal(challenge.extensions['offer-receipt'].info.receipt.format, 'eip712');
+  assert.equal(challenge.extensions['offer-receipt'].info.offers, undefined);
+});
+
 test('paid preflight with a blank url: 400 (not a 502) and nothing is settled', async () => {
   const account = privateKeyToAccount(generatePrivateKey());
   const client = new x402Client((_version, accepts) => accepts.find((a) => a.network === BASE));

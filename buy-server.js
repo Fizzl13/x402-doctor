@@ -39,6 +39,7 @@ const { createRefusalLog } = require('./lib/refusal-log');
 const { createErrorReporter } = require('./lib/error-report');
 const PAYEE_DELEGATIONS = require('./lib/buy-payee-delegations.json');
 const { paymentMiddleware, x402ResourceServer } = require('@x402/express');
+const offerReceipt = require('./lib/offer-receipt');
 const { HTTPFacilitatorClient } = require('@x402/core/server');
 const { ExactEvmScheme } = require('@x402/evm/exact/server');
 const { ExactSvmScheme } = require('@x402/svm/exact/server');
@@ -151,6 +152,10 @@ function networksText(accepts) {
 // The paywall's route: $0.02 on Base, and on the other networks the other Fizzl services take (each when its payout
 // address is set, as on x402 Doctor), long enough to buy for the agent. The inkoper itself always pays sellers on Base
 // from its own wallet; what agents pay on the other networks goes to those payout addresses.
+// Standard x402 receipts on the paid routes (lib/offer-receipt.js): same rule as createSigner (a 32+ character
+// RECEIPT_SIGNER_SECRET), and OFFER_RECEIPT=off turns them off.
+const receiptsOn = (env) => String(env.RECEIPT_SIGNER_SECRET || '').trim().length >= 32 && String(env.OFFER_RECEIPT || '').toLowerCase() !== 'off';
+
 function routesFor(env, { quotes = null, publicUrl = env.PUBLIC_URL || 'https://buy.fizzl.eu' } = {}) {
   const price = `$${PRICE_USD}`;
   const xrpl = xrplPayTo(env);
@@ -198,6 +203,7 @@ function routesFor(env, { quotes = null, publicUrl = env.PUBLIC_URL || 'https://
         ...builderCodeExtension(env.BUILDER_CODE),
         ...paymentIdentifierExtension,
         ...refusalExtension(env.PUBLIC_URL || 'https://buy.fizzl.eu'),
+        ...(receiptsOn(env) ? offerReceipt.declareReceipts(env.PUBLIC_URL || 'https://buy.fizzl.eu') : {}),
       },
     },
   };
@@ -287,6 +293,7 @@ function payRoute(env, quotes, publicUrl, { ccd = createCcd({ env }) } = {}) {
       ...merchantExtension,
       ...builderCodeExtension(env.BUILDER_CODE),
       ...paymentIdentifierExtension,
+      ...(receiptsOn(env) ? offerReceipt.declareReceipts(publicUrl) : {}),
     },
   };
 }
@@ -686,6 +693,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // Static server card (SEP-1649) for MCP directories such as Smithery, as x402 Doctor serves one: the same tools as
   // tools/list on /mcp, read once from a server built like the one per request.
   let card = null;
+  // did:web for the standard x402 receipts (lib/offer-receipt.js): who signs them.
+  app.get('/.well-known/did.json', (_req, res) => res.set('cache-control', 'public, max-age=300').set('access-control-allow-origin', '*').json(offerReceipt.didDocument(env.PUBLIC_URL || 'https://buy.fizzl.eu', signer)));
   app.get('/.well-known/mcp/server-card.json', async (_req, res) => {
     try {
       card = card || serverCard(mcpServer({ ip: '' }, { locals: {} })).catch((err) => { card = null; throw err; });
@@ -985,10 +994,13 @@ if (require.main === module) {
   const quotes = createQuotes();
   const routes = routesFor(env, { quotes });
   start.attach(resourceServer, [...new Set(Object.values(routes).flatMap((r) => r.accepts.map((a) => a.network)))]);
+  // One receipt signer for the body receipts and the standard x402 receipts in the PAYMENT-RESPONSE.
+  const signer = createSigner(env, { label: 'fizzl-buy', service: 'fizzl-buy' });
+  if (receiptsOn(env) && offerReceipt.enabled(env, signer)) resourceServer.registerExtension(offerReceipt.createReceiptExtension(signer, { publicUrl: env.PUBLIC_URL || 'https://buy.fizzl.eu' }));
   // The challenge names buy.fizzl.eu also when called on the Render address.
   const paywall = onPublicHost(env.PUBLIC_URL || 'https://buy.fizzl.eu', paymentMiddleware(routes, resourceServer, { appName: 'Fizzl Buy', testnet: false }, undefined, false));
   // The same quotes for the 402 (the price function above) and the app (the check before it): one store.
-  const app = createBuyApp({ env, paywall, resourceServer, deps: { quotes } });
+  const app = createBuyApp({ env, paywall, resourceServer, deps: { quotes, signer } });
   app.errorReporter.installProcessHooks();
   const port = Number(env.PORT) || 3000;
   app.listen(port, () => console.log(`fizzl-buy on :${port}`));
