@@ -70,7 +70,7 @@ const { createSigner, signPaidResponses, paymentOf } = require('./lib/receipt');
 const { createUsageLog, mcpPayment, agentOf, setTokenPrice } = require('./lib/usage-log');
 const { createAttester } = require('./lib/sas-attester');
 const { attestHook, basePurchaseOf } = require('./lib/buy/attest-hook');
-const { paidFromWallet } = require('./lib/buy/base-payment');
+const { authorizationOf, findPayment } = require('./lib/buy/base-payment');
 const { createOnchainRecord } = require('./lib/buy/onchain-record');
 const { createFeedback } = require('./lib/feedback');
 const { createSafeFetch } = require('./lib/safe-fetch');
@@ -78,7 +78,7 @@ const { createSanctions } = require('./lib/sanctions');
 const { createTrustReader } = require('./lib/trust-reader');
 const { createLure } = require('./lib/jev-lure');
 const { createAnswerCheck } = require('./lib/jev-answer');
-const { createSpotWallet } = require('./lib/spot-wallet');
+const { createSpotWallet, withPayment } = require('./lib/spot-wallet');
 const { candidatesFor } = require('./lib/buy/search');
 const { createRegions } = require('./lib/buy/regions');
 const { refusalFor } = require('./lib/buy/refuse');
@@ -402,26 +402,42 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // is charged; a CCD payment sent along is sent back as for any refused quote.
   const payStrikes = deps.payStrikes ?? createStrikes();
   // The Solana Attestation Service record per purchase (lib/sas-attester.js; off unless SAS_ATTEST=on ...). With
-  // SAS_ATTEST_BASE=on it also records each seller the inkoper paid on Base, delivered or not: the seller's settlement
-  // is read back from Base first (it must be a USDC payment from the inkoper's wallet), at most one record per seller,
-  // outcome and UTC day, and at most SAS_ATTEST_BASE_DAILY_MAX (default 20) a day, apart from the attester's own cap.
-  // The on-chain record (below) counts these.
+  // SAS_ATTEST_BASE=on it also records each seller the inkoper paid on Base, delivered or not. The payment is the
+  // inkoper's own: the transaction that settled the authorization it signed for this purchase, looked up on Base by
+  // that authorization's nonce (the seller's PAYMENT-RESPONSE is not trusted: it could name another payment, or none).
+  // At most one record per seller, outcome and UTC day, and at most SAS_ATTEST_BASE_DAILY_MAX (default 20) a day, apart
+  // from the attester's own cap; a slot is given back when no record is written. The on-chain record (below) counts these.
   const attester = deps.attester ?? createAttester({ env });
-  const verifyPaid = deps.verifyPaid ?? ((tx, from) => paidFromWallet(tx, from, { rpcUrl: env.BASE_RPC_URL || undefined }));
-  const baseRecords = { day: '', seen: new Set(), count: 0, max: Number(env.SAS_ATTEST_BASE_DAILY_MAX || 20) };
+  // The logs node: mainnet.base.org refuses eth_getLogs, so not BASE_RPC_URL (lib/buy/base-payment.js DEFAULT_RPC).
+  const findPaid = deps.findPaid ?? ((from, nonce, opts) => findPayment(from, nonce, { ...opts, rpcUrl: env.BASE_LOGS_RPC_URL || undefined }));
+  const rawMax = String(env.SAS_ATTEST_BASE_DAILY_MAX ?? '').trim();
+  const baseRecords = { day: '', seen: new Set(), count: 0, max: /^\d+$/.test(rawMax) ? Number(rawMax) : 20 };
+  // The payment header each purchase's own request sent (lib/spot-wallet.js withPayment), by its response.
+  const sentWith = new WeakMap();
+  const buyPayFetch = wallet ? async (url, init) => {
+    const { payment, result } = await withPayment(() => wallet.payFetch(url, init));
+    if (payment && result && typeof result === 'object') sentWith.set(result, payment);
+    return result;
+  } : null;
   const onPaid = attester.enabled && env.SAS_ATTEST_BASE === 'on' && wallet
-    ? ({ url, res, text, usd, delivered }) => {
-      const p = basePurchaseOf({ url, res, text, usd, delivered, wallet: wallet.address });
-      if (!p) return;
-      const day = new Date().toISOString().slice(0, 10);
-      if (baseRecords.day !== day) Object.assign(baseRecords, { day, seen: new Set(), count: 0 });
-      const key = `${p.seller}|${p.delivered}`;
-      if (baseRecords.seen.has(key) || baseRecords.count >= baseRecords.max) return;
-      baseRecords.seen.add(key);
-      baseRecords.count += 1;
-      verifyPaid(p.payment_tx, wallet.address).then((ok) => {
-        if (ok) attester.maybeAttest(p);
-        else console.warn(`[sas] not attested: ${p.payment_tx.slice(0, 12)}… is not a USDC payment from the buy wallet on Base`);
+    ? ({ url, res, text, usd, delivered, error }) => {
+      const auth = authorizationOf(res ? sentWith.get(res) : error?.payment);
+      if (!auth || auth.from !== String(wallet.address).toLowerCase()) return;
+      let seller;
+      try { seller = new URL(url).host.slice(0, 100); } catch { return; }
+      const key = `${seller}|${Boolean(delivered)}`;
+      // Every purchase looks its own payment up; the first one found takes the seller/outcome slot for the day.
+      findPaid(wallet.address, auth.nonce, { validBefore: auth.validBefore }).then((tx) => {
+        const p = tx && basePurchaseOf({ url, res, text, usd, value: auth.value, delivered, wallet: wallet.address, tx });
+        if (!p) return console.warn(`[sas] not attested: no Base transaction settled the inkoper's payment to ${seller}`);
+        const day = new Date().toISOString().slice(0, 10);
+        if (baseRecords.day !== day) Object.assign(baseRecords, { day, seen: new Set(), count: 0 });
+        if (baseRecords.seen.has(key) || baseRecords.count >= baseRecords.max) return;
+        baseRecords.seen.add(key);
+        baseRecords.count += 1;
+        return attester.maybeAttest(p);
+      }, (err) => {
+        console.warn(`[sas] not attested: Base could not be read (${String(err?.message || err).slice(0, 80)})`);
       }).catch(() => {});
     }
     : null;
@@ -440,7 +456,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     if (!wallet) throw Object.assign(new BuyError(503, 'The inkoper has no wallet on this server (BUY_WALLET_KEY). Nothing was charged.'), { spent });
     try {
       const record = onchain.enabled ? await onchain.load() : null;
-      const out = await buy({ need, region }, { fill: filler.fill, payFetch: wallet.payFetch, balance: wallet.balance, budget: counted, answerCheck, safeFetch, sanctions, trustIndex, lure, capUsd: CAP_USD, fetch: searchFetch, strikes, refusals, regions, onchain: record, onPaid });
+      const out = await buy({ need, region }, { fill: filler.fill, payFetch: buyPayFetch, balance: wallet.balance, budget: counted, answerCheck, safeFetch, sanctions, trustIndex, lure, capUsd: CAP_USD, fetch: searchFetch, strikes, refusals, regions, onchain: record, onPaid });
       return { out, spent };
     } catch (err) {
       throw Object.assign(err, { spent });
