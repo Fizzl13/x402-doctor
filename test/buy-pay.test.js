@@ -241,7 +241,7 @@ test('pay: the server start gives the paywall and the app the same quotes (a 402
   const main = src.slice(src.indexOf('if (require.main === module)'));
   assert.match(main, /const quotes = createQuotes\(\);/);
   assert.match(main, /routesFor\(env, \{ quotes \}\)/);
-  assert.match(main, /createBuyApp\(\{[^}]*deps: \{ quotes \}/);
+  assert.match(main, /createBuyApp\(\{[^}]*deps: \{ quotes(, signer)? \}/);
 });
 
 test('pay route: an endpoint that took a payment and did not deliver is not paid again for the strike hours', async () => {

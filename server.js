@@ -21,6 +21,7 @@ const { facilitatorOf, summarizeFacilitator } = require('./lib/facilitator-usage
 const PAYEE_DELEGATIONS = require('./lib/payee-delegations.json');
 const { x402TrustTxtRoute } = require('./lib/x402-trust-txt');
 const { ALGORITHM, verifyReceipt, AUTHORITY, SERVICE } = require('./lib/receipt');
+const { didDocument } = require('./lib/offer-receipt');
 const { securityHeaders } = require('./lib/security-headers');
 const { securityTxtRoute } = require('./lib/security-txt');
 const { headGuard } = require('./lib/head-guard');
@@ -401,6 +402,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // The post-quantum receipt key (lib/pq-cosign.js): published even when off, so a client can see it is off.
   const pqKeys = () => (signer && signer.pq ? signer.pq.keyFile(SERVICE) : { service: SERVICE, keys: [], note: 'Post-quantum cosignatures are off (no PQ_SIGNER_SEED).' });
   app.get('/.well-known/fizzl-pq-keys.json', (_req, res) => res.set('cache-control', 'public, max-age=300').set('access-control-allow-origin', '*').json({ ...pqKeys(), how: 'Ask for a cosignature with the header X-Fizzl-PQ: 1 or ?pq=1 on a paid route; it is in receipt.pq_cosignature. Signed bytes: UTF-8 of domainPrefix + payload_digest, payload_digest = SHA-256 of the message the EIP-191 signature covers (canonical JSON of the body with the receipt minus signature and pq_cosignature). key id = SHA-256 of the public key. POST /api/v1/verify checks both signatures.' }));
+  // did:web for the x402 Offer and Receipt extension (lib/offer-receipt.js): who signs the standard receipts.
+  app.get('/.well-known/did.json', (_req, res) => res.set('cache-control', 'public, max-age=300').set('access-control-allow-origin', '*').json(didDocument(env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu', signer)));
   app.get('/.well-known/jwks.json', (_req, res) => res.set('cache-control', 'public, max-age=300').set('access-control-allow-origin', '*').json({ keys: signer && signer.pq ? [signer.pq.jwk()] : [] }));
   app.post('/api/v1/verify', express.json({ limit: '256kb' }), async (req, res) => {
     const { response, route, input } = req.body || {};
