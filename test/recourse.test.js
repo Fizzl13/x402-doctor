@@ -131,9 +131,11 @@ test('an offer signed for another resource of the seller is no evidence here; th
   const r = await recourseOf(ch, URL_, { safeFetch: site() });
   assert.deepEqual(r.signed_offers.problems.map((p) => p.problem), ['other_resource']);
   assert.deepEqual([r.signed_offers.authorized, r.signed_offers.evidence, r.any], [1, 0, false]);
-  // Asked at another address of the same seller whose 402 names the resource the offer was signed for: it counts.
+  // The 402 names the resource the offer was signed for (another path on the same origin): it counts.
   const named = { ...ch, resource: { url: 'https://seller.example/api/other?x=1' } };
-  assert.equal((await recourseOf(named, 'https://seller-abc.up.railway.app/api/other', { safeFetch: site() })).signed_offers.evidence, 1);
+  assert.equal((await recourseOf(named, 'https://seller.example/api/alias', { safeFetch: site() })).signed_offers.evidence, 1);
+  // resource.url is unsigned: another origin replaying the 402 and its offers gets no evidence from it.
+  assert.equal((await recourseOf(named, 'https://copycat.example/api/other', { safeFetch: site() })).signed_offers.evidence, 0);
   // The query string and a trailing slash do not make it another resource.
   const same = { accepts: [accept()], extensions: { 'offer-receipt': { info: { offers: [await offer(payToKey)] } } } };
   assert.equal((await recourseOf(same, 'https://SELLER.example/api/data/?q=2', { safeFetch: site() })).signed_offers.evidence, 1);

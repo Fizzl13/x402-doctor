@@ -130,3 +130,26 @@ test('wallet events: only a few long reads at a time, and a bounded number of ag
   assert.equal(n.calls.length, before);
   await assert.rejects(walletEvent({ ...ID, agentId: '11' }, 1), /still reading/, 'the oldest read was dropped');
 });
+
+test('wallet events: an agent being read is never dropped (no false "already read" range); the seed is never busy; leading zeros are one agent', async () => {
+  // Events at 20, 30 and 60; agent 7 known for [50, 100] (latest 60). Asked again from 20 while two other agents are
+  // read: 7 must not be dropped mid-read, or [50, 100] would count as read without being read and 30 would be the answer.
+  const n = node({ events: [20, 30, 60] });
+  const walletEvent = createWalletEvents({ rpcUrlFor: () => 'x', publicNodes: {}, fetchImpl: n.fetchImpl, chunk: 10, budget: 20, maxKeys: 2, log: { warn() {} } });
+  assert.deepEqual(await walletEvent(ID, 50), { block: 60, data: '0xset60' });
+  const again = walletEvent({ ...ID, block: 120 }, 20);
+  await Promise.all([walletEvent({ ...ID, agentId: '8', block: 120 }, 100), walletEvent({ ...ID, agentId: '9', block: 120 }, 100)]);
+  assert.deepEqual(await again, { block: 60, data: '0xset60' });
+  assert.deepEqual(await walletEvent({ ...ID, agentId: '0007', block: 120 }, 20), { block: 60, data: '0xset60' }, '0007 is agent 7');
+
+  const seedKey = `eip155:8453:${ID.registry.toLowerCase()}:1`;
+  const m = node({ events: [5] });
+  const busy = createWalletEvents({ rpcUrlFor: () => 'x', publicNodes: {}, fetchImpl: m.fetchImpl, chunk: 10, budget: 3, maxRunning: 1, log: { warn() {} }, seed: { [seedKey]: { from: 90, to: 95, latest: null } } });
+  await assert.rejects(busy({ ...ID, agentId: '11' }, 1), /still reading/);
+  await assert.rejects(busy({ ...ID, agentId: '12' }, 1), /^Error: busy:/);
+  await assert.rejects(busy({ ...ID, agentId: '1' }, 1), /still reading/, 'our own agent is read even when the others are busy');
+  const ethCalls = () => m.calls.filter((c) => c === 'eth_call').length; // the binary search (the reads above use getLogs)
+  const calls = ethCalls();
+  await assert.rejects(busy.walletSetAt({ ...ID, agentId: '13', agentWallet: '0x' + 'aa'.repeat(20) }), /^Error: busy:/);
+  assert.equal(ethCalls(), calls, 'a busy walletSetAt makes no binary search');
+});

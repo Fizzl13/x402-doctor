@@ -921,10 +921,11 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // agent can start a long read of its history (lib/wallet-events.js bounds how many run at a time).
   const setAtLimit = rateLimit({ windowMs: limits.windowMs, max: limits.max });
   app.get('/api/v1/agent-wallet-set-at', setAtLimit, async (req, res) => {
-    const agentId = String(req.query.agentId || '');
+    const rawId = String(req.query.agentId || '');
+    const agentId = /^\d{1,30}$/.test(rawId) ? BigInt(rawId).toString() : ''; // "097522" is agent 97522
     const registry = String(req.query.registry || 'eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432');
     const m = /^eip155:(\d{1,12}):(0x[0-9a-fA-F]{40})$/.exec(registry);
-    if (!/^\d{1,30}$/.test(agentId) || !m) return res.status(400).json({ error: 'agentId (a number) and registry (eip155:<chain>:<address>) are needed' });
+    if (!agentId || !m) return res.status(400).json({ error: 'agentId (a number) and registry (eip155:<chain>:<address>) are needed' });
     const network = `eip155:${m[1]}`;
     const rpcUrl = NETWORKS[network]?.rpc;
     if (!rpcUrl) return res.status(400).json({ error: `no node for ${network}` });
