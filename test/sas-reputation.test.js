@@ -127,6 +127,43 @@ test('a failed v2 read leaves the answer on v1 with pq_error; SAS_SCHEMA_PQ=off 
   }
 });
 
+test('a partial answer (v2 not read) is kept 30 s, a whole one 5 minutes; purchases count one per payment', async () => {
+  const realFetch = globalThis.fetch;
+  const realNow = Date.now;
+  let t = 1_000_000;
+  Date.now = () => t;
+  let calls = 0;
+  let v2fails = true;
+  globalThis.fetch = async (url, opts) => {
+    calls += 1;
+    const body = JSON.parse(opts.body);
+    if (body.params[1].filters[1].memcmp.bytes !== SCHEMA && v2fails) return { json: async () => ({ error: { code: 429, message: 'Too many requests' } }) };
+    return { json: async () => ({ result: body.params[1].filters[1].memcmp.bytes === SCHEMA ? [{ pubkey: 'att1', account: { data: [account(purchase()), 'base64'] } }] : [] }) };
+  };
+  try {
+    const r = createReputation({ env: {} });
+    const first = await r.sellers();
+    assert.match(first.pq_error, /v2 not read/);
+    assert.equal(first.purchases, 1);
+    calls = 0;
+    t += 20 * 1000;
+    await r.sellers();
+    assert.equal(calls, 0, 'within 30 s: cached');
+    t += 15 * 1000;
+    v2fails = false;
+    const again = await r.sellers();
+    assert.equal(calls, 2, 'after 30 s: read again');
+    assert.equal(again.pq_error, undefined);
+    calls = 0;
+    t += 4 * 60 * 1000;
+    await r.sellers();
+    assert.equal(calls, 0, 'a whole answer stays 5 minutes');
+  } finally {
+    globalThis.fetch = realFetch;
+    Date.now = realNow;
+  }
+});
+
 test('a cluster without a record is reported as not configured', async () => {
   const r = createReputation({ env: { SAS_CLUSTER: 'mainnet' } });
   assert.deepEqual(await r.sellers(), { configured: false, cluster: 'mainnet' });

@@ -10,7 +10,7 @@ const { candidatesFor } = require('../lib/buy/search');
 const { buy, createBudget, BuyError } = require('../lib/buy/purchase');
 const { basePurchaseOf } = require('../lib/buy/attest-hook');
 const { authorizationOf, findPayment, AUTHORIZATION_USED } = require('../lib/buy/base-payment');
-const { recordPayments, withPayment, notePayment } = require('../lib/spot-wallet');
+const { recordPayments, withPayment, notePayment, pickRequirement } = require('../lib/spot-wallet');
 const crypto = require('node:crypto');
 const { aggregate, decodeData, FIELDS } = require('../lib/sas-reputation');
 const { serialize } = require('../lib/sas-attester');
@@ -441,4 +441,15 @@ test('server: two failed purchases of one seller while the first lookup runs: th
   await postBuy(await listen(app({ d: h.d, env: { SAS_ATTEST_BASE: 'on' }, attester })));
   await settle();
   assert.deepEqual(attested.map((p) => [p.seller, p.delivered, p.http_status]), [[new URL(hang).host, false, 0]]);
+});
+
+test('spot wallet: Fizzl Buy pays only EIP-3009 exact on Base, never a Permit2 requirement; other wallets unchanged', () => {
+  const e3009 = { scheme: 'exact', network: 'eip155:8453', extra: { name: 'USD Coin', version: '2' } };
+  const permit2 = { scheme: 'exact', network: 'eip155:8453', extra: { assetTransferMethod: 'permit2' } };
+  const v1 = { scheme: 'exact', network: 'base' };
+  assert.equal(pickRequirement([permit2, e3009], { eip3009Only: true }), e3009);
+  assert.equal(pickRequirement([permit2], { eip3009Only: true }), undefined);
+  assert.equal(pickRequirement([v1], { eip3009Only: true }), v1);
+  assert.equal(pickRequirement([permit2, e3009]), permit2, 'the spot-buy wallet keeps its old choice');
+  assert.equal(pickRequirement([{ scheme: 'upto', network: 'eip155:8453' }], { eip3009Only: true }), undefined);
 });
