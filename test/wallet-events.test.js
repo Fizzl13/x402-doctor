@@ -108,3 +108,25 @@ test('payee reads: the network node first, then the public nodes; one failing no
   assert.deepEqual(tried, ['https://own', 'https://base-rpc.publicnode.com']);
   await assert.rejects(onFirstNode(['a', 'b'], async (u) => { throw new Error(`down ${u}`); }), /down b/, 'the last error when none answers');
 });
+
+test('wallet events: only a few long reads at a time, and a bounded number of agents kept (the seed always)', async () => {
+  const n = node({ events: [5] });
+  const seedKey = `eip155:8453:${ID.registry.toLowerCase()}:1`;
+  const walletEvent = createWalletEvents({ rpcUrlFor: () => 'x', publicNodes: {}, fetchImpl: n.fetchImpl, chunk: 10, budget: 3, maxRunning: 2, maxKeys: 2, log: { warn() {} }, seed: { [seedKey]: { from: 1, to: 100, latest: { block: 5, data: '0xset5' } } } });
+  await assert.rejects(walletEvent({ ...ID, agentId: '11' }, 1), /still reading/);
+  await assert.rejects(walletEvent({ ...ID, agentId: '12' }, 1), /still reading/);
+  await assert.rejects(walletEvent({ ...ID, agentId: '13' }, 1), /^Error: busy:/, 'a third long read waits');
+  await assert.rejects(walletEvent({ ...ID, agentId: '11' }, 1), /still reading/, 'an agent already being read is not busy');
+  for (let i = 0; i < 200; i++) await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setTimeout(r, 30));
+  await assert.rejects(walletEvent({ ...ID, agentId: '13' }, 1), /still reading/, 'room again once the reads are done');
+  for (let i = 0; i < 200; i++) await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setTimeout(r, 30));
+  // Kept: the seed, plus at most maxKeys - 1 others (the most recent); the seed answers without a node call.
+  const before = n.calls.length;
+  assert.deepEqual(await walletEvent({ ...ID, agentId: '1' }, 1), { block: 5, data: '0xset5' });
+  assert.equal(n.calls.length, before);
+  assert.deepEqual(await walletEvent({ ...ID, agentId: '13' }, 1), { block: 5, data: '0xset5' }, 'the latest read is kept');
+  assert.equal(n.calls.length, before);
+  await assert.rejects(walletEvent({ ...ID, agentId: '11' }, 1), /still reading/, 'the oldest read was dropped');
+});

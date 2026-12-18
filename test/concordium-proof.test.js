@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { checkSellerProof, challengeFor, factsOf, adultBound, PROOF_PATH } = require('../lib/concordium-proof');
+const { checkSellerProof, buyerProofAsks, challengeFor, factsOf, adultBound, PROOF_PATH } = require('../lib/concordium-proof');
 const { checkConcordiumProof } = require('../lib/diagnose');
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -120,4 +120,17 @@ test('a wallet proxy that answers an error is not-read, not "another account\'s 
   assert.match(r.reason, /503/);
   const gone = async (u, init) => (u.includes('/v0/accEncryptionKey/') ? { ok: false, status: 404, json: async () => ({ error: 'not found' }) } : w.fetchImpl(u, init));
   assert.equal((await checkSellerProof(accepts(), { url: URL_, safeFetch: w.safeFetch, fetchImpl: gone, now: NOW })).status, 'invalid', 'no such account: the proof still does not hold');
+});
+
+test('a payTo in the CAIP-10 form (ccd:<genesis>:<account>) is the same account: the proof is checked, not skipped', async () => {
+  const r = await checkSellerProof(accepts(`${TESTNET}:${PAY_TO}`), { url: URL_, ...world(), now: NOW });
+  assert.equal(r.status, 'verified');
+  assert.equal(r.payTo, PAY_TO);
+  // Only for the option's own network: another chain's prefix is not stripped.
+  assert.equal(await checkSellerProof(accepts(`ccd:9dd9ca4d19e9393877d2c44b70f89acb:${PAY_TO}`), { url: URL_, ...world(), now: NOW }), null);
+});
+
+test('what a buyer is asked to prove names the payTo as a plain account, also when the 402 gives it in CAIP-10 form', () => {
+  const asks = buyerProofAsks([{ ...accepts(`${TESTNET}:${PAY_TO}`)[0], extra: { buyerProof: ['adult'] } }]);
+  assert.deepEqual(asks, [{ network: 'testnet', payTo: PAY_TO, facts: ['adult'], unknown: [] }]);
 });

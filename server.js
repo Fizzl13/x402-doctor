@@ -917,7 +917,10 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // ERC-8478 walletSetAt for a payee delegation: the block in which an ERC-8004 agent's current agent wallet was set
   // (lib/wallet-events.js). Used by agent-wallet.html before it asks the agent wallet to sign. Free, read-only.
   const SET_AT_LAG_BLOCKS = 5;
-  app.get('/api/v1/agent-wallet-set-at', async (req, res) => {
+  // Per IP like a diagnosis: every ask is several node calls (a binary search over eth_call), and a first ask for an
+  // agent can start a long read of its history (lib/wallet-events.js bounds how many run at a time).
+  const setAtLimit = rateLimit({ windowMs: limits.windowMs, max: limits.max });
+  app.get('/api/v1/agent-wallet-set-at', setAtLimit, async (req, res) => {
     const agentId = String(req.query.agentId || '');
     const registry = String(req.query.registry || 'eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432');
     const m = /^eip155:(\d{1,12}):(0x[0-9a-fA-F]{40})$/.exec(registry);
@@ -943,6 +946,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       res.set('Cache-Control', 'no-store').json({ registry, agentId, agentWallet, walletSetAt: String(walletSetAt), block: String(block) });
     } catch (err) {
       const pending = /still reading/.test(String(err?.message));
+      if (/^busy:/.test(String(err?.message))) return res.set('Retry-After', '300').status(503).json({ error: 'other agent wallets\' histories are being read; try again in a few minutes' });
       res.status(pending ? 202 : 502).json({ error: pending ? 'reading the agent wallet\'s history; try again in a few minutes' : `could not read the registry: ${String(err?.message || err).slice(0, 120)}` });
     }
   });

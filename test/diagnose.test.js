@@ -532,6 +532,20 @@ test('API: refuses internal URLs, validates input and rate-limits', async () => 
   assert.equal(limited.status, 429);
 });
 
+test('agent-wallet-set-at is rate-limited per IP like a diagnosis (each ask is many node calls)', async () => {
+  const app = createApp({ rateLimit: { windowMs: 60_000, max: 2 } });
+  const api = await new Promise((resolve) => {
+    const server = app.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`));
+    servers.push(server);
+  });
+  const ask = () => fetch(`${api}/api/v1/agent-wallet-set-at?agentId=x`);
+  assert.equal((await ask()).status, 400);
+  assert.equal((await ask()).status, 400);
+  const limited = await ask();
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get('retry-after'), '60');
+});
+
 test('web diagnose refuses two URLs pasted into each other', async () => {
   const app = createApp({ rateLimit: { windowMs: 60_000, max: 10 } });
   const api = await new Promise((resolve) => {
