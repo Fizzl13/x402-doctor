@@ -203,7 +203,7 @@ function routesFor(env, { quotes = null, publicUrl = env.PUBLIC_URL || 'https://
         ...builderCodeExtension(env.BUILDER_CODE),
         ...paymentIdentifierExtension,
         ...refusalExtension(env.PUBLIC_URL || 'https://buy.fizzl.eu'),
-        ...(receiptsOn(env) ? offerReceipt.declareReceipts(env.PUBLIC_URL || 'https://buy.fizzl.eu') : {}),
+        ...(receiptsOn(env) ? offerReceipt.declareReceipts(env.PUBLIC_URL || 'https://buy.fizzl.eu', { pq: offerReceipt.pqOn(env) }) : {}),
       },
     },
   };
@@ -293,7 +293,7 @@ function payRoute(env, quotes, publicUrl, { ccd = createCcd({ env }) } = {}) {
       ...merchantExtension,
       ...builderCodeExtension(env.BUILDER_CODE),
       ...paymentIdentifierExtension,
-      ...(receiptsOn(env) ? offerReceipt.declareReceipts(publicUrl) : {}),
+      ...(receiptsOn(env) ? offerReceipt.declareReceipts(publicUrl, { pq: offerReceipt.pqOn(env) }) : {}),
     },
   };
 }
