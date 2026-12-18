@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { checkSellerProof, challengeFor, factsOf, PROOF_PATH } = require('../lib/concordium-proof');
+const { checkSellerProof, challengeFor, factsOf, adultBound, PROOF_PATH } = require('../lib/concordium-proof');
 const { checkConcordiumProof } = require('../lib/diagnose');
 
 const TESTNET = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -92,4 +92,22 @@ test('outside-embargo: both nationality and residence proven outside Cuba, Iran 
   assert.deepEqual(factsOf([notIn('nationality', S)], NOW), [], 'nationality alone is not enough');
   assert.deepEqual(factsOf([notIn('nationality', ['CU', 'IR']), notIn('countryOfResidence', S)], NOW), [], 'a set that leaves one out');
   assert.deepEqual(factsOf([{ type: 'AttributeInSet', attributeTag: 'nationality', set: S }, notIn('countryOfResidence', S)], NOW), [], 'in-set is the opposite');
+});
+
+test('adult bound A(D) (x402#4767): the SDK value, compared as a string; right on 29 February', () => {
+  assert.equal(adultBound('20261218'), '20081219');
+  assert.equal(adultBound('20280228'), '20100229');
+  assert.equal(adultBound('20280229'), '20100301');
+  assert.equal(adultBound('20260228'), '20080301');
+  const dob = (upper) => [{ type: 'AttributeInRange', attributeTag: 'dob', lower: '18000101', upper }];
+  const leap = Date.parse('2028-02-29T12:00:00Z');
+  assert.deepEqual(factsOf(dob('20100301'), leap), ['adult'], 'born 28 Feb 2010 or earlier: 18');
+  assert.deepEqual(factsOf(dob('20100302'), leap), [], 'the old Date arithmetic counted someone born 1 Mar 2010 as 18');
+  assert.deepEqual(factsOf(dob('20100301'), Date.parse('2028-02-28T12:00:00Z')), []);
+});
+
+test('id-document-valid needs a lower bound (a statement without one proves nothing)', () => {
+  const doc = (lower) => [{ type: 'AttributeInRange', attributeTag: 'idDocExpiresAt', ...(lower ? { lower } : {}), upper: '99991231' }];
+  assert.deepEqual(factsOf(doc(null), NOW), []);
+  assert.deepEqual(factsOf(doc('99990101'), NOW), ['id-document-valid']);
 });

@@ -170,6 +170,10 @@ const buyerChallengeFor = (network, account) => sha256Hex(`concordium-x402-buyer
 const payerOf = (payerNetwork, address) => (payerNetwork.startsWith('eip155:') ? address.toLowerCase() : address);
 const crossChallengeFor = (network, origin, payerNetwork, address) => sha256Hex(`concordium-x402-buyer-proof:v2|${network}|${origin}|${payerNetwork}|${payerOf(payerNetwork, address)}`);
 const today = () => new Date().toISOString().slice(0, 10).replace(/-/g, '');
+// The dob bound for "18 or older today", from the UTC day (x402#4767): the day after today, year minus 18, as YYYYMMDD.
+// The SDK's addMinimumAge(18) uses the device's local date, which east of UTC just after midnight is a day ahead of
+// the day a verifier checks, so that proof would be refused until UTC midnight.
+const adultBound = (day) => { const n = new Date(Date.UTC(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8) + 1)).toISOString().slice(0, 10).replace(/-/g, ''); return `${String(+n.slice(0, 4) - 18).padStart(4, '0')}${n.slice(4)}`; };
 
 // The Concordium Wallet for Web in this browser, or the Concordium app on a phone over WalletConnect (the same way as the
 // Fizzl Agent Wallet's Concordium ID page): connect() gives the account the wallet proves with, prove() the presentation.
@@ -275,7 +279,7 @@ async function prove(phone) {
     if (!other && account !== payTo) log(`${phone ? 'The app connected' : 'The wallet\'s active account is'} ${account}, not ${payTo}. The proof will only hold if it comes from ${payTo}: ${phone ? 'connect that account in the app' : 'switch to it in the wallet'} if the proof fails.`, 'warn');
     const sdk = await import('https://esm.sh/@concordium/web-sdk@12.0.2');
     const statements = new sdk.Web3StatementBuilder().addForIdentityCredentials(ISSUERS, (b) => {
-      if (proves.includes('adult')) b.addMinimumAge(18);
+      if (proves.includes('adult')) b.addRange('dob', '18000101', adultBound(today()));
       if (proves.includes('eu-residence')) b.addEUResidency();
       if (proves.includes('eu-nationality')) b.addEUNationality();
       if (proves.includes('id-document-valid')) b.addRange('idDocExpiresAt', today(), '99991231');
