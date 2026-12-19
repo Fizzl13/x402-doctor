@@ -13,6 +13,7 @@ const { generatePrivateKey, privateKeyToAccount } = require('viem/accounts');
 const { wrapFetchWithPayment, x402Client } = require('@x402/fetch');
 const { ExactEvmScheme } = require('@x402/evm/exact/client');
 const { createApp } = require('../server');
+const { createPayerCluster } = require('../lib/payer-cluster');
 
 const BASE = 'eip155:8453';
 const SOLANA = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
@@ -20,7 +21,7 @@ const PAY_TO_BASE = '0x6B0F4651eD42893ab58139938175E4a69f175F25';
 const PAY_TO_SOLANA = 'ATWJ82T8nRdQwZnaysB68N5EpaSvLRsQP4h6eWmaJBH9';
 
 const servers = [];
-const state = { verify: 0, settle: 0, extensions: null };
+const state = { verify: 0, settle: 0, extensions: null, chainDown: false };
 function listen(handler) {
   return new Promise((resolve) => {
     const server = http.createServer(handler).listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`));
@@ -97,7 +98,27 @@ test.before(async () => {
     refresh: () => Promise.resolve(),
     summary: () => ({ updated: '2026-09-23T03:00:00Z', days: 5, resources: 1, latest: { go: 0, caution: 0, no_go: 1, unreachable: 0 } }),
   };
-  const app = createApp({ allowPrivate: true, env, bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, trustIndex });
+  // A tiny simulated Base for the payer cluster check: CLUSTER_WALLET got 0.136325 USDC at block 35,000,000 from an
+  // EOA that sent 498 transactions (the 19 Dec 2026 swarm scan's wallet factory).
+  const chainUrl = await listen(async (req, res) => {
+    const { id, method, params } = await body(req);
+    if (state.chainDown) { res.statusCode = 502; return res.end('bad gateway'); }
+    const out = (result) => json(res, { jsonrpc: '2.0', id, result });
+    const latest = 40_000_000;
+    if (method === 'eth_blockNumber') return out(`0x${latest.toString(16)}`);
+    if (method === 'eth_call') {
+      const who = `0x${params[0].data.slice(-40)}`;
+      const has = who === CLUSTER_WALLET.toLowerCase() && Number(BigInt(params[1])) >= 35_000_000;
+      return out(`0x${(has ? 136325 : 0).toString(16).padStart(64, '0')}`);
+    }
+    if (method === 'eth_getLogs') return out(Number(BigInt(params[0].fromBlock)) === 35_000_000 ? [{ topics: [params[0].topics[0], `0x${'0'.repeat(24)}${CLUSTER_FUNDER.slice(2)}`, params[0].topics[2]], data: `0x${(136325).toString(16).padStart(64, '0')}`, transactionHash: '0xfund' }] : []);
+    if (method === 'eth_getBlockByNumber') return out({ timestamp: '0x6930ed00' });
+    if (method === 'eth_getCode') return out('0x');
+    if (method === 'eth_getTransactionCount') return out('0x1f2');
+    return json(res, { jsonrpc: '2.0', id, error: { message: 'unsupported' } });
+  });
+  const payerCluster = createPayerCluster({ rpcUrl: chainUrl });
+  const app = createApp({ allowPrivate: true, env, bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, trustIndex, payerCluster });
   api = await new Promise((resolve) => {
     const server = app.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`));
     servers.push(server);
@@ -108,7 +129,11 @@ test.after(() => servers.forEach((s) => s.close()));
 test.beforeEach(() => {
   state.verify = 0;
   state.settle = 0;
+  state.chainDown = false;
 });
+
+const CLUSTER_WALLET = '0x3A5dB87d8fCF46ccA13bd7155982A32e2e24b2b0';
+const CLUSTER_FUNDER = '0x6ab0bc1d16a9d59504cfa858def210f9ddadd53d';
 
 const diagnoseUrl = (target, extra = '') => `${api}/api/v1/diagnose?url=${encodeURIComponent(target)}${extra}`;
 
@@ -433,7 +458,7 @@ test('discovery: OpenAPI with x-payment-info and /.well-known/x402 listing the r
   assert.ok(op.responses['402']);
   const wellKnown = await (await fetch(`${api}/.well-known/x402`)).json();
   assert.equal(wellKnown.version, 1);
-  const ROUTES = ['/api/v1/diagnose', '/api/v1/preflight', '/api/v1/preflight/batch', '/api/v1/preflight/deep', '/api/v1/fix', '/api/v1/delivery-check'];
+  const ROUTES = ['/api/v1/diagnose', '/api/v1/preflight', '/api/v1/preflight/batch', '/api/v1/preflight/deep', '/api/v1/fix', '/api/v1/payer-cluster', '/api/v1/delivery-check'];
   assert.deepEqual(wellKnown.resources.map((r) => r.url), ROUTES.map((r) => `${api}${r}`));
   // The XRPL AI Hub lists each resource by its name and description, and the service by the top-level name.
   assert.equal(wellKnown.name, 'x402 Doctor');
@@ -658,6 +683,46 @@ test('preflight deep: $0.01; the preflight plus the full diagnosis, daily histor
   assert.ok(Array.isArray(out.domain.checks));
   assert.equal(out.receipt.route, 'GET /api/v1/preflight/deep');
   assert.equal(state.settle, 1);
+});
+
+test('payer cluster: $0.005; bad input is a 400 before the 402; a paid call names the funder; a chain outage charges nothing', async () => {
+  const q = (extra) => `${api}/api/v1/payer-cluster${extra}`;
+  const bare = await fetch(q(''));
+  assert.equal(bare.status, 402, 'the bare route answers 402 for indexers');
+  const unpaid = await fetch(q(`?address=${CLUSTER_WALLET}`));
+  assert.equal(unpaid.status, 402);
+  const challenge = await unpaid.json();
+  for (const a of challenge.accepts) if (a.network === BASE || a.network === SOLANA) assert.equal(a.amount, '5000');
+  assert.equal(unpaid.headers.get('cache-control'), 'no-store');
+  for (const [extra, pattern] of [['?address=0x123', /0x/], ['?address=', /address is required/], [`?address=${CLUSTER_WALLET}&network=solana`, /Base/]]) {
+    const bad = await fetch(q(extra));
+    assert.equal(bad.status, 400, extra);
+    assert.match((await bad.json()).error, pattern);
+  }
+  assert.equal(state.verify + state.settle, 0, 'nothing verified or settled for bad input');
+
+  const res = await payingFetch()(q(`?address=${CLUSTER_WALLET}&network=base`));
+  const out = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(out));
+  assert.equal(out.verdict, 'caution');
+  assert.deepEqual(out.reasons, ['small_funding_from_busy_wallet']);
+  assert.equal(out.funder.address, CLUSTER_FUNDER);
+  assert.equal(out.funder.sent_txs, 498);
+  assert.equal(out.funder.funding.amount, '0.136325');
+  assert.equal(out.receipt.route, 'GET /api/v1/payer-cluster');
+  assert.equal(state.settle, 1);
+
+  // A wallet not seen before, with the chain down: 503 and the payment is not settled.
+  state.chainDown = true;
+  state.settle = 0;
+  const down = await payingFetch()(q('?address=0x83FB3bA8b4FAC9C6E5166a8dA29d610708176A54'));
+  assert.equal(down.status, 503);
+  assert.equal((await down.json()).error, 'chain_unavailable');
+  assert.equal(state.settle, 0, 'a failed lookup is not charged');
+
+  const spec = await (await fetch(`${api}/openapi.json`)).json();
+  assert.deepEqual(spec.paths['/api/v1/payer-cluster'].get['x-payment-info'].price, { mode: 'fixed', currency: 'USD', amount: '0.005' });
+  assert.equal(spec.paths['/api/v1/payer-cluster'].get.parameters[0].name, 'address');
 });
 
 test('MPP: the 402 also carries an MPP evm challenge; a signed MPP credential is verified, served and settled once', async () => {
