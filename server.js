@@ -1231,6 +1231,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     res.json({ ...data, ...(onchain.length ? { onchain_payments: onchain } : {}), check: `${publicUrl}/?url=` });
   });
   app.get('/api/trust/summary', trustLimit, async (_req, res) => {
+    // Public totals: pages on other Fizzl sites (ai.fizzl.eu) read them in the browser.
+    res.set('Access-Control-Allow-Origin', '*');
     const summary = trustIndex.summary();
     if (!summary) {
       trustIndex.refresh();
