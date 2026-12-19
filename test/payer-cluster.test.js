@@ -451,3 +451,28 @@ test('pool: a stop during a cooldown wait ends the call at once', async () => {
   await assert.rejects(p, /stopped/);
   assert.ok(Date.now() - started < 1000);
 });
+
+test('pool: a call waits for a resting node and then asks it, however many short waits that takes', async () => {
+  // One node, 429 once then fine; the rest (400 ms) is waited out in 20 ms steps here: far more steps than tries.
+  const chain = poolChain((url, method, n) => (n === 1 ? 429 : 'ok'));
+  const cluster = createPayerCluster({ rpcUrls: 'https://wait.example', fetchImpl: chain.fetchImpl, now: () => NOW, retryMs: 400, restStepMs: 20 });
+  const out = await cluster.rpc('eth_blockNumber', []);
+  assert.ok(out);
+  assert.equal(chain.hits.get('https://wait.example'), 2);
+});
+
+test('pool: a node resting longer than the wait budget fails fast with the last error, without spinning', async () => {
+  const chain = poolChain(() => 429);
+  const cluster = createPayerCluster({ rpcUrls: 'https://long.example', fetchImpl: chain.fetchImpl, now: () => NOW, retryMs: 60000, restWaitMs: 1000 });
+  const started = Date.now();
+  await assert.rejects(cluster.rpc('eth_blockNumber', []), /answered 429/);
+  assert.ok(Date.now() - started < 500);
+  assert.equal(chain.hits.get('https://long.example'), 1);
+});
+
+test('node list: a trailing slash is the same node', () => {
+  const { rpcUrlsFrom, nodeListFrom, DEFAULT_BASE_RPCS } = require('../lib/payer-cluster');
+  assert.deepEqual(rpcUrlsFrom('https://a.example/,https://a.example'), ['https://a.example']);
+  assert.deepEqual(nodeListFrom({ rpcUrl: 'https://mainnet.base.org/' }), DEFAULT_BASE_RPCS);
+  assert.deepEqual(rpcUrlsFrom('https://k.example/v2/KEY/'), ['https://k.example/v2/KEY/'], 'a path keeps its slash');
+});
