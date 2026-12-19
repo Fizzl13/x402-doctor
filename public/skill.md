@@ -38,7 +38,7 @@ The free tools work right away. The paid tools ask for an x402 payment inside th
 | `GET /api/v1/preflight/deep?url=<endpoint>&max_usd=0.5` | $0.01 | Preflight plus diagnosis, history and seller checks |
 | `GET /api/v1/diagnose?url=<endpoint>&method=GET` | $0.01 | The full diagnosis |
 | `GET /api/v1/fix?url=<endpoint>&method=GET` | $0.05 | The fixes as code, plus improvements (ERC-8004 identity, Builder Code, x402scan ownership, skill.md) |
-| `GET /api/v1/payer-cluster?address=<0x wallet>&network=base` | $0.005 | For sellers: is this payer one of many wallets run by one operator? Who funded it with USDC (contract or ordinary wallet), how busy that funder is, OFAC screen of wallet and funder; go / caution / no_go (no_go only when sanctioned). Base only |
+| `GET /api/v1/payer-cluster?address=<0x wallet>&network=base` | $0.005 | For sellers: is this payer one of many wallets run by one operator? Who funded it with USDC (ordinary wallet, contract, exchange or mint), how busy that funder is, OFAC screen of wallet and funder; go / caution / no_go (no_go only when sanctioned). Base only |
 | `GET /api/v1/delivery-check?url=<endpoint>` | $0.25 | One real purchase of the endpoint (at most $0.10, USDC on Base) with its declared example input; a job id now, the public result (paid and delivered?) usually within 30 minutes at `GET /api/v1/delivery-check/<id>` |
 
 Examples:

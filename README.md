@@ -243,14 +243,21 @@ Each endpoint gets the same verdict as a single preflight; one that errors or do
 want to know whether a payer is one of many wallets run by one operator (a swarm of fresh wallets). Base only for now.
 
 - `funder`: the wallet that sent the USDC transfer that took this wallet's balance from zero to positive (the first
-  funding, unless the wallet was emptied and refilled), whether it is a `contract` (a bridge, onramp or relayer: many
-  honest wallets share one) or an `eoa`, how many transactions it sent, and the transfer itself;
-- `cluster.same_funder_asked`: how many wallets x402 Doctor was asked about with the same EOA funder since its last
-  restart;
-- `verdict` with `reasons`: `caution` for `funder_shared` (3+ wallets asked about with one EOA funder),
-  `small_funding_from_busy_wallet` (an EOA with 100+ transactions funded it with less than 1 USDC) or `wallet_new`
-  (funded less than a day ago); `no_go` only for `payer_sanctioned` or `funder_sanctioned` (OFAC SDN). `caution` is
-  never proof of abuse: testers and directories use fresh wallets too. `funding_unknown`: the wallet holds no USDC now.
+  funding, unless the wallet was emptied and refilled), its `kind` (`eoa`, an ordinary wallet; `contract`, e.g. a
+  bridge or relayer; `exchange`, an ordinary wallet with 10,000+ transactions such as an exchange's hot wallet; `mint`,
+  USDC minted into the wallet, e.g. bridged with CCTP), how many transactions it sent, and the transfer itself;
+- `wallet.funded`: the last time the USDC balance went from zero to positive (`wallet_new` is measured from it);
+- `cluster.same_funder_asked`: how many wallets x402 Doctor was asked about, by anyone, with the same ordinary-wallet
+  funder since its last restart (a count only);
+- `verdict` with `reasons`: `caution` for `funder_shared` (3+ wallets asked about with one ordinary-wallet funder),
+  `small_funding_from_busy_wallet` (an ordinary wallet with 100+ transactions funded it with less than 1 USDC),
+  `wallet_new` (funded less than a day ago) or `sanctions_unavailable` (the OFAC list could not be loaded); `no_go` only
+  for `payer_sanctioned` or `funder_sanctioned` (OFAC SDN). `caution` is never proof of abuse: testers and directories
+  use fresh wallets too. `funding_unknown`: the wallet holds no USDC now, or no transfer could be read.
+- Only ordinary wallets are counted as funders: an operator that funds its wallets through its own contract, an
+  exchange or a bridge is not seen this way.
+- Each lookup reads ~30 past balances, so `BASE_RPC_URL` should be an archive node with room for it (the public
+  `mainnet.base.org` works but rate-limits); at most 4 lookups run at once and two calls about one wallet search once.
 - A bad address or another network is a 400 before the 402; a failed chain read is a 503 and is not charged.
 
 ### Before an expensive call: `GET /api/v1/preflight/deep`

@@ -1,7 +1,7 @@
 // Payer cluster check (lib/payer-cluster.js) against a simulated Base chain: no network.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createPayerCluster, validateQuery, usdc, USDC_BASE } = require('../lib/payer-cluster');
+const { createPayerCluster, validateQuery, usdc, USDC_BASE, ZERO_ADDRESS } = require('../lib/payer-cluster');
 
 const LATEST = 40_000_000;
 const DAY = 86400;
@@ -30,15 +30,21 @@ function fakeChain({ wallets, funders, down = false }) {
       const b = Number(BigInt(params[0].fromBlock));
       const to = `0x${params[0].topics[2].slice(-40)}`;
       const w = wallets[to];
-      return ok(w && w.block === b ? [{ topics: [params[0].topics[0], pad(w.funder), params[0].topics[2]], data: `0x${w.amount.toString(16).padStart(64, '0')}`, transactionHash: `0xtx${b}` }] : []);
+      if (!w || w.block !== b || w.noLog) return ok([]);
+      const real = { topics: [params[0].topics[0], pad(w.funder), params[0].topics[2]], data: `0x${w.amount.toString(16).padStart(64, '0')}`, transactionHash: `0xtx${b}` };
+      // A zero-value spam transfer from another address can come first in the same block.
+      const spam = { topics: [params[0].topics[0], pad('0x00000000000000000000000000000000000005ab'), params[0].topics[2]], data: `0x${'0'.repeat(64)}`, transactionHash: '0xspam' };
+      return ok(w.spamFirst ? [spam, real] : [real]);
     }
     if (method === 'eth_getBlockByNumber') return ok({ timestamp: `0x${blockTime(Number(BigInt(params[0]))).toString(16)}` });
     if (method === 'eth_getCode') return ok(funders[params[0]]?.code || '0x');
     if (method === 'eth_getTransactionCount') return ok(`0x${(funders[params[0]]?.nonce || 0).toString(16)}`);
     return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id, error: { message: 'unknown method' } }) };
   };
-  return { fetchImpl, calls };
+  return { fetchImpl, calls, wallets };
 }
+
+const listed = (bad) => ({ enabled: true, ready: async () => ({}), check: (a) => ({ listed: bad.includes(a.toLowerCase()), entries: [] }) });
 
 const FACTORY = '0x6ab0bc1d16a9d59504cfa858def210f9ddadd53d';
 const BRIDGE = '0x4b5c71082d027d16d2a146465d66f9eec11634f6';
@@ -54,7 +60,7 @@ function setup(extra = {}) {
     [BIG]: { block: 30_000_000, funder: BRIDGE, amount: 25_000_000 },
     [NEWW]: { block: LATEST - 1000, funder: '0x00000000000000000000000000000000000000f1', amount: 5_000_000 },
   };
-  const funders = { [FACTORY]: { code: '0x', nonce: 498 }, [BRIDGE]: { code: '0x6080', nonce: 1 }, '0x00000000000000000000000000000000000000f1': { code: '0x', nonce: 3 } };
+  const funders = { [FACTORY]: { code: '0x', nonce: 498 }, [BRIDGE]: { code: '0x6080', nonce: 1 }, '0x00000000000000000000000000000000000000f1': { code: '0x', nonce: 3 }, ...extra.addFunders };
   const chain = fakeChain({ wallets, funders, ...extra });
   return { chain, cluster: createPayerCluster({ rpcUrl: 'http://rpc.invalid', fetchImpl: chain.fetchImpl, now: () => NOW, ...extra.opts }) };
 }
@@ -110,23 +116,100 @@ test('a wallet funded less than a day ago is caution wallet_new', async () => {
 });
 
 test('a sanctioned funder or wallet is no_go; the pattern alone never is', async () => {
-  const sanctions = { check: (a) => ({ listed: a.toLowerCase() === FACTORY, entries: [] }) };
-  const { cluster } = setup({ opts: { sanctions } });
+  const { cluster } = setup({ opts: { sanctions: listed([FACTORY]) } });
   const out = await cluster.lookup(W[0]);
   assert.equal(out.verdict, 'no_go');
   assert.deepEqual(out.reasons, ['funder_sanctioned']);
   assert.equal(out.sanctions_screen, 'done');
-  const payer = createPayerCluster({ fetchImpl: setup().chain.fetchImpl, now: () => NOW, sanctions: { check: (a) => ({ listed: a.toLowerCase() === BIG, entries: [] }) } });
+  const payer = createPayerCluster({ fetchImpl: setup().chain.fetchImpl, now: () => NOW, sanctions: listed([BIG]) });
   const p = await payer.lookup(BIG);
   assert.equal(p.verdict, 'no_go');
   assert.ok(p.reasons.includes('payer_sanctioned'));
 });
 
-test('no list loaded: sanctions_screen unavailable, verdict from the rest', async () => {
-  const { cluster } = setup({ opts: { sanctions: { check: () => null } } });
+test('list on but not loadable: sanctions_screen unavailable and caution sanctions_unavailable, never a plain go', async () => {
+  const { cluster } = setup({ opts: { sanctions: { enabled: true, ready: async () => null, check: () => null } } });
   const out = await cluster.lookup(BIG);
   assert.equal(out.sanctions_screen, 'unavailable');
+  assert.equal(out.verdict, 'caution');
+  assert.ok(out.reasons.includes('sanctions_unavailable'));
+});
+
+test('screening off (SANCTIONS=off): sanctions_screen off, no caution for it', async () => {
+  const { cluster } = setup({ opts: { sanctions: { enabled: false, ready: async () => null, check: () => null } } });
+  const out = await cluster.lookup(BIG);
+  assert.equal(out.sanctions_screen, 'off');
   assert.equal(out.verdict, 'go');
+});
+
+test('the list is loaded on first use: a fresh process still screens (ready() before check())', async () => {
+  let loaded = false;
+  const sanctions = { enabled: true, ready: async () => { loaded = true; return {}; }, check: (a) => (loaded ? { listed: a.toLowerCase() === BIG, entries: [] } : null) };
+  const { cluster } = setup({ opts: { sanctions } });
+  const out = await cluster.lookup(BIG);
+  assert.equal(out.verdict, 'no_go');
+  assert.deepEqual(out.reasons.slice(0, 1), ['payer_sanctioned']);
+  assert.equal(out.sanctions_screen, 'done');
+});
+
+test('a wallet without USDC is not cached: funded later, the next lookup finds the funder', async () => {
+  const { cluster, chain } = setup();
+  const later = '0x0000000000000000000000000000000000000bbb';
+  assert.deepEqual((await cluster.lookup(later)).reasons, ['funding_unknown']);
+  chain.wallets[later] = { block: 39_000_000, funder: FACTORY, amount: 2_000_000 };
+  const out = await cluster.lookup(later);
+  assert.equal(out.funder.address, FACTORY);
+});
+
+test('minted USDC (CCTP, from the zero address) is funder_is_mint, never counted as a shared funder', async () => {
+  const { cluster, chain } = setup();
+  const minted = ['0x0000000000000000000000000000000000000c01', '0x0000000000000000000000000000000000000c02', '0x0000000000000000000000000000000000000c03'];
+  for (const [i, w] of minted.entries()) chain.wallets[w] = { block: 36_000_000 + i, funder: ZERO_ADDRESS, amount: 500_000 };
+  let out;
+  for (const w of minted) out = await cluster.lookup(w);
+  assert.equal(out.verdict, 'go');
+  assert.deepEqual(out.reasons, ['funder_is_mint']);
+  assert.equal(out.funder.kind, 'mint');
+  assert.equal(out.funder.address, null);
+  assert.equal(out.cluster, null);
+});
+
+test('an exchange hot wallet (10,000+ transactions) is funder_is_exchange: small withdrawals are not a factory', async () => {
+  const hot = '0x00000000000000000000000000000000000000ee';
+  const { cluster, chain } = setup({ addFunders: { [hot]: { code: '0x', nonce: 20000 } } });
+  const users = ['0x0000000000000000000000000000000000000d01', '0x0000000000000000000000000000000000000d02', '0x0000000000000000000000000000000000000d03'];
+  for (const [i, w] of users.entries()) chain.wallets[w] = { block: 36_100_000 + i, funder: hot, amount: 400_000 };
+  let out;
+  for (const w of users) out = await cluster.lookup(w);
+  assert.equal(out.verdict, 'go');
+  assert.deepEqual(out.reasons, ['funder_is_exchange']);
+  assert.equal(out.funder.sent_txs, 20000);
+  assert.equal(out.cluster, null);
+});
+
+test('a zero-value spam transfer before the funding in the same block is skipped', async () => {
+  const { cluster, chain } = setup();
+  const w = '0x0000000000000000000000000000000000000e01';
+  chain.wallets[w] = { block: 37_000_000, funder: FACTORY, amount: 3_000_000, spamFirst: true };
+  const out = await cluster.lookup(w);
+  assert.equal(out.funder.address, FACTORY);
+  assert.equal(out.funder.funding.amount, '3');
+});
+
+test('no readable transfer in the block: funding_unknown with its own note, not "holds no USDC"', async () => {
+  const { cluster, chain } = setup();
+  const w = '0x0000000000000000000000000000000000000f01';
+  chain.wallets[w] = { block: 37_100_000, funder: FACTORY, amount: 1_000_000, noLog: true };
+  const out = await cluster.lookup(w);
+  assert.deepEqual(out.reasons, ['funding_unknown']);
+  assert.doesNotMatch(out.note, /holds no USDC/);
+});
+
+test('two calls about one wallet at once search the chain once', async () => {
+  const { cluster, chain } = setup();
+  const [a, b] = await Promise.all([cluster.lookup(W[0]), cluster.lookup(W[0])]);
+  assert.equal(a.funder.address, b.funder.address);
+  assert.equal(chain.calls.filter((m) => m === 'eth_blockNumber').length, 1);
 });
 
 test('a wallet without USDC now: funding_unknown, go, no bisection', async () => {
