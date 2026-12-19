@@ -117,7 +117,7 @@ test.before(async () => {
     if (method === 'eth_getTransactionCount') return out('0x1f2');
     return json(res, { jsonrpc: '2.0', id, error: { message: 'unsupported' } });
   });
-  const payerCluster = createPayerCluster({ rpcUrl: chainUrl });
+  const payerCluster = createPayerCluster({ rpcUrls: chainUrl }); // only the fake chain, no public nodes behind it
   const app = createApp({ allowPrivate: true, env, bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, trustIndex, payerCluster });
   api = await new Promise((resolve) => {
     const server = app.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`));

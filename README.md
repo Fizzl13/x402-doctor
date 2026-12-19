@@ -257,10 +257,11 @@ want to know whether a payer is one of many wallets run by one operator (a swarm
   use fresh wallets too. `funding_unknown`: the wallet holds no USDC now, or no transfer could be read.
 - Only ordinary wallets are counted as funders: an operator that funds its wallets through its own contract or a bridge
   is not seen this way. A wallet that holds no USDC now is `go` with `funding_unknown`: there is nothing to judge.
-- Each lookup reads ~30 past balances from an archive node. Without `BASE_RPC_URL` it spreads them over three public
-  Base nodes (`mainnet.base.org`, Blast API, dRPC), at most one call per node every 120 ms; a node that rate-limits,
-  fails or has pruned the old state rests and the next one answers. `BASE_RPC_URL` (one URL, or several separated by
-  commas) replaces that list; a node with a key is the most reliable. At most 4 lookups run at once (more wait up to 20 s), the chain search may take up to 60 s (a call can so take up to
+- Each lookup reads ~30 past balances from archive nodes, spread over a list: `BASE_RPC_URL` first when set, then three
+  public Base nodes (`mainnet.base.org`, Blast API, dRPC; `mainnet.base.org` is skipped for `eth_getLogs`). Each node
+  gets at most one call every 120 ms (per server, paid and free checks together); a node that fails in any way but a
+  revert (rate limit, error, timeout after 6 s, pruned state) rests and the next one answers.
+  `PAYER_CLUSTER_RPC_URLS` (comma-separated) replaces the whole list; a node with a key is the most reliable. At most 4 lookups run at once (more wait up to 20 s), the chain search may take up to 60 s (a call can so take up to
   about 80 s in all), and two calls about one wallet search once; past those limits the answer is a 503, not charged
   (`busy` when too many wait, `chain_unavailable` otherwise), and the search is stopped.
 - A bad address or another network is a 400 before the 402; a failed chain read is a 503 and is not charged.

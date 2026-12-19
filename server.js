@@ -40,7 +40,7 @@ const { normaliseBody } = require('./lib/request-body');
 const { createBazaarIndex } = require('./lib/bazaar-index');
 const { createCdpValidator } = require('./lib/cdp-validate');
 const { createExamForward } = require('./lib/exam-forward');
-const { createPayerCluster, RPC_MIN_GAP_MS, validateQuery: validatePayerQuery } = require('./lib/payer-cluster');
+const { createPayerCluster, RPC_MIN_GAP_MS, RPC_TIMEOUT_MS, validateQuery: validatePayerQuery } = require('./lib/payer-cluster');
 const { createSanctions } = require('./lib/sanctions');
 const { createPaidApi, ROUTE: PAID_ROUTE, PREFLIGHT_ROUTE, FIX_ROUTE, BATCH_ROUTE, DEEP_ROUTE, DELIVERY_ROUTE, CLUSTER_ROUTE, REPORT_SCHEMA, FIX_SCHEMA, DEEP_SCHEMA } = require('./lib/paid-api');
 const { DELIVERY_EXAMPLE } = require('./lib/delivery-checks');
@@ -726,7 +726,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   const freeTotal = createDailyQuota({ perDay: /^\d+$/.test(freeTotalRaw) ? Number(freeTotalRaw) : 500 });
   // Its own instance: free checks never take the paid route's lookup slots, and never move the paid route's cluster
   // counts (three free checks of one funder's wallets would otherwise make every paid answer for them say caution).
-  const webCluster = webClusterOverride || createPayerCluster({ rpcUrl: env.BASE_RPC_URL || process.env.BASE_RPC_URL, minGapMs: RPC_MIN_GAP_MS, sanctions: paidApi.sanctions || createSanctions({ env }) });
+  const webCluster = webClusterOverride || createPayerCluster({ rpcUrl: env.BASE_RPC_URL || process.env.BASE_RPC_URL, rpcUrls: env.PAYER_CLUSTER_RPC_URLS || process.env.PAYER_CLUSTER_RPC_URLS, minGapMs: RPC_MIN_GAP_MS, timeoutMs: RPC_TIMEOUT_MS, sharedNodes: true, sanctions: paidApi.sanctions || createSanctions({ env }) });
   const WEB_RUNNING_MAX = 2; // free lookups at once; more get 503 busy straight away
   let webRunning = 0;
   const visitorOf = async (req) => visitorKeyOf((await limitKeyOf(null, req)).key);
