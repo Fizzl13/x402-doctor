@@ -679,7 +679,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     [BATCH_ROUTE, 'Pre-payment check (batch)', 'The pre-payment check for up to 10 x402 endpoints in one call: go / caution / no_go per endpoint.'],
     [DEEP_ROUTE, 'Deep pre-payment check', 'Before an expensive call: the pre-payment check plus the full diagnosis, the daily history and the seller\'s other endpoints.'],
     [FIX_ROUTE, 'Fix code', 'Diagnoses an x402 endpoint, then returns per problem the concrete code change for your stack, filled in with your own values.'],
-    [CLUSTER_ROUTE, 'Payer cluster check', 'Is this Base wallet one of many run by one operator? Who funded it with USDC (contract or ordinary wallet), how busy that funder is, OFAC screen of wallet and funder: go / caution / no_go.'],
+    [CLUSTER_ROUTE, 'Payer cluster check', 'Is this Base wallet one of many run by one operator? Who funded it with USDC (ordinary wallet, contract or mint), how busy that funder is, OFAC screen of wallet and funder: go / caution / no_go.'],
     [DELIVERY_ROUTE, 'Paid delivery check', 'Did the seller deliver after payment? Doctor buys the endpoint once (if it costs at most $0.10) and reports status, response and settlement.'],
   ];
   // Where to report a security problem (RFC 9116).
@@ -1476,7 +1476,7 @@ function openApi(origin, payment) {
       get: {
         operationId: 'payerClusterCheck',
         summary: 'Is this Base wallet one of many run by one operator?',
-        description: 'Finds the USDC transfer that funded the wallet (an archive read of past balances), whether the funder is a contract, an exchange hot wallet (10,000+ transactions), a mint (bridged USDC) or an ordinary wallet, how many transactions that funder sent and how many other wallets x402 Doctor was asked about came from the same ordinary wallet, and screens wallet and funder against the OFAC SDN list. no_go only for a sanctioned wallet or funder; caution never proves abuse (testers and directories use fresh wallets too). Only ordinary wallets are counted as funders: an operator that funds through its own contract is not seen this way. A failed chain read is a 503 and is not charged.',
+        description: 'Finds the USDC transfer that funded the wallet (an archive read of past balances), whether the funder is a contract, a mint (bridged USDC) or an ordinary wallet, how many transactions that funder sent (10,000+: caution funder_very_busy, an exchange hot wallet or a large factory) and how many other wallets x402 Doctor was asked about came from the same ordinary wallet, and screens wallet and funder against the OFAC SDN list. no_go only for a sanctioned wallet or funder; caution never proves abuse (testers and directories use fresh wallets too). Only ordinary wallets are counted as funders: an operator that funds through its own contract is not seen this way. A failed chain read is a 503 and is not charged.',
         tags: ['x402', 'payments'],
         'x-payment-info': paymentInfo(payment.cluster.price),
         parameters: [
@@ -1484,7 +1484,7 @@ function openApi(origin, payment) {
           { name: 'network', in: 'query', required: false, schema: { type: 'string', enum: ['base', 'eip155:8453'] }, description: 'Base only for now (default)' },
         ],
         responses: {
-          200: { description: 'go / caution / no_go with reason codes, the funder and the cluster count', content: { 'application/json': { schema: withReceipt({ type: 'object', properties: { address: { type: 'string' }, network: { type: 'string' }, verdict: { type: 'string', enum: ['go', 'caution', 'no_go'] }, reasons: { type: 'array', items: { type: 'string', enum: ['payer_sanctioned', 'funder_sanctioned', 'sanctions_unavailable', 'funder_is_contract', 'funder_is_exchange', 'funder_is_mint', 'funder_shared', 'small_funding_from_busy_wallet', 'wallet_new', 'funding_unknown'] } }, funder: { type: ['object', 'null'] }, wallet: { type: ['object', 'null'] }, cluster: { type: ['object', 'null'] }, sanctions_screen: { type: 'string', enum: ['done', 'unavailable', 'off'] } } }) } } },
+          200: { description: 'go / caution / no_go with reason codes, the funder and the cluster count', content: { 'application/json': { schema: withReceipt({ type: 'object', properties: { address: { type: 'string' }, network: { type: 'string' }, verdict: { type: 'string', enum: ['go', 'caution', 'no_go'] }, reasons: { type: 'array', items: { type: 'string', enum: ['payer_sanctioned', 'funder_sanctioned', 'sanctions_unavailable', 'funder_is_contract', 'funder_is_mint', 'funder_very_busy', 'funder_shared', 'small_funding_from_busy_wallet', 'wallet_new', 'funding_unknown'] } }, funder: { type: ['object', 'null'] }, wallet: { type: ['object', 'null'] }, cluster: { type: ['object', 'null'] }, sanctions_screen: { type: 'string', enum: ['done', 'unavailable', 'off'] } } }) } } },
           400: { description: 'Not a 0x address, or not Base (rejected before payment)' },
           402: { description: 'Payment required (x402 challenge in the PAYMENT-REQUIRED header, mirrored in the body)' },
           503: { description: 'Base RPC unreachable (not charged)' },

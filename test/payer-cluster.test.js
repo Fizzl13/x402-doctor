@@ -174,17 +174,18 @@ test('minted USDC (CCTP, from the zero address) is funder_is_mint, never counted
   assert.equal(out.cluster, null);
 });
 
-test('an exchange hot wallet (10,000+ transactions) is funder_is_exchange: small withdrawals are not a factory', async () => {
+test('a very busy funder (10,000+ transactions): caution funder_very_busy, still counted; never a clean go', async () => {
   const hot = '0x00000000000000000000000000000000000000ee';
   const { cluster, chain } = setup({ addFunders: { [hot]: { code: '0x', nonce: 20000 } } });
   const users = ['0x0000000000000000000000000000000000000d01', '0x0000000000000000000000000000000000000d02', '0x0000000000000000000000000000000000000d03'];
-  for (const [i, w] of users.entries()) chain.wallets[w] = { block: 36_100_000 + i, funder: hot, amount: 400_000 };
+  for (const [i, w] of users.entries()) chain.wallets[w] = { block: 36_100_000 + i, funder: hot, amount: 200_000 };
   let out;
   for (const w of users) out = await cluster.lookup(w);
-  assert.equal(out.verdict, 'go');
-  assert.deepEqual(out.reasons, ['funder_is_exchange']);
+  assert.equal(out.verdict, 'caution');
+  assert.deepEqual(out.reasons, ['funder_very_busy']);
+  assert.equal(out.funder.kind, 'eoa');
   assert.equal(out.funder.sent_txs, 20000);
-  assert.equal(out.cluster, null);
+  assert.equal(out.cluster.same_funder_asked, 3);
 });
 
 test('a zero-value spam transfer before the funding in the same block is skipped', async () => {
@@ -232,4 +233,59 @@ test('answers are cached: a second lookup of a wallet makes no chain calls', asy
 test('chain down: a 503 error with code chain_unavailable (the route then charges nothing)', async () => {
   const { cluster } = setup({ down: true });
   await assert.rejects(cluster.lookup(W[0]), (err) => err.statusCode === 503 && err.code === 'chain_unavailable');
+});
+
+// A chain whose calls can be held open, to test the lookup limiter.
+function slowChain({ hold, fail }) {
+  const base = setup().chain;
+  let active = 0;
+  let peak = 0;
+  const fetchImpl = async (url, init) => {
+    const { method } = JSON.parse(init.body);
+    if (method === 'eth_blockNumber') {
+      active++;
+      peak = Math.max(peak, active);
+      try {
+        await hold();
+        if (fail()) throw new Error('boom');
+        return await base.fetchImpl(url, init);
+      } finally {
+        active--;
+      }
+    }
+    return base.fetchImpl(url, init);
+  };
+  return { fetchImpl, peak: () => peak };
+}
+
+test('at most MAX_RUNNING lookups search at once; failures release their slot', async () => {
+  const { MAX_RUNNING } = require('../lib/payer-cluster');
+  let n = 0;
+  const chain = slowChain({ hold: () => new Promise((r) => setTimeout(r, 20)), fail: () => (n++ % 2 === 0) });
+  const cluster = createPayerCluster({ fetchImpl: chain.fetchImpl, now: () => NOW });
+  const wallets = Array.from({ length: 10 }, (_, i) => `0x${(0xa000 + i).toString(16).padStart(40, '0')}`);
+  const results = await Promise.allSettled(wallets.map((w) => cluster.lookup(w)));
+  assert.equal(chain.peak(), MAX_RUNNING);
+  assert.ok(results.some((r) => r.status === 'rejected' && r.reason.statusCode === 503));
+  assert.ok(results.some((r) => r.status === 'fulfilled'));
+  // A failed search is not cached: the same wallet is searched again and can succeed.
+  const again = await createPayerCluster({ fetchImpl: setup().chain.fetchImpl, now: () => NOW }).lookup(W[0]);
+  assert.equal(again.funder.address, FACTORY);
+});
+
+test('a full queue answers 503 after the wait limit instead of hanging', async () => {
+  const never = new Promise(() => {});
+  const chain = slowChain({ hold: () => never, fail: () => false });
+  const cluster = createPayerCluster({ fetchImpl: chain.fetchImpl, now: () => NOW, queueWaitMs: 30, deadlineMs: 5000, timeoutMs: 5000 });
+  for (const i of [1, 2, 3, 4]) cluster.lookup(`0x${(0xb000 + i).toString(16).padStart(40, '0')}`).catch(() => null);
+  await assert.rejects(cluster.lookup(W[0]), (err) => err.statusCode === 503 && /busy/.test(err.message));
+});
+
+test('one lookup has an overall deadline (503), and a response body that never ends times out', async () => {
+  const never = new Promise(() => {});
+  const stuck = createPayerCluster({ fetchImpl: slowChain({ hold: () => never, fail: () => false }).fetchImpl, now: () => NOW, deadlineMs: 30 });
+  await assert.rejects(stuck.lookup(W[0]), (err) => err.statusCode === 503 && /too slow/.test(err.message));
+  const hangingBody = async (_u, init) => ({ ok: true, status: 200, json: () => new Promise((_res, rej) => init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))) });
+  const slowBody = createPayerCluster({ fetchImpl: hangingBody, now: () => NOW, timeoutMs: 30 });
+  await assert.rejects(slowBody.lookup(W[0]), (err) => err.statusCode === 503 && /timeout/.test(err.message));
 });
