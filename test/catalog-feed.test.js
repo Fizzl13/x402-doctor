@@ -87,7 +87,25 @@ test('fetchJsonWithRetry: a 502, a 429 or a network error is tried again; a 404 
   await assert.rejects(fetchJsonWithRetry('https://m.test/list', { fetchImpl: f.fetchImpl, sleep, log: quiet }), /answered 404/);
   assert.equal(f.calls.length, 1); assert.deepEqual(slept, []);
 
+  slept.length = 0;
   f = answers([{ status: 502 }, { status: 503 }, { status: 500 }]);
   await assert.rejects(fetchJsonWithRetry('https://m.test/list', { fetchImpl: f.fetchImpl, sleep, log: quiet }), /answered 500/);
-  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls.length, 3); assert.deepEqual(slept, [5000, 15000]);
+
+  // A timeout (AbortError) and a 200 whose body is not JSON are tried again too; the network cause code is kept.
+  const timeout = Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+  const reset = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+  let i = 0;
+  const seq = [timeout, { ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <'); } }, { ok: true, status: 200, json: async () => ({ fine: true }) }];
+  const fetchImpl = async () => { const a = seq[i++]; if (a instanceof Error) throw a; return a; };
+  assert.deepEqual(await fetchJsonWithRetry('https://m.test/list', { fetchImpl, sleep, log: quiet }), { fine: true });
+  assert.equal(i, 3);
+  await assert.rejects(fetchJsonWithRetry('https://m.test/list', { fetchImpl: async () => { throw reset; }, sleep, log: quiet }), /fetch failed \(ECONNRESET\)/);
+
+  // An unread error body is cancelled before the next try.
+  let cancelled = 0;
+  const withBody = (status) => ({ ok: false, status, body: { cancel: async () => { cancelled++; } } });
+  let j = 0; const seq2 = [withBody(502), { ok: true, status: 200, json: async () => 1 }];
+  await fetchJsonWithRetry('https://m.test/list', { fetchImpl: async () => seq2[j++], sleep, log: quiet });
+  assert.equal(cancelled, 1);
 });
