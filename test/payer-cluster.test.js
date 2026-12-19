@@ -276,7 +276,8 @@ test('limiter: never more than MAX_RUNNING wallets searched at once; a failed se
   const { MAX_RUNNING } = require('../lib/payer-cluster');
   const fails = new Set([wallet(0), wallet(2), wallet(4), wallet(6)]);
   const chain = meteredChain({ failWallets: fails });
-  const cluster = createPayerCluster({ fetchImpl: chain.fetchImpl, now: () => NOW, timeoutMs: 1000, queueWaitMs: 2000 });
+  // A 500 is now tried on the other nodes first (short cooldowns here), then the search fails.
+  const cluster = createPayerCluster({ fetchImpl: chain.fetchImpl, now: () => NOW, timeoutMs: 1000, queueWaitMs: 2000, retryMs: 5 });
   const results = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => cluster.lookup(wallet(i))));
   assert.ok(chain.peak() <= MAX_RUNNING, `peak ${chain.peak()}`);
   assert.equal(chain.peak(), MAX_RUNNING);
@@ -326,4 +327,127 @@ test('a response body that never ends times out', async () => {
   const hangingBody = async (_u, init) => ({ ok: true, status: 200, json: () => new Promise((_res, rej) => init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))) });
   const slowBody = createPayerCluster({ fetchImpl: hangingBody, now: () => NOW, timeoutMs: 30 });
   await assert.rejects(slowBody.lookup(W[0]), (err) => err.statusCode === 503 && /timeout/.test(err.message));
+});
+
+// ---- the node pool (BASE_RPC_URL list, cooldowns, pacing) ----
+test('node list: PAYER_CLUSTER_RPC_URLS-style pool, else BASE_RPC_URL first with the public nodes behind it', () => {
+  const { rpcUrlsFrom, nodeListFrom, DEFAULT_BASE_RPCS } = require('../lib/payer-cluster');
+  assert.deepEqual(rpcUrlsFrom(' https://a.example , https://b.example,https://a.example, ftp://x, '), ['https://a.example', 'https://b.example']);
+  assert.deepEqual(rpcUrlsFrom('https://user:secret@a.example/v2/k'), [], 'no credentials in a URL');
+  assert.deepEqual(rpcUrlsFrom('https://a b.example/v2/k'), [], 'not a URL');
+  assert.deepEqual(nodeListFrom({ rpcUrls: 'https://p.example,https://q.example', rpcUrl: 'https://one.example' }), ['https://p.example', 'https://q.example']);
+  assert.deepEqual(nodeListFrom({ rpcUrl: 'https://one.example' }), ['https://one.example', ...DEFAULT_BASE_RPCS]);
+  assert.deepEqual(nodeListFrom({ rpcUrl: 'https://mainnet.base.org' }), DEFAULT_BASE_RPCS, 'no duplicate');
+  assert.deepEqual(nodeListFrom({}), DEFAULT_BASE_RPCS);
+  assert.ok(DEFAULT_BASE_RPCS.length >= 2);
+});
+
+function poolChain(behaviour) {
+  // behaviour(url, method, n) -> 'ok' | a status number | { error: {...} }; n counts calls to that url
+  const base = setup().chain;
+  const hits = new Map();
+  const fetchImpl = async (url, init) => {
+    const { method } = JSON.parse(init.body);
+    const n = (hits.get(url) || 0) + 1;
+    hits.set(url, n);
+    const b = behaviour(url, method, n);
+    if (b === 'ok') return base.fetchImpl(url, init);
+    if (typeof b === 'number') return { ok: false, status: b, body: null, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 1, ...b }) };
+  };
+  return { fetchImpl, hits };
+}
+
+test('pool: a rate-limited node rests and the lookup goes on through the others', async () => {
+  const chain = poolChain((url) => (url === 'https://a.example' ? 429 : 'ok'));
+  const cluster = createPayerCluster({ rpcUrls: 'https://a.example,https://b.example', fetchImpl: chain.fetchImpl, now: () => NOW, retryMs: 60000 });
+  const out = await cluster.lookup(W[0]);
+  assert.equal(out.verdict, 'caution');
+  assert.equal(chain.hits.get('https://a.example'), 1, 'the 429 node was asked once, then rested');
+  assert.ok(chain.hits.get('https://b.example') > 10);
+});
+
+test('pool: "request limit reached" and "pruned" in a JSON-RPC error move on; a revert does not', async () => {
+  const limited = poolChain((url) => (url === 'https://a.example' ? { error: { code: -32011, message: 'request limit reached' } } : 'ok'));
+  const c1 = createPayerCluster({ rpcUrls: 'https://a.example,https://b.example', fetchImpl: limited.fetchImpl, now: () => NOW, retryMs: 60000 });
+  assert.equal((await c1.lookup(W[0])).verdict, 'caution');
+  assert.equal(limited.hits.get('https://a.example'), 1);
+
+  const pruned = poolChain((url, method) => (url === 'https://a.example' && method === 'eth_call' ? { error: { code: -32603, message: 'state at block #5000001 is pruned' } } : 'ok'));
+  const c2 = createPayerCluster({ rpcUrls: 'https://a.example,https://b.example', fetchImpl: pruned.fetchImpl, now: () => NOW, retryMs: 1 });
+  assert.equal((await c2.lookup(W[0])).verdict, 'caution');
+  assert.ok(pruned.hits.get('https://a.example') <= 2, 'a pruned node rests long, even with a short retry');
+
+  const revert = poolChain(() => ({ error: { code: 3, message: 'execution reverted' } }));
+  const c3 = createPayerCluster({ rpcUrls: 'https://a.example,https://b.example', fetchImpl: revert.fetchImpl, now: () => NOW });
+  await assert.rejects(c3.lookup(W[0]), /execution reverted/);
+  const total = [...revert.hits.values()].reduce((a, b) => a + b, 0);
+  assert.equal(total, 1, 'a wrong call is not retried on other nodes');
+});
+
+test('pool: every node down gives the 503 error after a bounded number of tries', async () => {
+  const chain = poolChain(() => 503);
+  const cluster = createPayerCluster({ rpcUrls: 'https://a.example,https://b.example', fetchImpl: chain.fetchImpl, now: () => NOW, retryMs: 1 });
+  await assert.rejects(cluster.lookup(W[0]), (err) => err.statusCode === 503 && /answered 503/.test(err.message));
+  const total = [...chain.hits.values()].reduce((a, b) => a + b, 0);
+  assert.ok(total <= 4, `bounded tries (${total})`);
+});
+
+test('pool: calls to one node are spaced minGapMs apart', async () => {
+  const times = [];
+  const base = setup().chain;
+  const fetchImpl = async (url, init) => { times.push(Date.now()); return base.fetchImpl(url, init); };
+  const cluster = createPayerCluster({ rpcUrls: 'https://a.example', fetchImpl, now: () => NOW, minGapMs: 15 });
+  await cluster.lookup(W[0]);
+  const gaps = times.slice(1).map((t, i) => t - times[i]);
+  assert.ok(Math.min(...gaps) >= 12, `min gap ${Math.min(...gaps)} ms`); // a few ms of timer jitter
+});
+
+test('pool: a dead node (404, 401, an unknown error) rests instead of failing every lookup', async () => {
+  for (const dead of [404, 401, 400, { error: { code: -32000, message: 'Unable to perform request' } }]) {
+    const chain = poolChain((url) => (url === 'https://dead.example' ? dead : 'ok'));
+    const cluster = createPayerCluster({ rpcUrls: 'https://dead.example,https://b.example', fetchImpl: chain.fetchImpl, now: () => NOW, retryMs: 60000 });
+    assert.equal((await cluster.lookup(W[0])).verdict, 'caution', `dead node answering ${JSON.stringify(dead)}`);
+    assert.equal(chain.hits.get('https://dead.example'), 1);
+  }
+});
+
+test('pool: eth_getLogs never goes to mainnet.base.org when another node can take it', async () => {
+  const logsAt = [];
+  const base = setup().chain;
+  const fetchImpl = async (url, init) => {
+    if (JSON.parse(init.body).method === 'eth_getLogs') logsAt.push(url);
+    return base.fetchImpl(url, init);
+  };
+  for (let i = 0; i < 3; i++) {
+    const cluster = createPayerCluster({ rpcUrls: 'https://mainnet.base.org,https://b.example', fetchImpl, now: () => NOW });
+    await cluster.lookup(W[i]);
+  }
+  assert.ok(logsAt.length >= 3);
+  assert.ok(logsAt.every((u) => u === 'https://b.example'), logsAt.join(' '));
+});
+
+test('pool: a network error never puts the node URL (or its key) in the message', async () => {
+  const fetchImpl = async (url) => { throw new TypeError(`Failed to parse URL from ${url}`); };
+  const cluster = createPayerCluster({ rpcUrls: 'https://a.example/v2/SECRETKEY', fetchImpl, now: () => NOW, retryMs: 1 });
+  await assert.rejects(cluster.lookup(W[0]), (err) => err.statusCode === 503 && !/SECRET/.test(err.message) && /network error/.test(err.message));
+});
+
+test('pool: sharedNodes gives two instances one cooldown per node', async () => {
+  const chain = poolChain((url) => (url === 'https://shared-a.example' ? 429 : 'ok'));
+  const opts = { rpcUrls: 'https://shared-a.example,https://shared-b.example', fetchImpl: chain.fetchImpl, now: () => NOW, retryMs: 60000, sharedNodes: true };
+  await createPayerCluster(opts).lookup(W[0]);
+  await createPayerCluster(opts).lookup(W[1]);
+  assert.equal(chain.hits.get('https://shared-a.example'), 1, 'the second instance knew the node was resting');
+});
+
+test('pool: a stop during a cooldown wait ends the call at once', async () => {
+  const chain = poolChain(() => 429);
+  const cluster = createPayerCluster({ rpcUrls: 'https://a.example', fetchImpl: chain.fetchImpl, now: () => NOW, retryMs: 60000 });
+  const stop = new AbortController();
+  const started = Date.now();
+  const p = cluster.rpc('eth_blockNumber', [], stop.signal);
+  setTimeout(() => stop.abort(), 50);
+  await assert.rejects(p, /stopped/);
+  assert.ok(Date.now() - started < 1000);
 });
