@@ -465,7 +465,7 @@ test('purchase: a seller the wallet will not pay (no payment header sent, e.g. P
   const pay = d.payFetch;
   let n = 0;
   d.payFetch = async (url, init) => {
-    if (n++ === 0) { const e = new TypeError("Failed to create payment payload: Cannot read properties of undefined (reading 'scheme')"); e.payment = null; throw e; }
+    if (n++ === 0) { const e = new Error('Failed to create payment payload: the seller only takes a payment method this wallet does not use (Permit2)', { cause: Object.assign(new Error('x'), { code: 'x402_payment_method_refused' }) }); e.payment = null; throw e; }
     return pay(url, init);
   };
   const left = d.budget.left();
@@ -496,4 +496,45 @@ test('purchase: a seller the wallet will not pay (no payment header sent, e.g. P
   await buy({ need: 'weather amsterdam' }, { ...d2, strikes: strikes2 });
   assert.equal(struck.length, 1);
   assert.equal(Math.round((left2 - d2.budget.left()) * 1e6), 4000);
+});
+
+test('spot wallet (real x402 client): a Permit2-only 402 is refused with the tagged code; a 402 over the cap is refused without it; neither sends a payment', async () => {
+  const realFetch = globalThis.fetch;
+  const { createSpotWallet } = require('../lib/spot-wallet');
+  const req = (extra, amount = '2000') => ({ x402Version: 2, resource: { url: 'https://s.test/w', description: 'w', mimeType: 'application/json' }, accepts: [{ scheme: 'exact', network: 'eip155:8453', amount, asset: USDC, payTo: PAY_TO, maxTimeoutSeconds: 60, extra }] });
+  let body = null;
+  let paidCalls = 0;
+  globalThis.fetch = async (input) => {
+    const h = input instanceof Request ? input.headers : new Headers();
+    if (h.has('payment-signature') || h.has('x-payment')) { paidCalls += 1; return new Response('{}', { status: 200 }); }
+    return new Response(JSON.stringify(body), { status: 402, headers: { 'content-type': 'application/json', 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify(body)).toString('base64') } });
+  };
+  try {
+    const wallet = createSpotWallet({ key: `0x${'11'.repeat(32)}`, capUsd: 0.01, eip3009Only: true });
+    body = req({ assetTransferMethod: 'permit2' });
+    const e1 = await withPayment(() => wallet.payFetch('https://s.test/w')).catch((e) => e);
+    assert.equal(e1.payment, null);
+    assert.equal(e1.cause?.code, 'x402_payment_method_refused');
+    body = req({ name: 'USD Coin', version: '2' }, '50000');
+    const e2 = await withPayment(() => wallet.payFetch('https://s.test/w')).catch((e) => e);
+    assert.equal(e2.payment, null);
+    assert.notEqual(e2.cause?.code, 'x402_payment_method_refused', 'over the cap is not "a method we do not use"');
+    assert.equal(paidCalls, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('purchase: a 402 over the cap at pay time (no payment sent) is struck but not charged', async () => {
+  const s1 = await seller();
+  const s2 = await seller();
+  const { d } = await deps({ results: [result(`${s1}/w`, { relevance: 1 }), result(`${s2}/w`, { relevance: 0.9 })] });
+  const pay = d.payFetch;
+  let n = 0;
+  d.payFetch = async (url, init) => { if (n++ === 0) { const e = new Error('Failed to create payment payload: All payment requirements were rejected by spendControls.maxAmountPerPayment ($0.01)'); e.payment = null; throw e; } return pay(url, init); };
+  const strikes = require('../lib/buy/strikes').createStrikes();
+  const left = d.budget.left();
+  await buy({ need: 'weather amsterdam' }, { ...d, strikes });
+  assert.equal(strikes.has(new URL(s1).host), true);
+  assert.equal(Math.round((left - d.budget.left()) * 1e6), 2000);
 });
