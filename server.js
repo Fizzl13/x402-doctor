@@ -732,7 +732,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   const visitorOf = async (req) => visitorKeyOf((await limitKeyOf(null, req)).key);
   app.get('/api/payer-check', async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json({ free_per_day: freeChecks.perDay, free_left: freeChecks.left(await visitorOf(req)), paid_api: '/api/v1/payer-cluster' });
+    // What this visitor can really get: their own allowance, but never more than is left for everyone.
+    res.json({ free_per_day: freeChecks.perDay, free_left: Math.min(freeChecks.left(await visitorOf(req)), freeTotal.left('all')), paid_api: '/api/v1/payer-cluster' });
   });
   app.post('/api/payer-check', async (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -742,7 +743,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     // The slot is taken before the lookup (parallel requests can't share one) and given back when it fails:
     // a chain outage costs the visitor nothing.
     const paidHint = 'Agents and apps can use GET /api/v1/payer-cluster ($0.005 per check, paid over x402).';
-    if (freeChecks.perDay === 0) return res.status(429).json({ error: 'free_off', message: `Free checks are off here. ${paidHint}`, paid_api: '/api/v1/payer-cluster', free_left: 0 });
+    if (freeChecks.perDay === 0 || freeTotal.perDay === 0) return res.status(429).json({ error: 'free_off', message: `Free checks are off here. ${paidHint}`, paid_api: '/api/v1/payer-cluster', free_left: 0 });
     const ticket = freeChecks.take(key);
     if (ticket === null) {
       res.set('Retry-After', String(freeChecks.retryAfterSeconds(key)));

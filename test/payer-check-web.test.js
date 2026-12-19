@@ -120,7 +120,10 @@ test('a daily cap for everyone together; the free answer names its own cluster s
     assert.match((await first.json()).cluster.scope, /free page/);
     const second = await p('10.0.0.2');
     assert.equal(second.status, 429);
-    assert.equal((await second.json()).error, 'free_limit_all');
+    const body = await second.json();
+    assert.equal(body.error, 'free_limit_all');
+    assert.equal(body.free_left, 3, 'another visitor, and its own slot was given back');
+    assert.equal((await (await fetch(`${srv.url}/api/payer-check`, { headers: { 'x-forwarded-for': '10.0.0.3' } })).json()).free_left, 0, 'the counter never promises more than is left for everyone');
   } finally { srv.close(); }
 });
 
