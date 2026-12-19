@@ -237,6 +237,22 @@ Each endpoint gets the same verdict as a single preflight; one that errors or do
 }
 ```
 
+### Who is paying you: `GET /api/v1/payer-cluster`
+
+`GET /api/v1/payer-cluster?address=<0x wallet>&network=base`, **$0.005 USDC per call**, for sellers and agents that
+want to know whether a payer is one of many wallets run by one operator (a swarm of fresh wallets). Base only for now.
+
+- `funder`: the wallet that sent the USDC transfer that took this wallet's balance from zero to positive (the first
+  funding, unless the wallet was emptied and refilled), whether it is a `contract` (a bridge, onramp or relayer: many
+  honest wallets share one) or an `eoa`, how many transactions it sent, and the transfer itself;
+- `cluster.same_funder_asked`: how many wallets x402 Doctor was asked about with the same EOA funder since its last
+  restart;
+- `verdict` with `reasons`: `caution` for `funder_shared` (3+ wallets asked about with one EOA funder),
+  `small_funding_from_busy_wallet` (an EOA with 100+ transactions funded it with less than 1 USDC) or `wallet_new`
+  (funded less than a day ago); `no_go` only for `payer_sanctioned` or `funder_sanctioned` (OFAC SDN). `caution` is
+  never proof of abuse: testers and directories use fresh wallets too. `funding_unknown`: the wallet holds no USDC now.
+- A bad address or another network is a 400 before the 402; a failed chain read is a 503 and is not charged.
+
 ### Before an expensive call: `GET /api/v1/preflight/deep`
 
 `GET /api/v1/preflight/deep?url=<endpoint>&max_usd=0.5`, **$0.01 USDC per call**: everything the preflight answers,

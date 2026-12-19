@@ -40,7 +40,7 @@ const { normaliseBody } = require('./lib/request-body');
 const { createBazaarIndex } = require('./lib/bazaar-index');
 const { createCdpValidator } = require('./lib/cdp-validate');
 const { createExamForward } = require('./lib/exam-forward');
-const { createPaidApi, ROUTE: PAID_ROUTE, PREFLIGHT_ROUTE, FIX_ROUTE, BATCH_ROUTE, DEEP_ROUTE, DELIVERY_ROUTE, REPORT_SCHEMA, FIX_SCHEMA, DEEP_SCHEMA } = require('./lib/paid-api');
+const { createPaidApi, ROUTE: PAID_ROUTE, PREFLIGHT_ROUTE, FIX_ROUTE, BATCH_ROUTE, DEEP_ROUTE, DELIVERY_ROUTE, CLUSTER_ROUTE, REPORT_SCHEMA, FIX_SCHEMA, DEEP_SCHEMA } = require('./lib/paid-api');
 const { DELIVERY_EXAMPLE } = require('./lib/delivery-checks');
 const { BATCH_SCHEMA } = require('./lib/preflight-plus');
 const { STACKS } = require('./lib/stack');
@@ -196,6 +196,9 @@ function describeDoctorCall(req, _res, body) {
   if (req.method === 'GET' && req.path === DEEP_ROUTE) {
     return { route: 'preflight deep', via: 'api', input: { url: req.query.url, max_usd: req.query.max_usd, network: req.query.network, client: req.query.client }, result: { verdict: b.verdict, why: whyOf(b), error: b.error } };
   }
+  if (req.method === 'GET' && req.path === CLUSTER_ROUTE) {
+    return { route: 'payer cluster', via: 'api', input: { address: req.query.address, network: req.query.network }, result: { verdict: b.verdict, reasons: Array.isArray(b.reasons) ? b.reasons.join(', ') || 'none' : undefined, funder_kind: b.funder && b.funder.kind, error: b.error } };
+  }
   if (req.method === 'GET' && req.path === DELIVERY_ROUTE) {
     return { route: 'delivery check', via: 'api', input: { url: req.query.url, method: req.query.method }, result: { status: b.status, id: b.id, error: b.error } };
   }
@@ -283,7 +286,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch } = {}) {
+function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -351,7 +354,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // The paid delivery checks' results: read by the paid API (job status) and by the badge and /api/trust (did a
   // purchase get an answer).
   const deliveryReader = deliveryResults || createDeliveryResults();
-  paidApi = createPaidApi({ near: nearCore, facilitators: facilitatorBoard, pass: passVerifier, safeFetch, env, trustIndex, feedback, bazaarIndex: bazaar, cdpValidate, outcomes, refunds, checkPaymentProof, creditStore, priceCheck, spotResults, deliveryElsewhere, onchainPayments, deliveryStore, deliveryResults: deliveryReader, trust: trustTools, ...(vaultStore !== undefined ? { vaultStore } : {}), ...(passSale ? { passSale } : {}) });
+  paidApi = createPaidApi({ near: nearCore, facilitators: facilitatorBoard, pass: passVerifier, safeFetch, env, trustIndex, feedback, bazaarIndex: bazaar, cdpValidate, outcomes, refunds, checkPaymentProof, creditStore, priceCheck, spotResults, deliveryElsewhere, onchainPayments, deliveryStore, deliveryResults: deliveryReader, trust: trustTools, ...(vaultStore !== undefined ? { vaultStore } : {}), ...(passSale ? { passSale } : {}), ...(payerCluster ? { payerCluster } : {}) });
   const facilitatorService = facilitatorOverride || createFacilitatorService({ env, nearCore, sanctions: paidApi.sanctions, creditStore: paidApi.creditsStore, publicUrl: env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu' });
   app.facilitator = facilitatorService;
 
@@ -502,7 +505,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   const refusalLog = createRefusalLog({ service: REFUSAL_LOG, env, log: refusalLogOverride, reader: refusalReader });
   const refusals = createRefusalRoutes({
     publicUrl: env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu',
-    routes: [PAID_ROUTE, PREFLIGHT_ROUTE, FIX_ROUTE, BATCH_ROUTE, DEEP_ROUTE, DELIVERY_ROUTE, '/mcp'],
+    routes: [PAID_ROUTE, PREFLIGHT_ROUTE, FIX_ROUTE, BATCH_ROUTE, DEEP_ROUTE, DELIVERY_ROUTE, CLUSTER_ROUTE, '/mcp'],
     record: refusalLog.record,
     history: refusalLog.history,
   });
@@ -676,6 +679,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     [BATCH_ROUTE, 'Pre-payment check (batch)', 'The pre-payment check for up to 10 x402 endpoints in one call: go / caution / no_go per endpoint.'],
     [DEEP_ROUTE, 'Deep pre-payment check', 'Before an expensive call: the pre-payment check plus the full diagnosis, the daily history and the seller\'s other endpoints.'],
     [FIX_ROUTE, 'Fix code', 'Diagnoses an x402 endpoint, then returns per problem the concrete code change for your stack, filled in with your own values.'],
+    [CLUSTER_ROUTE, 'Payer cluster check', 'Is this Base wallet one of many run by one operator? Who funded it with USDC (contract or ordinary wallet), how busy that funder is, OFAC screen of wallet and funder: go / caution / no_go.'],
     [DELIVERY_ROUTE, 'Paid delivery check', 'Did the seller deliver after payment? Doctor buys the endpoint once (if it costs at most $0.10) and reports status, response and settlement.'],
   ];
   // Where to report a security problem (RFC 9116).
@@ -1464,6 +1468,27 @@ function openApi(origin, payment) {
           bodyParam,
         ],
         responses: paidResponses('The preflight verdict plus the full diagnosis, daily history, seller reliability and domain-move checks', DEEP_SCHEMA),
+      },
+    };
+  }
+  if (payment.cluster) {
+    spec.paths[CLUSTER_ROUTE] = {
+      get: {
+        operationId: 'payerClusterCheck',
+        summary: 'Is this Base wallet one of many run by one operator?',
+        description: 'Finds the USDC transfer that funded the wallet (an archive read of past balances), whether the funder is a contract (bridge, onramp, relayer: many honest wallets share one) or an ordinary wallet, how many transactions that funder sent and how many other wallets x402 Doctor was asked about came from it, and screens wallet and funder against the OFAC SDN list. no_go only for a sanctioned wallet or funder; caution never proves abuse (testers and directories use fresh wallets too). A failed chain read is a 503 and is not charged.',
+        tags: ['x402', 'payments'],
+        'x-payment-info': paymentInfo(payment.cluster.price),
+        parameters: [
+          { name: 'address', in: 'query', required: true, example: '0x3A5dB87d8fCF46ccA13bd7155982A32e2e24b2b0', schema: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' }, description: 'The payer wallet on Base' },
+          { name: 'network', in: 'query', required: false, schema: { type: 'string', enum: ['base', 'eip155:8453'] }, description: 'Base only for now (default)' },
+        ],
+        responses: {
+          200: { description: 'go / caution / no_go with reason codes, the funder and the cluster count', content: { 'application/json': { schema: withReceipt({ type: 'object', properties: { address: { type: 'string' }, network: { type: 'string' }, verdict: { type: 'string', enum: ['go', 'caution', 'no_go'] }, reasons: { type: 'array', items: { type: 'string', enum: ['payer_sanctioned', 'funder_sanctioned', 'funder_is_contract', 'funder_shared', 'small_funding_from_busy_wallet', 'wallet_new', 'funding_unknown'] } }, funder: { type: ['object', 'null'] }, wallet: { type: ['object', 'null'] }, cluster: { type: ['object', 'null'] }, sanctions_screen: { type: 'string', enum: ['done', 'unavailable'] } } }) } } },
+          400: { description: 'Not a 0x address, or not Base (rejected before payment)' },
+          402: { description: 'Payment required (x402 challenge in the PAYMENT-REQUIRED header, mirrored in the body)' },
+          503: { description: 'Base RPC unreachable (not charged)' },
+        },
       },
     };
   }
