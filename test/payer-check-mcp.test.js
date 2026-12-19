@@ -66,6 +66,7 @@ test('with a credit key: the verdict, paid from credits; bad input and a chain f
   await store.issue(credits.hashKey(key), 100, 1);
   const c = await clientWith({ 'x-credit-key': key });
   const cost = Math.round(0.005 / credits.CREDIT_USD);
+  assert.equal(cost, 5, '$0.005 is 5 credits');
 
   const bad = await c.callTool({ name: 'x402_payer_check', arguments: { address: '0x123' } });
   assert.ok(bad.isError);
