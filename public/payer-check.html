@@ -160,7 +160,7 @@
   <div class="cards">
     <div><h3>Who funded it?</h3><p>An ordinary wallet, a contract (a bridge, relayer or app) or USDC minted in (bridged with Circle's CCTP). Contracts and mints are shared by many honest wallets, so they say little about one operator.</p></div>
     <div><h3>How busy is the funder?</h3><p>A wallet that has sent 100+ transactions and handed this one less than 1 USDC looks like a wallet factory. One with 10,000+ is an exchange or a large factory: the chain alone can't tell.</p></div>
-    <div><h3>Does it share a funder?</h3><p>How many wallets x402 Doctor was asked about came from the same funder. Three or more (this one included) is a cluster.</p></div>
+    <div><h3>Does it share a funder?</h3><p>How many wallets checked on this page came from the same funder. Three or more (this one included) is a cluster.</p></div>
   </div>
   <p>Wallet and funder are also screened against the US Treasury's OFAC sanctions list. The answer is <b>go</b>, <b>caution</b> or <b>no go</b>. No go is only for a sanctions hit: caution is never proof of abuse, because testers and directories use fresh wallets too.</p>
 
@@ -169,7 +169,7 @@
   <table>
     <thead><tr><th>Reason</th><th>Means</th></tr></thead>
     <tbody>
-      <tr><td><code>funder_shared</code></td><td>Three or more wallets asked about were funded by the same ordinary wallet.</td></tr>
+      <tr><td><code>funder_shared</code></td><td>Three or more wallets checked were funded by the same ordinary wallet.</td></tr>
       <tr><td><code>small_funding_from_busy_wallet</code></td><td>Funded with less than 1 USDC by a wallet with 100+ transactions: how wallet factories hand out fresh wallets.</td></tr>
       <tr><td><code>funder_very_busy</code></td><td>The funder has sent 10,000+ transactions: an exchange hot wallet or a large factory.</td></tr>
       <tr><td><code>wallet_new</code></td><td>The wallet got its USDC less than a day ago.</td></tr>
@@ -192,7 +192,7 @@
     <li>Base only for now, and only USDC.</li>
     <li>The funder is the transfer that took the balance from zero to positive: the first funding, unless the wallet was emptied and filled again.</li>
     <li>An operator that funds its wallets through its own contract is not seen this way.</li>
-    <li>The cluster count covers wallets x402 Doctor was asked about since its last restart, by anyone. It is a number only.</li>
+    <li>The cluster count here covers wallets checked on this page since x402 Doctor last restarted, by anyone; the paid API keeps its own count. It is a number only.</li>
     <li>Here: a few free checks a day per visitor (the counter above shows how many). A check that errors doesn't count. Public chain data only. The wallet you check is logged with a pseudonymous visitor code; your IP address is not stored (<a href="https://fizzl.eu/privacy/">privacy</a>).</li>
   </ul>
   <footer>x402 Doctor by <a href="https://fizzl.eu">fizzl</a> · built with three.js</footer>

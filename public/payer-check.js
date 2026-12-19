@@ -23,7 +23,7 @@
   const REASONS = {
     payer_sanctioned: ['no_go', 'This wallet is on the OFAC sanctions list (SDN).'],
     funder_sanctioned: ['no_go', 'The wallet that funded it is on the OFAC sanctions list (SDN).'],
-    funder_shared: ['caution', (r) => `${r.cluster ? r.cluster.same_funder_asked : 'Several'} wallets asked about were funded by this same wallet: one operator, many wallets.`],
+    funder_shared: ['caution', (r) => `${r.cluster ? r.cluster.same_funder_asked : 'Several'} wallets checked here were funded by this same wallet: one operator, many wallets.`],
     small_funding_from_busy_wallet: ['caution', (r) => `It got just ${r.funder.funding.amount} USDC from a wallet that has sent ${fmt(r.funder.sent_txs)} transactions: how wallet factories hand out fresh wallets.`],
     funder_very_busy: ['caution', (r) => `The funder has sent ${fmt(r.funder.sent_txs)} transactions: an exchange hot wallet or a large wallet factory. The chain alone can't tell which.`],
     wallet_new: ['caution', 'It got its USDC less than a day ago.'],
@@ -37,11 +37,12 @@
     caution: 'Looks like one of several wallets from one source.',
     no_go: 'Sanctions hit: do not take this money.',
   };
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const fmt = (n) => (typeof n === 'number' ? n.toLocaleString('en') : '?');
 
   function render(r, { demo = false } = {}) {
     const items = (r.reasons || []).map((code) => {
-      const [tone, text] = Object.hasOwn(REASONS, code) ? REASONS[code] : ['go', code];
+      const [tone, text] = has(REASONS, code) ? REASONS[code] : ['go', code];
       const t = typeof text === 'function' ? text(r) : text;
       const dot = tone === 'no_go' ? 'var(--nogo)' : tone === 'caution' ? 'var(--caution)' : 'var(--go)';
       return `<li style="--dot:${dot}">${esc(t)}</li>`;
@@ -55,11 +56,11 @@
       ['Wallet', demo ? esc(short(r.address)) : `<a href="${scan}/address/${esc(r.address)}" target="_blank" rel="noopener">${esc(short(r.address))}</a>`],
       ['Funder', demo ? esc(funder.replace(/<[^>]+>/g, '')) : funder],
       ...(r.funder && r.funder.funding ? [['Funding', `${esc(r.funder.funding.amount)} USDC · ${esc(new Date(r.funder.funding.time).toISOString().slice(0, 10))}${!demo && r.funder.funding.tx ? ` · <a href="${scan}/tx/${esc(r.funder.funding.tx)}" target="_blank" rel="noopener">tx</a>` : ''}`]] : []),
-      ...(r.cluster ? [['Same funder', `${esc(r.cluster.same_funder_asked)} wallet${r.cluster.same_funder_asked === 1 ? '' : 's'} asked about`]] : []),
+      ...(r.cluster ? [['Same funder', `${esc(r.cluster.same_funder_asked)} wallet${r.cluster.same_funder_asked === 1 ? '' : 's'} checked here`]] : []),
       ['Sanctions', r.sanctions_screen === 'done' ? 'screened (OFAC SDN)' : r.sanctions_screen === 'off' ? 'not screened here' : 'list unavailable'],
     ];
     resultEl.innerHTML = `<div class="result">
-      <div class="verdict"><span class="pill ${esc(r.verdict)}">${esc(r.verdict === 'no_go' ? 'no go' : r.verdict)}</span><p>${esc((r.reasons || []).includes('funding_unknown') ? 'Nothing to follow: no USDC funding found.' : Object.hasOwn(HEADLINE, r.verdict) ? HEADLINE[r.verdict] : '')}</p></div>
+      <div class="verdict"><span class="pill ${esc(r.verdict)}">${esc(r.verdict === 'no_go' ? 'no go' : r.verdict)}</span><p>${esc(r.verdict !== 'no_go' && (r.reasons || []).includes('funding_unknown') ? 'Nothing to follow: no USDC funding found.' : has(HEADLINE, r.verdict) ? HEADLINE[r.verdict] : '')}</p></div>
       <ul class="why">${items.join('')}</ul>
       <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
       ${demo ? '<p class="demo-note">An illustration with made-up addresses, shaped like a real cluster x402 Doctor found among its own payers on 19 Dec 2026: one wallet with ~500 transactions funded four fresh wallets that each paid once.</p>' : ''}
@@ -81,9 +82,12 @@
   // ---------- talking to x402 Doctor ----------
   let busy = false;
   let demoTimer = null;
+  let perDayKnown = null;
   const showLeft = (n, perDay) => {
     if (typeof n !== 'number') return;
-    leftEl.textContent = n <= 0 ? 'No free checks left today' : `${n} free check${n === 1 ? '' : 's'} left today${typeof perDay === 'number' ? ` (of ${perDay})` : ''}`;
+    if (typeof perDay === 'number') perDayKnown = perDay;
+    leftEl.textContent = perDayKnown === 0 ? 'Free checks are off here; use the API below'
+      : n <= 0 ? 'No free checks left today' : `${n} free check${n === 1 ? '' : 's'} left today${perDayKnown ? ` (of ${perDayKnown})` : ''}`;
   };
   // The real allowance, so the page never promises a number the server doesn't give.
   fetch('/api/payer-check', { headers: { accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)).then((b) => { if (b) showLeft(b.free_left, b.free_per_day); }).catch(() => {});
@@ -103,6 +107,7 @@
         if (res.status === 429) showLeft(0);
         const msg = res.status === 429 ? body.message || 'No free checks left today.'
           : res.status === 400 ? body.error || 'That is not a wallet address on Base.'
+          : res.status === 503 && body.error === 'busy' ? body.message || 'Too many free checks are running right now. Try again in a few seconds.'
           : 'The chain did not answer in time. Try again in a minute (this one did not count).';
         throw new Error(msg);
       }
@@ -585,6 +590,7 @@
         for (let pass = 0; pass < 3; pass++) {
           for (const p of placed) if (Math.abs(p.x - x) < p.w2 + w2 + 4 && top < p.top + p.h + 4 && top + h + 4 > p.top) top = p.top + p.h + 6;
         }
+        top = Math.min(top, hr - h - 4); // never pushed off the bottom
         if (!behind) placed.push({ x, w2, top, h });
         tg.el.style.transform = `translate(${x - w2}px, ${top}px)`;
         tg.el.style.visibility = behind ? 'hidden' : 'visible';

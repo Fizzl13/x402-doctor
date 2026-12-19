@@ -79,8 +79,10 @@ test('parallel free checks cannot skip the quota: slots are taken before the loo
   const srv = await appWith(web, {}, { payerCluster: paid });
   try {
     const p = (body) => fetch(`${srv.url}/api/payer-check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const pending = Array.from({ length: 5 }, () => p({ address: W }));
-    await new Promise((r) => setTimeout(r, 200));
+    let answered = 0;
+    const pending = Array.from({ length: 5 }, () => p({ address: W }).then((r) => { answered++; return r; }));
+    // The three busy answers come back while two lookups hold the gate; only then let those finish.
+    for (let i = 0; i < 200 && answered < 3; i++) await new Promise((r) => setTimeout(r, 25));
     release();
     const statuses = (await Promise.all(pending)).map((r) => r.status).sort();
     assert.deepEqual(statuses, [200, 200, 503, 503, 503]);
@@ -95,11 +97,30 @@ test('parallel free checks cannot skip the quota: slots are taken before the loo
   } finally { srv.close(); }
 });
 
-test('PAYER_CHECK_FREE_PER_DAY=0 switches the free check off', async () => {
+test('PAYER_CHECK_FREE_PER_DAY=0 switches the free check off; a typo keeps the default', async () => {
   const srv = await appWith({ lookup: async (a) => answer(a) }, { PAYER_CHECK_FREE_PER_DAY: '0' });
   try {
     const res = await fetch(`${srv.url}/api/payer-check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: W }) });
     assert.equal(res.status, 429);
+    assert.equal((await res.json()).error, 'free_off');
+  } finally { srv.close(); }
+  const typo = await appWith({ lookup: async (a) => answer(a) }, { PAYER_CHECK_FREE_PER_DAY: 'abc' });
+  try {
+    assert.equal((await (await fetch(`${typo.url}/api/payer-check`)).json()).free_per_day, 3);
+  } finally { typo.close(); }
+});
+
+test('a daily cap for everyone together; the free answer names its own cluster scope', async () => {
+  const web = { lookup: async (a) => ({ ...answer(a), cluster: { same_funder_asked: 2, scope: 'paid scope' } }) };
+  const srv = await appWith(web, { PAYER_CHECK_FREE_TOTAL_PER_DAY: '1' });
+  try {
+    const p = (ip) => fetch(`${srv.url}/api/payer-check`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify({ address: W }) });
+    const first = await p('10.0.0.1');
+    assert.equal(first.status, 200);
+    assert.match((await first.json()).cluster.scope, /free page/);
+    const second = await p('10.0.0.2');
+    assert.equal(second.status, 429);
+    assert.equal((await second.json()).error, 'free_limit_all');
   } finally { srv.close(); }
 });
 
@@ -112,10 +133,10 @@ test('the quota: a full map drops expired and oldest keys, not everyone; give() 
   q.give('a', a);
   assert.equal(q.left('a'), 1);
   t = 10; q.take('b'); q.take('c');
-  t = 20; q.take('d'); // 4 keys > 3: the oldest one goes, the others keep their count
+  t = 20; q.take('d'); // 4 keys > 3: the oldest go (down to 90%), the newest keep their count
   assert.equal(q.left('d'), 1);
   assert.equal(q.left('c'), 1);
-  assert.equal(q.left('b'), 1);
+  assert.equal(q.left('a'), 2, 'the oldest key was dropped');
 });
 
 test('visitor key: IPv4 as is, IPv6 per /64', () => {

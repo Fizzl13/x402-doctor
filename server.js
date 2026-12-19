@@ -109,8 +109,8 @@ function createDailyQuota({ perDay, dayMs = 24 * 3600 * 1000, now = () => Date.n
   const recent = (key) => (hits.get(key) || []).filter((t) => now() - t < dayMs);
   const sweep = () => {
     for (const [k, list] of hits) { if (!list.some((t) => now() - t < dayMs)) hits.delete(k); }
-    // Still full: drop the oldest keys, never everyone's count at once.
-    for (const k of hits.keys()) { if (hits.size <= maxKeys) break; hits.delete(k); }
+    // Still full: drop the oldest keys down to 90%, never everyone's count at once (and not a sweep per request).
+    for (const k of hits.keys()) { if (hits.size <= maxKeys * 0.9) break; hits.delete(k); }
   };
   return {
     perDay,
@@ -717,8 +717,13 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // The payer cluster check for people (public/payer-check.html, a 3D swarm): free, PAYER_CHECK_FREE_PER_DAY looked-up
   // wallets a day per visitor (each lookup is ~30 chain reads); more through GET /api/v1/payer-cluster ($0.005).
   app.get('/payer-check', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'payer-check.html')));
-  const freePerDay = env.PAYER_CHECK_FREE_PER_DAY === undefined || env.PAYER_CHECK_FREE_PER_DAY === '' ? 3 : Math.max(0, Math.floor(Number(env.PAYER_CHECK_FREE_PER_DAY) || 0));
+  // A number of free checks per visitor a day; "0" switches them off, anything that is not a number keeps the default.
+  const freeRaw = String(env.PAYER_CHECK_FREE_PER_DAY ?? '').trim();
+  const freePerDay = /^\d+$/.test(freeRaw) ? Number(freeRaw) : 3;
   const freeChecks = createDailyQuota({ perDay: freePerDay });
+  // And for everyone together, so many addresses (an IPv6 /48 holds 65,536 /64s) can't turn it into a free scanner.
+  const freeTotalRaw = String(env.PAYER_CHECK_FREE_TOTAL_PER_DAY ?? '').trim();
+  const freeTotal = createDailyQuota({ perDay: /^\d+$/.test(freeTotalRaw) ? Number(freeTotalRaw) : 500 });
   // Its own instance: free checks never take the paid route's lookup slots, and never move the paid route's cluster
   // counts (three free checks of one funder's wallets would otherwise make every paid answer for them say caution).
   const webCluster = webClusterOverride || createPayerCluster({ rpcUrl: env.BASE_RPC_URL || process.env.BASE_RPC_URL || 'https://mainnet.base.org', sanctions: paidApi.sanctions || createSanctions({ env }) });
@@ -736,22 +741,33 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     const key = await visitorOf(req);
     // The slot is taken before the lookup (parallel requests can't share one) and given back when it fails:
     // a chain outage costs the visitor nothing.
+    const paidHint = 'Agents and apps can use GET /api/v1/payer-cluster ($0.005 per check, paid over x402).';
+    if (freeChecks.perDay === 0) return res.status(429).json({ error: 'free_off', message: `Free checks are off here. ${paidHint}`, paid_api: '/api/v1/payer-cluster', free_left: 0 });
     const ticket = freeChecks.take(key);
     if (ticket === null) {
       res.set('Retry-After', String(freeChecks.retryAfterSeconds(key)));
-      return res.status(429).json({ error: 'free_limit', message: `That's the ${freeChecks.perDay} free checks for today. Agents and apps can use GET /api/v1/payer-cluster ($0.005 per check, paid over x402).`, paid_api: '/api/v1/payer-cluster', free_left: 0 });
+      return res.status(429).json({ error: 'free_limit', message: `That's the ${freeChecks.perDay} free checks for today. ${paidHint}`, paid_api: '/api/v1/payer-cluster', free_left: 0 });
     }
-    if (webRunning >= WEB_RUNNING_MAX) {
+    const all = freeTotal.take('all');
+    if (all === null) {
       freeChecks.give(key, ticket);
+      res.set('Retry-After', String(freeTotal.retryAfterSeconds('all')));
+      return res.status(429).json({ error: 'free_limit_all', message: `The free checks for today are used up, for everyone. ${paidHint}`, paid_api: '/api/v1/payer-cluster', free_left: freeChecks.left(key) });
+    }
+    const giveBack = () => { freeChecks.give(key, ticket); freeTotal.give('all', all); };
+    if (webRunning >= WEB_RUNNING_MAX) {
+      giveBack();
       res.set('Retry-After', '10');
       return res.status(503).json({ error: 'busy', message: 'Too many free checks are running right now. Try again in a few seconds.' });
     }
     webRunning++;
     try {
       const out = await webCluster.lookup(checked.address, { network: checked.network });
+      // This page keeps its own count (its own payer-cluster instance), not the paid API's.
+      if (out && out.cluster) out.cluster = { ...out.cluster, scope: 'wallets checked on x402 Doctor\'s free page (/payer-check) since its last restart' };
       res.json({ ...out, free_left: freeChecks.left(key) });
     } catch (err) {
-      freeChecks.give(key, ticket);
+      giveBack();
       res.status(err.statusCode || 502).json({ error: err.code || 'payer_check_failed', message: err.message });
     } finally {
       webRunning--;
