@@ -369,7 +369,9 @@ test('free trust lookup: track record for a scanned URL, 404 for an unknown one,
   assert.match(miss.how_to_list, /CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list, the XRPL AI Hub, nohumans.directory, PayAPI Market, HIVE402 or the MPP directory/);
   assert.match(miss.check, /\/\?url=https%3A%2F%2F/);
   assert.equal((await fetch(`${api}/api/trust`)).status, 400);
-  assert.equal((await (await fetch(`${api}/api/trust/summary`)).json()).latest.no_go, 1);
+  const summaryRes = await fetch(`${api}/api/trust/summary`);
+  assert.equal(summaryRes.headers.get('access-control-allow-origin'), '*', 'other Fizzl sites read the totals in the browser');
+  assert.equal((await summaryRes.json()).latest.no_go, 1);
 });
 
 test('Bazaar curation metadata: serviceName, category, iconUrl and tags in /.well-known/x402 and in the 402 challenge; the icon is served', async () => {
