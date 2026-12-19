@@ -34,6 +34,12 @@ test('the page and its script are served', async () => {
   assert.match(html, /\/payer-check\.js/);
   assert.equal((await fetch(`${api}/payer-check.js?v=2`)).status, 200);
   assert.equal((await fetch(`${api}/vendor/three.min.js`)).status, 200);
+  // The link card on X and elsewhere: a large image that is really served.
+  assert.match(html, /twitter:card" content="summary_large_image"/);
+  assert.match(html, /og:image" content="https:\/\/x402-doctor\.fizzl\.eu\/og-payer-check\.jpg"/);
+  const og = await fetch(`${api}/og-payer-check.jpg`);
+  assert.equal(og.status, 200);
+  assert.match(og.headers.get('content-type'), /image\/jpeg/);
 });
 
 test('free check: bad input is a 400 and costs nothing; a chain failure costs nothing; 3 a day, then 429 with the paid API', async () => {
