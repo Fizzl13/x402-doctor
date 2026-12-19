@@ -11,15 +11,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { readIndexFile } = require('../lib/index-files');
-const { CATALOGUES, buildFeed, deliver } = require('../lib/catalog-feed');
+const { CATALOGUES, buildFeed, deliver, fetchJsonWithRetry } = require('../lib/catalog-feed');
 
 const arg = (name, fallback = null) => { const i = process.argv.indexOf(`--${name}`); return i > 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : fallback; };
 
-async function fetchJson(url) {
-  const res = await fetch(url, { headers: { 'user-agent': 'fizzl-catalog-feed/1 (+https://x402-doctor.fizzl.eu)' }, signal: AbortSignal.timeout(60000) });
-  if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-  return res.json();
-}
+const fetchJson = (url) => fetchJsonWithRetry(url);
 
 async function main() {
   const key = arg('catalogue', 'payapi');
