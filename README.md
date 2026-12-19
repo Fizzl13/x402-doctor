@@ -911,6 +911,7 @@ The marketplace is [`.claude-plugin/marketplace.json`](.claude-plugin/marketplac
 | `x402_preflight` | $0.001 USDC via x402 | go/caution/no_go before paying an endpoint, as `GET /api/v1/preflight` |
 | `x402_preflight_batch` | $0.005 USDC via x402 | The preflight for up to 10 endpoints (`urls`), as `GET /api/v1/preflight/batch` |
 | `x402_preflight_deep` | $0.01 USDC via x402 | The preflight plus diagnosis, history, seller and domain checks, as `GET /api/v1/preflight/deep` |
+| `x402_payer_check` | $0.005 USDC via x402 | Who funded a paying Base wallet, the funder's activity, wallets sharing it, OFAC screen: go / caution / no_go, as `GET /api/v1/payer-cluster` |
 | `x402_fix` | $0.05 USDC via x402 | The code changes for your stack, as `GET /api/v1/fix` |
 | `x402_delivery_check` | $0.25 USDC via x402 | One real purchase of the endpoint: a job id now, the result shortly after, as `GET /api/v1/delivery-check` |
 | `x402_delivery_status` | free | The status and, once done, the result of a delivery check, as `GET /api/v1/delivery-check/{id}` |

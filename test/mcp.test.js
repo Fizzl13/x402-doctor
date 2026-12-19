@@ -131,10 +131,10 @@ function assertAnnotated(tools) {
   }
 }
 
-test('mcp: a free quick check, five paid tools with their prices, the free payment proof and receipt checks and the free feedback tool', async () => {
+test('mcp: a free quick check, six paid tools with their prices, the free payment proof and receipt checks and the free feedback tool', async () => {
   const client = await mcpClient();
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['check_payment_proof', 'concordium_badge_check', 'concordium_lock_destinations', 'concordium_receipt_check', 'concordium_refund_record', 'feedback', 'verify_receipt', 'x402_diagnose', 'x402_facilitator_status', 'x402_fix', 'x402_payee_check', 'x402_preflight', 'x402_preflight_batch', 'x402_preflight_deep', 'x402_quick_check', 'x402_trust_add', 'x402_trust_record']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['check_payment_proof', 'concordium_badge_check', 'concordium_lock_destinations', 'concordium_receipt_check', 'concordium_refund_record', 'feedback', 'verify_receipt', 'x402_diagnose', 'x402_facilitator_status', 'x402_fix', 'x402_payee_check', 'x402_payer_check', 'x402_preflight', 'x402_preflight_batch', 'x402_preflight_deep', 'x402_quick_check', 'x402_trust_add', 'x402_trust_record']);
   const fb = await client.callTool({ name: 'feedback', arguments: { type: 'feature', message: 'Check Solana payTo token accounts in quick check', endpoint: 'x402_quick_check' } });
   assert.ok(!fb.isError);
   assert.equal(JSON.parse(fb.content[0].text).service, 'doctor');
@@ -153,7 +153,7 @@ test('mcp: a free quick check, five paid tools with their prices, the free payme
   // The price, machine-readable, on every tool (a scanner reads it without calling and without parsing descriptions).
   const price = (name) => tools.find((t) => t.name === name)._meta['eu.fizzl/price'];
   for (const t of tools) assert.equal(typeof (t._meta && t._meta['eu.fizzl/price'] && t._meta['eu.fizzl/price'].paid), 'boolean', `${t.name} says whether it is paid`);
-  assert.deepEqual(['x402_diagnose', 'x402_preflight', 'x402_fix', 'x402_preflight_batch', 'x402_preflight_deep'].map((n) => price(n).amount_usd), [0.01, 0.001, 0.05, 0.005, 0.01]);
+  assert.deepEqual(['x402_diagnose', 'x402_preflight', 'x402_fix', 'x402_preflight_batch', 'x402_preflight_deep', 'x402_payer_check'].map((n) => price(n).amount_usd), [0.01, 0.001, 0.05, 0.005, 0.01, 0.005]);
   assert.equal(price('x402_preflight').protocol, 'x402');
   assert.ok(price('x402_preflight').networks.includes('eip155:8453'), JSON.stringify(price('x402_preflight')));
   assert.equal(price('x402_preflight').payment_meta_key, 'x402/payment');
@@ -368,7 +368,7 @@ test('diagnose on an x402 MCP server: tools listed, unpaid calls return the paym
   assert.equal(report.method, 'MCP');
   assert.equal(byId('returns-402')[0].status, 'info');
   assert.equal(byId('mcp-server')[0].status, 'pass');
-  assert.match(byId('mcp-server')[0].message, /17 tools/);
+  assert.match(byId('mcp-server')[0].message, /18 tools/);
   const calls = byId('mcp-payment-required');
   assert.equal(calls.length, 2, JSON.stringify(report.checks, null, 1));
   for (const c of calls) assert.equal(c.status, 'pass', c.message);
