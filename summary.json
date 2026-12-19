@@ -1,0 +1,75 @@
+{
+  "date": "2026-12-19",
+  "resources": 133830,
+  "today": {
+    "g": 59457,
+    "c": 4200,
+    "n": 2633,
+    "x": 809
+  },
+  "top_reasons": [
+    [
+      "gateway_only",
+      2442
+    ],
+    [
+      "no_402",
+      1455
+    ],
+    [
+      "resource_mismatch",
+      933
+    ],
+    [
+      "unreachable",
+      809
+    ],
+    [
+      "retired",
+      436
+    ],
+    [
+      "server_error",
+      377
+    ],
+    [
+      "price_very_high",
+      282
+    ],
+    [
+      "host_disabled",
+      239
+    ],
+    [
+      "testnet_only",
+      156
+    ],
+    [
+      "price_above_advertised",
+      143
+    ]
+  ],
+  "payto_sanctioned": 0,
+  "payto_burn": 3,
+  "sanctions": {
+    "list": "OFAC SDN",
+    "published": "2026-12-18",
+    "addresses": 1065
+  },
+  "submitted": 160,
+  "scan_seconds": 998,
+  "shares": {
+    "finished": 4,
+    "of": 4
+  },
+  "host_outage": [
+    {
+      "host": "tanod.dev",
+      "endpoints": 238
+    },
+    {
+      "host": "x402.innodata.tech",
+      "endpoints": 90
+    }
+  ]
+}
