@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { buildFeed, deliver, sign } = require('../lib/catalog-feed');
+const { buildFeed, deliver, sign, fetchJsonWithRetry } = require('../lib/catalog-feed');
 
 const rec = (url, h, verdict, codes = [], pt) => ({ url, h, last: { verdict, codes }, ...(pt ? { pt } : {}) });
 const index = {
@@ -65,4 +65,29 @@ test('delivery gives up after the retries', async () => {
   const ok = await deliver({ url: 'https://hook.test/x', secret: 's', payload: { event: 'listing.broke', catalogue: 'payapi', since: 'd', url: 'u' }, fetchImpl: async () => { n++; throw new Error('down'); }, delays: [1, 1], sleep: async () => {}, log: { warn() {} } });
   assert.equal(ok, false);
   assert.equal(n, 3);
+});
+
+test('fetchJsonWithRetry: a 502, a 429 or a network error is tried again; a 404 or a third failure is not', async () => {
+  const quiet = { warn() {} };
+  const slept = [];
+  const sleep = async (ms) => { slept.push(ms); };
+  const answers = (list) => { let i = 0; const calls = []; return { calls, fetchImpl: async (url) => { calls.push(url); const a = list[i++]; if (a instanceof Error) throw a; return { ok: a.status === 200, status: a.status, json: async () => a.body }; } }; };
+
+  let f = answers([{ status: 502 }, { status: 200, body: { items: [1] } }]);
+  assert.deepEqual(await fetchJsonWithRetry('https://m.test/list', { fetchImpl: f.fetchImpl, sleep, log: quiet }), { items: [1] });
+  assert.equal(f.calls.length, 2); assert.deepEqual(slept, [5000]);
+
+  slept.length = 0;
+  f = answers([new Error('socket hang up'), { status: 429 }, { status: 200, body: [] }]);
+  assert.deepEqual(await fetchJsonWithRetry('https://m.test/list', { fetchImpl: f.fetchImpl, sleep, log: quiet }), []);
+  assert.deepEqual(slept, [5000, 15000]);
+
+  slept.length = 0;
+  f = answers([{ status: 404 }]);
+  await assert.rejects(fetchJsonWithRetry('https://m.test/list', { fetchImpl: f.fetchImpl, sleep, log: quiet }), /answered 404/);
+  assert.equal(f.calls.length, 1); assert.deepEqual(slept, []);
+
+  f = answers([{ status: 502 }, { status: 503 }, { status: 500 }]);
+  await assert.rejects(fetchJsonWithRetry('https://m.test/list', { fetchImpl: f.fetchImpl, sleep, log: quiet }), /answered 500/);
+  assert.equal(f.calls.length, 3);
 });
