@@ -24,8 +24,13 @@ function rpcStub(result) {
   return { fetch, calls };
 }
 // What edgenet.solana.com returns (jsonParsed) for a v2 transaction with one ML-DSA-44 signer: its "signature" is the
-// public key and signature together, 3,732 bytes in base58.
-const v2Tx = ({ err = null } = {}) => ({ slot: 402500, blockTime: 1797614463, version: 2, meta: { err, preTokenBalances: [], postTokenBalances: [] }, transaction: { signatures: ['3'.repeat(5099)], message: { accountKeys: [] } } });
+// whole typed signature, 3,734 bytes in base58 (5,099 characters for 77791d24…).
+// A base58 typed signature of 3,734 bytes (scheme 0x01, bump, ML-DSA-44 public key and signature), like the RPC's field.
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const b58 = (bytes) => { let n = 0n; for (const b of bytes) n = n * 256n + BigInt(b); let s = ''; while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; } for (const b of bytes) { if (b) break; s = '1' + s; } return s; };
+const typed = (n, scheme = 1) => { const u = new Uint8Array(n).fill(7); u[0] = scheme; return u; };
+const PQ_SIG = b58(typed(3734));
+const v2Tx = ({ err = null, version = 2, sig = PQ_SIG } = {}) => ({ slot: 402500, blockTime: 1797614463, version, meta: { err, preTokenBalances: [], postTokenBalances: [] }, transaction: { signatures: [sig], message: { accountKeys: [] } } });
 
 test('Edgenet is a known Solana test network with an RPC and ML-DSA-44 signatures', () => {
   const n = NETWORKS[EDGENET];
@@ -52,7 +57,7 @@ test('settlement: an Edgenet payment is looked up on Edgenet with v2 allowed; an
   assert.equal(r.onchain.pqSigners, 1);
 });
 
-test('settlement: a 64-hex id is not a Solana signature on mainnet; mainnet lookups keep maxSupportedTransactionVersion 1', async () => {
+test('settlement: this 64-hex id (it has a 0, not base58) is no Solana signature on mainnet; mainnet lookups keep maxSupportedTransactionVersion 1', async () => {
   const rpc = rpcStub(null);
   const r = await checkSettlement({ transaction: HEX_ID, network: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp' }, { fetch: rpc.fetch });
   assert.equal(r.checks.find((c) => c.id === 'transaction').status, 'fail');
@@ -63,12 +68,15 @@ test('settlement: a 64-hex id is not a Solana signature on mainnet; mainnet look
   assert.equal(rpc.calls[0].url, 'https://api.mainnet-beta.solana.com');
 });
 
-test('settlement: a failed Edgenet transaction fails; a v0 one with short signatures has no pq-signature check', async () => {
+test('settlement: no pq-signature for a failed transaction, a v0 one with the same long signature, or a long one of another size', async () => {
   const failed = await checkSettlement({ transaction: HEX_ID, network: EDGENET }, { fetch: rpcStub(v2Tx({ err: { InstructionError: [0, { Custom: 1 }] } })).fetch });
   assert.equal(failed.checks.find((c) => c.id === 'onchain').status, 'fail');
-  const v0 = { ...v2Tx(), version: 0, transaction: { signatures: ['5'.repeat(88)], message: { accountKeys: [] } } };
-  const r = await checkSettlement({ transaction: HEX_ID, network: EDGENET }, { fetch: rpcStub(v0).fetch });
-  assert.equal(r.checks.find((c) => c.id === 'pq-signature'), undefined);
+  assert.equal(failed.checks.find((c) => c.id === 'pq-signature'), undefined);
+  const pq = (r) => r.checks.find((c) => c.id === 'pq-signature');
+  assert.equal(pq(await checkSettlement({ transaction: HEX_ID, network: EDGENET }, { fetch: rpcStub(v2Tx({ version: 0 })).fetch })), undefined);
+  assert.equal(pq(await checkSettlement({ transaction: HEX_ID, network: EDGENET }, { fetch: rpcStub(v2Tx({ sig: b58(typed(3000)) })).fetch })), undefined);
+  assert.equal(pq(await checkSettlement({ transaction: HEX_ID, network: EDGENET }, { fetch: rpcStub(v2Tx({ sig: b58(typed(3734, 2)) })).fetch })), undefined); // another scheme
+  assert.equal(pq(await checkSettlement({ transaction: HEX_ID, network: EDGENET }, { fetch: rpcStub(v2Tx()).fetch })).status, 'pass');
 });
 
 test('pq-readiness: accepts on Edgenet are listed (once) as a network where payers can sign with ML-DSA-44', async () => {
@@ -98,4 +106,30 @@ test('accepts: an Edgenet option\'s asset is not judged (no stablecoin is known 
   assert.equal(by['accepts[0]-asset'].status, 'info');
   assert.match(by['accepts[0]-asset'].message, /knows no stablecoin on Solana Edgenet/);
   assert.equal(by['testnet-only'].status, 'warn');
+});
+
+test('accepts: USDC of another network on Edgenet or a stablecoin-less EVM testnet is still a wrong-chain fail', async () => {
+  const { checkAccepts } = require('../lib/diagnose');
+  const asset = async (network, a, payTo) => {
+    const checks = [];
+    await checkAccepts([{ scheme: 'exact', network, amount: '50000', asset: a, payTo, maxTimeoutSeconds: 60, extra: { feePayer: payTo, name: 'USD Coin', version: '2' } }], checks);
+    return checks.find((c) => c.id === 'accepts[0]-asset');
+  };
+  const onEdgenet = await asset(EDGENET, 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'DQHqqUNZqrLoBD1PjiYFDac9wFhCjcDdHssSg9gWscnJ');
+  assert.notEqual(onEdgenet.status, 'info');
+  assert.match(onEdgenet.message, /USDC on Solana, but the network is Solana Edgenet/);
+  const onBnbTestnet = await asset('eip155:97', '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', '0x2222222222222222222222222222222222222222');
+  assert.match(onBnbTestnet.message, /USDC on Base/);
+});
+
+test('checkSolana: an Edgenet option is read from Edgenet, not devnet or mainnet', async () => {
+  const { checkSolana } = require('../lib/diagnose');
+  const realFetch = globalThis.fetch;
+  const urls = [];
+  globalThis.fetch = async (url) => { urls.push(String(url)); return Response.json({ jsonrpc: '2.0', id: 1, result: { value: [] } }); };
+  try {
+    await checkSolana([{ scheme: 'exact', network: EDGENET, amount: '1', asset: 'A1Z11FmQQyH3u8DTLzMBpj6q89j1TQ1d8rLuXZbz4zyF', payTo: 'DQHqqUNZqrLoBD1PjiYFDac9wFhCjcDdHssSg9gWscnJ' }], [], { rpcUrl: 'https://mainnet.example', walletCompat: false, emptyRetryMs: 0 });
+  } finally { globalThis.fetch = realFetch; }
+  assert.ok(urls.length > 0);
+  assert.ok(urls.every((u) => u === 'https://edgenet.solana.com'), urls.join(' '));
 });
