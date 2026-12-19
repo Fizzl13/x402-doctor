@@ -40,6 +40,8 @@ const { normaliseBody } = require('./lib/request-body');
 const { createBazaarIndex } = require('./lib/bazaar-index');
 const { createCdpValidator } = require('./lib/cdp-validate');
 const { createExamForward } = require('./lib/exam-forward');
+const { createPayerCluster, validateQuery: validatePayerQuery } = require('./lib/payer-cluster');
+const { createSanctions } = require('./lib/sanctions');
 const { createPaidApi, ROUTE: PAID_ROUTE, PREFLIGHT_ROUTE, FIX_ROUTE, BATCH_ROUTE, DEEP_ROUTE, DELIVERY_ROUTE, CLUSTER_ROUTE, REPORT_SCHEMA, FIX_SCHEMA, DEEP_SCHEMA } = require('./lib/paid-api');
 const { DELIVERY_EXAMPLE } = require('./lib/delivery-checks');
 const { BATCH_SCHEMA } = require('./lib/preflight-plus');
@@ -100,6 +102,49 @@ const RATE_LIMIT = { windowMs: 60 * 1000, max: 10 };
 // Tiny per-IP limiter: every diagnosis makes several outbound requests, so
 // the public instance must not become a free scanner.
 // A Fizzl Pass (X-Fizzl-Pass header, lib/fizzl-pass.js) counts per pass, with the tier's higher limit.
+// A per-visitor allowance per rolling day (the free payer check). take() reserves a slot before the work starts, so
+// parallel requests can't all see the same "left"; give() hands it back when the work fails.
+function createDailyQuota({ perDay, dayMs = 24 * 3600 * 1000, now = () => Date.now(), maxKeys = 50_000 }) {
+  const hits = new Map();
+  const recent = (key) => (hits.get(key) || []).filter((t) => now() - t < dayMs);
+  const sweep = () => {
+    for (const [k, list] of hits) { if (!list.some((t) => now() - t < dayMs)) hits.delete(k); }
+    // Still full: drop the oldest keys down to 90%, never everyone's count at once (and not a sweep per request).
+    for (const k of hits.keys()) { if (hits.size <= maxKeys * 0.9) break; hits.delete(k); }
+  };
+  return {
+    perDay,
+    left: (key) => Math.max(0, perDay - recent(key).length),
+    take(key) {
+      const r = recent(key);
+      if (r.length >= perDay) return null;
+      const ticket = now();
+      r.push(ticket);
+      hits.delete(key);
+      hits.set(key, r);
+      if (hits.size > maxKeys) sweep();
+      return ticket;
+    },
+    give(key, ticket) {
+      const r = hits.get(key);
+      const i = r ? r.indexOf(ticket) : -1;
+      if (i >= 0) r.splice(i, 1);
+    },
+    retryAfterSeconds: (key) => { const r = recent(key); return r.length ? Math.max(1, Math.ceil((r[0] + dayMs - now()) / 1000)) : 1; },
+  };
+}
+
+// The free payer check counts per visitor; an IPv6 visitor usually holds a whole /64, so it counts per /64.
+function visitorKeyOf(ip) {
+  const a = String(ip || '').replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '');
+  if (!a.includes(':')) return a;
+  const [head, tail = ''] = a.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = a.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+  return `${groups.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(':')}::/64`;
+}
+
 function rateLimit({ windowMs, max }, pass = null) {
   const hits = new Map();
   return async (req, res, next) => {
@@ -196,6 +241,9 @@ function describeDoctorCall(req, _res, body) {
   if (req.method === 'GET' && req.path === DEEP_ROUTE) {
     return { route: 'preflight deep', via: 'api', input: { url: req.query.url, max_usd: req.query.max_usd, network: req.query.network, client: req.query.client }, result: { verdict: b.verdict, why: whyOf(b), error: b.error } };
   }
+  if (req.method === 'POST' && req.path === '/api/payer-check') {
+    return { route: 'payer check', via: 'web', input: { address: req.body && typeof req.body.address === 'string' ? req.body.address.slice(0, 42) : null }, result: { status: _res.statusCode, verdict: b.verdict, reasons: Array.isArray(b.reasons) ? b.reasons.join(', ') || 'none' : undefined, error: b.error } };
+  }
   if (req.method === 'GET' && req.path === CLUSTER_ROUTE) {
     return { route: 'payer cluster', via: 'api', input: { address: req.query.address, network: req.query.network }, result: { verdict: b.verdict, reasons: Array.isArray(b.reasons) ? b.reasons.join(', ') || 'none' : undefined, funder_kind: b.funder && b.funder.kind, error: b.error } };
   }
@@ -286,7 +334,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null } = {}) {
+function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -666,6 +714,66 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     }
   });
   app.get('/limits', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'limits.html')));
+  // The payer cluster check for people (public/payer-check.html, a 3D swarm): free, PAYER_CHECK_FREE_PER_DAY looked-up
+  // wallets a day per visitor (each lookup is ~30 chain reads); more through GET /api/v1/payer-cluster ($0.005).
+  app.get('/payer-check', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'payer-check.html')));
+  // A number of free checks per visitor a day; "0" switches them off, anything that is not a number keeps the default.
+  const freeRaw = String(env.PAYER_CHECK_FREE_PER_DAY ?? '').trim();
+  const freePerDay = /^\d+$/.test(freeRaw) ? Number(freeRaw) : 3;
+  const freeChecks = createDailyQuota({ perDay: freePerDay });
+  // And for everyone together, so many addresses (an IPv6 /48 holds 65,536 /64s) can't turn it into a free scanner.
+  const freeTotalRaw = String(env.PAYER_CHECK_FREE_TOTAL_PER_DAY ?? '').trim();
+  const freeTotal = createDailyQuota({ perDay: /^\d+$/.test(freeTotalRaw) ? Number(freeTotalRaw) : 500 });
+  // Its own instance: free checks never take the paid route's lookup slots, and never move the paid route's cluster
+  // counts (three free checks of one funder's wallets would otherwise make every paid answer for them say caution).
+  const webCluster = webClusterOverride || createPayerCluster({ rpcUrl: env.BASE_RPC_URL || process.env.BASE_RPC_URL || 'https://mainnet.base.org', sanctions: paidApi.sanctions || createSanctions({ env }) });
+  const WEB_RUNNING_MAX = 2; // free lookups at once; more get 503 busy straight away
+  let webRunning = 0;
+  const visitorOf = async (req) => visitorKeyOf((await limitKeyOf(null, req)).key);
+  app.get('/api/payer-check', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    // What this visitor can really get: their own allowance, but never more than is left for everyone.
+    res.json({ free_per_day: freeChecks.perDay, free_left: Math.min(freeChecks.left(await visitorOf(req)), freeTotal.left('all')), paid_api: '/api/v1/payer-cluster' });
+  });
+  app.post('/api/payer-check', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const checked = validatePayerQuery({ address: req.body && req.body.address, network: req.body && req.body.network });
+    if (checked.error) return res.status(400).json({ error: checked.error });
+    const key = await visitorOf(req);
+    // The slot is taken before the lookup (parallel requests can't share one) and given back when it fails:
+    // a chain outage costs the visitor nothing.
+    const paidHint = 'Agents and apps can use GET /api/v1/payer-cluster ($0.005 per check, paid over x402).';
+    if (freeChecks.perDay === 0 || freeTotal.perDay === 0) return res.status(429).json({ error: 'free_off', message: `Free checks are off here. ${paidHint}`, paid_api: '/api/v1/payer-cluster', free_left: 0 });
+    const ticket = freeChecks.take(key);
+    if (ticket === null) {
+      res.set('Retry-After', String(freeChecks.retryAfterSeconds(key)));
+      return res.status(429).json({ error: 'free_limit', message: `That's the ${freeChecks.perDay} free checks for today. ${paidHint}`, paid_api: '/api/v1/payer-cluster', free_left: 0 });
+    }
+    const all = freeTotal.take('all');
+    if (all === null) {
+      freeChecks.give(key, ticket);
+      res.set('Retry-After', String(freeTotal.retryAfterSeconds('all')));
+      return res.status(429).json({ error: 'free_limit_all', message: `The free checks for today are used up, for everyone. ${paidHint}`, paid_api: '/api/v1/payer-cluster', free_left: freeChecks.left(key) });
+    }
+    const giveBack = () => { freeChecks.give(key, ticket); freeTotal.give('all', all); };
+    if (webRunning >= WEB_RUNNING_MAX) {
+      giveBack();
+      res.set('Retry-After', '10');
+      return res.status(503).json({ error: 'busy', message: 'Too many free checks are running right now. Try again in a few seconds.' });
+    }
+    webRunning++;
+    try {
+      const out = await webCluster.lookup(checked.address, { network: checked.network });
+      // This page keeps its own count (its own payer-cluster instance), not the paid API's.
+      if (out && out.cluster) out.cluster = { ...out.cluster, scope: 'wallets checked on x402 Doctor\'s free page (/payer-check) since its last restart' };
+      res.json({ ...out, free_left: freeChecks.left(key) });
+    } catch (err) {
+      giveBack();
+      res.status(err.statusCode || 502).json({ error: err.code || 'payer_check_failed', message: err.message });
+    } finally {
+      webRunning--;
+    }
+  });
   // Instructions an AI agent can read and follow ("Connect to x402-doctor.fizzl.eu/skill.md").
   app.get('/skill.md', (_req, res) => res.set('cache-control', 'public, max-age=300').type('text/markdown; charset=utf-8').sendFile(path.join(__dirname, 'public', 'skill.md')));
   app.get('/openapi.json', (req, res) => res.json(openApi(`${req.protocol}://${req.get('host')}`, paidApi.paymentInfo)));
@@ -1625,6 +1733,8 @@ module.exports = {
   protocolOf,
   networksOf,
   whyOf,
+  createDailyQuota,
+  visitorKeyOf,
   PORT,
   decodeChallengeValue: diagnoseLib.decodeChallengeValue,
   checkEnvelope: diagnoseLib.checkEnvelope,
