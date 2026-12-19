@@ -119,7 +119,13 @@ test('accepts: USDC of another network on Edgenet or a stablecoin-less EVM testn
   assert.notEqual(onEdgenet.status, 'info');
   assert.match(onEdgenet.message, /USDC on Solana, but the network is Solana Edgenet/);
   const onBnbTestnet = await asset('eip155:97', '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', '0x2222222222222222222222222222222222222222');
+  assert.equal(onBnbTestnet.status, 'fail');
   assert.match(onBnbTestnet.message, /USDC on Base/);
+  // Another chain's known stablecoin (BNB Chain's USDT) on BNB Chain Testnet: still judged (warn), not 'not checked'.
+  const usdt = await asset('eip155:97', '0x55d398326f99059fF775485246999027B3197955', '0x2222222222222222222222222222222222222222');
+  assert.equal(usdt.status, 'warn');
+  // An unknown asset there is info.
+  assert.equal((await asset('eip155:97', '0x3333333333333333333333333333333333333333', '0x2222222222222222222222222222222222222222')).status, 'info');
 });
 
 test('checkSolana: an Edgenet option is read from Edgenet, not devnet or mainnet', async () => {
