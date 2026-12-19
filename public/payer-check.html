@@ -39,7 +39,7 @@
   #swarm { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
   #swarm:active { cursor: grabbing; }
   #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-  .tag { position: absolute; left: 0; top: 0; transform: translate(-50%, calc(-100% - 10px)); font: 600 11.5px/1.3 var(--mono); color: var(--text);
+  .tag { position: absolute; left: 0; top: 0; transform: translate(-200px, -200px); font: 600 11.5px/1.3 var(--mono); color: var(--text);
     background: rgba(3, 9, 16, .78); border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; white-space: nowrap; opacity: 0; transition: opacity .5s; }
   .tag.on { opacity: 1; }
   .tag.funder { border-color: currentColor; }
@@ -104,7 +104,7 @@
   @media (max-width: 720px) {
     .stage { height: auto; min-height: 0; display: flex; flex-direction: column; }
     #swarm { position: relative; height: 58vh; min-height: 360px; }
-    #labels { height: 58vh; min-height: 360px; bottom: auto; }
+    #labels, .nogl { height: 58vh; min-height: 360px; bottom: auto; }
     .panel { position: relative; left: auto; top: auto; width: auto; max-height: none; margin: -40px 12px 0; }
     .legend { position: relative; right: auto; bottom: auto; margin: 12px; max-width: none; }
     .scroll-hint { display: none; }
@@ -127,25 +127,24 @@
 <section class="stage" aria-label="Payer check">
   <canvas id="swarm" aria-hidden="true"></canvas>
   <div id="labels" aria-hidden="true"></div>
-  <div class="nogl" id="nogl" hidden>Your browser can't draw the 3D swarm, but the check below works the same.</div>
+  <div class="nogl" id="nogl" hidden>Your browser can't draw the 3D swarm, but the check works the same.</div>
 
   <div class="panel">
     <p class="eyebrow">Payer check · Base</p>
     <h1>Is this wallet part of a swarm?</h1>
     <p class="lede">One wallet tells you little. Many fresh wallets run by one operator share something: the wallet that filled them with USDC. Paste a payer and see where its money came from.</p>
     <form class="check" id="form" autocomplete="off">
-      <label class="field">
-        <span hidden>Wallet address on Base</span>
+      <div class="field">
         <input id="address" name="address" inputmode="text" spellcheck="false" placeholder="0x… a wallet on Base" aria-label="Wallet address on Base" maxlength="42" required>
         <button class="btn" id="go" type="submit">Check</button>
-      </label>
+      </div>
       <div class="row">
         <button class="btn ghost" id="demo" type="button">See an example</button>
-        <span id="left">3 free checks a day</span>
+        <span id="left">A few free checks a day</span>
       </div>
     </form>
     <p class="status" id="status" role="status" aria-live="polite"></p>
-    <div id="result" hidden></div>
+    <div id="result" aria-live="polite" hidden></div>
   </div>
 
   <div class="legend" aria-hidden="true">
@@ -160,8 +159,8 @@
   <p>Agents that pay for APIs come in swarms: one operator can spin up hundreds of fresh wallets, each paying once, so every wallet looks like a new customer. What they share is the money. This check follows the USDC back to the wallet that filled this one, then asks three questions:</p>
   <div class="cards">
     <div><h3>Who funded it?</h3><p>An ordinary wallet, a contract (a bridge, relayer or app) or USDC minted in (bridged with Circle's CCTP). Contracts and mints are shared by many honest wallets, so they say little about one operator.</p></div>
-    <div><h3>How busy is the funder?</h3><p>A wallet that has sent hundreds of transactions and handed this one less than 1 USDC looks like a wallet factory. One with 10,000+ is an exchange or a large factory: the chain alone can't tell.</p></div>
-    <div><h3>Does it share a funder?</h3><p>How many other wallets x402 Doctor was asked about came from the same funder. Three or more is a cluster.</p></div>
+    <div><h3>How busy is the funder?</h3><p>A wallet that has sent 100+ transactions and handed this one less than 1 USDC looks like a wallet factory. One with 10,000+ is an exchange or a large factory: the chain alone can't tell.</p></div>
+    <div><h3>Does it share a funder?</h3><p>How many wallets x402 Doctor was asked about came from the same funder. Three or more (this one included) is a cluster.</p></div>
   </div>
   <p>Wallet and funder are also screened against the US Treasury's OFAC sanctions list. The answer is <b>go</b>, <b>caution</b> or <b>no go</b>. No go is only for a sanctions hit: caution is never proof of abuse, because testers and directories use fresh wallets too.</p>
 
@@ -176,7 +175,8 @@
       <tr><td><code>wallet_new</code></td><td>The wallet got its USDC less than a day ago.</td></tr>
       <tr><td><code>funder_is_contract</code> / <code>funder_is_mint</code></td><td>Funded by a contract, or the USDC was minted in. Shared by many wallets; not judged.</td></tr>
       <tr><td><code>payer_sanctioned</code> / <code>funder_sanctioned</code></td><td>On the OFAC SDN list: no go.</td></tr>
-      <tr><td><code>funding_unknown</code></td><td>The wallet holds no USDC now, so there is nothing to follow.</td></tr>
+      <tr><td><code>funding_unknown</code></td><td>No USDC funding to follow: the wallet holds no USDC now, or the funding transfer wasn't found.</td></tr>
+      <tr><td><code>sanctions_unavailable</code></td><td>The sanctions list couldn't be loaded, so nothing was screened: caution.</td></tr>
     </tbody>
   </table>
   </div>
@@ -193,13 +193,13 @@
     <li>The funder is the transfer that took the balance from zero to positive: the first funding, unless the wallet was emptied and filled again.</li>
     <li>An operator that funds its wallets through its own contract is not seen this way.</li>
     <li>The cluster count covers wallets x402 Doctor was asked about since its last restart, by anyone. It is a number only.</li>
-    <li>Here: 3 free checks a day per visitor. A check that fails doesn't count. Public chain data only; nothing about you is kept beyond the anonymous count in <a href="https://fizzl.eu/privacy/">our usage log</a>.</li>
+    <li>Here: a few free checks a day per visitor (the counter above shows how many). A check that errors doesn't count. Public chain data only. The wallet you check is logged with a pseudonymous visitor code; your IP address is not stored (<a href="https://fizzl.eu/privacy/">privacy</a>).</li>
   </ul>
   <footer>x402 Doctor by <a href="https://fizzl.eu">fizzl</a> · built with three.js</footer>
 </main>
 
 <script src="/vendor/three.min.js" defer></script>
 <script src="/vendor/OrbitControls.js" defer></script>
-<script src="/payer-check.js?v=1" defer></script>
+<script src="/payer-check.js?v=2" defer></script>
 </body>
 </html>

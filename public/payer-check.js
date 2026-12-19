@@ -41,7 +41,7 @@
 
   function render(r, { demo = false } = {}) {
     const items = (r.reasons || []).map((code) => {
-      const [tone, text] = REASONS[code] || ['go', code];
+      const [tone, text] = Object.hasOwn(REASONS, code) ? REASONS[code] : ['go', code];
       const t = typeof text === 'function' ? text(r) : text;
       const dot = tone === 'no_go' ? 'var(--nogo)' : tone === 'caution' ? 'var(--caution)' : 'var(--go)';
       return `<li style="--dot:${dot}">${esc(t)}</li>`;
@@ -59,7 +59,7 @@
       ['Sanctions', r.sanctions_screen === 'done' ? 'screened (OFAC SDN)' : r.sanctions_screen === 'off' ? 'not screened here' : 'list unavailable'],
     ];
     resultEl.innerHTML = `<div class="result">
-      <div class="verdict"><span class="pill ${esc(r.verdict)}">${esc(r.verdict === 'no_go' ? 'no go' : r.verdict)}</span><p>${esc(HEADLINE[r.verdict] || '')}</p></div>
+      <div class="verdict"><span class="pill ${esc(r.verdict)}">${esc(r.verdict === 'no_go' ? 'no go' : r.verdict)}</span><p>${esc((r.reasons || []).includes('funding_unknown') ? 'Nothing to follow: no USDC funding found.' : Object.hasOwn(HEADLINE, r.verdict) ? HEADLINE[r.verdict] : '')}</p></div>
       <ul class="why">${items.join('')}</ul>
       <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
       ${demo ? '<p class="demo-note">An illustration with made-up addresses, shaped like a real cluster x402 Doctor found among its own payers on 19 Dec 2026: one wallet with ~500 transactions funded four fresh wallets that each paid once.</p>' : ''}
@@ -80,9 +80,17 @@
 
   // ---------- talking to x402 Doctor ----------
   let busy = false;
+  let demoTimer = null;
+  const showLeft = (n, perDay) => {
+    if (typeof n !== 'number') return;
+    leftEl.textContent = n <= 0 ? 'No free checks left today' : `${n} free check${n === 1 ? '' : 's'} left today${typeof perDay === 'number' ? ` (of ${perDay})` : ''}`;
+  };
+  // The real allowance, so the page never promises a number the server doesn't give.
+  fetch('/api/payer-check', { headers: { accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)).then((b) => { if (b) showLeft(b.free_left, b.free_per_day); }).catch(() => {});
   async function check(address) {
     if (busy) return;
     busy = true;
+    clearTimeout(demoTimer);
     goBtn.disabled = demoBtn.disabled = true;
     statusEl.className = 'status';
     statusEl.textContent = 'Following the USDC back in time… (this reads ~30 past balances, a few seconds)';
@@ -92,13 +100,14 @@
       const res = await fetch('/api/payer-check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address, network: 'base' }) });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 429) showLeft(0);
         const msg = res.status === 429 ? body.message || 'No free checks left today.'
           : res.status === 400 ? body.error || 'That is not a wallet address on Base.'
           : 'The chain did not answer in time. Try again in a minute (this one did not count).';
         throw new Error(msg);
       }
       statusEl.textContent = '';
-      if (typeof body.free_left === 'number') leftEl.textContent = `${body.free_left} free check${body.free_left === 1 ? '' : 's'} left today`;
+      showLeft(body.free_left);
       render(body);
       scene && scene.show(body);
     } catch (err) {
@@ -125,7 +134,8 @@
     statusEl.className = 'status';
     statusEl.textContent = '';
     scene && scene.scan(true);
-    setTimeout(() => { render(DEMO, { demo: true }); scene && scene.show(DEMO); }, reduced ? 0 : 1400);
+    clearTimeout(demoTimer);
+    demoTimer = setTimeout(() => { render(DEMO, { demo: true }); scene && scene.show(DEMO); }, reduced ? 0 : 1400);
   });
 
   // ---------- the swarm ----------
@@ -351,7 +361,8 @@
       tag(`this wallet ${short(r.address)}`, '#ffffff').obj = main.mesh;
       for (let i = 0; i < siblings; i++) addOrbiter(false, i);
       // The siblings' tag sits under the funder, so it never covers the checked wallet's.
-      if (siblings) tag(`+${siblings} other wallet${siblings === 1 ? '' : 's'} from the same funder`, `#${color.getHexString()}`, '', 34).obj = funderMesh;
+      const others = r.cluster ? Math.max(0, (r.cluster.same_funder_asked || 1) - 1) : 0;
+      if (siblings) tag(`+${fmt(others)} other wallet${others === 1 ? '' : 's'} from the same funder${others > siblings ? ` (${siblings} shown)` : ''}`, `#${color.getHexString()}`, '', 34).obj = funderMesh;
 
       // No go: a red shock ring.
       if (verdict === 'no_go') {
@@ -400,13 +411,14 @@
 
     // On wide screens the panel covers the left part: shift the picture so its middle sits in the free space.
     let viewShift = 0;
+    const narrow = window.matchMedia('(max-width: 720px)'); // the same breakpoint as the CSS
     function resize() {
       const w = canvas.clientWidth || window.innerWidth;
       const h = canvas.clientHeight || window.innerHeight;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       const panel = document.querySelector('.panel');
-      const covered = w > 720 && panel ? panel.getBoundingClientRect().right : 0;
+      const covered = !narrow.matches && panel ? panel.getBoundingClientRect().right : 0;
       viewShift = covered ? -Math.round(covered / 2) : 0;
       if (viewShift) camera.setViewOffset(w, h, viewShift, 0, w, h); else camera.clearViewOffset();
       camera.updateProjectionMatrix();
@@ -420,12 +432,16 @@
 
     const tmp = new THREE.Vector3();
     const toCenter = new THREE.Vector3();
+    const UP = new THREE.Vector3(0, 1, 0);
+    const bob = new THREE.Vector3();
     let last = performance.now();
+    let mt = 0; // motion time: runs slower with reduced motion
     function frame(now) {
       requestAnimationFrame(frame);
       if (!visible || document.hidden) { last = now; return; }
       const dt = Math.min(0.05, (now - last) / 1000) * (reduced ? 0.25 : 1);
       last = now;
+      mt += dt;
       const t = now / 1000;
       const since = (now - modeAt) / 1000;
 
@@ -433,7 +449,7 @@
       for (let k = 0; k < K; k++) {
         const c = centers[k];
         const focused = mode !== 'idle' && k === focusK;
-        const goal = focused ? toCenter.set(0, 0, 0) : tmp.copy(c.home).applyAxisAngle(new THREE.Vector3(0, 1, 0), t * 0.03).add(new THREE.Vector3(0, Math.sin(t * 0.4 + c.phase) * 3, 0));
+        const goal = focused ? toCenter.set(0, 0, 0) : tmp.copy(c.home).applyAxisAngle(UP, t * 0.03).add(bob.set(0, Math.sin(t * 0.4 + c.phase) * 3, 0));
         c.p.lerp(goal, focused ? 0.04 : 0.02);
       }
       if (pointerActive) {
@@ -507,8 +523,8 @@
         funderMesh.rotation.y += dt * 0.6;
         funderMesh.rotation.x += dt * 0.25;
         const s = Math.min(1, since * 1.8);
-        funderMesh.scale.setScalar(s * (1 + Math.sin(t * 2.4) * 0.04));
-        if (funderGlow) funderGlow.material.opacity = 0.35 + Math.sin(t * 2.4) * 0.12;
+        funderMesh.scale.setScalar(s * (reduced ? 1 : 1 + Math.sin(t * 2.4) * 0.04));
+        if (funderGlow) funderGlow.material.opacity = reduced ? 0.35 : 0.35 + Math.sin(t * 2.4) * 0.12;
       }
       for (const o of orbiters) {
         const a = o.phase + t * o.speed;
@@ -520,7 +536,7 @@
         const to = f.o.mesh.position;
         const arr = f.pts.geometry.attributes.position.array;
         for (let i = 0; i < f.n; i++) {
-          const u = (f.t0 + i / f.n + t * 0.35) % 1;
+          const u = (f.t0 + i / f.n + mt * 0.35) % 1;
           // A slight arc so the flow reads as movement, not a stick.
           arr[i * 3] = to.x * u;
           arr[i * 3 + 1] = to.y * u + Math.sin(u * Math.PI) * 2.2;
@@ -542,8 +558,8 @@
         sparks.geometry.attributes.position.needsUpdate = true;
       }
       if (pulse) {
-        // A thin shockwave every 2.5 s.
-        const s = 2 + ((since * 26) % 65);
+        // A thin shockwave every 2.5 s; with reduced motion only once.
+        const s = reduced ? Math.min(67, 2 + since * 26) : 2 + ((since * 26) % 65);
         pulse.scale.setScalar(s);
         pulse.material.opacity = Math.max(0, 0.85 - s / 70);
       }
@@ -554,16 +570,23 @@
       // Labels follow their objects on screen.
       const wr = canvas.clientWidth;
       const hr = canvas.clientHeight;
+      const placed = [];
       for (const tg of tags) {
         if (!tg.obj) continue;
         tg.obj.getWorldPosition(tmp);
         tmp.project(camera);
         const behind = tmp.z > 1;
         // Keep the tag on screen: clamp its centre so the whole pill stays inside the canvas.
-        const half = (tg.el.offsetWidth || 120) / 2 + 6;
-        const x = Math.min(wr - half, Math.max(half, ((tmp.x + 1) / 2) * wr));
-        const y = ((1 - tmp.y) / 2) * hr + tg.dy;
-        tg.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, ${tg.dy < 0 ? '-100%' : '0'})`;
+        const w2 = (tg.el.offsetWidth || 120) / 2;
+        const h = tg.el.offsetHeight || 22;
+        const x = Math.min(wr - w2 - 6, Math.max(w2 + 6, ((tmp.x + 1) / 2) * wr));
+        let top = ((1 - tmp.y) / 2) * hr + tg.dy - (tg.dy < 0 ? h : 0);
+        // Tags never cover each other: move one down past any tag it would overlap.
+        for (let pass = 0; pass < 3; pass++) {
+          for (const p of placed) if (Math.abs(p.x - x) < p.w2 + w2 + 4 && top < p.top + p.h + 4 && top + h + 4 > p.top) top = p.top + p.h + 6;
+        }
+        if (!behind) placed.push({ x, w2, top, h });
+        tg.el.style.transform = `translate(${x - w2}px, ${top}px)`;
         tg.el.style.visibility = behind ? 'hidden' : 'visible';
       }
     }
