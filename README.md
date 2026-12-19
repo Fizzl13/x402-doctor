@@ -258,8 +258,9 @@ want to know whether a payer is one of many wallets run by one operator (a swarm
 - Only ordinary wallets are counted as funders: an operator that funds its wallets through its own contract or a bridge
   is not seen this way. A wallet that holds no USDC now is `go` with `funding_unknown`: there is nothing to judge.
 - Each lookup reads ~30 past balances, so `BASE_RPC_URL` should be an archive node with room for it (the public
-  `mainnet.base.org` works but rate-limits); at most 4 lookups run at once (more wait up to 20 s), one lookup may take up to 60 s, and two calls about one wallet
-  search once; past those limits the answer is a 503, not charged.
+  `mainnet.base.org` works but rate-limits); at most 4 lookups run at once (more wait up to 20 s), the chain search may take up to 60 s (a call can so take up to
+  about 80 s in all), and two calls about one wallet search once; past those limits the answer is a 503, not charged
+  (`busy` when too many wait, `chain_unavailable` otherwise), and the search is stopped.
 - A bad address or another network is a 400 before the 402; a failed chain read is a 503 and is not charged.
 
 ### Before an expensive call: `GET /api/v1/preflight/deep`

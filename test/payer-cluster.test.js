@@ -182,7 +182,7 @@ test('a very busy funder (10,000+ transactions): caution funder_very_busy, still
   let out;
   for (const w of users) out = await cluster.lookup(w);
   assert.equal(out.verdict, 'caution');
-  assert.deepEqual(out.reasons, ['funder_very_busy']);
+  assert.deepEqual(out.reasons, ['funder_very_busy', 'funder_shared']);
   assert.equal(out.funder.kind, 'eoa');
   assert.equal(out.funder.sent_txs, 20000);
   assert.equal(out.cluster.same_funder_asked, 3);
@@ -235,56 +235,94 @@ test('chain down: a 503 error with code chain_unavailable (the route then charge
   await assert.rejects(cluster.lookup(W[0]), (err) => err.statusCode === 503 && err.code === 'chain_unavailable');
 });
 
-// A chain whose calls can be held open, to test the lookup limiter.
-function slowChain({ hold, fail }) {
+// A chain that counts how many lookups are inside it at once (any method) and can be slowed, made to fail or stalled.
+// Each RPC call honours its abort signal, as fetch does.
+function meteredChain({ delayMs = 5, failWallets = new Set(), stall = false } = {}) {
   const base = setup().chain;
-  let active = 0;
+  let calls = 0;
+  let open = 0; // calls of any method not finished yet
+  const live = new Map(); // wallet -> open calls
   let peak = 0;
   const fetchImpl = async (url, init) => {
-    const { method } = JSON.parse(init.body);
-    if (method === 'eth_blockNumber') {
-      active++;
-      peak = Math.max(peak, active);
-      try {
-        await hold();
-        if (fail()) throw new Error('boom');
-        return await base.fetchImpl(url, init);
-      } finally {
-        active--;
+    calls++;
+    open++;
+    const { method, params } = JSON.parse(init.body);
+    const who = method === 'eth_call' ? `0x${params[0].data.slice(-40)}` : null;
+    if (who) {
+      live.set(who, (live.get(who) || 0) + 1);
+      peak = Math.max(peak, live.size);
+    }
+    try {
+      await new Promise((resolve, reject) => {
+        const t = stall ? null : setTimeout(resolve, delayMs);
+        init.signal.addEventListener('abort', () => { clearTimeout(t); reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); }, { once: true });
+      });
+      if (who && failWallets.has(who)) return { ok: false, status: 500, body: null, json: async () => ({}) };
+      return await base.fetchImpl(url, init);
+    } finally {
+      open--;
+      if (who) {
+        const n = live.get(who) - 1;
+        if (n) live.set(who, n); else live.delete(who);
       }
     }
-    return base.fetchImpl(url, init);
   };
-  return { fetchImpl, peak: () => peak };
+  return { fetchImpl, peak: () => peak, calls: () => calls, open: () => open };
 }
 
-test('at most MAX_RUNNING lookups search at once; failures release their slot', async () => {
+const wallet = (i) => `0x${(0xa000 + i).toString(16).padStart(40, '0')}`;
+
+test('limiter: never more than MAX_RUNNING wallets searched at once; a failed search frees its slot at once', async () => {
   const { MAX_RUNNING } = require('../lib/payer-cluster');
-  let n = 0;
-  const chain = slowChain({ hold: () => new Promise((r) => setTimeout(r, 20)), fail: () => (n++ % 2 === 0) });
-  const cluster = createPayerCluster({ fetchImpl: chain.fetchImpl, now: () => NOW });
-  const wallets = Array.from({ length: 10 }, (_, i) => `0x${(0xa000 + i).toString(16).padStart(40, '0')}`);
-  const results = await Promise.allSettled(wallets.map((w) => cluster.lookup(w)));
+  const fails = new Set([wallet(0), wallet(2), wallet(4), wallet(6)]);
+  const chain = meteredChain({ failWallets: fails });
+  const cluster = createPayerCluster({ fetchImpl: chain.fetchImpl, now: () => NOW, timeoutMs: 1000, queueWaitMs: 2000 });
+  const results = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => cluster.lookup(wallet(i))));
+  assert.ok(chain.peak() <= MAX_RUNNING, `peak ${chain.peak()}`);
   assert.equal(chain.peak(), MAX_RUNNING);
-  assert.ok(results.some((r) => r.status === 'rejected' && r.reason.statusCode === 503));
-  assert.ok(results.some((r) => r.status === 'fulfilled'));
-  // A failed search is not cached: the same wallet is searched again and can succeed.
-  const again = await createPayerCluster({ fetchImpl: setup().chain.fetchImpl, now: () => NOW }).lookup(W[0]);
-  assert.equal(again.funder.address, FACTORY);
+  for (const [i, r] of results.entries()) {
+    if (fails.has(wallet(i))) assert.match(r.reason.message, /answered 500/, `wallet ${i}`);
+    else assert.equal(r.status, 'fulfilled', `wallet ${i}: ${r.reason && r.reason.message}`);
+  }
+  // No slot leaked: a fresh lookup on the same instance starts at once (no queue wait), and a failed wallet is not cached.
+  fails.delete(wallet(0));
+  const started = Date.now();
+  const again = await cluster.lookup(wallet(0));
+  assert.ok(Date.now() - started < 1000);
+  assert.deepEqual(again.reasons, ['funding_unknown']);
 });
 
-test('a full queue answers 503 after the wait limit instead of hanging', async () => {
-  const never = new Promise(() => {});
-  const chain = slowChain({ hold: () => never, fail: () => false });
-  const cluster = createPayerCluster({ fetchImpl: chain.fetchImpl, now: () => NOW, queueWaitMs: 30, deadlineMs: 5000, timeoutMs: 5000 });
-  for (const i of [1, 2, 3, 4]) cluster.lookup(`0x${(0xb000 + i).toString(16).padStart(40, '0')}`).catch(() => null);
-  await assert.rejects(cluster.lookup(W[0]), (err) => err.statusCode === 503 && /busy/.test(err.message));
+test('limiter: a lookup that starts in the same tick a slot frees cannot push the count past the cap', async () => {
+  const { MAX_RUNNING } = require('../lib/payer-cluster');
+  const chain = meteredChain({ delayMs: 2 });
+  const cluster = createPayerCluster({ fetchImpl: chain.fetchImpl, now: () => NOW, timeoutMs: 1000, queueWaitMs: 2000 });
+  const first = Array.from({ length: MAX_RUNNING + 2 }, (_, i) => cluster.lookup(wallet(20 + i)));
+  // Each time one finishes, start another in the same tick.
+  const extra = first.map((p, i) => p.then(() => cluster.lookup(wallet(40 + i))));
+  await Promise.all([...first, ...extra]);
+  assert.ok(chain.peak() <= MAX_RUNNING, `peak ${chain.peak()}`);
 });
 
-test('one lookup has an overall deadline (503), and a response body that never ends times out', async () => {
-  const never = new Promise(() => {});
-  const stuck = createPayerCluster({ fetchImpl: slowChain({ hold: () => never, fail: () => false }).fetchImpl, now: () => NOW, deadlineMs: 30 });
-  await assert.rejects(stuck.lookup(W[0]), (err) => err.statusCode === 503 && /too slow/.test(err.message));
+test('limiter: a full queue answers 503 busy after the wait limit instead of hanging', async () => {
+  const chain = meteredChain({ stall: true });
+  const cluster = createPayerCluster({ fetchImpl: chain.fetchImpl, now: () => NOW, queueWaitMs: 30, deadlineMs: 300, timeoutMs: 300 });
+  const held = [1, 2, 3, 4].map((i) => cluster.lookup(wallet(60 + i)).catch((e) => e));
+  await assert.rejects(cluster.lookup(W[0]), (err) => err.statusCode === 503 && err.code === 'busy');
+  await Promise.all(held);
+});
+
+test('deadline: the caller gets a 503 and the search is stopped: no more chain calls, slot handed on', async () => {
+  const chain = meteredChain({ stall: true });
+  const cluster = createPayerCluster({ fetchImpl: chain.fetchImpl, now: () => NOW, deadlineMs: 40, timeoutMs: 5000 });
+  await assert.rejects(cluster.lookup(W[0]), (err) => err.statusCode === 503 && /too slow/.test(err.message));
+  await new Promise((r) => setTimeout(r, 20));
+  const after = chain.calls();
+  assert.equal(chain.open(), 0, 'no call still open');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(chain.calls(), after, 'no calls after the deadline');
+});
+
+test('a response body that never ends times out', async () => {
   const hangingBody = async (_u, init) => ({ ok: true, status: 200, json: () => new Promise((_res, rej) => init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))) });
   const slowBody = createPayerCluster({ fetchImpl: hangingBody, now: () => NOW, timeoutMs: 30 });
   await assert.rejects(slowBody.lookup(W[0]), (err) => err.statusCode === 503 && /timeout/.test(err.message));

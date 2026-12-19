@@ -1487,7 +1487,7 @@ function openApi(origin, payment) {
           200: { description: 'go / caution / no_go with reason codes, the funder and the cluster count', content: { 'application/json': { schema: withReceipt({ type: 'object', properties: { address: { type: 'string' }, network: { type: 'string' }, verdict: { type: 'string', enum: ['go', 'caution', 'no_go'] }, reasons: { type: 'array', items: { type: 'string', enum: ['payer_sanctioned', 'funder_sanctioned', 'sanctions_unavailable', 'funder_is_contract', 'funder_is_mint', 'funder_very_busy', 'funder_shared', 'small_funding_from_busy_wallet', 'wallet_new', 'funding_unknown'] } }, funder: { type: ['object', 'null'] }, wallet: { type: ['object', 'null'] }, cluster: { type: ['object', 'null'] }, sanctions_screen: { type: 'string', enum: ['done', 'unavailable', 'off'] } } }) } } },
           400: { description: 'Not a 0x address, or not Base (rejected before payment)' },
           402: { description: 'Payment required (x402 challenge in the PAYMENT-REQUIRED header, mirrored in the body)' },
-          503: { description: 'Base RPC unreachable (not charged)' },
+          503: { description: 'Not charged: Base RPC unreachable or too slow (error chain_unavailable), or too many lookups waiting (error busy)' },
         },
       },
     };
