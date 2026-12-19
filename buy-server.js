@@ -374,7 +374,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     : env.CREDITS_REDIS_URL ? redisDeliveryStore(env.CREDITS_REDIS_URL) : memoryDeliveryStore();
   const deliveries = createDeliveryRecorder({ store: deliveryStore, answerCheck: env.DELIVERY_JEV === 'off' ? null : answerCheck, publicUrl });
   const filler = deps.filler ?? createFiller({ apiKey: env.ANTHROPIC_API_KEY });
-  const wallet = deps.wallet ?? (env.BUY_WALLET_KEY ? createSpotWallet({ key: env.BUY_WALLET_KEY, capUsd: CAP_USD, rpc: env.BASE_RPC_URL || undefined }) : null);
+  const wallet = deps.wallet ?? (env.BUY_WALLET_KEY ? createSpotWallet({ key: env.BUY_WALLET_KEY, capUsd: CAP_USD, rpc: env.BASE_RPC_URL || undefined, eip3009Only: true }) : null);
   const budget = deps.budget ?? createBudget({ dailyUsd: Number(env.BUY_DAILY_USD) || 5 });
   // Fizzl Pay: the same wallet and day budget, with its own per-call cap, and the quotes its 402s are built from.
   const payCap = Math.min(PAY_CAP_USD, Number(env.PAY_CAP_USD) || PAY_CAP_USD);

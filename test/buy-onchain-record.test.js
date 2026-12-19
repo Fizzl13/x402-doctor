@@ -10,7 +10,7 @@ const { candidatesFor } = require('../lib/buy/search');
 const { buy, createBudget, BuyError } = require('../lib/buy/purchase');
 const { basePurchaseOf } = require('../lib/buy/attest-hook');
 const { authorizationOf, findPayment, AUTHORIZATION_USED } = require('../lib/buy/base-payment');
-const { recordPayments, withPayment, notePayment } = require('../lib/spot-wallet');
+const { recordPayments, withPayment, notePayment, pickRequirement } = require('../lib/spot-wallet');
 const crypto = require('node:crypto');
 const { aggregate, decodeData, FIELDS } = require('../lib/sas-reputation');
 const { serialize } = require('../lib/sas-attester');
@@ -441,4 +441,100 @@ test('server: two failed purchases of one seller while the first lookup runs: th
   await postBuy(await listen(app({ d: h.d, env: { SAS_ATTEST_BASE: 'on' }, attester })));
   await settle();
   assert.deepEqual(attested.map((p) => [p.seller, p.delivered, p.http_status]), [[new URL(hang).host, false, 0]]);
+});
+
+test('spot wallet: Fizzl Buy pays only EIP-3009 exact on Base, never a Permit2 requirement; other wallets unchanged', () => {
+  const e3009 = { scheme: 'exact', network: 'eip155:8453', extra: { name: 'USD Coin', version: '2' } };
+  const permit2 = { scheme: 'exact', network: 'eip155:8453', extra: { assetTransferMethod: 'permit2' } };
+  const v1 = { scheme: 'exact', network: 'base' };
+  assert.equal(pickRequirement([permit2, e3009], { eip3009Only: true }), e3009);
+  assert.equal(pickRequirement([permit2], { eip3009Only: true }), undefined);
+  assert.equal(pickRequirement([v1], { eip3009Only: true }), v1);
+  assert.equal(pickRequirement([permit2, e3009]), permit2, 'the spot-buy wallet keeps its old choice');
+  assert.equal(pickRequirement([{ scheme: 'upto', network: 'eip155:8453' }], { eip3009Only: true }), undefined);
+});
+
+test('purchase: a seller the wallet will not pay (no payment header sent, e.g. Permit2 only) costs no budget and gets no strike', async () => {
+  const s1 = await seller();
+  const s2 = await seller();
+  const struck = [];
+  const strikes = require('../lib/buy/strikes').createStrikes();
+  const realAdd = strikes.add.bind(strikes);
+  strikes.add = (h) => { struck.push(h); realAdd(h); };
+  const { paid, d } = await deps({ results: [result(`${s1}/w`, { relevance: 1 }), result(`${s2}/w`, { relevance: 0.9 })] });
+  const pay = d.payFetch;
+  let n = 0;
+  d.payFetch = async (url, init) => {
+    if (n++ === 0) { const e = new Error('Failed to create payment payload: the seller only takes a payment method this wallet does not use (Permit2)', { cause: Object.assign(new Error('x'), { code: 'x402_payment_method_refused' }) }); e.payment = null; throw e; }
+    return pay(url, init);
+  };
+  const left = d.budget.left();
+  const out = await buy({ need: 'weather amsterdam' }, { ...d, strikes });
+  assert.equal(out.service.url, `${s2}/w?place=Amsterdam`, 'the next seller is bought');
+  assert.deepEqual(struck, [], 'no strike for a refusal of our own');
+  assert.equal(Math.round((left - d.budget.left()) * 1e6), 2000, 'only the paid purchase counts');
+  assert.equal(paid.length, 1);
+  // Not reached before any payment (connection refused): not charged, but struck as before.
+  const { d: d3 } = await deps({ results: [result(`${s1}/w`, { relevance: 1 }), result(`${s2}/w`, { relevance: 0.9 })] });
+  const pay3 = d3.payFetch;
+  let k = 0;
+  d3.payFetch = async (url, init) => { if (k++ === 0) { const e = new TypeError('fetch failed'); e.payment = null; throw e; } return pay3(url, init); };
+  const strikes3 = require('../lib/buy/strikes').createStrikes();
+  const left3 = d3.budget.left();
+  await buy({ need: 'weather amsterdam' }, { ...d3, strikes: strikes3 });
+  assert.equal(strikes3.has(new URL(s1).host), true, 'an unreachable seller is struck');
+  assert.equal(Math.round((left3 - d3.budget.left()) * 1e6), 2000, 'but not charged');
+  // A failure after the payment header was sent still counts and strikes, as before.
+  const { d: d2 } = await deps({ results: [result(`${s1}/w`, { relevance: 1 }), result(`${s2}/w`, { relevance: 0.9 })] });
+  const pay2 = d2.payFetch;
+  let m = 0;
+  d2.payFetch = async (url, init) => { if (m++ === 0) { const e = new Error('The operation was aborted due to timeout'); e.payment = { name: 'payment-signature', value: 'x' }; throw e; } return pay2(url, init); };
+  const left2 = d2.budget.left();
+  const strikes2 = require('../lib/buy/strikes').createStrikes();
+  const add2 = strikes2.add.bind(strikes2);
+  strikes2.add = (h) => { struck.push(h); add2(h); };
+  await buy({ need: 'weather amsterdam' }, { ...d2, strikes: strikes2 });
+  assert.equal(struck.length, 1);
+  assert.equal(Math.round((left2 - d2.budget.left()) * 1e6), 4000);
+});
+
+test('spot wallet (real x402 client): a Permit2-only 402 is refused with the tagged code; a 402 over the cap is refused without it; neither sends a payment', async () => {
+  const realFetch = globalThis.fetch;
+  const { createSpotWallet } = require('../lib/spot-wallet');
+  const req = (extra, amount = '2000') => ({ x402Version: 2, resource: { url: 'https://s.test/w', description: 'w', mimeType: 'application/json' }, accepts: [{ scheme: 'exact', network: 'eip155:8453', amount, asset: USDC, payTo: PAY_TO, maxTimeoutSeconds: 60, extra }] });
+  let body = null;
+  let paidCalls = 0;
+  globalThis.fetch = async (input) => {
+    const h = input instanceof Request ? input.headers : new Headers();
+    if (h.has('payment-signature') || h.has('x-payment')) { paidCalls += 1; return new Response('{}', { status: 200 }); }
+    return new Response(JSON.stringify(body), { status: 402, headers: { 'content-type': 'application/json', 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify(body)).toString('base64') } });
+  };
+  try {
+    const wallet = createSpotWallet({ key: `0x${'11'.repeat(32)}`, capUsd: 0.01, eip3009Only: true });
+    body = req({ assetTransferMethod: 'permit2' });
+    const e1 = await withPayment(() => wallet.payFetch('https://s.test/w')).catch((e) => e);
+    assert.equal(e1.payment, null);
+    assert.equal(e1.cause?.code, 'x402_payment_method_refused');
+    body = req({ name: 'USD Coin', version: '2' }, '50000');
+    const e2 = await withPayment(() => wallet.payFetch('https://s.test/w')).catch((e) => e);
+    assert.equal(e2.payment, null);
+    assert.notEqual(e2.cause?.code, 'x402_payment_method_refused', 'over the cap is not "a method we do not use"');
+    assert.equal(paidCalls, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('purchase: a 402 over the cap at pay time (no payment sent) is struck but not charged', async () => {
+  const s1 = await seller();
+  const s2 = await seller();
+  const { d } = await deps({ results: [result(`${s1}/w`, { relevance: 1 }), result(`${s2}/w`, { relevance: 0.9 })] });
+  const pay = d.payFetch;
+  let n = 0;
+  d.payFetch = async (url, init) => { if (n++ === 0) { const e = new Error('Failed to create payment payload: All payment requirements were rejected by spendControls.maxAmountPerPayment ($0.01)'); e.payment = null; throw e; } return pay(url, init); };
+  const strikes = require('../lib/buy/strikes').createStrikes();
+  const left = d.budget.left();
+  await buy({ need: 'weather amsterdam' }, { ...d, strikes });
+  assert.equal(strikes.has(new URL(s1).host), true);
+  assert.equal(Math.round((left - d.budget.left()) * 1e6), 2000);
 });
