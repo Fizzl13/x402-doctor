@@ -474,6 +474,16 @@ test('purchase: a seller the wallet will not pay (no payment header sent, e.g. P
   assert.deepEqual(struck, [], 'no strike for a refusal of our own');
   assert.equal(Math.round((left - d.budget.left()) * 1e6), 2000, 'only the paid purchase counts');
   assert.equal(paid.length, 1);
+  // Not reached before any payment (connection refused): not charged, but struck as before.
+  const { d: d3 } = await deps({ results: [result(`${s1}/w`, { relevance: 1 }), result(`${s2}/w`, { relevance: 0.9 })] });
+  const pay3 = d3.payFetch;
+  let k = 0;
+  d3.payFetch = async (url, init) => { if (k++ === 0) { const e = new TypeError('fetch failed'); e.payment = null; throw e; } return pay3(url, init); };
+  const strikes3 = require('../lib/buy/strikes').createStrikes();
+  const left3 = d3.budget.left();
+  await buy({ need: 'weather amsterdam' }, { ...d3, strikes: strikes3 });
+  assert.equal(strikes3.has(new URL(s1).host), true, 'an unreachable seller is struck');
+  assert.equal(Math.round((left3 - d3.budget.left()) * 1e6), 2000, 'but not charged');
   // A failure after the payment header was sent still counts and strikes, as before.
   const { d: d2 } = await deps({ results: [result(`${s1}/w`, { relevance: 1 }), result(`${s2}/w`, { relevance: 0.9 })] });
   const pay2 = d2.payFetch;
