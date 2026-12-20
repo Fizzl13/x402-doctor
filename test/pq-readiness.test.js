@@ -62,3 +62,26 @@ test('diagnose check: pass with PQ TLS, info (with a hint) without; nothing for 
   assert.equal(c3.length, 0);
   assert.match(describe({ status: 'unknown', reason: 'timeout' }, { receipts: false, offers: false }), /not checked \(timeout\)/);
 });
+
+test('pq-readiness: Algorand accepts list Falcon-1024 payers once, with the @x402/avm caveat', () => {
+  const { pqPaymentNetworksOf } = require('../lib/pq-readiness');
+  const SHORT = 'algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k';
+  const FULL = 'algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=';
+  const TESTNET = 'algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe';
+  const nets = pqPaymentNetworksOf({ accepts: [{ network: SHORT }, { network: FULL }, { network: TESTNET }, { network: 'algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=' }, { network: 'eip155:8453' }] });
+  assert.deepEqual(nets.map((n) => [n.name, n.testnet]), [['Algorand', false], ['Algorand Testnet', true]]);
+  assert.deepEqual(nets[0].signatures, ['Falcon-1024']);
+  assert.match(nets[0].caveat, /@x402\/avm 2\.34 and earlier refuse Falcon-signed payments as unsigned/);
+  const text = describe({ status: 'unknown', reason: 'x' }, { receipts: false, offers: false }, nets);
+  assert.equal(text.match(/accepts payment on Algorand,/g).length, 1);
+  assert.match(text, /accepts payment on Algorand, where the payer can sign the transaction with Falcon-1024 \(but x402 facilitators built on @x402\/avm 2\.34 and earlier refuse Falcon-signed payments as unsigned, so pay from an ed25519 account here\)/);
+  assert.match(text, /accepts payment on Algorand Testnet, where the payer can sign the transaction with Falcon-1024 \(a test network, not mainnet; but x402 facilitators/);
+});
+
+test('pq-readiness check: the JSON carries the Algorand caveat', async () => {
+  const checks = [];
+  await checkPqReadiness('https://seller.example/api', { accepts: [{ network: 'algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k' }] }, checks, { probe: async () => ({ status: 'pq', group: PQ_GROUP }) });
+  const nets = checks[0].pq.payment_networks;
+  assert.equal(nets.length, 1);
+  assert.match(nets[0].caveat, /refuse Falcon-signed payments as unsigned/);
+});
