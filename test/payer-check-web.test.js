@@ -48,7 +48,7 @@ test('the sound script is served, loads before the page script, and the button s
   const pageAt = html.indexOf('/payer-check.js?');
   assert.ok(soundAt > 0 && pageAt > soundAt, 'payer-check-sound.js comes before payer-check.js (both defer, so order holds)');
   assert.match(html, /<button class="sound" id="sound" type="button" aria-pressed="false"[^>]*hidden>/);
-  const js = await fetch(`${api}/payer-check-sound.js?v=1`);
+  const js = await fetch(`${api}/payer-check-sound.js?v=2`);
   assert.equal(js.status, 200);
   assert.match(js.headers.get('content-type'), /javascript/);
 });

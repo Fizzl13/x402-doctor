@@ -2,7 +2,8 @@
 // browsers only allow audio after a click, and nobody should be startled. Everything is synthesised with the Web Audio
 // API, so there are no sound files. Idle: a low, slow pad. A check: a soft sonar ping while the USDC is followed back.
 // The answer: go = a rising chord, caution = two hesitant notes, no go = a low pulse with the red flash.
-// The choice is remembered in localStorage; audio pauses while the tab is hidden.
+// The choice is remembered in localStorage. Audio is suspended while the tab is hidden and once sound is turned off.
+// (On an iPhone with the ring switch on silent, Web Audio stays silent: that is the phone's choice.)
 (function () {
   'use strict';
 
@@ -15,26 +16,38 @@
 
   let ctx = null;
   let master = null;
-  let pad = null;
+  let padStarted = false;
   let pingTimer = null;
-  let enabled = false;
+  let scanning = false; // a check is running (known even while sound is off, so turning it on mid-check pings)
+  let enabled = false; // sound turned on and the audio graph built
   let wanted = store.get(); // the visitor's choice; audio itself starts only after a gesture
+  let suspendTimer = null;
+
+  // connect() without chaining: old WebKit returns undefined from it.
+  const wire = (...nodes) => { for (let i = 0; i < nodes.length - 1; i++) nodes[i].connect(nodes[i + 1]); };
 
   function build() {
-    if (ctx || !AC) return ctx;
-    ctx = new AC();
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -18;
-    comp.ratio.value = 4;
-    master = ctx.createGain();
-    master.gain.value = 0;
-    master.connect(comp).connect(ctx.destination);
-    return ctx;
+    if (ctx) return true;
+    if (!AC) return false;
+    try {
+      ctx = new AC();
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -18;
+      comp.ratio.value = 4;
+      master = ctx.createGain();
+      master.gain.value = 0;
+      wire(master, comp, ctx.destination);
+      return true;
+    } catch (err) {
+      ctx = null;
+      return false;
+    }
   }
 
-  // The idle pad: two detuned triangles (A2, E3) through a low-pass whose cutoff breathes slowly.
+  // The idle pad: two detuned triangles (A2) and E3 through a low-pass whose cutoff breathes slowly. Built once.
   function startPad() {
-    if (pad || !ctx) return;
+    if (padStarted || !ctx) return;
+    padStarted = true;
     const out = ctx.createGain();
     out.gain.value = 0.05;
     const lp = ctx.createBiquadFilter();
@@ -45,7 +58,7 @@
     const lfoGain = ctx.createGain();
     lfo.frequency.value = 0.07;
     lfoGain.gain.value = 180;
-    lfo.connect(lfoGain).connect(lp.frequency);
+    wire(lfo, lfoGain, lp.frequency);
     const oscs = [110, 110.6, 164.8].map((f) => {
       const o = ctx.createOscillator();
       o.type = 'triangle';
@@ -53,11 +66,10 @@
       o.connect(lp);
       return o;
     });
-    lp.connect(out).connect(master);
+    wire(lp, out, master);
     const t = ctx.currentTime;
     lfo.start(t);
     oscs.forEach((o) => o.start(t));
-    pad = { out, stop() { const now = ctx.currentTime; out.gain.setTargetAtTime(0, now, 0.4); [lfo, ...oscs].forEach((o) => o.stop(now + 2)); } };
   }
 
   // One soft note with an attack/decay envelope.
@@ -74,46 +86,63 @@
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(gain, t + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(lp).connect(g).connect(master);
+    wire(o, lp, g, master);
     o.start(t);
     o.stop(t + dur + 0.05);
   }
 
   function stopPings() {
-    clearInterval(pingTimer);
+    if (pingTimer != null) clearInterval(pingTimer);
     pingTimer = null;
+  }
+  function startPings() {
+    stopPings();
+    if (!enabled || !scanning) return;
+    const ping = () => { note(880, { dur: 0.35, gain: 0.07 }); note(1320, { at: 0.06, dur: 0.25, gain: 0.03 }); };
+    ping();
+    pingTimer = setInterval(ping, 700);
   }
 
   const api = {
     available: !!AC,
     get on() { return wanted; },
-    get playing() { return enabled; },
-    // Turn sound on or off (call from a click: that is the gesture browsers require).
+    // Really audible: turned on and the browser let the audio run.
+    get playing() { return enabled && !!ctx && ctx.state === 'running'; },
+    // Turn sound on or off (call from a click or key press: that is the gesture browsers require).
     set(on) {
       wanted = !!on;
       store.set(wanted);
+      clearTimeout(suspendTimer);
       if (!wanted) {
         enabled = false;
         stopPings();
-        if (ctx && master) master.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
-        return;
+        if (ctx && master) {
+          master.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
+          // After the fade, stop the audio graph altogether: no CPU or battery for silence.
+          suspendTimer = setTimeout(() => { if (!enabled && ctx) ctx.suspend().catch(() => {}); }, 600);
+        }
+        return Promise.resolve(false);
       }
-      if (!build()) return;
+      if (!build()) {
+        wanted = false;
+        store.set(false);
+        return Promise.resolve(false);
+      }
       enabled = true;
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
       master.gain.setTargetAtTime(0.6, ctx.currentTime, 0.3);
       startPad();
+      startPings();
+      const resumed = ctx.state === 'running' ? Promise.resolve() : ctx.resume();
+      return resumed.then(() => api.playing, () => false);
     },
     // A check is running: a sonar ping every 0.7 s until the answer (or an error) arrives.
     scan(on) {
-      stopPings();
-      if (!on || !enabled) return;
-      const ping = () => { note(880, { dur: 0.35, gain: 0.07 }); note(1320, { at: 0.06, dur: 0.25, gain: 0.03 }); };
-      ping();
-      pingTimer = setInterval(ping, 700);
+      scanning = !!on;
+      if (scanning) startPings(); else stopPings();
     },
     // The answer, in the colours of the swarm.
     verdict(v) {
+      scanning = false;
       stopPings();
       if (!enabled) return;
       if (v === 'go') {
@@ -128,35 +157,46 @@
   };
   window.PayerSound = api;
 
-  // Pause while the tab is hidden, resume when it comes back.
+  // Suspend while the tab is hidden; on return, resume (and pick the pings up again if a check is still running).
   document.addEventListener('visibilitychange', () => {
     if (!ctx) return;
-    if (document.hidden) { stopPings(); ctx.suspend().catch(() => {}); } else if (enabled) ctx.resume().catch(() => {});
+    if (document.hidden) {
+      stopPings();
+      ctx.suspend().catch(() => {});
+    } else if (enabled) {
+      ctx.resume().catch(() => {});
+      startPings();
+    }
   });
 
-  // The button. A visitor who turned sound on last time gets it back on their first click or key press on the page.
-  function wire() {
+  // The button: a fixed label, the state in aria-pressed (and the look). A visitor who turned sound on last time gets it
+  // back on their first click, tap or key press on the page; the listeners stay until the audio really runs.
+  function wireButton() {
     const btn = document.getElementById('sound');
     if (!btn) return;
     if (!AC) { btn.hidden = true; return; }
-    const show = () => {
-      btn.setAttribute('aria-pressed', wanted ? 'true' : 'false');
-      btn.textContent = wanted ? '♪ Sound on' : '♪ Sound off';
-    };
+    const show = () => btn.setAttribute('aria-pressed', wanted ? 'true' : 'false');
     btn.hidden = false;
     show();
-    // Saved as on but not yet playing (no gesture yet): the first click starts it rather than turning it off.
-    btn.addEventListener('click', () => { api.set(wanted && !enabled ? true : !wanted); show(); });
-    if (wanted) {
-      const resume = (e) => {
-        if (e && e.target === btn) return; // the button handles its own click
-        window.removeEventListener('pointerdown', resume, true);
-        window.removeEventListener('keydown', resume, true);
-        if (wanted && !enabled) api.set(true);
-      };
-      window.addEventListener('pointerdown', resume, true);
-      window.addEventListener('keydown', resume, true);
-    }
+    let tried = false;
+    btn.addEventListener('click', () => {
+      // Saved as on but not audible yet (no gesture so far): the first click starts it rather than turning it off.
+      // If the browser still keeps audio off after that, the next click turns it off as usual.
+      const start = wanted && !api.playing && !tried;
+      tried = true;
+      const p = api.set(start ? true : !wanted);
+      show();
+      p.then((playing) => { if (playing) dropResume(); show(); });
+    });
+    const EVENTS = ['click', 'keydown', 'touchend'];
+    const resume = (e) => {
+      if (e && e.target === btn) return; // the button handles its own click
+      if (!wanted) { dropResume(); return; }
+      if (e && e.type === 'keydown' && window.navigator.userActivation && !window.navigator.userActivation.isActive) return;
+      api.set(true).then((playing) => { if (playing) dropResume(); });
+    };
+    const dropResume = () => EVENTS.forEach((t) => window.removeEventListener(t, resume, true));
+    if (wanted) EVENTS.forEach((t) => window.addEventListener(t, resume, true));
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireButton); else wireButton();
 })();
