@@ -11,7 +11,7 @@ const SRC = fs.readFileSync(path.join(__dirname, '..', 'public', 'payer-check-so
 const PAGE = fs.readFileSync(path.join(__dirname, '..', 'public', 'payer-check.js'), 'utf8');
 const flush = () => new Promise((r) => setImmediate(r));
 
-function fakeBrowser({ saved = null, audio = true, gestureRuns = true, ctorThrows = false, userActivation } = {}) {
+function fakeBrowser({ saved = null, audio = true, gestureRuns = true, ctorThrows = false, userActivation, startsRunning = false, resumeRejects = false, webkitOnly = false } = {}) {
   const log = { contexts: 0, oscillators: [], resumed: 0, suspended: 0 };
   const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime(v) { this.value = v; } });
   // connect() returns undefined, like old WebKit: chaining would throw.
@@ -20,20 +20,22 @@ function fakeBrowser({ saved = null, audio = true, gestureRuns = true, ctorThrow
   class FakeAudioContext {
     constructor() {
       if (ctorThrows) throw new Error('no audio device');
-      log.contexts += 1; this.state = 'suspended'; this.currentTime = 0; this.destination = node(); ctxRef = this;
+      // Chromium: a context created inside a user gesture starts out running.
+      log.contexts += 1; this.state = startsRunning ? 'running' : 'suspended'; this.currentTime = 0; this.destination = node(); ctxRef = this;
     }
     createDynamicsCompressor() { return node({ threshold: param(), ratio: param() }); }
     createGain() { return node({ gain: param() }); }
     createBiquadFilter() { return node({ type: '', frequency: param(), Q: param() }); }
     createOscillator() { const o = node({ type: 'sine', frequency: param(), start() {}, stop() {} }); log.oscillators.push(o); return o; }
-    resume() { log.resumed += 1; if (gestureRuns) this.state = 'running'; return Promise.resolve(); }
+    resume() { log.resumed += 1; if (resumeRejects) return Promise.reject(new Error('not allowed')); if (gestureRuns) this.state = 'running'; return Promise.resolve(); }
     suspend() { log.suspended += 1; this.state = 'suspended'; return Promise.resolve(); }
   }
   const storage = new Map(saved == null ? [] : [['payer-check-sound', saved]]);
   const winListeners = new Map();
   const docListeners = {};
   const btnListeners = {};
-  const btn = { hidden: true, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, f) { btnListeners[t] = f; } };
+  const btnChild = { tag: 'span' }; // the ♪ and the on/off part inside the button
+  const btn = { hidden: true, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, f) { btnListeners[t] = f; }, contains(t) { return t === this || t === btnChild; } };
   const document = {
     readyState: 'complete', hidden: false,
     getElementById: (id) => (id === 'sound' ? btn : null),
@@ -41,28 +43,30 @@ function fakeBrowser({ saved = null, audio = true, gestureRuns = true, ctorThrow
   };
   const window = {
     localStorage: { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, v) },
-    addEventListener: (t, f) => winListeners.set(t, f),
-    removeEventListener: (t) => winListeners.delete(t),
+    // Like a browser: removing needs the same function and the same capture flag as adding.
+    addEventListener: (t, f, capture) => winListeners.set(t, { f, capture: !!capture }),
+    removeEventListener: (t, f, capture) => { const l = winListeners.get(t); if (l && l.f === f && l.capture === !!capture) winListeners.delete(t); },
     navigator: userActivation ? { userActivation } : {},
   };
-  if (audio) window.AudioContext = FakeAudioContext;
+  if (audio && webkitOnly) window.webkitAudioContext = FakeAudioContext;
+  else if (audio) window.AudioContext = FakeAudioContext;
   const intervals = new Map();
   let nextId = 1;
-  const timeouts = [];
+  const timeouts = new Map();
   vm.runInNewContext(SRC, {
     window, document, Promise,
     setInterval: (f) => { const id = nextId++; intervals.set(id, f); return id; },
     clearInterval: (id) => intervals.delete(id),
-    setTimeout: (f) => { timeouts.push(f); return timeouts.length; },
-    clearTimeout: () => {},
+    setTimeout: (f) => { const id = nextId++; timeouts.set(id, f); return id; },
+    clearTimeout: (id) => timeouts.delete(id),
   });
   return {
-    sound: window.PayerSound, btn, storage, log, winListeners, intervals,
+    sound: window.PayerSound, btn, btnChild, storage, log, winListeners, intervals,
     click: async () => { btnListeners.click(); await flush(); },
     // One real click on the button: the page's capture listener sees it first, then the button's own handler.
-    clickButtonAsPage: async () => { const f = winListeners.get('click'); if (f) f({ type: 'click', target: btn }); btnListeners.click(); await flush(); },
-    fire: async (type, target = {}) => { const f = winListeners.get(type); if (f) f({ type, target }); await flush(); },
-    runTimeouts: async () => { timeouts.splice(0).forEach((f) => f()); await flush(); },
+    clickButtonAsPage: async (target = btn) => { const l = winListeners.get('click'); if (l) l.f({ type: 'click', target }); btnListeners.click(); await flush(); },
+    fire: async (type, target = {}) => { const l = winListeners.get(type); if (l) l.f({ type, target }); await flush(); },
+    runTimeouts: async () => { const fs = [...timeouts.values()]; timeouts.clear(); fs.forEach((f) => f()); await flush(); },
     tick: () => [...intervals.values()].forEach((f) => f()),
     setRunning: (on) => { gestureRuns = on; },
     ctx: () => ctxRef,
@@ -133,6 +137,7 @@ test('pings: only while a check runs; a verdict, scan(false) and a hidden tab st
   assert.equal(b.intervals.size, 0, 'a hidden tab stops them');
   assert.equal(b.ctx().state, 'suspended');
   b.hide(false);
+  await flush();
   assert.equal(b.intervals.size, 1, 'back while the check still runs: pings again');
   assert.ok(b.log.resumed > resumedBefore, 'and the audio resumed');
 });
@@ -179,10 +184,53 @@ test('saved "on" but the browser keeps audio suspended: listeners stay, and the 
 });
 
 test('saved "on": a click on the button itself is left to the button (one click, sound on, not on-then-off)', async () => {
-  const b = fakeBrowser({ saved: 'on' });
-  await b.clickButtonAsPage();
+  for (const where of ['button', 'its ♪ or on/off part']) {
+    // startsRunning: Chromium runs a context made inside the gesture at once, which is what made this bite.
+    const b = fakeBrowser({ saved: 'on', startsRunning: true });
+    await b.clickButtonAsPage(where === 'button' ? b.btn : b.btnChild);
+    assert.equal(b.sound.playing, true, `a click on the ${where}`);
+    assert.equal(b.btn.attrs['aria-pressed'], 'true');
+    assert.equal(b.storage.get('payer-check-sound'), 'on');
+  }
+});
+
+test('off then on again within the fade: the pending suspend is cancelled, audio keeps running', async () => {
+  const b = fakeBrowser();
+  await b.click();
+  await b.click(); // off: a suspend is scheduled after the fade
+  await b.click(); // on again before it fires
+  await b.runTimeouts();
+  assert.equal(b.ctx().state, 'running');
   assert.equal(b.sound.playing, true);
-  assert.equal(b.btn.attrs['aria-pressed'], 'true');
+});
+
+test('turning off during a check stops the pings; a resume that rejects leaves it not playing, without throwing', async () => {
+  const b = fakeBrowser();
+  await b.click();
+  b.sound.scan(true);
+  assert.equal(b.intervals.size, 1);
+  await b.click();
+  assert.equal(b.intervals.size, 0);
+  const r = fakeBrowser({ resumeRejects: true });
+  await r.click();
+  assert.equal(r.sound.playing, false);
+  assert.equal(await r.sound.set(true), false);
+});
+
+test('while the browser keeps audio suspended, no notes are scheduled (they would pile up into one burst later)', async () => {
+  const b = fakeBrowser({ saved: 'on', gestureRuns: false });
+  await b.fire('touchend');
+  const n = b.log.oscillators.length;
+  b.sound.scan(true);
+  b.sound.verdict('go');
+  assert.equal(b.log.oscillators.length, n);
+});
+
+test('older Safari: webkitAudioContext only works too', async () => {
+  const b = fakeBrowser({ webkitOnly: true });
+  assert.equal(b.btn.hidden, false);
+  await b.click();
+  assert.equal(b.sound.playing, true);
 });
 
 test('the browser never lets audio run: the second button click still turns it off, and the page stops trying', async () => {
@@ -211,11 +259,12 @@ test('no Web Audio: no button; an AudioContext that throws turns the choice back
 });
 
 // ---------- payer-check.js calls the sound ----------
-function fakePage({ answer, status = 200 }) {
+function fakePage({ answer, status = 200, noSound = false }) {
   const calls = [];
   const el = () => ({ hidden: false, disabled: false, className: '', textContent: '', innerHTML: '', value: '', listeners: {}, addEventListener(t, f) { this.listeners[t] = f; } });
   const els = {};
-  const window = { PayerSound: { scan: (on) => calls.push(['scan', on]), verdict: (v) => calls.push(['verdict', v]) }, matchMedia: () => ({ matches: true }) };
+  const window = { matchMedia: () => ({ matches: true }) };
+  if (!noSound) window.PayerSound = { scan: (on) => calls.push(['scan', on]), verdict: (v) => calls.push(['verdict', v]) };
   const document = { readyState: 'complete', getElementById: (id) => (els[id] ||= el()), addEventListener() {} };
   const fetch = async (_url, opts) => {
     if (!opts || opts.method !== 'POST') return { ok: true, json: async () => ({ free_left: 3, free_per_day: 3 }) };
@@ -244,4 +293,14 @@ test('payer-check.js: a check pings, then plays the verdict; a failed check stop
   demo.els.demo.listeners.click();
   demo.timers.forEach((f) => f());
   assert.deepEqual(demo.calls, [['scan', true], ['verdict', 'caution']]);
+});
+
+test('payer-check.js works without the sound script (it falls back to a silent stub)', async () => {
+  const W = '0x3A5dB87d8fCF46ccA13bd7155982A32e2e24b2b0';
+  const p = fakePage({ answer: { address: W, verdict: 'go', reasons: [], sanctions_screen: 'done', free_left: 2 }, noSound: true });
+  p.els.address.value = W;
+  p.els.form.listeners.submit({ preventDefault() {} });
+  await flush(); await flush();
+  assert.equal(p.els.result.hidden, false, 'the answer is shown');
+  assert.equal(p.els.status.className, 'status', 'no error');
 });

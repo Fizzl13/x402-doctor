@@ -10,8 +10,8 @@
   const AC = window.AudioContext || window.webkitAudioContext;
   const KEY = 'payer-check-sound';
   const store = {
-    get() { try { return window.localStorage.getItem(KEY) === 'on'; } catch { return false; } },
-    set(on) { try { window.localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* private mode: fine */ } },
+    get() { try { return window.localStorage.getItem(KEY) === 'on'; } catch (e) { return false; } },
+    set(on) { try { window.localStorage.setItem(KEY, on ? 'on' : 'off'); } catch (e) { /* private mode: fine */ } },
   };
 
   let ctx = null;
@@ -23,7 +23,8 @@
   let wanted = store.get(); // the visitor's choice; audio itself starts only after a gesture
   let suspendTimer = null;
 
-  // connect() without chaining: old WebKit returns undefined from it.
+  // connect() without chaining: old WebKit returns undefined from it. resume()/suspend() may not return a promise there.
+  const later = (fn) => { try { return Promise.resolve(fn && fn.call(ctx)); } catch (e) { return Promise.reject(e); } };
   const wire = (...nodes) => { for (let i = 0; i < nodes.length - 1; i++) nodes[i].connect(nodes[i + 1]); };
 
   function build() {
@@ -74,7 +75,8 @@
 
   // One soft note with an attack/decay envelope.
   function note(freq, { at = 0, dur = 0.5, type = 'sine', gain = 0.18, cutoff = 4000 } = {}) {
-    if (!ctx || !enabled) return;
+    // Only while audio really runs: a suspended context has a frozen clock, and notes would pile up into one burst.
+    if (!ctx || !enabled || ctx.state !== 'running') return;
     const t = ctx.currentTime + at;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
@@ -87,6 +89,7 @@
     g.gain.exponentialRampToValueAtTime(gain, t + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     wire(o, lp, g, master);
+    o.onended = () => { o.disconnect(); lp.disconnect(); g.disconnect(); };
     o.start(t);
     o.stop(t + dur + 0.05);
   }
@@ -119,7 +122,7 @@
         if (ctx && master) {
           master.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
           // After the fade, stop the audio graph altogether: no CPU or battery for silence.
-          suspendTimer = setTimeout(() => { if (!enabled && ctx) ctx.suspend().catch(() => {}); }, 600);
+          suspendTimer = setTimeout(() => { if (!enabled && ctx) later(ctx.suspend).catch(() => {}); }, 600);
         }
         return Promise.resolve(false);
       }
@@ -131,9 +134,8 @@
       enabled = true;
       master.gain.setTargetAtTime(0.6, ctx.currentTime, 0.3);
       startPad();
-      startPings();
-      const resumed = ctx.state === 'running' ? Promise.resolve() : ctx.resume();
-      return resumed.then(() => api.playing, () => false);
+      // Always resume: a suspend() from the off-fade may still be pending even while the state reads 'running'.
+      return later(ctx.resume).then(() => { startPings(); return api.playing; }, () => false);
     },
     // A check is running: a sonar ping every 0.7 s until the answer (or an error) arrives.
     scan(on) {
@@ -162,10 +164,9 @@
     if (!ctx) return;
     if (document.hidden) {
       stopPings();
-      ctx.suspend().catch(() => {});
+      later(ctx.suspend).catch(() => {});
     } else if (enabled) {
-      ctx.resume().catch(() => {});
-      startPings();
+      later(ctx.resume).then(startPings, () => {});
     }
   });
 
@@ -190,7 +191,7 @@
     });
     const EVENTS = ['click', 'keydown', 'touchend'];
     const resume = (e) => {
-      if (e && e.target === btn) return; // the button handles its own click
+      if (e && e.target && typeof btn.contains === 'function' && btn.contains(e.target)) return; // the button (or its ♪ / on-off parts) handles its own click
       if (!wanted) { dropResume(); return; }
       if (e && e.type === 'keydown' && window.navigator.userActivation && !window.navigator.userActivation.isActive) return;
       api.set(true).then((playing) => { if (playing) dropResume(); });

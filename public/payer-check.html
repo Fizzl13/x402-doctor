@@ -41,6 +41,7 @@
   .sound { margin-left: auto; font: 600 12.5px/1 var(--mono); color: var(--soft); background: rgba(3, 9, 16, .6); border: 1px solid var(--line); border-radius: 999px; padding: 8px 12px; cursor: pointer; }
   .sound:hover { color: var(--text); border-color: rgba(120, 220, 255, .35); }
   .sound[aria-pressed="true"] { color: var(--accent); border-color: rgba(97, 245, 195, .45); }
+  .sound-state { display: inline-block; min-width: 3.2ch; text-align: left; }
   .sound-state::before { content: ' off'; }
   .sound[aria-pressed="true"] .sound-state::before { content: ' on'; }
 
@@ -211,7 +212,7 @@
 
 <script src="/vendor/three.min.js" defer></script>
 <script src="/vendor/OrbitControls.js" defer></script>
-<script src="/payer-check-sound.js?v=2" defer></script>
+<script src="/payer-check-sound.js?v=3" defer></script>
 <script src="/payer-check.js?v=3" defer></script>
 </body>
 </html>
