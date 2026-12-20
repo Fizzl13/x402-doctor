@@ -232,7 +232,8 @@ test('the fee limit: signatures plus priority fee, refused above the maximum and
   assert.equal(solanaFeeLamports(txB64()), 5000n);
   // The library's highest price (5,000,000 micro-lamports) at 1.4 million units: 7,000,000 lamports of priority fee.
   assert.equal(solanaFeeLamports(txB64({ limit: 1_400_000, microLamports: 5_000_000 })), 7_005_000n);
-  // Without a limit instruction the runtime's 200,000 units per instruction count (here 2: the price and the transfer).
+  // Without a limit instruction 200,000 units are counted per instruction (here 2: the price and the transfer); an
+  // upper bound, the runtime gives the compute-budget program itself less.
   assert.equal(solanaFeeLamports(txB64({ microLamports: 1_000_000 })), 405_000n);
 
   let verified = 0;
@@ -258,4 +259,41 @@ test('settings: blank or malformed values fall back to the defaults', () => {
   assert.equal(wholeNumber('1.5', 300), 300);
   assert.equal(wholeNumber(' 50 ', 300), 50);
   assert.equal(wholeNumber('0', 300), 0);
+});
+
+test('the daily count: a settle that sent nothing (a duplicate) gives its slot back; one that was sent counts', async () => {
+  const { cappedSolanaSelf } = require('../lib/paid-api');
+  let n = 0;
+  const inner = {
+    getSupported: async () => ({ kinds: [] }),
+    verify: async () => ({ isValid: true }),
+    settle: async () => (n++ === 0 ? { success: true, transaction: 'sig1', network: SOLANA } : { success: false, errorReason: 'duplicate_settlement', transaction: '', network: SOLANA }),
+  };
+  const capped = cappedSolanaSelf(inner, { max: 2, log: { log() {} } });
+  const results = await Promise.all(Array.from({ length: 5 }, () => capped.settle({}, { network: SOLANA })));
+  assert.equal(results.filter((r) => r.success).length, 1);
+  assert.equal(capped.stats().settles, 1, 'only the one that sent a transaction counts');
+});
+
+test('createPaidApi reads the two limits from the environment', async () => {
+  const payaiUrl = await fakePayai();
+  const own = fakeOwn();
+  const paid = createPaidApi({ env: env({ FACILITATOR_URL: payaiUrl, DOCTOR_SOLANA_FACILITATOR: 'self', DOCTOR_SOLANA_SELF_MAX_FEE_LAMPORTS: '9000', DOCTOR_SOLANA_SELF_DAILY_MAX: '0' }), solana: own });
+  const api = await serve(paid);
+  const challenge = challengeOf(await fetch(preflight(api)));
+  const sol = challenge.accepts.find((a) => a.network === SOLANA);
+  const pay = (transaction) => fetch(preflight(api), { headers: { 'payment-signature': Buffer.from(JSON.stringify({ x402Version: 2, resource: challenge.resource, accepted: sol, payload: { transaction } })).toString('base64') } });
+  assert.equal((await pay(txB64())).status, 402, 'a daily maximum of 0 refuses every Solana payment');
+  assert.equal(own.calls.verify.length, 0);
+
+  const own2 = fakeOwn();
+  const paid2 = createPaidApi({ env: env({ FACILITATOR_URL: payaiUrl, DOCTOR_SOLANA_FACILITATOR: 'self', DOCTOR_SOLANA_SELF_MAX_FEE_LAMPORTS: '9000' }), solana: own2 });
+  const api2 = await serve(paid2);
+  const challenge2 = challengeOf(await fetch(preflight(api2)));
+  const sol2 = challenge2.accepts.find((a) => a.network === SOLANA);
+  const pay2 = (transaction) => fetch(preflight(api2), { headers: { 'payment-signature': Buffer.from(JSON.stringify({ x402Version: 2, resource: challenge2.resource, accepted: sol2, payload: { transaction } })).toString('base64') } });
+  await pay2(txB64({ limit: 80000, microLamports: 1, signers: 1 }));
+  assert.equal(own2.calls.verify.length, 0, '10,001 lamports is above a 9,000 limit: refused before the facilitator');
+  await pay2(txB64());
+  assert.equal(own2.calls.verify.length, 1, '5,000 lamports is within it');
 });
