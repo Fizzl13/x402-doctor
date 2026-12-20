@@ -14,6 +14,8 @@
   const resultEl = $('result');
   const leftEl = $('left');
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Sound (public/payer-check-sound.js, loaded first): silent unless the visitor turned it on.
+  const sound = window.PayerSound || { scan() {}, verdict() {} };
 
   const COLORS = { idle: 0x7fd8ff, go: 0x2fe0a6, caution: 0xffb627, no_go: 0xff4d4d, scan: 0x61f5c3 };
   const short = (a) => (a && a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a || '');
@@ -100,6 +102,7 @@
     statusEl.textContent = 'Following the USDC back in time… (this reads ~30 past balances, a few seconds)';
     resultEl.hidden = true;
     scene && scene.scan(true);
+    sound.scan(true);
     try {
       const res = await fetch('/api/payer-check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address, network: 'base' }) });
       const body = await res.json().catch(() => ({}));
@@ -115,10 +118,12 @@
       showLeft(body.free_left);
       render(body);
       scene && scene.show(body);
+      sound.verdict(body.verdict);
     } catch (err) {
       statusEl.className = 'status err';
       statusEl.textContent = err.message;
       scene && scene.scan(false);
+      sound.scan(false);
     } finally {
       busy = false;
       goBtn.disabled = demoBtn.disabled = false;
@@ -139,8 +144,9 @@
     statusEl.className = 'status';
     statusEl.textContent = '';
     scene && scene.scan(true);
+    sound.scan(true);
     clearTimeout(demoTimer);
-    demoTimer = setTimeout(() => { render(DEMO, { demo: true }); scene && scene.show(DEMO); }, reduced ? 0 : 1400);
+    demoTimer = setTimeout(() => { render(DEMO, { demo: true }); scene && scene.show(DEMO); sound.verdict(DEMO.verdict); }, reduced ? 0 : 1400);
   });
 
   // ---------- the swarm ----------
