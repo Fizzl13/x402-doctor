@@ -53,6 +53,30 @@ function fakeOwn() {
   };
 }
 
+// A Solana transaction in wire format (base64, signatures left empty) with the given compute budget, for the fee
+// checks. `signers` extra signer accounts besides the fee payer.
+function txB64({ limit = null, microLamports = null, signers = 0 } = {}) {
+  const kit = require('@solana/kit');
+  const crypto = require('node:crypto');
+  const b58 = kit.getBase58Decoder();
+  const addr = () => kit.address(b58.decode(new Uint8Array(crypto.randomBytes(32))));
+  const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+  const u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; };
+  const CB = kit.address('ComputeBudget111111111111111111111111111111');
+  const ixs = [];
+  if (limit !== null) ixs.push({ programAddress: CB, accounts: [], data: new Uint8Array(Buffer.concat([Buffer.from([2]), u32(limit)])) });
+  if (microLamports !== null) ixs.push({ programAddress: CB, accounts: [], data: new Uint8Array(Buffer.concat([Buffer.from([3]), u64(microLamports)])) });
+  const extra = Array.from({ length: signers }, () => ({ address: addr(), role: kit.AccountRole.READONLY_SIGNER }));
+  ixs.push({ programAddress: addr(), accounts: extra, data: new Uint8Array([1]) });
+  const msg = kit.pipe(
+    kit.createTransactionMessage({ version: 0 }),
+    (m) => kit.setTransactionMessageFeePayer(addr(), m),
+    (m) => kit.setTransactionMessageLifetimeUsingBlockhash({ blockhash: b58.decode(new Uint8Array(32).fill(7)), lastValidBlockHeight: 1n }, m),
+    (m) => kit.appendTransactionMessageInstructions(ixs, m),
+  );
+  return kit.getBase64EncodedWireTransaction(kit.compileTransaction(msg));
+}
+
 async function serve(paid) {
   const app = express();
   app.use(paid);
@@ -85,7 +109,7 @@ test('self: the Solana option names the own fee payer, and a Solana payment is v
   assert.ok(challenge.accepts.find((a) => a.network === BASE), 'Base is still offered (through PayAI)');
 
   // A (fake) signed Solana payment for that option goes to the own facilitator's verify, never to PayAI's.
-  const payment = { x402Version: 2, resource: challenge.resource, accepted: sol, payload: { transaction: Buffer.from('not a real transaction').toString('base64') } };
+  const payment = { x402Version: 2, resource: challenge.resource, accepted: sol, payload: { transaction: txB64({ limit: 80000, microLamports: 1, signers: 1 }) } };
   const before = payaiCalls.verify;
   const paidTry = await fetch(preflight(api), { headers: { 'payment-signature': Buffer.from(JSON.stringify(payment)).toString('base64') } });
   assert.equal(paidTry.status, 402, 'the stand-in refuses, so no answer and no settle');
@@ -137,11 +161,12 @@ test('the daily maximum: past it, verify refuses Solana and settle is not attemp
   const lines = [];
   const capped = cappedSolanaSelf(inner, { max: 2, now: () => t, log: { log: (m) => lines.push(m) } });
   const req = { network: SOLANA };
+  const ok = { payload: { transaction: txB64({ limit: 80000, microLamports: 1, signers: 1 }) } };
   for (let i = 0; i < 2; i++) {
-    assert.equal((await capped.verify({}, req)).isValid, true);
+    assert.equal((await capped.verify(ok, req)).isValid, true);
     assert.equal((await capped.settle({}, req)).success, true);
   }
-  const refused = await capped.verify({}, req);
+  const refused = await capped.verify(ok, req);
   assert.equal(refused.isValid, false);
   assert.equal(refused.invalidReason, 'doctor_solana_daily_max');
   assert.equal((await capped.settle({}, req)).success, false);
@@ -149,7 +174,7 @@ test('the daily maximum: past it, verify refuses Solana and settle is not attemp
   assert.deepEqual(capped.stats(), { day: '2026-12-20', settles: 2, max: 2 });
   assert.match(lines[1], /own Solana settle ok: 2\/2 on 2026-12-20/);
   t = Date.parse('2026-12-21T00:00:01Z');
-  assert.equal((await capped.verify({}, req)).isValid, true, 'the next UTC day starts at zero');
+  assert.equal((await capped.verify(ok, req)).isValid, true, 'the next UTC day starts at zero');
 });
 
 test('solanaCoreFromEnv: null without a key, with a malformed key or a bad extra program; a client with a good key', async () => {
@@ -197,4 +222,40 @@ test('server.js wiring: with the key and =self, the 402 and /facilitator name th
   const plain = await start({});
   const sol2 = challengeOf(await fetch(preflight(plain))).accepts.find((a) => a.network === SOLANA);
   assert.equal(sol2.extra.feePayer, PAYAI_FEE_PAYER);
+});
+
+test('the fee limit: signatures plus priority fee, refused above the maximum and when the transaction cannot be read', async () => {
+  const { cappedSolanaSelf, solanaFeeLamports } = require('../lib/paid-api');
+  // The executive's layout: fee payer + executive, 80,000 units at 1 micro-lamport.
+  assert.equal(solanaFeeLamports(txB64({ limit: 80000, microLamports: 1, signers: 1 })), 10001n);
+  // No compute budget at all: signatures only.
+  assert.equal(solanaFeeLamports(txB64()), 5000n);
+  // The library's highest price (5,000,000 micro-lamports) at 1.4 million units: 7,000,000 lamports of priority fee.
+  assert.equal(solanaFeeLamports(txB64({ limit: 1_400_000, microLamports: 5_000_000 })), 7_005_000n);
+  // Without a limit instruction the runtime's 200,000 units per instruction count (here 2: the price and the transfer).
+  assert.equal(solanaFeeLamports(txB64({ microLamports: 1_000_000 })), 405_000n);
+
+  let verified = 0;
+  const inner = { getSupported: async () => ({ kinds: [] }), verify: async () => { verified++; return { isValid: true }; }, settle: async () => ({ success: true }) };
+  const capped = cappedSolanaSelf(inner, { maxFeeLamports: 20000, log: { log() {} } });
+  const req = { network: SOLANA };
+  assert.equal((await capped.verify({ payload: { transaction: txB64({ limit: 80000, microLamports: 1, signers: 1 }) } }, req)).isValid, true);
+  const dear = await capped.verify({ payload: { transaction: txB64({ limit: 1_400_000, microLamports: 5_000_000 }) } }, req);
+  assert.equal(dear.isValid, false);
+  assert.equal(dear.invalidReason, 'doctor_solana_fee_too_high');
+  const junk = await capped.verify({ payload: { transaction: 'bm90IGEgdHJhbnNhY3Rpb24=' } }, req);
+  assert.equal(junk.invalidReason, 'doctor_solana_unreadable_transaction');
+  assert.equal(verified, 1, 'only the cheap one reached the facilitator');
+});
+
+test('settings: blank or malformed values fall back to the defaults', () => {
+  const { wholeNumber } = require('../lib/paid-api');
+  assert.equal(wholeNumber(undefined, 300), 300);
+  assert.equal(wholeNumber('', 300), 300);
+  assert.equal(wholeNumber('  ', 300), 300);
+  assert.equal(wholeNumber('abc', 300), 300);
+  assert.equal(wholeNumber('-5', 300), 300);
+  assert.equal(wholeNumber('1.5', 300), 300);
+  assert.equal(wholeNumber(' 50 ', 300), 50);
+  assert.equal(wholeNumber('0', 300), 0);
 });
