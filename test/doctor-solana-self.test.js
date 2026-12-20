@@ -122,5 +122,79 @@ test('without the setting, or with it but no own facilitator, Solana stays with 
 test('self with CDP keys: CDP still handles Base, and the status names both', () => {
   const own = fakeOwn();
   const paid = createPaidApi({ env: env({ CDP_API_KEY_ID: 'id', CDP_API_KEY_SECRET: 'c2VjcmV0', DOCTOR_SOLANA_FACILITATOR: 'self' }), solana: own });
-  assert.equal(paid.paymentInfo.facilitator, 'cdp, payai fallback, own facilitator for solana');
+  assert.equal(paid.paymentInfo.facilitator, 'cdp for base, own facilitator for solana');
+});
+
+test('the daily maximum: past it, verify refuses Solana and settle is not attempted; a new UTC day starts again', async () => {
+  const { cappedSolanaSelf } = require('../lib/paid-api');
+  const calls = { verify: 0, settle: 0 };
+  const inner = {
+    getSupported: async () => ({ kinds: [] }),
+    verify: async () => { calls.verify++; return { isValid: true }; },
+    settle: async () => { calls.settle++; return { success: true, transaction: 'sig', network: SOLANA }; },
+  };
+  let t = Date.parse('2026-12-20T10:00:00Z');
+  const lines = [];
+  const capped = cappedSolanaSelf(inner, { max: 2, now: () => t, log: { log: (m) => lines.push(m) } });
+  const req = { network: SOLANA };
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await capped.verify({}, req)).isValid, true);
+    assert.equal((await capped.settle({}, req)).success, true);
+  }
+  const refused = await capped.verify({}, req);
+  assert.equal(refused.isValid, false);
+  assert.equal(refused.invalidReason, 'doctor_solana_daily_max');
+  assert.equal((await capped.settle({}, req)).success, false);
+  assert.deepEqual(calls, { verify: 2, settle: 2 }, 'nothing reaches the facilitator past the maximum');
+  assert.deepEqual(capped.stats(), { day: '2026-12-20', settles: 2, max: 2 });
+  assert.match(lines[1], /own Solana settle ok: 2\/2 on 2026-12-20/);
+  t = Date.parse('2026-12-21T00:00:01Z');
+  assert.equal((await capped.verify({}, req)).isValid, true, 'the next UTC day starts at zero');
+});
+
+test('solanaCoreFromEnv: null without a key, with a malformed key or a bad extra program; a client with a good key', async () => {
+  const { solanaCoreFromEnv } = require('../lib/facilitator-service');
+  const errors = [];
+  const log = { log() {}, error: (m) => errors.push(String(m)) };
+  assert.equal(solanaCoreFromEnv({}, log), null);
+  assert.equal(solanaCoreFromEnv({ SOLANA_FACILITATOR_KEY: 'not-a-key' }, log), null);
+  assert.match(errors.at(-1), /Solana facilitator off/);
+  const { key, address } = freshKey();
+  assert.equal(solanaCoreFromEnv({ SOLANA_FACILITATOR_KEY: key, SOLANA_FACILITATOR_EXTRA_PROGRAMS: 'bad!' }, log), null);
+  assert.match(errors.at(-1), /not a Solana program address/);
+  const core = solanaCoreFromEnv({ SOLANA_FACILITATOR_KEY: key }, log);
+  assert.ok(core);
+  assert.equal(await core.feePayer(), address);
+});
+
+// A throwaway 64-byte Solana keypair (seed + public key) in base58, and its address. Made fresh for each run.
+function freshKey() {
+  const crypto = require('node:crypto');
+  const { getBase58Decoder } = require('@solana/kit');
+  const jwk = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
+  const seed = Buffer.from(jwk.d, 'base64url');
+  const pub = Buffer.from(jwk.x, 'base64url');
+  const b58 = getBase58Decoder();
+  return { key: b58.decode(new Uint8Array(Buffer.concat([seed, pub]))), address: b58.decode(new Uint8Array(pub)) };
+}
+
+test('server.js wiring: with the key and =self, the 402 and /facilitator name the same fee payer; without =self, PayAI', async () => {
+  const { createApp } = require('../server');
+  const payaiUrl = await fakePayai();
+  const { key, address } = freshKey();
+  const start = async (extra) => {
+    const app = createApp({ allowPrivate: true, env: env({ FACILITATOR_URL: payaiUrl, SOLANA_FACILITATOR_KEY: key, ...extra }), bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, trustIndex: { lookup: async () => null, refresh: () => Promise.resolve(), summary: () => null } });
+    return new Promise((resolve) => { const server = app.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)); servers.push(server); });
+  };
+  const self = await start({ DOCTOR_SOLANA_FACILITATOR: 'self' });
+  const sol = challengeOf(await fetch(preflight(self))).accepts.find((a) => a.network === SOLANA);
+  assert.equal(sol.extra.feePayer, address, "Doctor's own 402 names its own fee payer");
+  const supported = await (await fetch(`${self}/facilitator/supported`)).json();
+  assert.equal(supported.kinds.find((k) => k.network === SOLANA).extra.feePayer, address, 'the facilitator service uses the same key');
+  const health = await (await fetch(`${self}/api/health`)).json();
+  assert.equal(health.paid.facilitator, 'payai, own facilitator for solana');
+
+  const plain = await start({});
+  const sol2 = challengeOf(await fetch(preflight(plain))).accepts.find((a) => a.network === SOLANA);
+  assert.equal(sol2.extra.feePayer, PAYAI_FEE_PAYER);
 });
