@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { buildFixes } = require('./lib/recipes');
 const { createPassVerifier, limitKeyOf } = require('./lib/fizzl-pass');
-const { createFacilitatorService } = require('./lib/facilitator-service');
+const { createFacilitatorService, solanaCoreFromEnv } = require('./lib/facilitator-service');
 const { createExecutiveSigner } = require('./lib/executive-signer');
 const { createMetaplexPayments } = require('./lib/metaplex-payments');
 const { createReputation } = require('./lib/sas-reputation');
@@ -402,8 +402,11 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // The paid delivery checks' results: read by the paid API (job status) and by the badge and /api/trust (did a
   // purchase get an answer).
   const deliveryReader = deliveryResults || createDeliveryResults();
-  paidApi = createPaidApi({ near: nearCore, facilitators: facilitatorBoard, pass: passVerifier, safeFetch, env, trustIndex, feedback, bazaarIndex: bazaar, cdpValidate, outcomes, refunds, checkPaymentProof, creditStore, priceCheck, spotResults, deliveryElsewhere, onchainPayments, deliveryStore, deliveryResults: deliveryReader, trust: trustTools, ...(vaultStore !== undefined ? { vaultStore } : {}), ...(passSale ? { passSale } : {}), ...(payerCluster ? { payerCluster } : {}) });
-  const facilitatorService = facilitatorOverride || createFacilitatorService({ env, nearCore, sanctions: paidApi.sanctions, creditStore: paidApi.creditsStore, publicUrl: env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu' });
+  // The in-process Solana facilitator (SOLANA_FACILITATOR_KEY): one instance for the facilitator service and, with
+  // DOCTOR_SOLANA_FACILITATOR=self, for Doctor's own paid routes.
+  const solanaCore = facilitatorOverride ? null : solanaCoreFromEnv(env);
+  paidApi = createPaidApi({ near: nearCore, solana: solanaCore, facilitators: facilitatorBoard, pass: passVerifier, safeFetch, env, trustIndex, feedback, bazaarIndex: bazaar, cdpValidate, outcomes, refunds, checkPaymentProof, creditStore, priceCheck, spotResults, deliveryElsewhere, onchainPayments, deliveryStore, deliveryResults: deliveryReader, trust: trustTools, ...(vaultStore !== undefined ? { vaultStore } : {}), ...(passSale ? { passSale } : {}), ...(payerCluster ? { payerCluster } : {}) });
+  const facilitatorService = facilitatorOverride || createFacilitatorService({ env, core: solanaCore, nearCore, sanctions: paidApi.sanctions, creditStore: paidApi.creditsStore, publicUrl: env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu' });
   app.facilitator = facilitatorService;
 
   // Doctor's requests reach the app through three proxies (the caller, then two
