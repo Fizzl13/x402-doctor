@@ -100,7 +100,7 @@
   }
   function startPings() {
     stopPings();
-    if (!enabled || !scanning) return;
+    if (!enabled || !scanning || document.hidden) return;
     const ping = () => { note(880, { dur: 0.35, gain: 0.07 }); note(1320, { at: 0.06, dur: 0.25, gain: 0.03 }); };
     ping();
     pingTimer = setInterval(ping, 700);
@@ -179,7 +179,7 @@
     const show = () => btn.setAttribute('aria-pressed', wanted ? 'true' : 'false');
     btn.hidden = false;
     show();
-    let tried = false;
+    let tried = false; // set once the button had its one 'start' chance, or audio has run
     btn.addEventListener('click', () => {
       // Saved as on but not audible yet (no gesture so far): the first click starts it rather than turning it off.
       // If the browser still keeps audio off after that, the next click turns it off as usual.
@@ -194,7 +194,7 @@
       if (e && e.target && typeof btn.contains === 'function' && btn.contains(e.target)) return; // the button (or its ♪ / on-off parts) handles its own click
       if (!wanted) { dropResume(); return; }
       if (e && e.type === 'keydown' && window.navigator.userActivation && !window.navigator.userActivation.isActive) return;
-      api.set(true).then((playing) => { if (playing) dropResume(); });
+      api.set(true).then((playing) => { if (playing) { tried = true; dropResume(); } });
     };
     const dropResume = () => EVENTS.forEach((t) => window.removeEventListener(t, resume, true));
     if (wanted) EVENTS.forEach((t) => window.addEventListener(t, resume, true));

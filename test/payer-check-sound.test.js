@@ -150,6 +150,24 @@ test('turning sound on during a running check starts the pings', async () => {
   assert.equal(b.intervals.size, 1);
 });
 
+test('started by a page click, a later button click turns it off (not on again)', async () => {
+  const b = fakeBrowser({ saved: 'on' });
+  await b.fire('click');
+  assert.equal(b.sound.playing, true);
+  b.ctx().state = 'interrupted'; // e.g. iOS took the audio away for a moment
+  await b.click();
+  assert.equal(b.btn.attrs['aria-pressed'], 'false');
+});
+
+test('no pings start while the tab is hidden, even if a resume resolves late', async () => {
+  const b = fakeBrowser();
+  await b.click();
+  b.sound.scan(true);
+  b.hide(true);
+  b.sound.scan(true);
+  assert.equal(b.intervals.size, 0);
+});
+
 test('saved "on": shown as on, audio waits for a gesture; a key press or a click on the page starts it, once', async () => {
   const b = fakeBrowser({ saved: 'on' });
   assert.equal(b.btn.attrs['aria-pressed'], 'true');
