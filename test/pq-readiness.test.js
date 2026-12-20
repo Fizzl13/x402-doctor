@@ -62,3 +62,17 @@ test('diagnose check: pass with PQ TLS, info (with a hint) without; nothing for 
   assert.equal(c3.length, 0);
   assert.match(describe({ status: 'unknown', reason: 'timeout' }, { receipts: false, offers: false }), /not checked \(timeout\)/);
 });
+
+test('pq-readiness: Algorand accepts list Falcon-1024 payers with the @x402/avm caveat', () => {
+  const { pqPaymentNetworksOf } = require('../lib/pq-readiness');
+  const MAIN = 'algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k';
+  const challenge = { accepts: [{ network: MAIN }, { network: 'algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=' }, { network: 'eip155:8453' }] };
+  const nets = pqPaymentNetworksOf(challenge);
+  assert.equal(nets.length, 2);
+  assert.deepEqual(nets[0].signatures, ['Falcon-1024']);
+  assert.equal(nets[0].testnet, false);
+  assert.match(nets[0].caveat, /@x402\/avm 2\.34 refuse these payments as unsigned/);
+  const text = describe({ status: 'unknown', reason: 'x' }, { receipts: false, offers: false }, nets.slice(0, 1));
+  assert.match(text, /accepts payment on Algorand, where the payer can sign the transaction with Falcon-1024 \(but x402 facilitators built on @x402\/avm 2\.34 refuse these payments as unsigned for now, so pay from an ed25519 account here\)/);
+  assert.doesNotMatch(text, /test cluster/);
+});
