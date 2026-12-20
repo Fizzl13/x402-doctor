@@ -144,3 +144,43 @@ test('withHint: full hint when it fits, short when not, none when even that woul
   const tooLong = 'y'.repeat(480);
   assert.equal(afuel.withHint(tooLong), tooLong);
 });
+
+test('a failed price refresh backs off (1 min, doubling up to 10 min) instead of retrying on every request', async () => {
+  let t = 1_000_000;
+  let calls = 0;
+  let ok = false;
+  const fetchImpl = async (url) => {
+    calls++;
+    if (!ok) return { ok: false, status: 429, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ [AFUEL_MINT]: { usdPrice: 0.00002 }, So11111111111111111111111111111111111111112: { usdPrice: 150 } }) };
+  };
+  const errors = console.error;
+  const logged = [];
+  console.error = (...a) => logged.push(a.join(' '));
+  try {
+    const afuel = createAfuel({ env: { AFUEL_PAYMENTS: 'on' }, fetchImpl, now: () => t });
+    await afuel.priceFor(0.01);
+    assert.equal(calls, 1);
+    for (let i = 0; i < 20; i++) await afuel.priceFor(0.01);
+    assert.equal(calls, 1, 'no retry within the first minute');
+    t += 60_000;
+    await afuel.priceFor(0.01);
+    assert.equal(calls, 2, 'one retry after a minute');
+    t += 60_000;
+    await afuel.priceFor(0.01);
+    assert.equal(calls, 2, 'then two minutes');
+    t += 60_000;
+    await afuel.priceFor(0.01);
+    assert.equal(calls, 3);
+    t += 60 * 60_000;
+    for (let i = 0; i < 10; i++) { await afuel.priceFor(0.01); t += 10 * 60_000; }
+    assert.ok(calls <= 14, `never more often than every 10 minutes (${calls})`);
+    assert.equal(logged.filter((l) => /AFUEL price refresh failed/.test(l)).length, 2, 'logged on the 1st and 10th failure only');
+    ok = true;
+    t += 10 * 60_000;
+    assert.ok(await afuel.priceFor(0.01), 'a price again once the API answers');
+    const before = calls;
+    await afuel.priceFor(0.01);
+    assert.equal(calls, before, 'a fresh price is cached for a minute');
+  } finally { console.error = errors; }
+});
