@@ -42,6 +42,22 @@ test('the page and its script are served', async () => {
   assert.match(og.headers.get('content-type'), /image\/jpeg/);
 });
 
+test('the sound script is served, loads before the page script, and the button starts hidden and off', async () => {
+  const html = await (await fetch(`${api}/payer-check`)).text();
+  const soundAt = html.indexOf('/payer-check-sound.js');
+  const pageAt = html.indexOf('/payer-check.js?');
+  assert.ok(soundAt > 0 && pageAt > soundAt, 'payer-check-sound.js comes before payer-check.js (both defer, so order holds)');
+  assert.match(html, /<button class="sound" id="sound" type="button" aria-pressed="false"[^>]*hidden>/);
+  const js = await fetch(`${api}/payer-check-sound.js?v=1`);
+  assert.equal(js.status, 200);
+  assert.match(js.headers.get('content-type'), /javascript/);
+});
+
+test('the x402 Doctor home page links to the payer check', async () => {
+  const html = await (await fetch(`${api}/`)).text();
+  assert.match(html, /<a href="\/payer-check">Payer check<\/a>/);
+});
+
 test('free check: bad input is a 400 and costs nothing; a chain failure costs nothing; 3 a day, then 429 with the paid API', async () => {
   assert.equal((await post({ address: '0x123' })).status, 400);
   assert.equal((await post({ address: W, network: 'solana' })).status, 400);
