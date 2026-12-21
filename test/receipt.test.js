@@ -55,6 +55,24 @@ test('middleware: signs 200 JSON on paid routes only, also when mounted under a 
 
 const { paymentOf, paymentFromHeaders, svmPayer, base58 } = require('../lib/receipt');
 
+test('middleware: a call paid from credits names no payment, also when a payment header came along', async () => {
+  const signer = createSigner({ RECEIPT_SIGNER_SECRET: SECRET });
+  const app = express();
+  app.use((req, _res, next) => { if (req.get('x-test-credits')) req.fizzlCredits = { cost: 1 }; next(); });
+  app.use(signPaidResponses(signer, ['GET /api/v1/preflight']));
+  app.get('/api/v1/preflight', (_req, res) => res.json({ verdict: 'go' }));
+  const server = app.listen(0);
+  const url = `http://127.0.0.1:${server.address().port}/api/v1/preflight`;
+  const header = Buffer.from(JSON.stringify({ x402Version: 2, accepted: { network: 'eip155:8453', amount: '10000' }, payload: { authorization: { from: '0x0fD3D46E688855B24536df33BBa3dFa35b67445C', nonce: '0xabc' } } })).toString('base64');
+  try {
+    const paid = await (await fetch(url, { headers: { 'payment-signature': header } })).json();
+    assert.equal(paid.receipt.payment.nonce, '0xabc');
+    const credits = await (await fetch(url, { headers: { 'payment-signature': header, 'x-test-credits': '1' } })).json();
+    assert.ok(credits.receipt);
+    assert.ok(!credits.receipt.payment);
+  } finally { server.close(); }
+});
+
 test('payment: EVM EIP-3009 payer + nonce from either header name; inside the signed bytes', async () => {
   const payload = {
     x402Version: 2,
