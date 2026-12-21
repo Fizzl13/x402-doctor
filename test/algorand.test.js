@@ -15,7 +15,7 @@ const ALGO_TEST = 'algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=';
 const ALGO_CAIP2 = 'algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k';
 const PAY_TO = 'SGLTUPAC7TKGKNNXKNPQ2QZCC7NJSLAKYZ7O7NOGGAPXWBFZTOLTPMSPPI'; // a real payout address from the GoPlausible listing
 const option = (extra = {}) => ({ scheme: 'exact', network: ALGO, asset: '31566704', amount: '100000', payTo: PAY_TO, maxTimeoutSeconds: 300, extra: { decimals: 6 }, ...extra });
-const algod = (status) => async (url) => { algod.last = url; return new Response('{}', { status }); };
+const algod = (status) => async (url, opts = {}) => { algod.last = url; algod.headers = opts.headers; return new Response('{}', { status }); };
 
 test('addresses: checksum verified, family from the network id', () => {
   assert.equal(isAlgorandAddress(PAY_TO), true);
@@ -68,6 +68,14 @@ test('checkAlgorand: opted in passes, not opted in fails, algod trouble is info'
   const info = [];
   await checkAlgorand([option()], info, { fetchImpl: async () => { throw new Error('down'); } });
   assert.equal(info[0].status, 'info');
+});
+
+test('checkAlgorand: asks the public node under our own user agent; a 403 (free daily quota) is named', async () => {
+  const quota = [];
+  await checkAlgorand([option()], quota, { fetchImpl: algod(403) });
+  assert.equal(algod.headers['user-agent'], 'x402-doctor (+https://x402-doctor.fizzl.eu)');
+  assert.equal(quota[0].status, 'info');
+  assert.match(quota[0].message, /algod HTTP 403: the public node refused, its free daily quota is likely used up/);
 });
 
 test('wallets: Pera, Defly and x402 agents pay Algorand; nobody when the payout has not opted in', () => {
