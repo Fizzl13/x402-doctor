@@ -84,7 +84,7 @@ const { createRegions } = require('./lib/buy/regions');
 const { refusalFor } = require('./lib/buy/refuse');
 const { createFiller } = require('./lib/buy/fill');
 const { buy, createBudget, BuyError, MAX_TRIES } = require('./lib/buy/purchase');
-const { createOncePerPayment, createPaymentLocks, keyOf, REFUSED } = require('./lib/buy/once');
+const { createOncePerPayment, canonicalPath, createPaymentLocks, keyOf, REFUSED } = require('./lib/buy/once');
 const { PayError, targetOf, urlShape, createQuotes, quoteFor, payUrl, FEE_SHARE, FEE_MIN_USD } = require('./lib/buy/pay-url');
 const { CONCORDIUM_MAINNET, concordiumPayTo, concordiumFacilitatorClient, ExactConcordiumScheme, atomic6, tokenOff } = require('./lib/concordium-pay');
 const { createCcd } = require('./lib/concordium-ccd');
@@ -249,9 +249,14 @@ function payRoute(env, quotes, publicUrl, { ccd = createCcd({ env }) } = {}) {
   // The usage log values a CCD payment at the chain's CCD rate (as x402 Doctor does, lib/paid-api.js). Without this a
   // payment of 20 CCD (20000000 microCCD) was logged as $20, as if microCCD were USDC base units (29 Nov 2026).
   setTokenPrice('CCD', 'CCD', () => ccd.usdPerCcd());
+  // The price is that of the quote this very request was given (res.locals.payQuote, set before the paywall and paid
+  // from after it), so what is asked and what is paid can't come from two readings of the URL or two quotes.
   const price = (ctx) => {
+    const own = ctx.adapter?.req?.res?.locals?.payQuote;
+    if (own) return `$${own.total_usd}`;
     try {
       const u = new URL(ctx.adapter.getUrl(), 'http://local');
+      if (u.searchParams.getAll('url').length > 1 || u.searchParams.getAll('method').length > 1) return null;
       const t = targetOf(payQuery(Object.fromEntries(u.searchParams)), publicUrl);
       const q = quotes.get(t.method, t.url);
       return q ? `$${q.total_usd}` : null;
@@ -401,6 +406,19 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // (the kit buyer paid x402uselessfacts.vercel.app on 5 Dec and got a second 402). Refused at the quote, so nothing
   // is charged; a CCD payment sent along is sent back as for any refused quote.
   const payStrikes = deps.payStrikes ?? createStrikes();
+  // The other side: a seller that was paid and delivered while the buyer's own payment then did not settle (its wallet
+  // was emptied in between). That buyer is refused for a day, and a seller it happens to twice is held as above.
+  const unpaidBy = deps.unpaidBy ?? createStrikes({ holdMs: 24 * 60 * 60 * 1000 });
+  const unpaidAt = createStrikes({ holdMs: 24 * 60 * 60 * 1000 });
+  // Only where the header names the wallet that signed (EVM): on other networks a sender could write in any address.
+  const evmPayer = (req) => {
+    try {
+      const p = JSON.parse(Buffer.from(String(req.get('payment-signature') || req.get('x-payment')), 'base64').toString('utf8'));
+      const from = (p.payload.permit2Authorization || p.payload.authorization).from;
+      if (p.payload.permit2Authorization && p.payload.authorization) return null;
+      return /^eip155:/.test(p.accepted.network) && /^0x[0-9a-f]{40}$/i.test(from) ? from.toLowerCase() : null;
+    } catch { return null; }
+  };
   // The Solana Attestation Service record per purchase (lib/sas-attester.js; off unless SAS_ATTEST=on ...). With
   // SAS_ATTEST_BASE=on it also records each seller the inkoper paid on Base, delivered or not. The payment is the
   // inkoper's own: the transaction that settled the authorization it signed for this purchase, looked up on Base by
@@ -452,7 +470,11 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // with .spent set.
   async function purchase(need, region = null) {
     let spent = 0;
-    const counted = { left: () => budget.left(), add: (usd) => { spent = Math.round((spent + usd) * 1e6) / 1e6; budget.add(usd); } };
+    const count = (usd) => { spent = Math.round((spent + usd) * 1e6) / 1e6; };
+    const counted = {
+      left: () => budget.left(),
+      hold: (usd) => { const h = budget.hold(usd); if (!h) return null; count(usd); return { release() { h.release(); count(-usd); } }; },
+    };
     if (!wallet) throw Object.assign(new BuyError(503, 'The inkoper has no wallet on this server (BUY_WALLET_KEY). Nothing was charged.'), { spent });
     try {
       const record = onchain.enabled ? await onchain.load() : null;
@@ -512,6 +534,13 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   const app = express();
   // Same security headers as the Doctor (HSTS, nosniff, no framing) on every answer, set first so errors carry them too.
   app.use(securityHeaders);
+  // Express also answers /v1/pay/ and /V1/PAY. The payment lock, the usage log (the day budget after a deploy) and the
+  // vault compare paths exactly, so these are given their one spelling first.
+  app.use((req, _res, next) => {
+    const path = canonicalPath(req.path);
+    if (path !== req.path && [BUY_ROUTE, PAY_ROUTE, '/mcp'].includes(path)) req.url = path + req.url.slice(req.path.length);
+    next();
+  });
   // Search-word path for the Bazaar (lib/bazaar-aliases.js): the same purchase under the words buyers search.
   app.use(bazaarAliases({ '/v1/find-and-buy-api': BUY_ROUTE }));
   app.set('trust proxy', Number(env.TRUST_PROXY_HOPS) || 1);
@@ -858,6 +887,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       res.locals.payHost = new URL(t.url).host;
       res.locals.payMethod = t.method;
       if (payStrikes.has(res.locals.payHost)) throw new PayError(409, `This endpoint took a payment through Fizzl Pay in the last ${Math.round(STRIKE_HOLD_MS / 3_600_000)} hours and did not deliver; Fizzl Pay doesn't pay it again until then. Nothing was charged.`);
+      if (carriesPayment(req) && unpaidBy.has(evmPayer(req))) throw new PayError(409, 'An earlier payment from this wallet did not settle after the endpoint was paid; Fizzl Pay does not take its payments for 24 hours. Nothing was charged.');
       if (!payWallet) throw new PayError(503, 'Fizzl Pay has no wallet on this server (BUY_WALLET_KEY). Nothing was charged.');
       let q = quotes.get(t.method, t.url);
       if (!q) {
@@ -867,6 +897,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       }
       if (q.seller_usd > budget.left()) throw new PayError(503, 'Fizzl Pay has spent its budget for today; try again tomorrow. Nothing was charged.');
       res.locals.payQuote = q;
+      res.locals.vaultCreditUsd = q.fee_usd; // the seller's price passes through: Fizzl Pass credit is over the fee
       res.set('x-fizzl-pay-quote', JSON.stringify({ seller_usd: q.seller_usd, fee_usd: q.fee_usd, total_usd: q.total_usd }));
       return next();
     } catch (err) {
@@ -889,6 +920,14 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     try {
       const out = await payUrl(q, { body: q.method === 'POST' ? JSON.stringify(req.body ?? {}) : undefined }, { safeFetch, sanctions, trustIndex, lure, capUsd: payCap, refusals, payFetch: payWallet.payFetch, balance: payWallet.balance, budget });
       res.locals.spentUsd = out.paid.seller_usd;
+      res.once('finish', () => {
+        if (res.statusCode < 400) return; // the paywall answers 402 in place of this 200 when the payment didn't settle
+        const host = new URL(q.url).host;
+        unpaidBy.add(evmPayer(req));
+        if (unpaidAt.has(host)) payStrikes.add(host);
+        unpaidAt.add(host);
+        console.warn(`[pay] ${host} was paid $${out.paid.seller_usd}, but the buyer's payment did not settle`);
+      });
       const delivery = deliveries.record(req, out);
       if (delivery) out.delivery = delivery;
       res.set('Cache-Control', 'no-store').json(out);

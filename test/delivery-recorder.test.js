@@ -148,7 +148,7 @@ test('Fizzl Pay end to end: the paid reply carries delivery, and its proof check
   const store = memoryDeliveryStore();
   const env = { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: '0x1111111111111111111111111111111111111111', XRPL_XRP: 'off' };
   const noLog = { middleware: () => (_req, _res, next) => next(), record() {} };
-  const app = createBuyApp({ env, deps: { safeFetch: sellerFetch, sanctions: null, trustIndex: null, lure: null, answerCheck: { enabled: false }, filler: { enabled: false }, wallet: null, payWallet: { address: '0xBuy', payFetch: async () => new Response('{"temp":7}', { status: 200, headers: { 'content-type': 'application/json' } }), balance: async () => 5_000_000 }, budget: createBudget({ dailyUsd: 5 }), usageLog: noLog, signer: null, quotes: createQuotes(), refusals: null, deliveryStore: store } });
+  const app = createBuyApp({ env, deps: { safeFetch: sellerFetch, sanctions: null, trustIndex: null, lure: null, answerCheck: { enabled: false }, filler: { enabled: false }, wallet: null, payWallet: { address: '0xBuy', payFetch: async () => { require('../lib/spot-wallet').notePayment({ name: 'payment-signature', value: 'signed' }); return new Response('{"temp":7}', { status: 200, headers: { 'content-type': 'application/json' } }); }, balance: async () => 5_000_000 }, budget: createBudget({ dailyUsd: 5 }), usageLog: noLog, signer: null, quotes: createQuotes(), refusals: null, deliveryStore: store } });
   const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
