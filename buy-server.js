@@ -32,7 +32,7 @@ require('./lib/async-routes').catchAsyncRoutes(express);
 // Every payTo with the payee delegation the agent wallet of agent #988891 (0x2c7c…128b) signed on 30 Oct 2026 for a
 // year (draft ERC "x402 Payee Verification for ERC-8004 Agents", ethereum/ERCs#2132).
 const { createPassVerifier, limitKeyOf } = require('./lib/fizzl-pass');
-const { createVault, redisVault, usdOf } = require('./lib/fizzl-vault');
+const { createVault, redisVault, paidUsdOf } = require('./lib/fizzl-vault');
 const { sharedXrpRate } = require('./lib/xrp-rate');
 const { createRefusalSender, createRefusalRoutes, refusalExtension, PATH: REFUSAL_PATH } = require('./lib/refusal');
 const { createRefusalLog } = require('./lib/refusal-log');
@@ -725,7 +725,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
           settled = out?._meta?.['x402/payment-response']?.success === true;
           // Credit back for a pass wallet, once the payment settled (lib/fizzl-vault.js).
           const payer = out?._meta?.['x402/payment-response']?.payer;
-          if (settled && payer && !out.isError) vault.creditSettled({ payer, usd: usdOf(payload?.accepted), req }).catch(() => {});
+          if (settled && payer && !out.isError) vault.creditSettled({ payer, usd: paidUsdOf(payload), req }).catch(() => {});
           return out;
         } finally {
           if (key) locks.done(key, settled);

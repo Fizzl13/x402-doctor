@@ -29,7 +29,7 @@ const { createBudget, buy } = require('../lib/buy/purchase');
 const { keyOf } = require('../lib/buy/once');
 const { createSpotWallet, notePayment, withinTerms, withPayment } = require('../lib/spot-wallet');
 const { createPassVerifier } = require('../lib/fizzl-pass');
-const { memoryVault, usdOf, paidOf } = require('../lib/fizzl-vault');
+const { memoryVault, usdOf, paidOf, paidUsdOf } = require('../lib/fizzl-vault');
 const { createBuyApp, routesFor } = require('../buy-server');
 
 const BASE = 'eip155:8453', POLYGON = 'eip155:137';
@@ -326,6 +326,7 @@ test('vault: credit only over dollars the paywall compared with its own price', 
   const accepted = { network: BASE, asset: USDC, amount: '10000' };
   assert.equal(paidOf(req({ x402Version: 2, accepted }), res()).usd, 0.01);
   assert.equal(paidOf(req({ x402Version: 1, accepted }), res()), null);
+  assert.equal(paidUsdOf({ x402Version: 1, accepted }), null, 'MCP');
   assert.equal(paidOf(req({ x402Version: 2, accepted }), res({ vaultCreditUsd: 0.002 })).usd, 0.002);
   assert.equal(paidOf(req({ x402Version: 2, accepted }), res({ vaultCreditUsd: 0 })), null);
 });

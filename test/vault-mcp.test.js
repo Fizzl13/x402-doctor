@@ -63,6 +63,18 @@ test('MCP: a paid preflight by a pass wallet earns 10% back; then a preflight wi
   assert.equal(await vault.balance([wallet]), 1000);
   await paying.close();
 
+  // x402 v1 in the payment: the library then compares only scheme and network, so its amount is the buyer's word.
+  const v1 = new Client({ name: 'v1-agent', version: '1.0.0' });
+  await v1.connect(new StreamableHTTPClientTransport(new URL(`${api}/mcp`), { requestInit: { headers } }));
+  const unpaid = await v1.callTool({ name: 'x402_diagnose', arguments: { url: target } });
+  const payload = await payments.createPaymentPayload(JSON.parse(unpaid.content[0].text));
+  const before = state.settle;
+  await v1.callTool({ name: 'x402_diagnose', arguments: { url: target }, _meta: { 'x402/payment': { ...payload, x402Version: 1, accepted: { ...payload.accepted, amount: '1000000000' } } } });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(state.settle, before + 1, 'taken as a payment');
+  assert.equal(await vault.balance([wallet]), 1000, 'but no credit over its own amount');
+  await v1.close();
+
   // No payment, the proof on the request: the preflight ($0.001) is paid from the vault.
   const plain = new Client({ name: 'vault-agent', version: '1.0.0' });
   await plain.connect(new StreamableHTTPClientTransport(new URL(`${api}/mcp`), { requestInit: { headers } }));
