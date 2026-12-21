@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { notePayment } = require('../lib/spot-wallet');
 const { candidatesFor, searchQuery, leftOut } = require('../lib/buy/search');
 const { createFiller, requestOf } = require('../lib/buy/fill');
 const { buy, createBudget, BuyError } = require('../lib/buy/purchase');
@@ -113,6 +114,7 @@ test('budget: per UTC day, rolling over at midnight', () => {
 async function deps({ results, answers = [], checks = [], balance = 5_000_000, dailyUsd = 5 }) {
   const paid = [];
   const payFetch = async (url, init) => {
+    notePayment({ name: 'payment-signature', value: 'signed' }); // as the real wallet does
     paid.push({ url, method: init.method, body: init.body });
     const a = answers[paid.length - 1] ?? { status: 200, body: { temp_c: 11 } };
     return new Response(typeof a.body === 'string' ? a.body : JSON.stringify(a.body), { status: a.status, headers: { 'content-type': 'application/json' } });

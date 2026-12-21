@@ -121,6 +121,7 @@ test('search: a held seller goes after everyone, with why; the others carry thei
 async function deps({ results, answers = [], checks = [] }) {
   const paid = [];
   const payFetch = async (url, init) => {
+    notePayment({ name: 'payment-signature', value: 'signed' }); // as the real wallet does
     paid.push({ url, method: init.method });
     const a = answers[paid.length - 1] ?? { status: 200, body: { temp_c: 11 } };
     return new Response(typeof a.body === 'string' ? a.body : JSON.stringify(a.body), { status: a.status, headers: { 'content-type': 'application/json', ...(a.settlement ? { 'payment-response': a.settlement } : {}) } });
@@ -287,7 +288,7 @@ const txOf = (nonce) => `0x${crypto.createHash('sha256').update(`tx:${nonce}`).d
 // The wallet's payFetch notes the header it signs for each request, as lib/spot-wallet.js recordPayments does.
 function app({ d, env = {}, attester, onchain = null, findPaid = async (_from, nonce) => txOf(nonce), header = (url) => ({ name: 'payment-signature', value: authHeader(WALLET, nonceOf(url)) }) }) {
   const noLog = { middleware: () => (_req, _res, next) => next() };
-  const payFetch = async (url, init) => { const h = header(url); if (h) notePayment(h); return d.payFetch(url, init); };
+  const payFetch = async (url, init) => { const h = header(url); try { return await d.payFetch(url, init); } finally { if (h) notePayment(h); } };
   return createBuyApp({ env: { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO, ...env }, deps: { fetch: d.fetch, safeFetch: d.safeFetch, sanctions: null, trustIndex: null, lure: null, answerCheck: d.answerCheck, filler: { enabled: true, fill: d.fill }, wallet: { address: WALLET, payFetch, balance: d.balance }, budget: d.budget, usageLog: noLog, signer: null, attester, findPaid, ...(onchain ? { onchain } : {}) } });
 }
 async function listen(a) {

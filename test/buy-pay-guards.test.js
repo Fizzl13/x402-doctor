@@ -67,7 +67,7 @@ const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
 const jwks = { keys: [{ kty: 'OKP', crv: 'Ed25519', kid: 'k', x: publicKey.export({ format: 'jwk' }).x }] };
 const proof = (wallets, tier = 'gold') => { const b = `fzp1.${Buffer.from(JSON.stringify({ kid: 'k', tier, until: Date.now() + 864e5, wallets })).toString('base64url')}`; return `${b}.${crypto.sign(null, Buffer.from(b), privateKey).toString('base64url')}`; };
 
-async function boot({ daily = 5, settles = () => true, deps = {} } = {}) {
+async function boot({ daily = 5, unsettled, failed = 'insufficient_funds', settles = () => true, deps = {} } = {}) {
   const fac = { settled: 0, usd: 0 };
   const used = new Set();
   const facilitator = {
@@ -75,13 +75,13 @@ async function boot({ daily = 5, settles = () => true, deps = {} } = {}) {
     verify: async (p) => (used.has(p.payload.authorization.nonce) ? { isValid: false, invalidReason: 'nonce_used' } : { isValid: true, payer: p.payload.authorization.from }),
     settle: async (p, q) => {
       const { from, nonce } = p.payload.authorization;
-      if (used.has(nonce) || !settles()) return { success: false, errorReason: 'insufficient_funds', transaction: '', network: q.network, payer: from };
+      if (used.has(nonce) || !settles()) return { success: false, errorReason: typeof failed === 'function' ? failed() : failed, transaction: '', network: q.network, payer: from };
       used.add(nonce); fac.settled++; fac.usd += Number(q.amount) / 1e6;
       return { success: true, transaction: `0x${'1'.repeat(64)}`, network: q.network, payer: from };
     },
   };
   const quotes = createQuotes(), budget = createBudget({ dailyUsd: daily }), vault = memoryVault(), logged = [];
-  const env = { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO, POLYGON_PAY_TO: PAY_TO, XRPL_XRP: 'off', PASS_STATUS_URL: 'http://127.0.0.1:1/s' };
+  const env = { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO, POLYGON_PAY_TO: PAY_TO, XRPL_XRP: 'off', PASS_STATUS_URL: 'http://127.0.0.1:1/s', ...(unsettled ? { PAY_UNSETTLED_USD: String(unsettled) } : {}) };
   const routes = routesFor(env, { quotes, publicUrl: 'https://buy.test' });
   const resourceServer = new x402ResourceServer(facilitator).register(POLYGON, new ExactEvmServer()).register(BASE, new ExactEvmServer());
   await resourceServer.initialize();
@@ -310,6 +310,52 @@ test('pay: a facilitator that fails is not held against the buyer or the endpoin
   assert.equal((await b.pay(url, { method: 'POST' })).status, 200);
 }));
 
+test('pay: the facilitator\'s own limits are not held against the buyer or the endpoint', () => quietly(async () => {
+  for (const failed of ['facilitator_payment_required', 'facilitator_daily_limit', 'facilitator_credits_insufficient', 'invalid_exact_xrpl_facilitator_error', 'sanctions_screen_unavailable']) {
+    let down = true;
+    const s = await boot({ settles: () => !down, failed });
+    honest('w.test', 100_000, []);
+    const url = at(s.api, 'https://w.test/w');
+    const b = buyer();
+    for (let i = 0; i < 4; i++) assert.equal((await b.pay(url, { method: 'POST' })).status, 402, failed);
+    down = false;
+    assert.equal((await b.pay(url, { method: 'POST' })).status, 200, failed);
+  }
+}));
+
+test('pay: new wallets without money cost at most the unsettled cap a day, also all at once; paying ones do not count', () => quietly(async () => {
+  let broke = false;
+  const s = await boot({ settles: () => !broke, unsettled: 1 });
+  const got = [];
+  for (let i = 0; i < 6; i++) honest(`s${i}.test`, 400_000, got);
+  const url = (i) => at(s.api, `https://s${i}.test/w`);
+  for (let i = 0; i < 4; i++) assert.equal((await buyer().pay(url(i), { method: 'POST' })).status, 200, 'settled: the room comes back');
+  broke = true;
+  const all = await Promise.all([0, 1, 2, 3, 4, 5].map((i) => buyer().pay(url(i), { method: 'POST' })));
+  assert.deepEqual(all.map((r) => r.status).sort(), [402, 402, 503, 503, 503, 503]);
+  assert.equal(got.length, 4 + 2, '$0.80 of the $1');
+  const honestOne = await buyer().pay(url(5), { method: 'POST' });
+  assert.equal(honestOne.status, 503);
+  assert.match((await honestOne.json()).error, /did not settle today. Nothing was charged/);
+}));
+
+test('pay: a facilitator that names no payer: the payment is still followed to its end', () => quietly(async () => {
+  const hooks = {};
+  const g = createPayerGate();
+  g.attach(Object.fromEntries(['onAfterVerify', 'onAfterSettle', 'onSettleFailure', 'onVerifiedPaymentCanceled'].map((h) => [h, (fn) => { hooks[h] = fn; }])));
+  const p = (n) => ({ accepted: { network: 'xrpl:0' }, payload: { signedTxBlob: `AB${n}` } });
+  const room = createBudget({ dailyUsd: 1 });
+  const hold = () => room.hold(0.6);
+  for (const n of [1, 2]) await hooks.onAfterVerify({ paymentPayload: p(n), result: { isValid: true } });
+  assert.equal(g.enter(p(1), { hold }), null);
+  assert.equal(g.enter(p(2), { hold }), 'paused');
+  await hooks.onAfterSettle({ paymentPayload: p(1) });
+  assert.equal(g.enter(p(2), { hold }), null, 'settled: room again');
+  await hooks.onSettleFailure({ paymentPayload: p(2), error: new Error('no answer') });
+  await hooks.onAfterVerify({ paymentPayload: p(3), result: { isValid: true } });
+  assert.equal(g.enter(p(3), { hold }), 'paused', 'not settled, whoever is to blame: the money is out');
+}));
+
 test('pay: one balance buys one answer at a time, however many payments it signs', () => quietly(async () => {
   let balance = 1;
   const s = await boot({ settles: () => balance-- > 0 });
@@ -493,4 +539,23 @@ test('pay: a huge answer is cut off while it is read, not after', async () => {
   const out = await payUrl(quote, {}, deps);
   assert.equal(out.answer.length, 256 * 1024);
   assert.ok(pulled.n < 20, `read ${pulled.n} pieces of 64 KB`);
+});
+
+test('buy: an answer the seller gives away costs the inkoper nothing and is not reported as paid', async () => {
+  const wallet = createSpotWallet({ key: generatePrivateKey(), capUsd: 0.01 });
+  const reported = [], strikes = new Map();
+  let status = 200;
+  sellers.set('gift.test', async (req) => (isCheck(req) ? ask(req.url, 2000) : Response.json({ temp_c: 11 }, { status })));
+  const deps = {
+    fill: async (_n, c) => ({ fits: true, request: { method: 'GET', url: c.url }, input: {} }), balance: async () => 5_000_000, budget: createBudget({ dailyUsd: 5 }), capUsd: 0.01,
+    payFetch: async (u, init) => (await withPayment(() => wallet.payFetch(u, init))).result, // as buy-server.js does
+    safeFetch: async (u, o) => sellers.get(new URL(String(u)).hostname)(new Request(String(u), { method: o?.method, headers: { 'user-agent': 'preflight' } })),
+    onPaid: (x) => reported.push(x), strikes: { has: () => false, add: (h) => strikes.set(h, true) },
+    fetch: async () => Response.json({ results: [{ url: 'https://gift.test/w', host: 'gift.test', description: 'weather', method: 'GET', prices: [{ network: 'Base', usd: 0.002 }], relevance: 0.95, record: { days: 30, payableDays: 30, ratio: 1 } }] }),
+  };
+  const out = await buy({ need: 'weather amsterdam' }, deps);
+  assert.deepEqual([out.delivered, out.paid_usd, deps.budget.spent(), reported.length], [true, 0, 0, 0]);
+  status = 500;
+  await assert.rejects(buy({ need: 'weather amsterdam' }, deps), /None of the services tried delivered/);
+  assert.deepEqual([deps.budget.spent(), reported.length, strikes.has('gift.test')], [0, 0, true]);
 });

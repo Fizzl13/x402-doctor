@@ -13,6 +13,7 @@ const { ExactEvmScheme } = require('@x402/evm/exact/client');
 const { ExactEvmScheme: ExactEvmServer } = require('@x402/evm/exact/server');
 const { x402ResourceServer } = require('@x402/express');
 const { HTTPFacilitatorClient } = require('@x402/core/server');
+const { notePayment } = require('../lib/spot-wallet');
 const { createBuyApp } = require('../buy-server');
 const { createBudget } = require('../lib/buy/purchase');
 const { createSafeFetch } = require('../lib/safe-fetch');
@@ -65,6 +66,7 @@ test.before(async () => {
   const results = [{ url: `${seller}/w`, host: '127.0.0.1', description: 'weather forecast', method: 'GET', example: { place: 'London' }, prices: [{ network: 'Base', usd: 0.002 }], relevance: 0.95, record: { days: 30, payableDays: 30, ratio: 1 } }];
   paid = [];
   const payFetch = async (url) => {
+    notePayment({ name: 'payment-signature', value: 'signed' }); // as the real wallet does
     paid.push(url);
     if (gate) await gate;
     const a = answers.shift() ?? { status: 200, body: { temp_c: 11 } };

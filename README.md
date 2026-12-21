@@ -860,6 +860,9 @@ One payment buys one answer: x402 verifies a payment before the purchase and set
 sent several times at once would otherwise run several purchases with the inkoper's money; a payment already in use is
 refused with a 409 (`lib/buy/once.js`). The day budget (`BUY_DAILY_USD`) survives a deploy: each purchase writes what
 it paid sellers into the usage log, and a new instance counts what the others spent today (`lib/buy/spent-log.js`).
+What Fizzl Pay paid sellers for purchases still open, or whose buyer's payment then did not settle, stays under
+`PAY_UNSETTLED_USD` a day over all buyers together (default 2); above it, purchases get a 503 until payments settle or
+the next UTC day (`lib/buy/payer-gate.js`).
 
 Solana: with `SOLANA_FACILITATOR_URL` set (x402 Doctor's own facilitator), an agent can also pay Fizzl Buy and Fizzl Pay
 from a smart wallet, such as a Metaplex Core agent paying from its asset's own wallet through Core Execute; CDP refuses

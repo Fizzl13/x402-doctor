@@ -146,3 +146,13 @@ test('examples/canonical.py matches canonicalJson byte for byte', (t) => {
   const py = JSON.parse(run.stdout);
   cases.forEach((c, i) => assert.equal(py[i], canonicalJson(c), `case ${i}`));
 });
+
+test('payment: an x402 v1 payload puts only what was signed in the receipt', () => {
+  const { paymentFromHeaders } = require('../lib/receipt');
+  const of = (p) => paymentFromHeaders({ 'x-payment': Buffer.from(JSON.stringify(p)).toString('base64') });
+  const authorization = { from: '0x0fD3D46E688855B24536df33BBa3dFa35b67445C', to: '0x6B0F4651eD42893ab58139938175E4a69f175F25', value: '10000', nonce: '0xabc' };
+  const claimed = { network: 'eip155:1', asset: '0xother', amount: '999000000', payTo: '0x0000000000000000000000000000000000000001' };
+  assert.deepEqual(of({ x402Version: 1, scheme: 'exact', ...claimed, network: 'base', accepted: claimed, payload: { signature: '0x11', authorization } }),
+    { network: 'base', asset: null, amount: '10000', pay_to: authorization.to, payer: authorization.from, nonce: '0xabc', proof: 'eip3009' });
+  assert.equal(of({ x402Version: 1, scheme: 'exact', network: 'xrpl', accepted: claimed, payload: { signedTxBlob: 'AB' } }), null);
+});
