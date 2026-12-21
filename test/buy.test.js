@@ -367,7 +367,7 @@ test('spent log: the other instances\' spending in today\'s usage-log files (the
 test('once per payment: the payer and nonce on EVM, the transaction on Solana', () => {
   const header = (p) => Buffer.from(JSON.stringify(p)).toString('base64');
   const evm = (nonce, extra = {}) => header({ x402Version: 2, accepted: { network: 'eip155:8453' }, payload: { signature: '0xs', authorization: { from: '0xAbC', nonce }, ...extra } });
-  assert.equal(paymentKey(evm('0x01')), 'eip155:8453:0xabc:0x01');
+  assert.equal(paymentKey(evm('0x01')), 'eip155:8453:0xabc:1');
   assert.equal(paymentKey(evm('0x01', { signature: '0xother' })), paymentKey(evm('0x01')), 'the same authorization, whatever else changes');
   assert.match(paymentKey(header({ x402Version: 2, accepted: { network: 'solana:x' }, payload: { transaction: 'AAAA' } })), /^solana:x:tx:[0-9a-f]{64}$/);
   assert.equal(paymentKey('not base64 json'), null);

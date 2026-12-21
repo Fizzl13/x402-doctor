@@ -55,10 +55,10 @@ test('middleware: signs 200 JSON on paid routes only, also when mounted under a 
 
 const { paymentOf, paymentFromHeaders, svmPayer, base58 } = require('../lib/receipt');
 
-test('middleware: a call paid from credits names no payment, also when a payment header came along', async () => {
+test('middleware: a call paid from credits or over MPP names no x402 payment, also when a payment header came along', async () => {
   const signer = createSigner({ RECEIPT_SIGNER_SECRET: SECRET });
   const app = express();
-  app.use((req, _res, next) => { if (req.get('x-test-credits')) req.fizzlCredits = { cost: 1 }; next(); });
+  app.use((req, _res, next) => { if (req.get('x-test-credits')) req.fizzlCredits = { cost: 1 }; if (req.get('x-test-mpp')) req.mppPaid = { payer: null }; next(); });
   app.use(signPaidResponses(signer, ['GET /api/v1/preflight']));
   app.get('/api/v1/preflight', (_req, res) => res.json({ verdict: 'go' }));
   const server = app.listen(0);
@@ -70,6 +70,9 @@ test('middleware: a call paid from credits names no payment, also when a payment
     const credits = await (await fetch(url, { headers: { 'payment-signature': header, 'x-test-credits': '1' } })).json();
     assert.ok(credits.receipt);
     assert.ok(!credits.receipt.payment);
+    const mpp = await (await fetch(url, { headers: { 'payment-signature': header, 'x-test-mpp': '1' } })).json();
+    assert.ok(mpp.receipt);
+    assert.ok(!mpp.receipt.payment);
   } finally { server.close(); }
 });
 

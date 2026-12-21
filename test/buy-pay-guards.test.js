@@ -26,11 +26,13 @@ const { ExactEvmScheme: ExactEvmServer } = require('@x402/evm/exact/server');
 const { x402ResourceServer, paymentMiddleware } = require('@x402/express');
 const { createQuotes, quoteFor, payUrl } = require('../lib/buy/pay-url');
 const { createBudget, buy } = require('../lib/buy/purchase');
-const { keyOf } = require('../lib/buy/once');
+const { keyOf, createPaymentLocks } = require('../lib/buy/once');
 const { createSpotWallet, notePayment, withinTerms, withPayment } = require('../lib/spot-wallet');
 const { createPassVerifier } = require('../lib/fizzl-pass');
 const { memoryVault, usdOf, paidOf, paidUsdOf } = require('../lib/fizzl-vault');
 const { createBuyApp, routesFor } = require('../buy-server');
+const { createUsageLog } = require('../lib/usage-log');
+const { createPayerGate } = require('../lib/buy/payer-gate');
 
 const BASE = 'eip155:8453', POLYGON = 'eip155:137';
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
@@ -65,7 +67,7 @@ const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
 const jwks = { keys: [{ kty: 'OKP', crv: 'Ed25519', kid: 'k', x: publicKey.export({ format: 'jwk' }).x }] };
 const proof = (wallets, tier = 'gold') => { const b = `fzp1.${Buffer.from(JSON.stringify({ kid: 'k', tier, until: Date.now() + 864e5, wallets })).toString('base64url')}`; return `${b}.${crypto.sign(null, Buffer.from(b), privateKey).toString('base64url')}`; };
 
-async function boot({ daily = 5, settles = () => true } = {}) {
+async function boot({ daily = 5, settles = () => true, deps = {} } = {}) {
   const fac = { settled: 0, usd: 0 };
   const used = new Set();
   const facilitator = {
@@ -85,10 +87,14 @@ async function boot({ daily = 5, settles = () => true } = {}) {
   await resourceServer.initialize();
   const paywall = paymentMiddleware({ 'POST /v1/pay': routes['POST /v1/pay'] }, resourceServer, { appName: 'Fizzl Buy', testnet: false }, undefined, false);
   const payWallet = { ...createSpotWallet({ key: generatePrivateKey(), capUsd: 1 }), balance: async () => 100_000_000 };
-  const usageLog = { middleware: (of) => (req, res, next) => { res.on('finish', () => logged.push(of(req, res, {}))); next(); }, record() {} };
+  // The real log, with the write to GitHub replaced.
+  const usageLog = createUsageLog({ service: 'buy', env: { USAGE_LOG_TOKEN: 't' }, exitOnSignal: false, log: { warn() {}, error() {}, log() {} }, fetchFn: async (_u, o) => {
+    if (o?.method === 'PUT') logged.push(...Buffer.from(JSON.parse(o.body).content, 'base64').toString().trim().split('\n').map((l) => JSON.parse(l)));
+    return o?.method === 'PUT' ? Response.json({}) : new Response('{}', { status: 404 });
+  } });
   const safeFetch = async (u, o) => sellers.get(new URL(String(u)).hostname)(new Request(String(u), { method: o?.method, headers: { 'user-agent': 'preflight' } }));
-  const app = createBuyApp({ env, paywall, resourceServer, deps: { safeFetch, sanctions: null, trustIndex: null, lure: null, answerCheck: { enabled: false }, filler: { enabled: false }, wallet: null, payWallet, budget, usageLog, signer: null, quotes, refusals: null, pass: createPassVerifier({ keys: jwks }), vaultStore: vault } });
-  return { api: await listen(app), fac, budget, vault, logged };
+  const app = createBuyApp({ env, paywall, resourceServer, deps: { safeFetch, sanctions: null, trustIndex: null, lure: null, answerCheck: { enabled: false }, filler: { enabled: false }, wallet: null, payWallet, budget, usageLog, signer: null, quotes, refusals: null, pass: createPassVerifier({ keys: jwks }), vaultStore: vault, ...deps } });
+  return { api: await listen(app), fac, budget, vault, logged: async () => { await usageLog.flush(); return logged; } };
 }
 const buyer = () => {
   const account = privateKeyToAccount(generatePrivateKey());
@@ -163,6 +169,8 @@ test('terms: the amount or less, for that token and address; a missing or odd fi
   assert.equal(withinTerms(accept, terms), true);
   assert.equal(withinTerms({ ...accept, amount: undefined, maxAmountRequired: '1000' }, terms), true, 'x402 v1');
   for (const bad of [{ amount: '1001' }, { amount: '-1' }, { amount: '1e2' }, { amount: undefined }, { payTo: OTHER }, { payTo: undefined }, { asset: OTHER }, { asset: undefined }]) assert.equal(withinTerms({ ...accept, ...bad }, terms), false, JSON.stringify(bad));
+  for (const both of [{ amount: '1', maxAmountRequired: '1001' }, { amount: '1001', maxAmountRequired: '1' }, { maxAmountRequired: null }]) assert.equal(withinTerms({ ...accept, ...both }, terms), false, `both prices must fit: ${JSON.stringify(both)}`);
+  assert.equal(withinTerms({ ...accept, maxAmountRequired: '1000' }, terms), true);
   assert.equal(withinTerms({ amount: '1', asset: undefined, payTo: undefined }, { amount: '1', asset: null, pay_to: null }), false);
 });
 
@@ -190,11 +198,11 @@ test('pay: one payment buys once, on every spelling of the path, and the log cou
   for (const path of ['/v1/pay', '/v1/pay/', '/V1/PAY', '/v1/Pay/']) {
     got.length = 0;
     const header = await headerFor(b, at(s.api, 'https://w.test/w'));
-    const all = await Promise.all(Array.from({ length: 6 }, (_, i) => send(at(s.api, 'https://w.test/w', i % 2 ? path : '/v1/pay'), header)));
+    const all = await Promise.all(Array.from({ length: 6 }, (_, i) => send(at(s.api, 'https://w.test/w', path), header)));
     assert.deepEqual(all.map((r) => r.status).sort(), [200, 409, 409, 409, 409, 409], path);
     assert.equal(got.length, 1, `${path}: the seller is paid once`);
   }
-  assert.equal(s.logged.filter((e) => e?.route === 'pay' && e.input.spent_usd === 1).length, 4, 'each purchase is in the log the day budget is restored from');
+  assert.equal((await s.logged()).filter((e) => e?.route === 'pay' && e.input.spent_usd === 1).length, 4, 'each purchase is in the log the day budget is restored from');
 });
 
 test('once: the key is what is signed, not what a sender can write around it', () => {
@@ -209,12 +217,21 @@ test('once: the key is what is signed, not what a sender can write around it', (
   const group = [Buffer.from('fee').toString('base64'), Buffer.from('mine').toString('base64')];
   assert.equal(on('algorand:x', { paymentGroup: group, paymentIndex: 1 }), on('algorand:x', { paymentGroup: ['eHg=', group[1]], paymentIndex: 1, z: 1 }));
   assert.equal(on('xrpl:0', { signedTxBlob: 'ab12' }), on('xrpl:0', { signedTxBlob: 'AB12', z: 1 }));
-  assert.equal(on('ccd:x', { submittedTransaction: { hash: 'AA' } }), on('ccd:x', { submittedTransaction: { hash: 'aa', resource: 'z' } }));
+  assert.equal(on('ccd:x', { submittedTransaction: { hash: 'AA'.repeat(32) } }), on('ccd:x', { submittedTransaction: { hash: 'aa'.repeat(32), resource: 'z' } }));
   const evm = (nonce) => ({ authorization: { from: '0xA', nonce } });
   const permit = (nonce) => ({ permit2Authorization: { from: '0xA', nonce } });
   assert.notEqual(on(POLYGON, evm('1')), on(POLYGON, evm('2')));
   assert.equal(on(POLYGON, permit('1')), on(POLYGON, { ...permit('1'), z: 1 }));
-  assert.equal(on(POLYGON, { ...evm('1'), ...permit('1') }), on(POLYGON, { ...evm('1'), ...permit('2') }), 'both kinds at once: one key for all of them');
+  assert.equal(on(POLYGON, permit('7')), on(POLYGON, permit('007')), 'a nonce is a number');
+  assert.equal(on(POLYGON, evm(`0x${'ab'.repeat(32)}`)), on(POLYGON, evm(`0x${'AB'.repeat(32)}`)));
+  // Concordium's signed transaction: an object, or its JSON as text, with anything around it.
+  const signed = { version: 1, header: { sender: '4xCCD', nonce: 7, expiry: 1 }, payload: { amount: '1' } };
+  const ccd = on('ccd:x', { signedTransaction: signed });
+  for (const same of [{ signedTransaction: { ...signed, z: 1 } }, { transaction: JSON.stringify(signed) }, { transaction: ` ${JSON.stringify(signed, null, 1)}` }, { signedTransaction: { ...signed, header: { ...signed.header, nonce: '07' } } }]) assert.equal(on('ccd:x', same), ccd, JSON.stringify(same));
+  assert.notEqual(on('ccd:x', { signedTransaction: { ...signed, header: { ...signed.header, nonce: 8 } } }), ccd);
+  // Which one counts would be the facilitator's choice: refused, not guessed.
+  const locks = createPaymentLocks();
+  for (const [network, payload] of [[POLYGON, { ...evm('1'), ...permit('1') }], [POLYGON, evm('x')], ['ccd:x', { signedTransaction: signed, submittedTransaction: { hash: 'aa'.repeat(32) } }], ['ccd:x', { signedTransaction: {} }], ['ccd:x', {}]]) assert.equal(locks.take(on(network, payload)), 'ambiguous', JSON.stringify(payload));
 });
 
 test('once: a Stellar payment is known by the nonce in its signed authorization', () => {
@@ -233,7 +250,7 @@ test('once: a Stellar payment is known by the nonce in its signed authorization'
   const [a, b] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
   assert.equal(key(build('7', a)), key(build('7', b)), 'another wrapper around the same authorization');
   assert.notEqual(key(build('7', a)), key(build('8', a)));
-  assert.equal(key(build('7', a, 2)), key(build('8', b, 2)), 'more than one authorization: one key for all of them');
+  assert.equal(createPaymentLocks().take(key(build('7', a, 2))), 'ambiguous', 'more than one authorization');
 });
 
 test('pay: the day budget holds when many calls come in at once', async () => {
@@ -262,23 +279,133 @@ test('budget: a reservation is given back once, and not into another day', () =>
   assert.equal(b.spent(), 0.2);
 });
 
-test('pay: a buyer whose payment does not settle is refused after one, and a seller after two', async () => {
+const quietly = async (fn) => { const { warn, error } = console; console.warn = () => {}; console.error = () => {}; try { return await fn(); } finally { Object.assign(console, { warn, error }); } };
+
+test('pay: a buyer whose payment does not settle is refused after one, and an endpoint after three', () => quietly(async () => {
   const s = await boot({ settles: () => false });
   const got = [];
   honest('w.test', 500_000, got);
   const url = at(s.api, 'https://w.test/w');
   const b = buyer();
-  const quiet = console.warn; console.warn = () => {};
+  assert.equal((await b.pay(url, { method: 'POST' })).status, 402);
+  const again = await b.pay(url, { method: 'POST' });
+  assert.equal(again.status, 409);
+  assert.match((await again.json()).error, /did not settle/);
+  assert.equal(got.length, 1);
+  for (let i = 0; i < 2; i++) assert.equal((await buyer().pay(url, { method: 'POST' })).status, 402);
+  const held = await buyer().pay(url, { method: 'POST' });
+  assert.equal(held.status, 409, 'for any buyer');
+  assert.match((await held.json()).error, /says nothing about the endpoint/);
+  assert.equal(got.length, 3);
+}));
+
+test('pay: a facilitator that fails is not held against the buyer or the endpoint', () => quietly(async () => {
+  let down = true;
+  const s = await boot({ settles: () => { if (down) throw new Error('503'); return true; } });
+  honest('w.test', 100_000, []);
+  const url = at(s.api, 'https://w.test/w');
+  const b = buyer();
+  for (let i = 0; i < 4; i++) assert.ok((await b.pay(url, { method: 'POST' })).status >= 402);
+  down = false;
+  assert.equal((await b.pay(url, { method: 'POST' })).status, 200);
+}));
+
+test('pay: one balance buys one answer at a time, however many payments it signs', () => quietly(async () => {
+  let balance = 1;
+  const s = await boot({ settles: () => balance-- > 0 });
+  const got = [];
+  honest('w.test', 1_000_000, got);
+  const url = at(s.api, 'https://w.test/w');
+  const b = buyer();
+  const headers = await Promise.all(Array.from({ length: 5 }, () => headerFor(b, url)));
+  const all = await Promise.all(headers.map((h) => send(url, h)));
+  assert.deepEqual(all.map((r) => r.status).sort(), [200, 409, 409, 409, 409]);
+  assert.equal(got.length, 1);
+  // One that was refused was not used: it can be sent again, and a paying wallet keeps buying.
+  balance = 1;
+  const next = headers[all.findIndex((r) => r.status === 409)];
+  assert.equal((await send(url, next)).status, 200);
+}));
+
+test('pay: hanging up changes nothing for the buyer, the budget or the log', () => quietly(async () => {
+  const s = await boot({ settles: () => false });
+  let paid = 0;
+  sellers.set('slow.test', async (req) => {
+    if (isCheck(req) || paidUsd(req) === null) return ask(req.url, 1_000_000);
+    paid++;
+    await new Promise((r) => setTimeout(r, 150));
+    return Response.json({ ok: true });
+  });
+  const url = at(s.api, 'https://slow.test/w');
+  const b = buyer();
+  for (let i = 0; i < 3; i++) {
+    const header = await headerFor(b, url);
+    await assert.rejects(realFetch(url, { method: 'POST', headers: { 'payment-signature': header }, signal: AbortSignal.timeout(80) }).then((r) => { if (r.status === 409) throw new Error('refused'); }));
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.equal(paid, 1, 'the seller is paid once');
+  assert.equal((await s.logged()).filter((e) => e.route === 'pay' && e.input?.spent_usd === 1).length, 1, 'and the log has it');
+}));
+
+test('pay: a seller that names two prices is quoted and paid the one the wallet signs', async () => {
+  const s = await boot();
+  const got = [];
+  const v1 = (url, amount, max) => Response.json({ x402Version: 1, error: 'pay', accepts: [{ scheme: 'exact', network: 'base', amount, maxAmountRequired: max, resource: url, description: 'w', mimeType: 'application/json', asset: USDC, payTo: SELLER, maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } }] }, { status: 402 });
+  sellers.set('two.test', async (req) => {
+    const usd = isCheck(req) ? null : paidUsd(req);
+    if (usd === null) return v1(req.url, '1000', '1000000');
+    got.push(usd);
+    return Response.json({ ok: true });
+  });
+  const url = at(s.api, 'https://two.test/w');
+  const asked = un((await realFetch(url, { method: 'POST' })).headers.get('payment-required')).accepts;
+  assert.ok(asked.every((a) => a.amount === '1020000'), `the quote is the price that is signed: ${asked.map((a) => a.amount)}`);
+  await buyer().pay(url, { method: 'POST' });
+  assert.ok(got.every((usd) => usd === 1) && s.budget.spent() === got.length, `paid ${got}, counted ${s.budget.spent()}`);
+});
+
+test('gate: per wallet, on every network, let go when a purchase ends or hangs', async () => {
+  let t = 0;
+  const hooks = {};
+  const server = Object.fromEntries(['onAfterVerify', 'onAfterSettle', 'onSettleFailure', 'onVerifiedPaymentCanceled'].map((h) => [h, (fn) => { hooks[h] = fn; }]));
+  const g = createPayerGate({ now: () => t, stuckMs: 100 });
+  g.attach(server);
+  const p = (n, network = 'xrpl:0') => ({ accepted: { network }, payload: /^ccd/.test(network) ? { submittedTransaction: { hash: String(n).repeat(64) } } : { signedTxBlob: `AB${n}`, submittedTransaction: { hash: 'a' } } });
+  const verify = (paymentPayload, payer) => hooks.onAfterVerify({ paymentPayload, result: { isValid: true, payer } });
+  for (let i = 1; i < 9; i++) await verify(p(i), i === 8 ? 'rOther' : 'rBuyer');
+  assert.equal(g.enter(p(1)), null);
+  assert.equal(g.enter(p(2)), 'busy');
+  assert.equal(g.enter(p(8)), null, 'another wallet');
+  await hooks.onVerifiedPaymentCanceled({ paymentPayload: p(2) });
+  assert.equal(g.enter(p(3)), 'busy', 'the refused one ending does not end the open one');
+  await hooks.onAfterSettle({ paymentPayload: p(1) });
+  assert.equal(g.enter(p(4)), null);
+  t = 101;
+  assert.equal(g.enter(p(5)), null, 'a stuck one is let go');
+  let told = 0;
+  await hooks.onSettleFailure({ paymentPayload: p(5), result: { success: false, errorReason: 'settlement_pending' } });
+  assert.equal(g.enter(p(6), { onUnpaid: () => told++ }), null, 'trouble at the facilitator: once');
+  await hooks.onSettleFailure({ paymentPayload: p(6), result: { success: false, errorReason: 'insufficient_funds' } });
+  assert.deepEqual([g.enter(p(7)), told], ['unpaid', 1]);
+  await verify(p(1, 'ccd:x'), 'rBuyer');
+  assert.equal(g.enter(p(1, 'ccd:x')), null, 'a transfer that is already on chain');
+});
+
+test('pay: a refusal report, sent where the seller says, goes through the guarded connection', async () => {
+  const s = await boot({ deps: { refusals: undefined } });
+  const got = [];
+  const mock = globalThis.fetch;
+  globalThis.fetch = (input, init) => { if (String(input).endsWith('/x402-refusal')) { got.push(init); return Promise.resolve(new Response(null, { status: 204 })); } return mock(input, init); };
   try {
-    assert.equal((await b.pay(url, { method: 'POST' })).status, 402);
-    const again = await b.pay(url, { method: 'POST' });
-    assert.equal(again.status, 409);
-    assert.match((await again.json()).error, /did not settle/);
-    assert.equal(got.length, 1);
-    assert.equal((await buyer().pay(url, { method: 'POST' })).status, 402);
-    assert.equal((await buyer().pay(url, { method: 'POST' })).status, 409, 'the seller, for any buyer');
-    assert.equal(got.length, 2);
-  } finally { console.warn = quiet; }
+    sellers.set('inside.test', async (req) => {
+      const c = { ...await ask(req.url, 5_000_000).json(), extensions: { refusal: { info: { url: 'https://inside.test/.well-known/x402-refusal', version: '0.4-draft' } } } };
+      return Response.json(c, { status: 402, headers: { 'PAYMENT-REQUIRED': b64(c) } });
+    });
+    assert.equal((await realFetch(at(s.api, 'https://inside.test/w'), { method: 'POST' })).status, 422);
+    await new Promise((r) => setTimeout(r, 20));
+  } finally { globalThis.fetch = mock; }
+  assert.equal(got.length, 1);
+  await assert.rejects(realFetch(s.api, { dispatcher: got[0].dispatcher }), (e) => /private|local/.test(String(e.cause?.message)));
 });
 
 test('pay: an answer the seller gives away is not charged; a seller that fails before asking costs no budget', async () => {
