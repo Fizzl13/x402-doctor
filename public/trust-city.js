@@ -104,8 +104,11 @@
     controls.autoRotateSpeed = 0.3;
     controls.update();
     const stopAuto = () => { controls.autoRotate = false; };
-    canvas.addEventListener("pointerdown", stopAuto);
-    canvas.addEventListener("wheel", stopAuto, { passive: true });
+    let down = null; // where the pointer went down; null once a second finger joins, then lifting one is no tap
+    stage.addEventListener("pointerdown", (ev) => { stopAuto(); down = ev.isPrimary ? [ev.clientX, ev.clientY] : null; }, true);
+    stage.addEventListener("wheel", stopAuto, { passive: true, capture: true });
+    const dragged = (ev) => !down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 6;
+    const onLabel = (el, open) => el.addEventListener("click", (ev) => { if (!ev.detail || !dragged(ev)) open(); }); // detail 0: the keyboard
 
     // ---------------------------------------------------------------- light and air, the same for every material
     const lin = (hex) => new THREE.Color(hex).convertSRGBToLinear();
@@ -722,13 +725,13 @@
     for (const si of named) {
       const [x, z, h] = top.get(si);
       const el = Object.assign(document.createElement("button"), { type: "button", className: "label" + (si === HOME ? " home" : ""), textContent: sellers[si][0] });
-      el.addEventListener("click", () => select(si, true));
+      onLabel(el, () => select(si, true));
       labelsEl.appendChild(el);
       labels[si === HOME ? "unshift" : "push"]({ el, p: new THREE.Vector3(x, h + 0.55, z) });
     }
     {
       const el = Object.assign(document.createElement("button"), { type: "button", className: "label gate", textContent: "Fizzl Agent Wallet" });
-      el.addEventListener("click", () => openGate(true));
+      onLabel(el, () => openGate(true));
       labelsEl.appendChild(el);
       labels.unshift({ el, p: new THREE.Vector3(gx, 3.9 * GS, gz) });
     }
@@ -770,10 +773,8 @@
       tip.hidden = false;
     });
     canvas.addEventListener("pointerleave", () => { tip.hidden = true; if (selected < 0) towerMat.uniforms.uHi.value = -1; });
-    let down = null;
-    canvas.addEventListener("pointerdown", (ev) => { down = [ev.clientX, ev.clientY]; });
     canvas.addEventListener("pointerup", (ev) => {
-      if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 6) return;
+      if (!ev.isPrimary || dragged(ev)) return;
       const si = pick(ev);
       if (si === GATE) openGate(false); else if (si >= 0) select(si, false); else closeCard();
     });
