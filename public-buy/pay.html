@@ -11,7 +11,7 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://buy.fizzl.eu/v1/pay">
 <meta property="og:title" content="Fizzl Pay: pay any x402 endpoint with the coin your agent holds">
-<meta property="og:description" content="CCD on Concordium, RLUSD or XRP, or USDC on 8 chains: one call pays an endpoint that only takes USDC on Base. The seller is checked first.">
+<meta property="og:description" content="CCD on Concordium, RLUSD or XRP, or USDC on 9 chains: one call pays an endpoint that only takes USDC on Base. The seller is checked first.">
 <meta property="og:image" content="https://buy.fizzl.eu/icon.png">
 <meta property="og:image:width" content="512">
 <meta property="og:image:height" content="512">
@@ -242,7 +242,7 @@
       <li><h3>Pay</h3><p>Your agent pays on its own chain. Fizzl pays the seller in USDC on Base and returns its answer, with a signed receipt.</p></li>
     </ol>
     <div class="cols" style="margin-top:44px">
-      <div><h3>If the endpoint doesn't deliver</h3><p>With a signed x402 payment (USDC, RLUSD, XRP) nothing is charged: it only settles after a real answer. With CCD the wallet sends the transfer itself, before the endpoint answers. If it then doesn't deliver, the CCD is sent back in full.</p></div>
+      <div><h3>If the endpoint doesn't deliver</h3><p>With a signed x402 payment (USDC, RLUSD, XRP) nothing is charged: it only settles after a real answer. With CCD the wallet sends the transfer itself, before the endpoint answers. If it then doesn't deliver, the CCD is sent back in full, larger amounts by hand.</p></div>
       <div><h3>If the answer gets lost</h3><p>Send the same request with the same payment and payment id (x402's <code>payment-identifier</code>; use a random one, it proves the answer is yours). Within 24 hours you get the answer already bought, without paying again. Without a payment id that is not possible.</p></div>
     </div>
   </section>

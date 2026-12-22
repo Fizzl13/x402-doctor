@@ -1057,10 +1057,13 @@ if (bars) {
     bars.classList.toggle('hover', Boolean(bar));
     $('barsNow').textContent = bar ? `${bar.dataset.day}: ${bar.dataset.dead} of ${bar.dataset.of}` : now;
   };
-  bars.addEventListener('pointermove', (e) => { const bar = e.target.closest('i'); if (bar) show(bar); });
-  bars.addEventListener('pointerdown', (e) => { const bar = e.target.closest('i'); if (bar) show(bar); });
+  // The day by its column: a low bar is hard to hit.
+  const at = (e) => { const r = bars.getBoundingClientRect(); show(bars.children[Math.max(0, Math.min(bars.children.length - 1, Math.floor(((e.clientX - r.left) / r.width) * bars.children.length)))]); };
+  bars.addEventListener('pointermove', at);
+  bars.addEventListener('pointerdown', at);
   // A finger that lifts leaves its day on screen; a mouse that moves away gives today back.
   bars.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') show(null); });
+  bars.addEventListener('pointercancel', () => show(null)); // the finger was scrolling the page
 }
 
 for (const button of document.querySelectorAll('[data-copy]')) button.addEventListener('click', async () => {

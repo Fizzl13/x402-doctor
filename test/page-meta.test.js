@@ -145,6 +145,9 @@ test('homeFill: the day count, a bar per scanned day and the reasons that mean "
   assert.equal(after.match(/<i style/g).length, 22, 'a scan that stopped half way is no bar');
   assert.match(after, /<b>1,310<\/b> of 10,810/);
   assert.doesNotMatch(after, /<li>/, "and its reasons don't stand under another day's count");
+  const later = (k) => Array.from({ length: k }, (_, i) => ({ ...half, date: `2026-12-${23 + i}` }));
+  assert.equal(homeFill({ daily: [...daily, ...later(3)], reasons }).length, 1);
+  assert.deepEqual(homeFill({ daily: [...daily, ...later(4)], reasons }), [], 'no old day for weeks under "Today\'s rounds"');
   for (const none of [null, {}, { daily: daily.slice(0, 6) }, { daily: daily.map((d) => ({ ...d, no_go: 0, unreachable: 0 })) }]) assert.deepEqual(homeFill(none), []);
 });
 
