@@ -193,6 +193,20 @@ test('healthy v2 service: no failures, every group covered', async () => {
   assert.equal(summary.hint, undefined);
 });
 
+test('a second 402 with another shape than the first (accepts no list, a payTo that throws as text) stops nothing', async () => {
+  for (const second of ['{"x402Version":2,"accepts":{}}', '{"challenge":{"accepts":7}}', '{"x402Version":2,"accepts":[{"network":"eip155:8453","scheme":"exact","payTo":{"toString":1}}]}']) {
+    let n = 0;
+    const url = await listen((req, res) => {
+      if (!req.url.startsWith('/signal')) return res.writeHead(404).end('{}');
+      const challenge = healthyChallenge(`http://${req.headers.host}`, '/signal/BTC-USDT');
+      if (++n % 2) res.writeHead(402, { 'content-type': 'application/json', 'payment-required': b64(challenge) }).end(JSON.stringify(challenge));
+      else res.writeHead(402, { 'content-type': 'application/json' }).end(second);
+    });
+    const report = await diagnose(`${url}/signal/BTC-USDT`, { safeFetch, rpcUrl });
+    assert.ok(report.checks.some((c) => c.id === 'wallets'), 'the whole report is there');
+  }
+});
+
 test('a payout address that changes from one 402 to the next: a warning, since a buyer asked again may pay twice', async () => {
   let n = 0;
   const url = await listen((req, res) => {

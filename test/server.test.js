@@ -94,6 +94,49 @@ const readEnvelope = async (body, head, res = {}) => {
 };
 const OTHER = '"0x1111111111111111111111111111111111111111"';
 
+test('checkEnvelope: an empty challenge header is no header (@x402/core then reads the body); an unreadable one next to an x402 body is marked', async () => {
+  const read = async (value, body) => {
+    const checks = [];
+    const challenge = await checkEnvelope({ res: { headers: new Map([['payment-required', value]]), async text() { return body; } } }, checks);
+    return { challenge, checks };
+  };
+  const v1 = challengeText(optionText(), 1);
+  for (const empty of ['', '  ']) assert.equal((await read(empty, v1)).challenge.accepts.length, 1);
+  const junk = await read('junk!', v1);
+  assert.equal(junk.challenge, null);
+  assert.equal(junk.checks.find((c) => c.id === 'protocol-version').mirror, 'header');
+  assert.equal((await read('junk!', '{}')).checks.find((c) => c.id === 'protocol-version').mirror, undefined, 'no x402 body: nothing else to pay');
+});
+
+test('checkEnvelope: accepts[] at the top of the header is what clients read, not a { challenge } next to it', async () => {
+  const top = `{"x402Version":2,"accepts":[${optionText({ payTo: OTHER })}],"challenge":${challengeText(optionText())}}`;
+  assert.equal((await readEnvelope('{}', top)).challenge.accepts[0].payTo, JSON.parse(OTHER));
+  const wrapped = await readEnvelope('{}', `{"challenge":${challengeText(optionText())}}`);
+  assert.equal(wrapped.challenge.accepts.length, 1, 'only wrapped: still read');
+  assert.equal((await readEnvelope('{}', `{"challenge":"abc","x402Version":2,"accepts":[${optionText()}]}`)).challenge.accepts.length, 1);
+});
+
+test('checkEnvelope: the body price is the one a client of that version signs', async () => {
+  const head = challengeText(optionText());
+  const both = (amount, max) => optionText({ amount: `"${amount}"`, maxAmountRequired: `"${max}"` });
+  assert.equal((await readEnvelope(challengeText(both(3000, 9990000), 1), head)).mirror.mirror, 'terms', 'v1 clients sign maxAmountRequired');
+  assert.equal((await readEnvelope(`{"accepts":[${both(3000, 9990000)}]}`, head)).mirror.mirror, 'terms', 'no version: read by v1 clients');
+  assert.equal((await readEnvelope(challengeText(both(9990000, 3000), 1), head)).mirror.mirror, 'version');
+  assert.equal((await readEnvelope(challengeText(both(3000, 9990000), 2), head)).mirror.mirror, 'format', 'v2 clients sign amount');
+});
+
+test('checkEnvelope: more than 100 payment options: the first 100 are judged, and it says so', async () => {
+  const list = (n) => `{"x402Version":2,"accepts":[${Array(n).fill(optionText()).join(',')}]}`;
+  const run = async (n, head = true) => {
+    const checks = [];
+    const challenge = await checkEnvelope({ res: { headers: new Map(head ? [['payment-required', Buffer.from(list(n)).toString('base64')]] : []), async text() { return head ? '{}' : list(n); } } }, checks);
+    return [challenge.accepts.length, checks.find((c) => c.id === 'accepts-count')?.status];
+  };
+  assert.deepEqual(await run(100), [100, undefined]);
+  assert.deepEqual(await run(101), [100, 'warn']);
+  assert.deepEqual(await run(5000, false), [100, 'warn']);
+});
+
 test('checkEnvelope: a value nested very deep, or one that throws as text, never hides what the 402 asks', async () => {
   const deep = '['.repeat(6000) + ']'.repeat(6000);
   const noText = '{"toString":null,"valueOf":null}';

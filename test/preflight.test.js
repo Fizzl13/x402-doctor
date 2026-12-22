@@ -751,7 +751,7 @@ test('a hostile 402 next to an MPP offer: the x402 option is still judged, never
       if (!req.url.startsWith('/paid')) { res.statusCode = 404; return res.end('{}'); }
       res.statusCode = 402;
       res.setHeader('content-type', 'application/json');
-      if (head) res.setHeader('PAYMENT-REQUIRED', Buffer.from(head).toString('base64'));
+      if (head !== null) res.setHeader('PAYMENT-REQUIRED', head === 'junk!' ? head : Buffer.from(head).toString('base64'));
       res.setHeader('WWW-Authenticate', `Payment id="c1", realm="${req.headers.host}", method="evm", intent="charge", request="${mpp}", expires="${new Date(Date.now() + 300000).toISOString()}"`);
       res.end(body);
     });
@@ -775,10 +775,43 @@ test('a hostile 402 next to an MPP offer: the x402 option is still judged, never
   // Its own code: whoever reads challenge_mismatch says as a fact that the two differ.
   assert.match(both.reasons.find((x) => x.code === 'body_too_large').message, /too large to compare/);
   assert.ok(!both.reasons.some((x) => x.code === 'challenge_mismatch'), JSON.stringify(both.reasons));
+  // An empty header is no header: the body is judged. One nobody can read doesn't clear the body either.
+  assert.ok((await ask('', text(option(BAD, deep(1))))).reasons.some((x) => x.code === 'payto_sanctioned'));
+  const junk = await ask('junk!', text(option(BAD, deep(1))));
+  assert.equal(junk.verdict, 'no_go');
+  assert.match(junk.reasons.find((x) => x.code === 'invalid_challenge').message, /challenge header can't be read/);
+  assert.equal((await ask('junk!', '{}')).verdict, 'go', 'no x402 body: only the MPP offer is left');
+  // A good challenge wrapped next to the one clients read.
+  assert.ok((await ask(`${text(option(BAD, deep(1))).slice(0, -1)},"challenge":${clean}}`, '{}')).reasons.some((x) => x.code === 'payto_sanctioned'));
   // White space first, so that is all Doctor gets of it: still JSON to a client that reads on.
   const padded = `${' '.repeat(2.2 * 1048576)}${text(option(BAD, deep(1)))}`;
   assert.ok((await ask(null, padded)).reasons.some((x) => x.code === 'invalid_challenge'));
   assert.ok((await ask(clean, padded)).reasons.some((x) => x.code === 'body_too_large'));
+});
+
+test('a 402 with thousands of payment options: 100 are judged, quickly, and the verdict is caution', async () => {
+  const many = Array.from({ length: 8000 }, (_, i) => baseOption(String(10000 + i)));
+  const origin = await listen((req, res) => {
+    res.statusCode = req.url.startsWith('/paid') ? 402 : 404;
+    res.setHeader('content-type', 'application/json');
+    res.end(req.url.startsWith('/paid') ? JSON.stringify({ x402Version: 2, accepts: many }) : '{}');
+  });
+  const t = Date.now();
+  const r = await run(`${origin}/paid/1`, {});
+  assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms`);
+  assert.equal(r.verdict, 'caution');
+  assert.equal(r.options.length, 100);
+  assert.match(r.reasons.find((x) => x.code === 'too_many_options').message, /lists 8000 payment options/);
+  // An address on the sanctions list past the first 100 is still found.
+  const BURIED = '0x1111111111111111111111111111111111111111';
+  many[7000] = baseOption('10000', { payTo: BURIED });
+  const sanctions = { enabled: true, ready: async () => ({}), check: (a) => ({ listed: String(a).toLowerCase() === BURIED, entries: String(a).toLowerCase() === BURIED ? [{ name: 'X', programs: ['T'] }] : [] }) };
+  const buried = await run(`${origin}/paid/2`, { sanctions });
+  assert.equal(buried.verdict, 'no_go');
+  assert.match(buried.reasons.find((x) => x.code === 'payto_sanctioned').message, /0x1{40} is on the OFAC SDN/);
+  assert.deepEqual(buried.signals.sanctions.listed.map((l) => [l.option, l.pay_to]), [[null, BURIED]]);
+  assert.equal(buried.options.length, 100);
+  assert.ok(!JSON.stringify(buried).includes('"rest"'));
 });
 
 test('header and body: another payment in the body is caution; the same payment in x402 v1 is an info line', async () => {
