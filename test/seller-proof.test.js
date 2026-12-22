@@ -1,0 +1,179 @@
+'use strict';
+
+// GET /api/v1/seller-list (lib/seller-proof.js): is a seller on the live list, why not, and a proof that holds on chain.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const http = require('node:http');
+const { getAddressDecoder, getAddressEncoder } = require('@solana/kit');
+const { createSellerProof } = require('../lib/seller-proof');
+const { createApp } = require('../server');
+const { rootOf, tokenAccountOf, leafOf, nodeOf, SOLANA, USDC_MINT, RULE } = require('../lib/seller-list');
+const { accountsFor } = require('../lib/list-publisher');
+const { CLUSTERS } = require('../lib/limits-policy');
+
+const { program: PROGRAM, lists: [LIST] } = CLUSTERS.devnet.v3;
+const dec = getAddressDecoder(), enc = getAddressEncoder();
+const addr = (n) => dec.decode(crypto.createHash('sha256').update(`seller ${n}`).digest());
+const NOW = Date.parse('2026-12-23T09:00:00Z');
+const EXTRA = { devnet: { accounts: [addr('test shop')] } };
+const HOW = 'Repair the Solana option of the endpoints: the first good test puts the seller back.';
+
+async function fileOf(n, { index_day = '2026-12-23', off = [] } = {}) {
+  const sellers = [];
+  for (let i = 0; i < n; i++) sellers.push({ pay_to: addr(i), token_account: await tokenAccountOf(addr(i)), hosts: [`s${i}.example`], endpoints: 1, good_days: 9, tested_days: 10, failed_in_a_row: 0, untested_days: 0 });
+  sellers.sort((a, b) => (a.token_account < b.token_account ? -1 : 1));
+  return { version: 1, network: SOLANA, mint: USDC_MINT, index_day, since: index_day, built: `${index_day}T03:30:00.000Z`, rule: RULE, root: rootOf(sellers.map((s) => s.token_account)).toString('hex'), total: sellers.length, sellers, off, state: { secretly: {} } };
+}
+// The list account on chain (119 bytes).
+function account({ root, total, sequence = 7n, at = NOW }) {
+  const b = Buffer.alloc(119);
+  b[0] = 0x4c;
+  Buffer.from(enc.encode(addr('admin'))).copy(b, 3); Buffer.from(enc.encode(addr('updater'))).copy(b, 35);
+  Buffer.from(root, 'hex').copy(b, 67);
+  b.writeUInt32LE(total, 99); b.writeBigUInt64LE(sequence, 103); b.writeBigInt64LE(BigInt(Math.floor(at / 1000)), 111);
+  return { owner: PROGRAM, data: [b.toString('base64'), 'base64'] };
+}
+const publish = (list, o = {}) => { const a = accountsFor(list, { cluster: 'devnet', extra: EXTRA, ...(o.blocked ? { blocked: o.blocked } : {}) }); return account({ root: rootOf(a).toString('hex'), total: a.length, ...o }); };
+function stand(list, o = {}) {
+  const w = { clock: NOW, file: list, chain: list && publish(list), files: 0, calls: 0, fileStatus: 200 };
+  w.proofs = createSellerProof({
+    env: {}, now: () => w.clock, extra: EXTRA, blocked: {}, ...o,
+    fetchImpl: async () => { w.files++; return new Response(typeof w.file === 'string' ? w.file : JSON.stringify(w.file), { status: w.fileStatus }); },
+    rpc: async (method, [at]) => { w.calls++; assert.deepEqual([method, at], ['getAccountInfo', LIST]); if (!w.chain) throw new Error('down'); return { value: w.chain }; },
+  });
+  return w;
+}
+// What the program does with a proof: leaf, then every step up.
+const holds = (tokenAccount, proof, root) => proof.reduce((n, p) => nodeOf(n, Buffer.from(p, 'hex')), leafOf(tokenAccount)).toString('hex') === root;
+const quiet = (t) => t.mock.method(console, 'error', () => {});
+
+test('a seller on the list, by payout address or token account: its proof holds against the root on chain', async () => {
+  const w = stand(await fileOf(12));
+  for (const s of w.file.sellers) {
+    for (const who of [s.pay_to, s.token_account]) {
+      const a = await w.proofs.seller(who);
+      assert.deepEqual([a.on, a.pay_to, a.token_account, a.asked], [true, s.pay_to, s.token_account, who]);
+      assert.ok(holds(a.token_account, a.proof, a.on_chain.root), who);
+      assert.equal(a.on_chain.sequence, 7);
+      assert.equal(a.reason, undefined);
+    }
+  }
+  assert.deepEqual([w.files, w.calls], [1, 1], 'one file and one chain read for all of them');
+  assert.ok(!holds(addr('stranger'), (await w.proofs.seller(addr(1))).proof, (await w.proofs.seller(addr(1))).on_chain.root));
+});
+
+test('off the list: the reason and the way back, and no proof; an address nobody knows: how to get on', async () => {
+  const gone = addr('gone');
+  const w = stand(await fileOf(3, { off: [{ pay_to: gone, token_account: await tokenAccountOf(gone), hosts: ['gone.example'], endpoints: 2, good_days: 8, tested_days: 11, failed_in_a_row: 3, reason: 'failing', how_back: HOW }, { pay_to: addr('twin'), reason: 'ambiguous_address', how_back: 'x' }] }));
+  const a = await w.proofs.seller(gone);
+  assert.deepEqual([a.on, a.reason, a.how_back, a.failed_in_a_row, a.proof], [false, 'failing', HOW, 3, null]);
+  assert.deepEqual((await w.proofs.seller(addr('twin'))).hosts, []);
+  assert.equal((await w.proofs.seller(await tokenAccountOf(gone))).pay_to, gone, 'by its token account too');
+  const b = await w.proofs.seller(addr('nobody'));
+  assert.deepEqual([b.on, b.reason, b.proof], [false, 'not_known', null]);
+  assert.match(b.how_on, /work for 7 days/);
+  const s = await w.proofs.summary();
+  assert.deepEqual([s.sellers, s.off, s.proofs, s.on_chain.total, s.on_chain.test_accounts], [3, 2, true, 4, 1]);
+  assert.ok(!JSON.stringify([a, b, s]).includes('secretly'));
+});
+
+test('an address that claims somebody else\'s token account changes nothing for that seller', async () => {
+  const list = await fileOf(3);
+  const victim = list.sellers[0];
+  list.off.push({ pay_to: victim.token_account, token_account: await tokenAccountOf(victim.token_account), hosts: ['evil.example'], reason: 'failing', how_back: HOW });
+  const a = await stand(list).proofs.seller(victim.token_account);
+  assert.deepEqual([a.on, a.pay_to], [true, victim.pay_to]);
+});
+
+test('no proof that would be refused: an old scan, a paused list, or a list being updated', async () => {
+  const list = await fileOf(5);
+  const ask = async (w) => { const a = await w.proofs.seller(addr(1)); const s = await w.proofs.summary(); assert.equal(s.proofs, a.proof !== null); return [a.on, a.proof, a.why_no_proof || '']; };
+  const old = stand(await fileOf(5, { index_day: '2026-12-21' }));
+  assert.match((await ask(old))[2], /too old/);
+  const yesterday = stand(await fileOf(5, { index_day: '2026-12-22' }));
+  assert.ok((await ask(yesterday))[1]);
+  const paused = stand(list);
+  paused.chain = account({ root: '00'.repeat(32), total: 0 });
+  assert.match((await ask(paused))[2], /paused/);
+  const other = stand(list);
+  other.chain = publish(await fileOf(6));
+  assert.deepEqual((await ask(other)).slice(0, 2), [true, null]);
+  assert.match((await ask(other))[2], /being updated/);
+});
+
+test('a new list on chain: the file is read again at once, but not more than once a minute', async () => {
+  const w = stand(await fileOf(5));
+  await w.proofs.seller(addr(1));
+  w.file = await fileOf(6);
+  w.chain = publish(w.file);
+  w.clock += 61_000;
+  assert.ok((await w.proofs.seller(addr(5))).proof, 'the sixth seller, new on the list');
+  assert.equal(w.files, 2);
+  w.chain = publish(await fileOf(7)); // the chain is ahead of the file
+  for (let i = 0; i < 5; i++) { w.clock += 16_000; await w.proofs.seller(addr(1)); }
+  assert.equal(w.files, 3);
+});
+
+test('a file that does not add up or is gone: the one before stays; without one: an error, not an answer', async (t) => {
+  quiet(t);
+  const w = stand(await fileOf(4));
+  await w.proofs.seller(addr(1));
+  for (const bad of ['{', JSON.stringify({ ...w.file, root: '11'.repeat(32) }), JSON.stringify({ ...w.file, total: 3 }), JSON.stringify({ ...w.file, sellers: w.file.sellers.filter((s) => s.pay_to !== addr(1)) })]) {
+    w.file = bad; w.clock += 301_000;
+    assert.equal((await w.proofs.seller(addr(1))).on, true);
+  }
+  w.fileStatus = 404; w.clock += 301_000;
+  const before = w.files;
+  for (let i = 0; i < 4; i++) { w.clock += 10_000; assert.equal((await w.proofs.seller(addr(1))).on, true); }
+  assert.equal(w.files, before + 1, 'and it is not asked again within a minute');
+  const none = stand(await fileOf(4));
+  none.fileStatus = 404;
+  await assert.rejects(none.proofs.seller(addr(1)), { code: 'list_unavailable' });
+  const dark = stand(await fileOf(4));
+  dark.chain = null;
+  await assert.rejects(dark.proofs.summary(), { code: 'chain_unreachable' });
+  const foreign = stand(await fileOf(4));
+  foreign.chain = { ...foreign.chain, owner: addr('someone') };
+  await assert.rejects(foreign.proofs.summary(), { code: 'chain_unreachable' });
+  await assert.rejects(stand(await fileOf(1), { env: { LIMITS_CLUSTER: 'mainnet' } }).proofs.summary(), { code: 'not_on_this_network' });
+});
+
+test('blocked since the file was built: off the list right away, and the others keep a proof', async () => {
+  const list = await fileOf(5);
+  const blocked = { [addr(2)]: 'key stolen' };
+  const w = stand(list, { blocked });
+  w.chain = publish(list, { blocked });
+  const a = await w.proofs.seller(addr(2));
+  assert.deepEqual([a.on, a.reason, a.proof], [false, 'blocked', null]);
+  assert.match(a.how_back, /Taken off by hand/);
+  assert.ok((await w.proofs.seller(addr(3))).proof);
+  const s = await w.proofs.summary();
+  assert.deepEqual([s.sellers, s.off], [4, 1]);
+});
+
+test('a full tree: the test sellers keep their place, and a seller without one hears that the list is full', async () => {
+  const w = stand(await fileOf(3), { extra: { devnet: { accounts: Array.from({ length: 8190 }, (_, i) => addr(`shop ${i}`)) } } });
+  const all = await Promise.all([0, 1, 2].map((i) => w.proofs.seller(addr(i))));
+  assert.deepEqual(all.map((a) => a.reason).filter(Boolean), ['list_full']);
+  const s = await w.proofs.summary();
+  assert.deepEqual([s.sellers, s.off], [2, 1]);
+});
+
+test('GET /api/v1/seller-list: open to other sites, 400 on nonsense, 503 when it can not be read', async (t) => {
+  quiet(t);
+  const w = stand(await fileOf(3));
+  const server = http.createServer(createApp({ allowPrivate: true, env: {}, bazaarIndex: { lookup: async () => ({}) }, sellerProof: w.proofs }));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const all = await fetch(`${url}/api/v1/seller-list`);
+    assert.deepEqual([all.status, all.headers.get('access-control-allow-origin'), all.headers.get('cache-control'), (await all.json()).sellers], [200, '*', 'public, max-age=30', 3]);
+    assert.equal((await (await fetch(`${url}/api/v1/seller-list?pay_to=${addr(1)}`)).json()).on, true);
+    for (const bad of ['', 'nope!', '0x1111111111111111111111111111111111111111', `${addr(1)}&pay_to=${addr(2)}`]) assert.equal((await fetch(`${url}/api/v1/seller-list?pay_to=${bad}`)).status, 400, bad);
+    w.chain = null; w.clock += 16_000;
+    const down = await fetch(`${url}/api/v1/seller-list?pay_to=${addr(1)}`);
+    assert.deepEqual([down.status, down.headers.get('cache-control'), down.headers.get('retry-after'), (await down.json()).error], [503, 'no-store', '60', 'chain_unreachable']);
+    assert.match(await (await fetch(`${url}/limits`)).text(), /Is this seller on the live list/);
+  } finally { server.closeAllConnections(); server.close(); }
+});

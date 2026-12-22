@@ -163,7 +163,9 @@ a list whose updater it isn't. A list that isn't updated pays nobody after the o
 wait for that: a seller that is blocked while the list can't be published without it makes the robot pause the list. The robot
 starts once its key is set and the admin has named it (`limits.mjs robot <address>`); until then Fizzl updates the list
 by hand. On devnet the tree also holds Fizzl's three test sellers (`lib/seller-list-extra.json`), so a proof has to come from
-`node scripts/publish-seller-list.js --list seller-list.json --proof <payout address>`.
+`node scripts/publish-seller-list.js --list seller-list.json --proof <payout address>` or from
+`GET https://x402-doctor.fizzl.eu/api/v1/seller-list?pay_to=<payout address>` (free): whether the seller is on the list, why not and
+how it gets back, and the proof against the root on chain.
 
 Tested on devnet on 22 Dec 2026 (`node limits.mjs live`): program
 `3pBgMkEnMMeH7qj3nJbM6uzWyR3sDQwJDoMieLxXGU3D`, list `CYVBHKk4FKWuZQHAxqCVPKPNB5YpYNq1xRwnkccwtync` with 487 real sellers
