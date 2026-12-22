@@ -60,7 +60,7 @@
   .label.gate { color: var(--accent); border-color: var(--accent); background: rgba(2,7,8,.85); }
   .card .gate p { margin: 0 0 8px; }
   .card .gate a.btn { display: inline-block; text-decoration: none; margin-top: 4px; }
-  #tip { position: absolute; z-index: 5; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; white-space: nowrap; }
+  #tip { position: absolute; z-index: 5; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; max-width: min(620px, calc(100% - 16px)); width: max-content; overflow-wrap: anywhere; }
   .card { position: absolute; right: max(12px, env(safe-area-inset-right, 0px)); top: 64px; width: min(340px, calc(100% - 24px)); max-height: calc(100% - 120px); overflow: auto;
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; backdrop-filter: blur(8px); font-size: 13.5px; }
   .card h2 { font-size: 15px; margin: 0 26px 2px 0; overflow-wrap: anywhere; }

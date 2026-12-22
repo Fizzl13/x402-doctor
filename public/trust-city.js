@@ -718,6 +718,7 @@
 
     // ---------------------------------------------------------------- labels for the tallest towers and fizzl.eu
     const labelsEl = $("labels");
+    labelsEl.addEventListener("focusin", stopAuto); // a label reached with the keyboard stays where it is
     const labels = [];
     const HOME = sellers.findIndex((s) => s[0] === "fizzl.eu");
     const named = order.slice(0, 4);
@@ -749,6 +750,15 @@
     }
     const GATE = -2;
     const counts = (si) => [0, 1, 2, 3].map((k) => sc[si * 4 + k]);
+    // The hover text beside the mouse, all of it inside the picture.
+    const showTip = (ev, words) => {
+      tip.textContent = words;
+      tip.hidden = false;
+      const r = stage.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+      tip.style.left = "0px"; // its real width, not what is left of the picture
+      tip.style.left = Math.max(8, Math.min(x + 14, r.width - tip.offsetWidth - 8)) + "px";
+      tip.style.top = (y + 14 + tip.offsetHeight > r.height - 8 ? Math.max(8, y - tip.offsetHeight - 10) : y + 14) + "px";
+    };
     canvas.addEventListener("pointermove", (ev) => {
       if (ev.pointerType !== "mouse") return;
       const si = pick(ev);
@@ -756,21 +766,13 @@
       towerMat.uniforms.uHi.value = selected >= 0 ? selected : hoverSeller;
       if (si === GATE) {
         canvas.style.cursor = "pointer";
-        tip.textContent = `Fizzl Agent Wallet · its arcs go only to the ${fmt(allGo.length)} sellers that are all go today`;
-        const r = stage.getBoundingClientRect();
-        tip.style.left = Math.min(ev.clientX - r.left + 14, r.width - 280) + "px";
-        tip.style.top = ev.clientY - r.top + 14 + "px";
-        tip.hidden = false;
+        showTip(ev, `Fizzl Agent Wallet · its arcs go only to the ${fmt(allGo.length)} sellers that are all go today`);
         return;
       }
       if (si < 0) { tip.hidden = true; canvas.style.cursor = ""; return; }
       canvas.style.cursor = "pointer";
       const [g, c, n, no] = counts(si);
-      tip.textContent = `${sellers[si][0]} · ${fmt(total(si))} endpoint${total(si) === 1 ? "" : "s"} · ${fmt(g)} go, ${fmt(c)} caution, ${fmt(n)} don't pay${no ? `, ${fmt(no)} unreachable` : ""}`;
-      const r = stage.getBoundingClientRect();
-      tip.style.left = Math.min(ev.clientX - r.left + 14, r.width - 280) + "px";
-      tip.style.top = ev.clientY - r.top + 14 + "px";
-      tip.hidden = false;
+      showTip(ev, `${sellers[si][0]} · ${fmt(total(si))} endpoint${total(si) === 1 ? "" : "s"} · ${fmt(g)} go, ${fmt(c)} caution, ${fmt(n)} don't pay${no ? `, ${fmt(no)} unreachable` : ""}`);
     });
     canvas.addEventListener("pointerleave", () => { tip.hidden = true; if (selected < 0) towerMat.uniforms.uHi.value = -1; });
     canvas.addEventListener("pointerup", (ev) => {
