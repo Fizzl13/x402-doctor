@@ -76,7 +76,7 @@
     const fogUniforms = { fogColor: { value: new THREE.Color(FOG) }, fogNear: { value: scene.fog.near }, fogFar: { value: scene.fog.far } };
     const time = { value: 0 };
 
-    // ---------------------------------------------------------------- towers: one instanced box per verdict floor
+    // ---------------------------------------------------------------- towers: one instanced box per verdict floor, more where the tower steps back
     const segs = [];   // [x, z, y0, y1, foot, kind, seller]
     const crowns = []; // [x, z, y, foot, kind]
     const roofs = [];  // [x, y, z, w, h, d]: plant rooms on the lower roofs
@@ -98,7 +98,7 @@
         for (let a = y; a < y + dy - 1e-6;) {
           const stop = steps.find((q) => a < q[0] - 1e-6), b = stop ? Math.min(y + dy, stop[0]) : y + dy;
           segs.push([x, z, a, b, footAt(a), k, si]);
-          if (steps.length > 1 && stop && b === stop[0] && b < h - 1e-6) crowns.push([x, z, b, stop[1], k]);
+          if (steps.length > 1 && stop && Math.abs(b - stop[0]) < 1e-6 && b < h - 1e-6) crowns.push([x, z, b, stop[1], k]);
           a = b;
         }
         y += dy; topKind = k;
