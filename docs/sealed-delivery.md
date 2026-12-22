@@ -2,17 +2,18 @@
 
 The paid answer, encrypted to a key only the buyer holds, with a post-quantum KEM.
 
-Status: draft by Fizzl, live on x402 Doctor (`x402-doctor.fizzl.eu`, the six paid `GET /api/v1/...` routes). Not part of the x402 specification.
+Status: draft by Fizzl, live on x402 Doctor (`x402-doctor.fizzl.eu`, the paid `GET /api/v1/...` routes); Fizzl Pay (`buy.fizzl.eu/v1/pay`) passes it on. Not part of the x402 specification.
 
 ## Why
 
 TLS protects an x402 answer on the wire, but it ends at every proxy, CDN, API gateway, reseller and log the answer passes. A TLS session recorded today with a classical key exchange can also be decrypted later by whoever gets a large quantum computer ("harvest now, decrypt later"). x402 sells answers to agents, often through intermediaries; the answer is the product.
 
-With `sealed-delivery` the buyer sends a fresh public key with the request, and the seller encrypts the paid answer to it. Only the buyer can read it, wherever it travels, as long as either ML-KEM-768 or X25519 holds.
+With `sealed-delivery` the buyer sends a fresh public key with the request, and the seller encrypts the paid answer to it. Whoever only sees the traffic or its logs can't read it, wherever it travels, as long as either ML-KEM-768 or X25519 holds. Someone who changes the request on the way is found out afterwards (see [Which key](#which-key-it-was-sealed-to-sealed_to)).
 
 ## What it does not do
 
 - **It does not say who sealed the answer.** The public key is in the request, so anyone who sees it can seal something to it. Who answered is what a signature inside the answer says. On x402 Doctor that is the signed receipt in the body (add `?pq=1` for the ML-DSA-65 cosignature). Open first, then verify the receipt.
+- **It does not stop someone who changes the request.** A proxy that replaces the buyer's key with its own can open the answer and seal it again to the buyer's key. It can't hide that: see [Which key](#which-key-it-was-sealed-to-sealed_to).
 - It does not hide the request, the 402, the payment or the `PAYMENT-RESPONSE` header. Errors (4xx and 5xx) are not sealed either: they carry no paid content.
 - It does not replace TLS. Use both.
 
@@ -85,6 +86,31 @@ x402-sealed-delivery:v1
 
 The host is left out because one service can answer on several names. A sealed answer moved to another request or another payment does not open.
 
+## Which key it was sealed to (`sealed_to`)
+
+Before signing and sealing, the seller adds the lowercase hex SHA-256 of the public key bytes to the answer:
+
+```json
+{ "…": "the answer", "sealed_to": "<hex SHA-256 of the 1216-byte public key>", "receipt": { "…": "signs all of it" } }
+```
+
+The buyer opens the answer, verifies the seller's signature, and compares `sealed_to` with its own key. Another value means that someone on the way put in another key and has read the answer. Without a signature that covers it, `sealed_to` says nothing.
+
+## Through a service that pays for the buyer
+
+An agent can buy through a service that pays the seller itself (Fizzl Pay, a gateway, a marketplace). The agent sends its key to that service, which sends it on to the seller in the same header and passes the sealed answer back as it is. The seller binds the answer to the payment it saw, and that is the service's payment, not the agent's. So the service adds what the agent needs for the AAD:
+
+```json
+{
+  "answer": { "sealed": { "…": "as above" } },
+  "sealed_for": { "method": "GET", "target": "/api/v1/diagnose?url=…", "payment_sha256": "<third line's hash: SHA-256 of the payment header the seller saw>" }
+}
+```
+
+A service should refuse before any payment when the seller's 402 doesn't declare the extension, and never hand over an unsealed answer to an agent that sent a key. It can only check that an answer is sealed, not what is in it: whether the answer is worth its price is for the agent to judge, after opening. `sealed_to` tells the agent whether the service passed on its key or one of its own.
+
+On Fizzl Pay: `400` for a malformed key, `422` for a seller that doesn't offer it, `502` when the seller then answers unsealed; nothing is charged in any of these. The delivery record holds the hash of the sealed answer.
+
 ## Steps
 
 Seller:
@@ -112,10 +138,18 @@ const buyer = createSealedRequest();                  // a fresh key for this pu
 const res = await paidFetch(url, { headers: buyer.headers });
 const { pathname, search } = new URL(url);
 const answer = buyer.open(await res.json(), { target: pathname + search, paymentHeader });
-// then verify the receipt inside `answer`
+// then verify the receipt inside `answer`; open() already refuses an answer that names another key in sealed_to
 ```
 
 `paymentHeader` is the `PAYMENT-SIGNATURE` value your x402 client sent (or `null` for credits, the vault or a partner key).
+
+Through Fizzl Pay:
+
+```js
+const res = await paidFetch(`https://buy.fizzl.eu/v1/pay?url=${encodeURIComponent(url)}`, { method: 'POST', headers: buyer.headers });
+const out = await res.json();
+const answer = buyer.open(out.answer, { method: out.sealed_for.method, target: out.sealed_for.target, paymentSha256: out.sealed_for.payment_sha256 });
+```
 
 ## Turning it off
 

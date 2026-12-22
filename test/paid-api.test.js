@@ -265,6 +265,7 @@ test('paid request with X-Sealed-Delivery: the signed answer arrives sealed to t
   const { pathname, search } = new URL(url);
   const report = buyer.open(body, { target: `${pathname}${search}`, paymentHeader });
   assert.equal(report.url, new URL(targetUrl).href);
+  assert.equal(report.sealed_to, buyer.sealedTo, 'the signed answer names the key it was sealed to');
   // The receipt inside says who answered (the seal alone cannot: anyone can seal to a public key).
   const ok = await fetch(`${api}/api/v1/verify`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ response: report, route: 'GET /api/v1/diagnose', input: { url: targetUrl } }) }).then((r) => r.json());
   assert.deepEqual([ok.valid, ok.known_signer, ok.input_matches], [true, true, true], JSON.stringify(ok));

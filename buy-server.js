@@ -87,7 +87,7 @@ const { createFiller } = require('./lib/buy/fill');
 const { buy, createBudget, BuyError, MAX_TRIES } = require('./lib/buy/purchase');
 const { createOncePerPayment, canonicalPath, createPaymentLocks, keyOf, payloadOf, REFUSED } = require('./lib/buy/once');
 const { createPayerGate, REFUSED: UNPAID } = require('./lib/buy/payer-gate');
-const { PayError, targetOf, urlShape, createQuotes, quoteFor, payUrl, FEE_SHARE, FEE_MIN_USD } = require('./lib/buy/pay-url');
+const { PayError, targetOf, urlShape, createQuotes, quoteFor, sealKeyOf, payUrl, FEE_SHARE, FEE_MIN_USD } = require('./lib/buy/pay-url');
 const { CONCORDIUM_MAINNET, concordiumPayTo, concordiumFacilitatorClient, ExactConcordiumScheme, atomic6, tokenOff } = require('./lib/concordium-pay');
 const { createCcd } = require('./lib/concordium-ccd');
 const { createStrikes, HOLD_MS: STRIKE_HOLD_MS } = require('./lib/buy/strikes');
@@ -919,10 +919,11 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
         const body = t.method === 'POST' ? JSON.stringify(req.body ?? {}) : undefined;
         q = quotes.set(await quoteFor({ url: t.url, method: t.method, body }, { safeFetch, sanctions, trustIndex, lure, capUsd: payCap, refusals }));
       }
+      res.locals.sealKey = sealKeyOf(req.get('x-sealed-delivery'), q);
       if (q.seller_usd > budget.left()) throw new PayError(503, 'Fizzl Pay has spent its budget for today; try again tomorrow. Nothing was charged.');
       res.locals.payQuote = q;
       res.locals.vaultCreditUsd = q.fee_usd; // the seller's price passes through: Fizzl Pass credit is over the fee
-      res.set('x-fizzl-pay-quote', JSON.stringify({ seller_usd: q.seller_usd, fee_usd: q.fee_usd, total_usd: q.total_usd }));
+      res.set('x-fizzl-pay-quote', JSON.stringify({ seller_usd: q.seller_usd, fee_usd: q.fee_usd, total_usd: q.total_usd, ...(q.sealed ? { sealed_delivery: true } : {}) }));
       return next();
     } catch (err) {
       if (!err.status) console.error('[pay] quote', err);
@@ -944,7 +945,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   app.post(PAY_ROUTE, gate((res) => ({ onUnpaid: unpaidFor(res.locals.payHost), hold: () => unsettled.hold(res.locals.payQuote.seller_usd) })), async (req, res) => {
     const q = res.locals.payQuote;
     try {
-      const out = await payUrl(q, { body: q.method === 'POST' ? JSON.stringify(req.body ?? {}) : undefined }, { safeFetch, sanctions, trustIndex, lure, capUsd: payCap, refusals, payFetch: payWallet.payFetch, balance: payWallet.balance, budget });
+      const out = await payUrl(q, { body: q.method === 'POST' ? JSON.stringify(req.body ?? {}) : undefined, sealKey: res.locals.sealKey }, { safeFetch, sanctions, trustIndex, lure, capUsd: payCap, refusals, payFetch: payWallet.payFetch, balance: payWallet.balance, budget });
       res.locals.spentUsd = out.paid.seller_usd;
       const delivery = deliveries.record(req, out);
       if (delivery) out.delivery = delivery;
@@ -1046,7 +1047,7 @@ function llmsTxt(publicUrl, payText) {
 
 - POST ${publicUrl}${BUY_ROUTE} with {"need": "${EXAMPLE_NEED}"} ($${PRICE_USD})
 - GET ${publicUrl}/v1/pick?need=… (free, ${FREE_PER_HOUR} an hour): which service would be bought, and why
-- Fizzl Pay: POST ${publicUrl}${PAY_ROUTE}?url=<x402 endpoint>&method=GET|POST (a POST body is passed on): pays an endpoint that takes USDC on Base with the coin your agent already holds: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand or Stellar, RLUSD or XRP on the XRP Ledger, or USDC on Base itself. The 402 asks its price plus ${Math.round(FEE_SHARE * 100)}% (at least $${FEE_MIN_USD}), up to $${PAY_CAP_USD}; the endpoint is checked first, and nothing is charged when it doesn't deliver
+- Fizzl Pay: POST ${publicUrl}${PAY_ROUTE}?url=<x402 endpoint>&method=GET|POST (a POST body is passed on): pays an endpoint that takes USDC on Base with the coin your agent already holds: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand or Stellar, RLUSD or XRP on the XRP Ledger, or USDC on Base itself. The 402 asks its price plus ${Math.round(FEE_SHARE * 100)}% (at least $${FEE_MIN_USD}), up to $${PAY_CAP_USD}; the endpoint is checked first, and nothing is charged when it doesn't deliver. Send X-Sealed-Delivery (a fresh X-Wing public key) and a seller that offers sealed delivery answers sealed to it: Fizzl Pay passes it on without being able to read it (https://github.com/Fizzl13/x402-doctor/blob/master/docs/sealed-delivery.md)
 - MCP: ${publicUrl}/mcp (tools x402_pick, free, x402_buy, $${PRICE_USD} paid inside the call over x402, and feedback, free)
 - Feedback: POST ${publicUrl}/feedback {"message", "type"?, "payment"?: {"tx", "network"}} (free): tell Fizzl what is missing or broken; name the payment if a paid buy went wrong
 - Who gets paid: ERC-8004 agent #988891; every payTo is covered by a payee delegation its agent wallet signed (ERC-8478)

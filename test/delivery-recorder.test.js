@@ -11,7 +11,8 @@ const { createBuyApp } = require('../buy-server');
 
 const SELLER = '0x2222222222222222222222222222222222222222';
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
-const tick = () => new Promise((r) => setTimeout(r, 20));
+// After the reply's setImmediate and what follows it; a timer alone can come first on a busy machine.
+const tick = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); await new Promise((r) => setTimeout(r, 20)); };
 const fakeReq = (header) => ({ get: (h) => (h === 'payment-signature' ? header : undefined) });
 const paymentHeader = (nonce) => Buffer.from(JSON.stringify({ x402Version: 2, accepted: { network: 'eip155:8453' }, payload: { authorization: { from: '0xAbC', nonce } } })).toString('base64');
 const OUT = { delivered: true, endpoint: { url: 'https://seller.test/w', method: 'GET' }, status: 200, content_type: 'application/json', answer: { temp: 7, place: 'Amsterdam' }, paid: { seller_usd: 0.01, seller_tx: null } };

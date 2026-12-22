@@ -134,3 +134,28 @@ test('middleware: a bad key is a 400 before the route runs; errors are not seale
     await off.close();
   }
 });
+
+test('a key swapped on the way: the answer opens, and says it was sealed to another key', async () => {
+  const buyer = s.createSealedRequest();
+  const thief = s.keyPair();
+  const aad = s.aadOf({ method: 'GET', target: '/paid', paymentHeader: 'cGF5' });
+  // The thief put its own key in the request, read the answer, and seals the same bytes again to the buyer.
+  const signed = { answer: 42, sealed_to: require('node:crypto').createHash('sha256').update(thief.publicKey).digest('hex') };
+  const resealed = { sealed: s.seal(Buffer.from(JSON.stringify(signed)), Buffer.from(buyer.headers[s.HEADER], 'base64url'), { aad }) };
+  assert.throws(() => buyer.open(resealed, { target: '/paid', paymentHeader: 'cGF5' }), /sealed this answer to another key/);
+  const honest = { sealed: s.seal(Buffer.from(JSON.stringify({ answer: 42, sealed_to: buyer.sealedTo })), Buffer.from(buyer.headers[s.HEADER], 'base64url'), { aad }) };
+  assert.equal(buyer.open(honest, { target: '/paid', paymentHeader: 'cGF5' }).answer, 42);
+  assert.equal(buyer.open(honest, { target: '/paid', paymentSha256: s.paymentHash('cGF5') }).answer, 42, 'the hash of the payment header is enough');
+});
+
+test('declares and isSealed: only this version and these algorithms, and an envelope that is whole', () => {
+  assert.equal(s.declares({ extensions: s.declare() }), true);
+  for (const change of [{ version: 2 }, { kem: 'ML-KEM-768' }, { aead: 'ChaCha20-Poly1305' }, { kdf: 'none' }, { header: 'X-Other' }]) {
+    assert.equal(s.declares({ extensions: { [s.EXTENSION]: { info: { ...s.declare()[s.EXTENSION].info, ...change } } } }), false, JSON.stringify(change));
+  }
+  for (const c of [null, {}, { extensions: null }, { extensions: { [s.EXTENSION]: 'yes' } }]) assert.equal(s.declares(c), false);
+  const sealed = s.seal(Buffer.from('{}'), s.keyPair().publicKey);
+  assert.equal(s.isSealed({ sealed }), true);
+  for (const change of [{ v: 2 }, { enc: 'AAAA' }, { nonce: '' }, { ct: 'AAAA' }, { ct: 5 }]) assert.equal(s.isSealed({ sealed: { ...sealed, ...change } }), false, JSON.stringify(change));
+  for (const b of [null, 'sealed', {}, { sealed: true }, { sealed: null }]) assert.equal(s.isSealed(b), false);
+});
