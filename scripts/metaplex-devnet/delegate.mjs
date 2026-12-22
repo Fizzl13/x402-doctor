@@ -50,17 +50,18 @@ const { createExecutiveSigner } = require('../../lib/executive-signer.js');
 
 const RPC = process.env.DEVNET_RPC_URL || 'https://api.devnet.solana.com';
 const DEVNET = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
-const DIR = path.join(HERE, '.devnet-exec');
+const DIR = process.env.DEVNET_KEYS_DIR || path.join(HERE, '.devnet-exec'); // see limits.mjs
 const PRICE = 20_000n; // 0.02 of a 6-decimal test token (stands in for USDC)
 const MODES = ['ok', 'over-limit', 'wrong-seller', 'day-limit', 'stranger', 'server', 'revoke', 'attest', 'topup'];
 const mode = process.argv[2] || 'ok';
 if (!MODES.includes(mode)) throw new Error(`unknown mode ${mode} (${MODES.join(' | ')})`);
 
-const umi = createUmi(RPC).use(mplCore()).use(mplToolbox()).use(mplAgentIdentity()).use(mplAgentTools());
+const umi = createUmi(RPC, 'confirmed').use(mplCore()).use(mplToolbox()).use(mplAgentIdentity()).use(mplAgentTools());
 
 // Devnet only: check the cluster's genesis hash before touching anything.
 const genesis = await umi.rpc.call('getGenesisHash', []);
-if (!String(genesis).startsWith(DEVNET.slice('solana:'.length))) throw new Error(`not devnet (genesis ${genesis}); refusing to run`);
+const local = process.env.SOLANA_LOCAL === '1' && ['127.0.0.1', 'localhost'].includes(new URL(RPC).hostname); // a test validator on this machine
+if (!local && !String(genesis).startsWith(DEVNET.slice('solana:'.length))) throw new Error(`not devnet (genesis ${genesis}); refusing to run`);
 
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
 const keyFile = (name) => path.join(DIR, `${name}.json`);

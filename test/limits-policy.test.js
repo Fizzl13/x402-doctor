@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getAddressEncoder, getAddressDecoder, getProgramDerivedAddress, address } = require('@solana/kit');
-const { decodePolicy, decodeSquads, createLimitsReader, POLICY_LEN } = require('../lib/limits-policy');
+const { decodePolicy, decodeList, decodeSquads, createLimitsReader, POLICY_LEN } = require('../lib/limits-policy');
 const { createApp } = require('../server');
 
 const enc = getAddressEncoder();
@@ -215,4 +215,42 @@ test('decodePolicy and the reader understand a v2 policy (seller root), next to 
   assert.equal(decodePolicy('P1', policyBytes(), DAY).version, 1);
   const v = await createLimitsReader({ env: {}, fetchImpl: fakeRpc([['Policy1', policyBytes()], ['P2', b.toString('base64')]]).fetchImpl, now: () => DAY * 86_400_000 }).policies();
   assert.deepEqual(v.policies.map((x) => [x.policy, x.version]).sort(), [['P2', 2], ['Policy1', 1]], 'each listed once');
+});
+
+test('a v3 policy comes with the live list it follows: sellers, sequence, paused, too old, or unreadable', async () => {
+  const LIST = addr(20);
+  const at = DAY * 86_400 + 1000;
+  const policy = Buffer.alloc(202);
+  policy[0] = 3;
+  [[1, 2], [2, 34], [3, 66], [4, 98]].forEach(([n, o]) => policy.set(enc.encode(addr(n)), o));
+  policy.writeBigUInt64LE(20_000n, 130);
+  policy.writeBigUInt64LE(100_000n, 138);
+  policy.set(enc.encode(LIST), 162);
+  policy.writeBigInt64LE(86_400n, 194);
+  const list = ({ total = 494, updated = at } = {}) => {
+    const b = Buffer.alloc(119);
+    b[0] = 0x4c;
+    b.set(enc.encode(addr(21)), 3);
+    b.set(enc.encode(addr(22)), 35);
+    b.fill(total ? 0xab : 0, 67, 99);
+    b.writeUInt32LE(total, 99);
+    b.writeBigUInt64LE(7n, 103);
+    b.writeBigInt64LE(BigInt(updated), 111);
+    return b.toString('base64');
+  };
+  const readWith = async (account) => {
+    const { fetchImpl } = fakeRpc([['Policy3', policy.toString('base64')]], 6, UPGRADE_KEY, account ? { [LIST]: account } : { [LIST]: { owner: addr(9), data: [list(), 'base64'] } });
+    return (await createLimitsReader({ env: {}, fetchImpl, now: () => at * 1000 }).policies()).policies[0];
+  };
+  const p = await readWith({ owner: PROGRAM, data: [list(), 'base64'] });
+  assert.equal(p.version, 3);
+  assert.equal(p.active, true);
+  assert.equal(p.per_payment, 0.02);
+  assert.equal(p.list, LIST);
+  assert.equal(p.list_max_age_s, 86_400);
+  assert.deepEqual([p.live_list.total, p.live_list.sequence, p.live_list.paused, p.live_list.too_old, p.live_list.updater], [494, 7, false, false, addr(22)]);
+  assert.equal((await readWith({ owner: PROGRAM, data: [list({ updated: at - 86_401 }), 'base64'] })).live_list.too_old, true);
+  assert.equal((await readWith({ owner: PROGRAM, data: [list({ total: 0 }), 'base64'] })).live_list.paused, true);
+  assert.equal((await readWith(null)).live_list, null, 'an account of another program is no list');
+  assert.equal(decodeList('x', policy.toString('base64')), null);
 });

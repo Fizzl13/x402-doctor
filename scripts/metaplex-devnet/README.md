@@ -166,6 +166,11 @@ writes the policy on chain, and every payment goes through the program, which re
 one payment inside the limits, then 0.03 (error 1, now 0x4c11), a seller not on the list (3), a stranger's key (5), two more
 payments, and the day limit (2). `node limits.mjs close`: the owner closes the policy, every payment after it fails.
 See `programs/fizzl-limits/README.md`.
+`node limits.mjs live`: policy v3, a live seller list. An updater key publishes the list (`SELLER_LIST=<file>` takes the
+real one of `scripts/seller-list.js`); a seller that drops off is refused with its old proof while the others are still
+paid, and is paid again once it is back. Any mode also runs on a local `solana-test-validator` with `SOLANA_LOCAL=1` and
+`DEVNET_RPC_URL=http://127.0.0.1:8899`; `DEVNET_KEYS_DIR` moves the throwaway keys, `LIMITS_PROGRAM` names the program.
+
 `node limits.mjs x402`: the same payment as an x402 payment that Fizzl's Solana facilitator verifies and settles (devnet,
 program allowed via `extraPrograms` / `SOLANA_FACILITATOR_EXTRA_PROGRAMS`): 0.02 settled (`2VrA4a3s…`), 0.03 refused at
 verify because the chain would refuse it.

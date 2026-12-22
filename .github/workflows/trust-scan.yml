@@ -182,6 +182,15 @@ jobs:
       - name: Views for the Doctor
         continue-on-error: true
         run: node scripts/trust-views.js --dir trust-data
+      # The live seller list (lib/seller-list.js): which Solana sellers a fizzl-limits v3 policy may pay, from the index
+      # and the payout addresses of this scan. A file only: no key, nothing on chain. When it can't be built, yesterday's
+      # stays; the publish goes on.
+      - name: Seller list (Solana)
+        continue-on-error: true
+        run: |
+          { git fetch --depth 1 origin trust-data 2>/dev/null && git show FETCH_HEAD:seller-list.json > prev-seller-list.json 2>/dev/null; } || rm -f prev-seller-list.json
+          node scripts/seller-list.js --dir trust-data --previous prev-seller-list.json --out trust-data/seller-list.json || echo "::warning::seller list not built"
+          [ -f trust-data/seller-list.json ] || [ ! -f prev-seller-list.json ] || cp prev-seller-list.json trust-data/seller-list.json
       - name: Publish to the trust-data branch
         run: |
           cd trust-data
@@ -206,7 +215,9 @@ jobs:
           Doctor (POST /api/trust/submit), kept apart from the registry listings in the index. `delivery-nohumans.json`:
           the endpoints nohumans.directory bought with real USDC and got an answer from, by key, as [day of that
           purchase, the listing's status, its id] (from its CC BY 4.0 catalogue); `delivery-payapi.json` the same for the
-          routes PayAPI Market paid once and got product from, with the listing page. See
+          routes PayAPI Market paid once and got product from, with the listing page. `seller-list.json`: the Solana
+          sellers that pass the daily tests, with the Merkle root of their USDC accounts for fizzl-limits policy v3, and
+          the ones that don't, with the reason and how to get back on (lib/seller-list.js). See
           https://x402-doctor.fizzl.eu/trust
           MD
           # GitHub refuses a file over 100 MB in a push (and warns from 50 MB): say which, before the push fails.

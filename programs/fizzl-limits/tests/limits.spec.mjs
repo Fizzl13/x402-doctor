@@ -76,7 +76,7 @@ async function world() {
     ws(payer), ro(SYSTEM), ro(opts.token || TOKEN), ro(record), w(source), ro(opts.mint || mint), w(destination),
   ], opts.proof ? [4, ...u64(amount), opts.proof.length, ...opts.proof.flatMap((x) => [...x])] : [4, ...u64(amount)]);
   const policyAccount = () => svm.getAccount(policy);
-  return { svm, payer, owner, agent, stranger, asset, mint, sellers, notListed, policy, executive, send, init, pay, policyAccount };
+  return { svm, payer, owner, agent, stranger, asset, mint, sellers, notListed, policy, executive, record, source, send, init, pay, policyAccount };
 }
 
 test('init_policy: only the asset owner; writes the policy; a second init is refused', async () => {
@@ -232,4 +232,137 @@ test('v2 pay: a listed seller with its proof reaches the Core CPI; a borrowed or
   assert.equal((await payProof(30_000, t.sellers[0], proofOf(t.many, 3))).code, E.payment);
   assert.equal((await t.pay(10_000, t.sellers[0])).code, E.data, 'v1-style pay data (no proof) on a v2 policy');
   assert.equal((await payProof(10_000, t.sellers[0], Array(17).fill(new Uint8Array(32)))).code, E.data, 'a proof longer than 16');
+});
+
+// Policy v3: a live seller list. The policy names a list account; its updater publishes a new Merkle root and `pay`
+// reads the root of that moment.
+const L = { stale: 0x4c1a, paused: 0x4c1b, listKey: 0x4c1c };
+const LIST_LEN = 119;
+const u32 = (n) => { const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, n, true); return [...t]; };
+
+async function worldV3(count = 40) {
+  const t = await world();
+  const [admin, updater] = await Promise.all([1, 2].map(() => generateKeyPairSigner()));
+  t.svm.airdrop(admin.address, lamports(1_000_000_000n));
+  const all = await Promise.all(Array.from({ length: count }, async () => (await generateKeyPairSigner()).address));
+  all[3] = t.sellers[0];
+  all[30] = t.sellers[1];
+  const listPda = async (who, id = 0) => (await getProgramDerivedAddress({ programAddress: PROGRAM, seeds: ['list', enc.encode(who), new Uint8Array([id])] }))[0];
+  const list = await listPda(admin.address);
+  const rootData = (keys) => (keys.length ? [...rootOf(keys), ...u32(keys.length)] : [...new Uint8Array(32), ...u32(0)]);
+  const initList = (signer = admin, keys = all, at = list, id = 0, upd = updater.address) => t.send([w(at), ws(signer), ro(upd), ro(SYSTEM)], [7, id, ...rootData(keys)]);
+  const publish = (sequence, keys, signer = updater, at = list) => t.send([w(at), s(signer)], [8, ...u64(sequence), ...rootData(keys)]);
+  const v3Data = (perPayment, perDay, maxAge) => [...u64(perPayment), ...u64(perDay), ...u64(maxAge)];
+  const initV3 = (signer = t.owner, { perPayment = 20_000, perDay = 60_000, maxAge = 86_400, follow = list } = {}) =>
+    t.send([w(t.policy), ws(signer), ro(t.asset), ro(t.agent.address), ro(t.mint), ro(SYSTEM), ro(follow)], [10, ...v3Data(perPayment, perDay, maxAge)]);
+  const updateV3 = (signer = t.owner, { perPayment = 20_000, perDay = 60_000, maxAge = 86_400, follow = list } = {}) =>
+    t.send([w(t.policy), s(signer), ro(t.agent.address), ro(follow)], [11, ...v3Data(perPayment, perDay, maxAge)]);
+  const pay = (amount, destination, proof, { signer = t.agent, follow = list } = {}) => t.send([
+    w(t.policy), s(signer), ro(t.executive), ro(CORE), w(t.asset), ro(t.record), ws(t.payer), ro(SYSTEM), ro(TOKEN), ro(t.record),
+    w(t.source), ro(t.mint), w(destination), ...(follow ? [ro(follow)] : []),
+  ], [4, ...u64(amount), proof.length, ...proof.flatMap((x) => [...x])]);
+  const later = (seconds) => { const c = t.svm.getClock(); c.unixTimestamp += BigInt(seconds); t.svm.setClock(c); };
+  return { ...t, admin, updater, all, listPda, list, initList, publish, initV3, updateV3, pay, later };
+}
+// Core isn't loaded in LiteSVM: a payment that passes every check of ours fails in the Core CPI, without our error.
+const reachesCore = (r, why) => { assert.ok(!r.ok); assert.equal(r.code, undefined, `${why}: ${r.text}`); assert.ok(!r.logs.some((l) => l.includes('fizzl-limits:')), r.logs.join('\n')); };
+
+async function worldV3Ready() {
+  const t = await worldV3();
+  let r = await t.initList(); assert.ok(r.ok, r.text);
+  r = await t.initV3(); assert.ok(r.ok, r.text);
+  return t;
+}
+
+test('live list: only the PDA of the signer, only once, also on a pre-funded address; the updater publishes in order', async () => {
+  const t = await worldV3();
+  assert.equal((await t.initList(t.stranger)).code, E.account, "a stranger can't create the admin's list");
+  assert.equal((await t.initList(t.admin, t.all, t.list, 1)).code, E.account, 'another id is another address');
+  t.svm.airdrop(t.list, lamports(1_000n));
+  const r = await t.initList();
+  assert.ok(r.ok, r.text);
+  const acct = t.svm.getAccount(t.list);
+  assert.equal(acct.data.length, LIST_LEN);
+  assert.equal(acct.data[0], 'L'.charCodeAt(0));
+  assert.deepEqual([...acct.data.slice(67, 99)], [...rootOf(t.all)]);
+  assert.equal((await t.initList()).code, E.account, 'exists');
+  assert.equal((await t.publish(2, t.all, t.stranger)).code, L.listKey);
+  assert.equal((await t.publish(2, t.all, t.admin)).code, L.listKey, 'the admin publishes only as updater');
+  assert.equal((await t.publish(1, t.all)).code, E.data, 'an old sequence number');
+  assert.equal((await t.publish(3, t.all)).code, E.data, 'a skipped sequence number');
+  assert.ok((await t.publish(2, t.all.slice(0, 5))).ok);
+  assert.equal((await t.publish(2, t.all)).code, E.data, 'the same number twice');
+  // The updater's key leaked: the admin names another one, and only the admin can.
+  const setUpdater = (signer, next) => t.send([w(t.list), s(signer), ro(next)], [9]);
+  assert.equal((await setUpdater(t.updater, t.stranger.address)).code, L.listKey);
+  assert.ok((await setUpdater(t.admin, t.stranger.address)).ok);
+  assert.equal((await t.publish(3, t.all)).code, L.listKey, 'the old updater is out');
+  assert.ok((await t.publish(3, t.all, t.stranger)).ok);
+});
+
+test('v3 policy: only the owner, only with a real list, and a sane maximum age; other versions leave it alone', async () => {
+  const t = await worldV3();
+  assert.equal((await t.initV3()).code, E.account, 'the list does not exist yet');
+  assert.ok((await t.initList()).ok);
+  assert.equal((await t.initV3(t.stranger)).code, E.owner);
+  assert.equal((await t.initV3(t.owner, { maxAge: 3_599 })).code, E.data);
+  assert.equal((await t.initV3(t.owner, { maxAge: 30 * 86_400 + 1 })).code, E.data);
+  assert.equal((await t.initV3(t.owner, { follow: t.asset })).code, E.account, 'not a list');
+  // A look-alike list that another program owns.
+  const real = t.svm.getAccount(t.list);
+  const fake = (await generateKeyPairSigner()).address;
+  t.svm.setAccount({ ...real, address: fake, programAddress: TOKEN });
+  assert.equal((await t.initV3(t.owner, { follow: fake })).code, E.account);
+  const r = await t.initV3();
+  assert.ok(r.ok, r.text);
+  assert.equal(t.policyAccount().data.length, 202);
+  assert.equal(t.policyAccount().data[0], 3);
+  assert.equal((await t.send([w(t.policy), s(t.owner), ro(t.agent.address)], [2, ...limitsData(20_000, 60_000, t.sellers)])).code, E.account);
+  assert.equal((await t.send([w(t.policy), s(t.owner), ro(t.agent.address)], [6, ...v2Data(20_000, 60_000, rootOf(t.all), 40)])).code, E.account);
+  assert.equal((await t.updateV3(t.stranger)).code, E.owner);
+  assert.equal((await t.updateV3(t.owner, { follow: t.policy })).code, E.account, 'a policy is no list');
+  assert.ok((await t.updateV3(t.owner, { perPayment: 10_000 })).ok);
+  assert.equal((await t.send([w(t.list), ws(t.admin)], [3])).code, E.account, 'close_policy does not touch a list');
+  assert.ok((await t.send([w(t.policy), ws(t.owner)], [3])).ok, 'close works for v3 too');
+});
+
+test('v3 pay: a dropped seller is refused at once, also with a stolen agent key; after a repair it is paid again', async () => {
+  const t = await worldV3Ready();
+  const [bad, good] = t.sellers;
+  reachesCore(await t.pay(10_000, bad, proofOf(t.all, 3)), 'on the list');
+  // The seller goes bad and drops off the next list. The owner signs nothing.
+  const without = t.all.filter((a) => a !== bad);
+  assert.ok((await t.publish(2, without)).ok);
+  assert.equal((await t.pay(10_000, bad, proofOf(t.all, 3))).code, E.seller, 'its old proof');
+  assert.equal((await t.pay(10_000, bad, proofOf(without, 5))).code, E.seller, "another seller's proof");
+  assert.equal((await t.pay(10_000, bad, [])).code, E.seller, 'no proof');
+  reachesCore(await t.pay(10_000, good, proofOf(without, without.indexOf(good))), 'the others keep working');
+  // Repaired and tested again: back on the list, paid again.
+  assert.ok((await t.publish(3, t.all)).ok);
+  reachesCore(await t.pay(10_000, bad, proofOf(t.all, 3)), 'back after the repair');
+});
+
+test('v3 pay: too old, paused, the wrong list or no list is refused; the owner\'s limits and key still hold', async () => {
+  const t = await worldV3Ready();
+  const seller = t.sellers[0];
+  const proof = proofOf(t.all, 3);
+  assert.equal((await t.pay(30_000, seller, proof)).code, E.payment);
+  assert.equal((await t.pay(10_000, seller, proof, { signer: t.stranger })).code, E.agent);
+  assert.equal((await t.pay(10_000, t.notListed, proof)).code, E.seller);
+  const noList = await t.pay(10_000, seller, proof, { follow: null });
+  assert.ok(!noList.ok && /insufficient account keys|NotEnoughAccountKeys/i.test(noList.text + noList.logs.join()), noList.text);
+  // A list of the thief's own, with the thief's account on it: a real list, but not the one the owner follows.
+  const own = await t.listPda(t.stranger.address);
+  const made = await t.initList(t.stranger, [t.notListed], own, 0, t.stranger.address);
+  assert.ok(made.ok, made.text);
+  assert.equal((await t.pay(10_000, t.notListed, [], { follow: own })).code, E.account);
+  assert.equal((await t.pay(10_000, t.notListed, [], { follow: t.policy })).code, E.account);
+  t.later(86_400);
+  reachesCore(await t.pay(10_000, seller, proof), 'a day old is still allowed');
+  t.later(1);
+  assert.equal((await t.pay(10_000, seller, proof)).code, L.stale);
+  assert.ok((await t.publish(2, t.all)).ok);
+  reachesCore(await t.pay(10_000, seller, proof), 'fresh again');
+  assert.ok((await t.publish(3, [])).ok, 'the updater pauses the list');
+  assert.equal((await t.pay(10_000, seller, proof)).code, L.paused);
 });

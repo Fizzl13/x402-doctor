@@ -98,6 +98,56 @@ after it (`2ji6V6q6…`). The multisig steps used the hand-written instructions 
 - refused: a stranger's account with that proof (0x4c13), 0.03 (0x4c11), and a v1-style payment without a proof (0x4c18);
 - then the v1 policy was restored (`keVa32ft…`): the same 291 bytes as the frozen vector (sha256 `c619a0f9…5e5c`).
 
+## Policy v3: a live seller list (22 Dec 2026)
+
+In v1 and v2 the owner's list stands still. A seller that goes bad stays on it until the owner signs a new one, and a
+thief with the agent's key can keep paying it. A v3 policy names a **list account** instead: an updater publishes a new
+Merkle root whenever the tests of the sellers change, and `pay` reads the root of that moment. A seller that drops off
+is refused from that moment, for every agent whose owner follows the list, and nobody signs anything for it.
+
+What the owner keeps: the amounts per payment and per day, the token, the agent key, which list is followed, and how
+old it may be (an hour to 30 days). A list older than that, or a paused one, pays nobody (fail closed). What the list's
+updater can do: decide who is on it. It cannot pay: only the agent key asks, and only inside the owner's amounts.
+
+| # | Instruction | Signers | What |
+|---|---|---|---|
+| 7 | `init_list(id u8, root, total)` | the admin | list PDA `["list", admin, id]`; names the updater |
+| 8 | `publish_list(sequence, root, total)` | the updater | a new root; the sequence must be the next one; the time comes from the Clock; total 0 pauses the list |
+| 9 | `set_list_updater` | the admin | another updater key, when the robot's key leaks |
+| 10 | `init_policy_v3(limits)` | the asset's owner | as `init_policy`, with the list account after the system program |
+| 11 | `update_policy_v3(limits)` | the policy's owner | new limits, agent key or list; the day's spending is kept |
+
+v3 `limits` = max per payment u64, max per day u64, maximum age i64 (seconds). `pay` takes the v2 data (amount, n, n × 32-byte
+proof) and the list as its 14th account; leaves and nodes are hashed as in v2. New errors: 0x4c1a the list is too old,
+0x4c1b the list is paused, 0x4c1c not the list's key. A v1 or v2 reader refuses these accounts on size and version.
+
+Policy v3, 202 bytes: 0-161 as v1 with version 3; 162 the list (pubkey); 194 maximum age (i64 LE). List, 119 bytes: 0
+`'L'`; 1 bump; 2 id; 3 admin; 35 updater; 67 root; 99 total u32; 103 sequence u64; 111 time of the last publish i64.
+
+**Who is on the list** (`lib/seller-list.js`, built from the published Trust Index by `scripts/seller-list.js`):
+
+- a payout address joins after 7 good test days, if at least 90% of its tested days were good and the last one was;
+- it survives one or two failed days. Only three in a row drop it: one bad night is not a bad seller;
+- after a repair the first good test puts it back, at the next update. No new waiting time. `--retest <address>` tests
+  it right away instead of waiting for the daily scan;
+- a day on which the scan could not test it counts for nothing; after 7 such days it is off without blame;
+- a sanctioned or burn address is off at once, and a *changed* payout address starts from zero, because that is also what
+  a hijacked seller looks like.
+
+A day is good when at least half of the address's endpoints tested that day could be paid. Everything comes from public
+files, so anyone can rebuild the list and compare the root. On 22 Dec 2026: 563 payout addresses, 494 on the list, 7 off
+because they kept failing, 8 that never had a good enough record, 37 too new, 17 not tested lately. Fizzl's own address
+is on it by the same rule.
+
+What it does not do: a listed seller answered its tests, it did not promise good work. A patient thief could run an
+honest-looking endpoint for a week, get listed, and then spend a stolen agent key on it, up to the owner's day limit.
+
+Tested on 22 Dec 2026 on a local Solana node with the Core, agent-identity and agent-tools programs as deployed on
+devnet (`node limits.mjs live`, 494 real sellers and 2 test sellers): paid while listed, 0x4c13 after dropping off (with its old
+proof and with another seller's), seller 1 paid all along, paid again after coming back; a thief's own list 0x4c17, the
+thief's account on the real list 0x4c13, 0.03 0x4c11, a paused list 0x4c1b. The devnet program `HJXqJq92…RM1Q` runs the
+v2 build and does not know v3.
+
 ## Outside readers: Agent OS (14 Dec 2026)
 
 [Agent OS Protocol 4.5.0](https://agent-os-protocol.com/news/v4.5.0.html) (`@agent-os-protocol/concordium-commerce`,
@@ -117,7 +167,7 @@ before the agent signs. Tested against this program on 14 Dec 2026:
 
 ```sh
 cargo test                     # the policy checks (limits, day roll-over, closed policy, input parsing)
-cargo-build-sbf                # target/deploy/fizzl_limits.so (~58 KB with v2)
+cargo-build-sbf                # target/deploy/fizzl_limits.so (~70 KB with v3)
 cd tests && npm ci && npm test   # the built program in LiteSVM: init (also pre-funded), update, close, every refusal
 ```
 
