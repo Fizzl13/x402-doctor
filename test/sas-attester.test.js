@@ -68,20 +68,19 @@ test('hook: only a delivered 200 paid on Solana mainnet becomes a record', () =>
 });
 
 test('hook middleware: calls the attester after the response, never when it is off', async () => {
-  const EventEmitter = require('node:events');
   const calls = [];
   const settled = b64({ success: true, transaction: 'sig9', network: SOLANA_MAINNET, payer: 'A' });
   const run = (attester) => {
-    const res = new EventEmitter();
-    res.statusCode = 200;
+    const res = { statusCode: 200, end() {} };
     res.json = () => res;
     res.getHeader = (h) => (h === 'PAYMENT-RESPONSE' ? settled : undefined);
     const req = { method: 'POST', path: '/v1/buy', headers: { 'payment-signature': b64({ accepted: { network: SOLANA_MAINNET, asset: 'U', amount: '1' } }) } };
     attestHook(attester)(req, res, () => {});
     res.json({ delivered: true, service: { url: 'https://api.example.com/q' } });
-    res.emit('finish');
+    assert.equal(calls.length, 0, 'not before the answer is out');
+    res.end();
   };
-  run({ enabled: true, maybeAttest: (p) => calls.push(p.payment_tx) });
   run({ enabled: false, maybeAttest: () => calls.push('off') });
+  run({ enabled: true, maybeAttest: (p) => calls.push(p.payment_tx) });
   assert.deepEqual(calls, ['sig9']);
 });
