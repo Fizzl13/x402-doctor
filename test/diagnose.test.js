@@ -689,6 +689,17 @@ test('well-known: resources on this origin pass; on another host warn; missing i
   assert.equal((await wellKnown('https://api.example.com', 200, '<html>')).status, 'warn');
 });
 
+test('well-known: a file over the read limit is named as too large, not as a file without a list (boternity.com)', async () => {
+  const list = JSON.stringify({ version: 1, resources: Array.from({ length: 50 }, (_, i) => `https://api.example.com/route/${i}`) });
+  const checks = [];
+  await checkWellKnown('https://api.example.com', async () => ({ status: 200, headers: new Headers(), text: list.slice(0, 1000), truncated: true }), checks);
+  assert.equal(checks.length, 1);
+  assert.equal(checks[0].id, 'well-known');
+  assert.equal(checks[0].status, 'warn');
+  assert.match(checks[0].message, /too large to read/);
+  assert.doesNotMatch(checks[0].message, /no resources list/);
+});
+
 test('well-known: a platform address pointing at its own domain is info, not a warning', async () => {
   const c = await wellKnown('https://api.onrender.com', 200, { version: 1, resources: ['https://api.example.com/a'] });
   assert.equal(c.status, 'info');
