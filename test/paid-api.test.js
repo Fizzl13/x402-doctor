@@ -265,6 +265,7 @@ test('paid request with X-Sealed-Delivery: the signed answer arrives sealed to t
   const { pathname, search } = new URL(url);
   const report = buyer.open(body, { target: `${pathname}${search}`, paymentHeader });
   assert.equal(report.url, new URL(targetUrl).href);
+  assert.equal(report.sealed_to, buyer.sealedTo, 'the signed answer names the key it was sealed to');
   // The receipt inside says who answered (the seal alone cannot: anyone can seal to a public key).
   const ok = await fetch(`${api}/api/v1/verify`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ response: report, route: 'GET /api/v1/diagnose', input: { url: targetUrl } }) }).then((r) => r.json());
   assert.deepEqual([ok.valid, ok.known_signer, ok.input_matches], [true, true, true], JSON.stringify(ok));
@@ -273,6 +274,30 @@ test('paid request with X-Sealed-Delivery: the signed answer arrives sealed to t
   // The 402 declares the extension.
   const challenge = JSON.parse(Buffer.from((await fetch(url)).headers.get('payment-required'), 'base64').toString('utf8'));
   assert.equal(challenge.extensions['sealed-delivery'].info.kem, 'X-Wing');
+});
+
+test('a paid path with a slash at the end or capitals is the same route: sealed, signed, and a bad key is refused', async () => {
+  const sealedDelivery = require('../lib/sealed-delivery');
+  const client = new x402Client((_version, accepts) => accepts.find((a) => a.network === BASE));
+  client.register(BASE, new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
+  for (const path of ['/api/v1/preflight/', '/API/v1/Preflight']) {
+    let paymentHeader = null;
+    const recording = (input, init) => {
+      const headers = new Headers(input instanceof Request ? input.headers : init && init.headers);
+      if (headers.get('payment-signature')) paymentHeader = headers.get('payment-signature');
+      return fetch(input, init);
+    };
+    const buyer = sealedDelivery.createSealedRequest();
+    const target = `${path}?url=${encodeURIComponent(targetUrl)}`;
+    const settledBefore = state.settle;
+    const res = await wrapFetchWithPayment(recording, client)(`${api}${target}`, { headers: buyer.headers });
+    assert.deepEqual([res.status, res.headers.get('content-type').split(';')[0], state.settle - settledBefore], [200, 'application/x402-sealed+json', 1], path);
+    assert.match(res.headers.get('cache-control'), /no-store/);
+    const answer = buyer.open(await res.json(), { target, paymentHeader }); // the path as it was sent
+    assert.deepEqual([answer.sealed_to, typeof answer.receipt?.signature], [buyer.sealedTo, 'string']);
+    const bad = await fetch(`${api}${target}`, { headers: { 'x-sealed-delivery': 'AAAA' } });
+    assert.deepEqual([bad.status, (await bad.json()).error], [400, 'invalid_sealed_delivery_key'], path);
+  }
 });
 
 test('a malformed X-Sealed-Delivery key is a 400 before the 402: nobody pays for an answer they cannot open', async () => {

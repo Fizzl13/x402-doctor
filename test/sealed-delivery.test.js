@@ -62,6 +62,32 @@ test('the public key header: exactly 1216 bytes, canonical base64url without pad
   assert.throws(() => s.parsePublicKey(`${kp.header}A`), /1216 bytes|canonical/);
 });
 
+test('the public key header: what is refused is exactly what an encapsulation fails on', () => {
+  const { ml_kem768_x25519: xwing } = require('@noble/post-quantum/hybrid.js');
+  const good = s.keyPair().publicKey;
+  const point = (hex) => Buffer.concat([good.subarray(0, 1184), Buffer.from(hex.padEnd(64, '0'), 'hex')]);
+  const number = (at, value) => { // one 12-bit ML-KEM number set to value
+    const k = Buffer.from(good);
+    const i = Math.floor(at / 2) * 3;
+    if (at % 2) { k[i + 1] = (k[i + 1] & 15) | ((value & 15) << 4); k[i + 2] = value >> 4; } else { k[i] = value & 255; k[i + 1] = (k[i + 1] & 240) | (value >> 8); }
+    return k;
+  };
+  const f = 'f'.repeat(60);
+  const cases = [good, Buffer.alloc(1216, 0xff), Buffer.alloc(1216), number(0, 3328), number(0, 3329), number(767, 3328), number(767, 3329), number(400, 4095),
+    // X25519: the low-order points, the same ones not reduced, with the top bit set, and unreduced numbers that are fine
+    point('00'), point('01'), point('e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800'), point('5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157'),
+    point(`ec${f}7f`), point(`ed${f}7f`), point(`ee${f}7f`), point(`ed${f}ff`), point(`ef${f}7f`), point(`f6${f}7f`), point(`ff${f}ff`), point('09')];
+  const verdicts = cases.map((key) => {
+    let fits = true;
+    try { xwing.encapsulate(key); } catch { fits = false; }
+    let taken = true;
+    try { s.parsePublicKey(key.toString('base64url')); } catch (err) { taken = false; assert.match(err.message, /not an X-Wing key/); }
+    return [fits, taken];
+  });
+  assert.deepEqual(verdicts.map((v) => v[1]), verdicts.map((v) => v[0]));
+  assert.deepEqual([verdicts.filter((v) => v[1]).length > 4, verdicts.filter((v) => !v[1]).length > 8], [true, true], 'both kinds are in the list');
+});
+
 test('the 402 declaration is small and names the algorithms and the header', () => {
   const d = s.declare()['sealed-delivery'];
   assert.deepEqual(d.info, { version: 1, kem: 'X-Wing', aead: 'AES-256-GCM', kdf: 'HKDF-SHA256', header: 'X-Sealed-Delivery', spec: s.SPEC });
@@ -133,4 +159,29 @@ test('middleware: a bad key is a 400 before the route runs; errors are not seale
   } finally {
     await off.close();
   }
+});
+
+test('a key swapped on the way: the answer opens, and says it was sealed to another key', async () => {
+  const buyer = s.createSealedRequest();
+  const thief = s.keyPair();
+  const aad = s.aadOf({ method: 'GET', target: '/paid', paymentHeader: 'cGF5' });
+  // The thief put its own key in the request, read the answer, and seals the same bytes again to the buyer.
+  const signed = { answer: 42, sealed_to: require('node:crypto').createHash('sha256').update(thief.publicKey).digest('hex') };
+  const resealed = { sealed: s.seal(Buffer.from(JSON.stringify(signed)), Buffer.from(buyer.headers[s.HEADER], 'base64url'), { aad }) };
+  assert.throws(() => buyer.open(resealed, { target: '/paid', paymentHeader: 'cGF5' }), /sealed this answer to another key/);
+  const honest = { sealed: s.seal(Buffer.from(JSON.stringify({ answer: 42, sealed_to: buyer.sealedTo })), Buffer.from(buyer.headers[s.HEADER], 'base64url'), { aad }) };
+  assert.equal(buyer.open(honest, { target: '/paid', paymentHeader: 'cGF5' }).answer, 42);
+  assert.equal(buyer.open(honest, { target: '/paid', paymentSha256: s.paymentHash('cGF5') }).answer, 42, 'the hash of the payment header is enough');
+});
+
+test('declares and isSealed: only this version and these algorithms, and an envelope that is whole', () => {
+  assert.equal(s.declares({ extensions: s.declare() }), true);
+  for (const change of [{ version: 2 }, { kem: 'ML-KEM-768' }, { aead: 'ChaCha20-Poly1305' }, { kdf: 'none' }, { header: 'X-Other' }]) {
+    assert.equal(s.declares({ extensions: { [s.EXTENSION]: { info: { ...s.declare()[s.EXTENSION].info, ...change } } } }), false, JSON.stringify(change));
+  }
+  for (const c of [null, {}, { extensions: null }, { extensions: { [s.EXTENSION]: 'yes' } }]) assert.equal(s.declares(c), false);
+  const sealed = s.seal(Buffer.from('{}'), s.keyPair().publicKey);
+  assert.equal(s.isSealed({ sealed }), true);
+  for (const change of [{ v: 2 }, { enc: 'AAAA' }, { nonce: '' }, { ct: 'AAAA' }, { ct: 5 }]) assert.equal(s.isSealed({ sealed: { ...sealed, ...change } }), false, JSON.stringify(change));
+  for (const b of [null, 'sealed', {}, { sealed: true }, { sealed: null }]) assert.equal(s.isSealed(b), false);
 });

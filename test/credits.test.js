@@ -106,6 +106,5 @@ test('too few credits: the normal 402, with what is left', async () => {
 test('no pack sale while the store is not connected', async () => {
   const off = createApp({ allowPrivate: true, env: { AGENT_PAYOUT_WALLET: PAY_TO_BASE, FACILITATOR_URL: 'http://127.0.0.1:1' }, bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, creditStore: { ...credits.memoryStore(), ready: false } });
   const url = await new Promise((resolve) => { const s = off.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${s.address().port}`)); servers.push(s); });
-  const res = await fetch(`${url}/api/v1/credits/1000`);
-  assert.equal(res.status, 503);
+  for (const path of ['/api/v1/credits/1000', '/api/v1/credits/1000/', '/API/v1/Credits/1000']) assert.equal((await fetch(url + path)).status, 503, path);
 });
