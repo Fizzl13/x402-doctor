@@ -93,7 +93,8 @@ test('a new payout address starts from zero, also at a proven seller, and also w
   assert.equal(reasonOf(out[32], hijacker), 'too_new');
   assert.equal(reasonOf(out[37], hijacker), 'too_new');
   assert.equal(reasonOf(out[38], hijacker), 'on', 'seven good days of its own');
-  assert.equal(reasonOf(out[34], old), 'failing', 'nobody uses the old address any more: off after three days');
+  assert.equal(reasonOf(out[33], old), 'on');
+  assert.equal(reasonOf(out[34], old), undefined, 'nobody uses the old address any more: gone after three days');
   // The first list trusts no day before the last change of any payout address: the index keeps only the last one, and an
   // earlier change on Solana could be hidden behind it.
   const start = await build([entry(old, G, { s: DAYS[27], c: [BASE] }), entry(hijacker, G)], { addresses: [old, hijacker] });
@@ -132,6 +133,14 @@ test('a seller that renames its routes stays on while catalogues still list the 
   for (let i = 30; i <= 45; i++) assert.equal(reasonOf(out[i], a), 'on', `day ${i}`);
 });
 
+test('routes that work but went to Base only do not count against the ones that still take Solana', async () => {
+  const a = addr(19);
+  const out = await run(29, 40, (i) => ({ addresses: [a], entries: Array.from({ length: 10 }, (_, k) => entry(a, G, { path: String(k), sol: k < 6 && i > 30 ? 'none' : 'ok' })) }));
+  assert.equal(reasonOf(out[40], a), 'on');
+  const broken = await run(29, 40, (i) => ({ addresses: [a], entries: Array.from({ length: 10 }, (_, k) => entry(a, G, { path: String(k), sol: k < 6 && i > 30 ? 'bad' : 'ok' })) }));
+  assert.equal(reasonOf(broken[40], a), 'failing', 'offered but not payable does count');
+});
+
 test('a very large host that the scan takes turns on counts as proven', async () => {
   const a = addr(16);
   // 14 endpoints, each tested on 2 of 30 days; then three days without a test, with a stranger's dead endpoint around.
@@ -152,6 +161,9 @@ test('addresses that come and go do not pile up, and a full list keeps the ones 
   const a = addr(17);
   const out = await run(29, 40, (i) => ({ addresses: [a], entries: [entry(a, G), ...Array.from({ length: 50 }, (_, k) => entry(addr(`rotating ${i} ${k}`), G, { host: 'rotating.example', path: String(k) }))] }));
   assert.ok(Object.keys(out[40].state).length <= 51 + 50, `${Object.keys(out[40].state).length} addresses remembered`);
+  const capped = await buildSellerList({ entries: Array.from({ length: 30 }, (_, k) => entry(addr(`flood ${k}`), G)).concat(entry(a, G)), days: Array.from({ length: 30 }, (_, k) => dayNo(12 + k)), payTos: Object.fromEntries([a, ...Array.from({ length: 30 }, (_, k) => addr(`flood ${k}`))].map((x) => [x, 1])), previous: out[40], screen: () => false, maxWaiting: 10 });
+  assert.equal(Object.keys(capped.state).length, 11);
+  assert.equal(reasonOf(capped, a), 'on');
   const many = Array.from({ length: 5 }, (_, i) => addr(`many ${i}`));
   const old = await build([entry(many[4], G)], { addresses: many });
   const args = { entries: many.map((x) => entry(x, G)), days: Array.from({ length: 30 }, (_, k) => dayNo(1 + k)), payTos: Object.fromEntries(many.map((x) => [x, 1])), screen: () => false, max: 1 };
@@ -183,13 +195,19 @@ test('the sanctions check looks at the address itself, every time, and there is 
   assert.equal(none.root, '0'.repeat(64)); // the program reads an empty list as paused
 });
 
-test('a seller down for longer than the published addresses are kept comes back at once', async () => {
+test('a seller that is down for weeks comes back at once; an address nobody names any more starts from zero', async () => {
   const a = addr(11);
-  const out = await run(29, 60, (i) => (i <= 30 || i >= 60
-    ? { addresses: [a], entries: [entry(a, G)] }
-    : { addresses: i < 44 ? [a] : [], entries: i < 58 ? [entry(a, 'n'.repeat(30))] : [] }));
-  assert.equal(reasonOf(out[59], a), 'failing');
-  assert.equal(reasonOf(out[60], a), 'on');
+  const down = await run(29, 60, (i) => ({ addresses: i < 44 || i >= 60 ? [a] : [], entries: [entry(a, i <= 30 || i >= 60 ? G : 'n'.repeat(30))] }));
+  assert.equal(reasonOf(down[59], a), 'failing');
+  assert.equal(reasonOf(down[60], a), 'on');
+  // Its payouts moved (the key was stolen, say) and weeks later somebody publishes an endpoint with the old address.
+  const moved = await run(29, 68, (i) => ({ addresses: [a], entries: i <= 30 || i >= 60 ? [entry(a, G, { host: i <= 30 ? 'shop.example' : 'thief.example' })] : [] }));
+  assert.equal(reasonOf(moved[32], a), 'on');
+  assert.equal(moved[33].state[a], undefined);
+  assert.equal(reasonOf(moved[60], a), 'too_new');
+  assert.equal(reasonOf(moved[65], a), 'too_new');
+  const blocked = await build([entry(a, G)], { addresses: [a], blocked: { [a]: 'its owner says the key was stolen' } });
+  assert.equal(reasonOf(blocked, a), 'blocked');
 });
 
 test('a look-alike fingerprint does not take a known seller off the list', async () => {
@@ -216,6 +234,10 @@ test('building a day twice gives the same list, a skipped day counts for nothing
   const gap = await run(34, 34, at, once[32]);
   assert.equal(gap[34].state[b].h.slice(-4), '-- -');
   assert.equal(reasonOf(gap[34], b), 'failing');
+  // Days are counted by the calendar, also when the index itself has a hole in it.
+  const hole = await buildSellerList({ ...at(60), days: [dayNo(60)], payTos: {}, previous: once[32], screen: () => false });
+  assert.equal(reasonOf(hole, b), 'failing');
+  assert.equal(hole.state[b].h.slice(-28), `${' '.repeat(27)}-`);
   await assert.rejects(run(31, 31, at, once[32]), /newer than the index/);
   await assert.rejects(build([], { previous: { index_day: DAYS[28] } }), /no state/);
 });

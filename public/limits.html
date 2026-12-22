@@ -67,6 +67,7 @@ fetch('/api/v1/limits').then((r) => r.json()).then((d) => {
   const v3 = d.v3?.configured ? d.v3.policies : [];
   const all = [...v3, ...d.policies];
   if (v3.length) document.getElementById('src').innerHTML += ` · live seller lists: program <a class="mono" href="${ex('address', d.v3.program)}">${esc(d.v3.program.slice(0, 8))}…</a>${d.v3.upgrade_key ? ` (upgrade key <a class="mono" href="${ex('address', d.v3.upgrade_key)}">${esc(d.v3.upgrade_key.slice(0, 8))}…</a>, a test key)` : ''}`;
+  if (d.v3 === null) document.getElementById('src').textContent += ' · the program with live seller lists could not be read right now';
   document.getElementById('list').innerHTML = all.length ? all.map((p) => {
     const full = p.spent != null && p.per_day != null && p.spent >= p.per_day;
     return `<div class="card">

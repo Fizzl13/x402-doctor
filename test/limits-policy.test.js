@@ -270,3 +270,22 @@ test('the program with live lists is read next to the first one, and its failure
   const named = await createLimitsReader({ env: { LIMITS_PROGRAM: PROGRAM }, fetchImpl, now: () => DAY * 86_400_000 }).policies();
   assert.equal('v3' in named, false);
 });
+
+test('one agent: a policy on both programs shows both, and an unreadable program is an error, not "no policy"', async () => {
+  const V3 = CLUSTERS.devnet.v3.program;
+  const { fetchImpl } = fakeRpc([['P', policyBytes()]]);
+  const now = () => DAY * 86_400_000;
+  const reader = (f) => createLimitsReader({ env: {}, fetchImpl: f, now });
+  // The fake answers every account with owner PROGRAM: the policy counts for the first program only.
+  const v = await reader(fetchImpl).forAsset(addr(2));
+  assert.equal(v.program, PROGRAM);
+  assert.equal(v.v3.program, V3);
+  assert.equal(v.v3.policy, null);
+  let reads = 0;
+  const none = async (url, init) => {
+    const { method, params } = JSON.parse(init.body);
+    if (method === 'getAccountInfo' && params[1].encoding && !params[1].dataSlice) return ++reads === 1 ? { ok: true, json: async () => ({ result: { value: null } }) } : { ok: false, status: 429 };
+    return fetchImpl(url, init);
+  };
+  await assert.rejects(reader(none).forAsset(addr(2)), /429/);
+});

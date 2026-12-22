@@ -79,6 +79,11 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 - **Someone else's endpoints (v3).** Anyone can publish an endpoint that names another seller's payout address. A broken
   one does not push that seller off (the list counts per host); a working one can keep an address on while its own host
   is down. On a platform where strangers share one host name, half of that host's endpoints must work.
+- **Look-alike addresses (v3).** The public index names payout addresses by a 40-bit fingerprint. A look-alike can't take
+  over or push off an address the list already knows. One published on the very same day as a new seller keeps both off,
+  until the index has longer fingerprints.
+- **Very large hosts (v3).** The scan takes turns on a host with more than 5,000 endpoints, so an address with a single
+  endpoint there may not get its 7 good days within 30, and then doesn't get on.
 - **Old tests under a new root (v3).** The program sees the time of the publish, not the day of the tests. The publisher
   has to refuse a stale list file (`index_day`).
 - **A list that stops (v3).** When updates stop, followers stop paying after their maximum age. That is on purpose; the

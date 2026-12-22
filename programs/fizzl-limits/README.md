@@ -128,26 +128,28 @@ Policy v3, 202 bytes: 0-161 as v1 with version 3; 162 the list (pubkey); 194 max
 
 - a payout address joins after 7 good test days, if at least 90% of its tested days were good and the last one was;
 - it survives one or two failed days. Only three in a row drop it: one bad night is not a bad seller;
-- after a repair the first good test puts it back, at the next update, however long it was away (up to 90 days). No new
-  waiting time. `--retest <address>` tests it right away instead of waiting for the daily scan;
+- after a repair the first good test puts it back, at the next update, however long it was down. No new waiting time. `--retest <address>` tests it right away instead of waiting for the daily scan;
 - a day on which the scan could not test it counts for nothing; after 7 days without a good test, for whatever reason,
   it is off;
-- an address on the OFAC list is off at once; without that list no new seller list is made;
-- every *new* payout address starts from zero, also at a known seller, because that is what a hijacked seller looks like.
+- an address on the OFAC list is off at once; without that list no new seller list is made. An address in
+  `lib/seller-list-blocked.json` is off too: for a seller that says its key was stolen;
+- every *new* payout address starts from zero, also at a known seller, because that is what a hijacked seller looks
+  like. So does an old address that nobody used for a while.
 
 Only the Solana option counts: payable on Base but not on Solana is a failed day, and so is a day on which no endpoint
 uses the address any more. Endpoints count per host, and one good host makes a good day (at least half of its tested
 endpoints payable). Anyone can publish an endpoint that names somebody else's address, so a stranger's broken endpoint
-does not count against a seller whose own host works or was not tested that day. Routes that stopped answering three
-tests ago count for nothing while the same host has working ones: a seller that renames its routes stays on.
+does not count against a seller whose own host works or was not tested that day. While a host has working
+endpoints, its routes that could not be paid in three tests in a row, and the ones that no longer offer Solana, count for
+nothing: a seller that renames or changes its routes stays on.
 
 The list file (`seller-list.json` on the trust-data branch) carries its own memory (`state`), because the index keeps 30
 days and does not say per day which network was payable. The first list took the past days from the endpoints' history;
 its state is in `lib/seller-list-first.json`, and a run that finds no file on the branch starts from there, so an address
 that came later never gets days it did not have. On the index of 22 Dec 2026: 563 payout addresses, 487 on the list, 7
 off because they kept failing, 18 that never had a good enough record, 34 too new, 17 not tested lately. Fizzl's own
-address is on it by the same rule. At most 32,768 sellers (a proof of 15 steps still fits in a transaction with x402's
-compute budget instructions); when it is full, the ones known longest stay.
+address is on it by the same rule. At most 8,192 sellers (a proof of 13 steps still fits in a transaction with x402's
+compute budget instructions and memo); when it is full, the ones known longest stay.
 
 What it does not do: a listed seller answered its tests, it did not promise good work. A patient thief could run an
 honest-looking endpoint for a week, get listed, and then spend a stolen agent key on it, up to the owner's day limit. And the chain knows when a root was
