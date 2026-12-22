@@ -152,8 +152,16 @@ address is on it by the same rule. At most 8,192 sellers (a proof of 13 steps st
 compute budget instructions and memo); when it is full, the ones known longest stay.
 
 What it does not do: a listed seller answered its tests, it did not promise good work. A patient thief could run an
-honest-looking endpoint for a week, get listed, and then spend a stolen agent key on it, up to the owner's day limit. And the chain knows when a root was
-published, not of which day the tests were: whoever publishes must refuse a list file whose `index_day` is not recent.
+honest-looking endpoint for a week, get listed, and then spend a stolen agent key on it, up to the owner's day limit.
+
+**Who publishes it** (`lib/list-publisher.js`, `.github/workflows/limits-list.yml`, `node scripts/publish-seller-list.js`):
+a robot with the updater's key, after every daily scan, when the blocklist changes, and three times a day in case GitHub
+drops a run. The chain knows when a root was published, not of which day the tests were, so the robot only publishes a
+list whose scan is of today or yesterday, and publishes the same sellers again only for a newer scan. It also refuses a
+file that doesn't add up (its root, a token account that isn't its seller's, no sellers), a node on another cluster, and
+a list whose updater it isn't. Refusing is safe: a list that isn't updated pays nobody after the owner's maximum age. On
+devnet the tree also holds Fizzl's two test sellers (`lib/seller-list-extra.json`), so a proof has to come from
+`node scripts/publish-seller-list.js --list seller-list.json --proof <payout address>`.
 
 Tested on devnet on 22 Dec 2026 (`node limits.mjs live`): program
 `3pBgMkEnMMeH7qj3nJbM6uzWyR3sDQwJDoMieLxXGU3D`, list `CYVBHKk4FKWuZQHAxqCVPKPNB5YpYNq1xRwnkccwtync` with 487 real sellers
@@ -172,8 +180,11 @@ and 2 test sellers, policy `AZHBUNuAgL3Tp2163VHZBz83HB6JzJwB6f9ksibqmiuc`:
 | 0.03 to seller 1 | refused, 0x4c11 |
 | the list paused, and after the admin replaced the updater | refused, 0x4c1b |
 
-The refusals are simulations against the program on devnet, so they have no transaction. Nobody updates that list every
-day yet: two days after the last update its policy pays nobody, as it should. The older devnet program `HJXqJq92…RM1Q`
+The refusals are simulations against the program on devnet, so they have no transaction. The robot was tested the same
+day on a list of its own (`7puzSGsPM56pAauL56sCqDEcVt5JMmvLesVMY1b58Rqd`, with a throwaway key): it published 489 accounts
+(`3NnFYVtpD8LrT99JJ1jv8A67QHMX95d1H3NHeRgxRJhw99cXaBEZutinTtBVKVYJvkiqutb5GBiyFtwsdop6c5fz`), had nothing to do the second
+time, refused a list of two days before, and the agent paid a seller through it
+(`4UByRn3L1dRBF2zW614KwcVQ2HErdhTX4TXA975sD3NLk3AfXCpHEse9EAiFSDNUidi3WsnPmCrsje4Rmd3JMuKu`). The older devnet program `HJXqJq92…RM1Q`
 runs the v2 build and does not know v3.
 
 ## Outside readers: Agent OS (14 Dec 2026)

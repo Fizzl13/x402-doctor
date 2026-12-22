@@ -1,0 +1,71 @@
+name: Seller list on chain
+
+# Puts the day's seller list on Solana devnet (scripts/publish-seller-list.js, lib/list-publisher.js): the live list a
+# fizzl-limits v3 policy follows. Runs when a Trust Index scan is done, when the blocklist changes, and three times a day
+# in case GitHub drops the first. It reads seller-list.json from the trust-data branch and does nothing when the chain
+# already has it.
+#
+# The LIST_UPDATER_KEY secret is the list updater's key: 32 random bytes as 64 hex characters, made for this alone. It
+# holds only devnet SOL for fees and can only say who is on this list, not pay. Without the secret the job stops. To stop
+# the robot: disable this workflow, or let the list's admin name another updater (that also pauses the list).
+on:
+  workflow_run:
+    workflows: ["Trust Index scan"]
+    types: [completed]
+    branches: [master]
+  schedule:
+    - cron: "41 6,12,18 * * *"
+  push:
+    branches: [master]
+    paths: [lib/seller-list-blocked.json, lib/seller-list-extra.json]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "publish, dry-run (send nothing), or address (show the robot's address)"
+        type: choice
+        options: [publish, dry-run, address]
+        default: publish
+
+permissions:
+  contents: read
+
+concurrency:
+  group: limits-list
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Is there a key?
+        id: key
+        run: if [ -n "$LIST_UPDATER_KEY" ]; then echo "set=true" >> "$GITHUB_OUTPUT"; else echo "::notice::LIST_UPDATER_KEY is not set, nothing published"; fi
+        env:
+          LIST_UPDATER_KEY: ${{ secrets.LIST_UPDATER_KEY }}
+      - uses: actions/checkout@v7
+        if: steps.key.outputs.set == 'true'
+      - uses: actions/setup-node@v7
+        if: steps.key.outputs.set == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev --ignore-scripts
+        if: steps.key.outputs.set == 'true'
+      - name: The list of the latest scan
+        if: steps.key.outputs.set == 'true' && inputs.mode != 'address'
+        run: |
+          git fetch --depth 1 origin trust-data
+          git show FETCH_HEAD:seller-list.json > seller-list.json
+      - name: Publish
+        if: steps.key.outputs.set == 'true'
+        run: |
+          case "$MODE" in
+            address) node scripts/publish-seller-list.js --address ;;
+            dry-run) node scripts/publish-seller-list.js --list seller-list.json --dry-run ;;
+            *) node scripts/publish-seller-list.js --list seller-list.json ;;
+          esac
+        env:
+          MODE: ${{ inputs.mode }}
+          LIST_UPDATER_KEY: ${{ secrets.LIST_UPDATER_KEY }}

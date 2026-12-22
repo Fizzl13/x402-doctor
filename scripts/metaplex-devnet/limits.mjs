@@ -34,7 +34,13 @@
 //                            accounts, never paid here) next to the two test sellers; without it 200 random ones. The
 //                            agent pays seller 2; seller 2 drops off the list and the same payment is refused, while
 //                            seller 1 is still paid; seller 2 is repaired, comes back and is paid again; a thief's own
-//                            list and a paused list are refused. The v3 policy and the list stay in place.
+//                            list and a paused list are refused. Its list is number 1 of the same admin (LIST_ID): number 0 is
+//                            the real one, which the robot updates (.github/workflows/limits-list.yml).
+//   node limits.mjs robot <address>   the admin names this address as the updater of list LIST_ID (0), makes the list first
+//                            when there is none, and sends the robot devnet SOL for its fees. The list is paused until
+//                            the robot publishes.
+//   node limits.mjs follow   the owner points the v3 policy at list 0, and the agent pays seller 1 through it with the
+//                            proof from SELLER_LIST=<the file the robot published>
 //
 // SOLANA_LOCAL=1 with DEVNET_RPC_URL=http://127.0.0.1:8899 runs any mode on a local solana-test-validator (with Core and
 // the agent programs loaded) instead of devnet. DEVNET_KEYS_DIR moves the throwaway keys out of this folder.
@@ -71,7 +77,7 @@ const ERRORS = { 0x4c11: 'over the per-payment limit', 0x4c12: 'over the day lim
 const MAX_PER_PAYMENT = 20_000n; // 0.02 of the 6-decimal test token
 const MAX_PER_DAY = 60_000n; // 0.06 a UTC day
 const mode = process.argv[2] || 'run';
-if (!['run', 'close', 'x402', 't22', 'v2', 'agentos', 'live'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402 | t22 | v2 | agentos | live]');
+if (!['run', 'close', 'x402', 't22', 'v2', 'agentos', 'live', 'robot', 'follow'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402 | t22 | v2 | agentos | live | robot <address> | follow]');
 
 const umi = createUmi(RPC, 'confirmed').use(mplCore()).use(mplToolbox()).use(mplAgentIdentity()).use(mplAgentTools());
 const genesis = await umi.rpc.call('getGenesisHash', []);
@@ -240,7 +246,7 @@ if (mode === 'v2') {
     'restore: the original v1 policy (0.02 a payment, 0.10 a day, 2 sellers)');
   process.exit(process.exitCode || 0);
 }
-if (mode === 'live') {
+if (['live', 'robot', 'follow'].includes(mode)) {
   const require = createRequire(import.meta.url);
   const { rootOf, proofOf } = require('../../lib/seller-list.js'); // the same code that builds the real list
   const { randomBytes } = await import('node:crypto');
@@ -248,7 +254,8 @@ if (mode === 'live') {
   const updater = createSignerFromKeypair(umi, loadOrCreate('list-updater')); // the robot's hot key: publishes roots
   const thief = strangerKey;
   const listOf = (who, id = 0) => umi.eddsa.findPda(PROGRAM, [seed('list'), pkSer().serialize(who), Uint8Array.from([id])])[0];
-  const list = listOf(admin.publicKey);
+  const listId = Number(process.env.LIST_ID ?? (mode === 'live' ? 1 : 0));
+  const list = listOf(admin.publicKey, listId);
   for (const k of [admin, thief]) {
     if ((await umi.rpc.getBalance(k.publicKey)).basisPoints < sol(0.003).basisPoints) await send([transferSol(umi, { destination: k.publicKey, amount: sol(0.005) })], 'devnet SOL for a list account');
   }
@@ -261,7 +268,7 @@ if (mode === 'live') {
   const sequence = async () => { const a = await umi.rpc.getAccount(list); return a.exists ? new DataView(a.data.buffer, a.data.byteOffset).getBigUint64(103, true) : 0n; };
   const publish = async (accounts, label) => {
     const next = (await sequence()) + 1n;
-    if (next === 1n) return send([ix([meta(list, false, true), meta(admin.publicKey, true, true), meta(updater.publicKey), meta(SYSTEM)], [7, 0, ...rootData(accounts)], [admin])], `${label} (list ${list} created, update 1)`);
+    if (next === 1n) return send([ix([meta(list, false, true), meta(admin.publicKey, true, true), meta(updater.publicKey), meta(SYSTEM)], [7, listId, ...rootData(accounts)], [admin])], `${label} (list ${list} created, update 1)`);
     return send([ix([meta(list, false, true), meta(updater.publicKey, true)], [8, ...u64(next), ...rootData(accounts)], [updater])], `${label} (update ${next})`);
   };
   const payLive = (amount, to, accounts, { follow = list } = {}) => {
@@ -273,6 +280,23 @@ if (mode === 'live') {
     return p;
   };
   const balance = async (a) => BigInt((await umi.rpc.call('getTokenAccountBalance', [String(a), { commitment: 'confirmed' }])).value.amount);
+
+  if (mode === 'robot') {
+    const robot = publicKey(process.argv[3]);
+    if (!(await exists(list))) await send([ix([meta(list, false, true), meta(admin.publicKey, true, true), meta(robot), meta(SYSTEM)], [7, listId, ...rootData([])], [admin])], `list ${list} made, paused, updater ${robot}`);
+    else await send([ix([meta(list, false, true), meta(admin.publicKey, true), meta(robot)], [9], [admin])], `updater of list ${list} is now ${robot}; paused until it publishes`);
+    if ((await umi.rpc.getBalance(robot)).basisPoints < sol(0.05).basisPoints) await send([transferSol(umi, { destination: robot, amount: sol(0.1) })], 'devnet SOL for the robot\'s fees');
+    process.exit(0);
+  }
+  if (mode === 'follow') {
+    if (!file) throw new Error('SELLER_LIST=<the published file> is needed for the proof');
+    const { accountsFor } = require('../../lib/list-publisher.js');
+    await send([ix([meta(policy, false, true), meta(owner.publicKey, true), meta(agentKey.publicKey), meta(list)],
+      [11, ...u64(MAX_PER_PAYMENT), ...u64(100_000n), ...u64(2 * 86_400)], [owner])], `owner follows list ${list}, at most 2 days old`);
+    await send([payLive(10_000n, sellerAtas[0], accountsFor(file))], 'pay 0.01 to seller 1 through the list the robot published');
+    await refused([payLive(10_000n, notListed, accountsFor(file))], 'pay 0.01 to a stranger', 0x4c13);
+    process.exit(process.exitCode || 0);
+  }
 
   await publish(everyone, `the updater publishes ${everyone.length} sellers${file ? ` (${others.length} real ones of ${file.index_day} and 2 test sellers)` : ''}`);
   if (await exists(policy)) await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true)], [3], [owner])], 'owner closes the old policy');

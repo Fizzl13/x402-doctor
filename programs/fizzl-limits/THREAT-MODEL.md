@@ -55,6 +55,7 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 | 24 | v3: publish someone else's list, or put an old root over a new one | the updater must sign; the sequence must be exactly the next one | `live list: only the PDA…` (0x4c1c, 0x4c18) |
 | 25 | v3: pre-fund the list address | the same `create_pda` as the policy (row 9) | same test |
 | 26 | v3: pass a policy as a list, or a list as a policy | four different sizes, plus version byte or tag | `v3_accounts_do_not_mix`, `v3 policy: only the owner…` |
+| 27 | v3: make old tests look fresh, or publish a tampered list file | the robot only takes a scan of today or yesterday, and only a file whose root and token accounts add up | `test/list-publisher.test.js` in x402-doctor |
 
 ## Known limits and open points
 
@@ -79,6 +80,10 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 - **Someone else's endpoints (v3).** Anyone can publish an endpoint that names another seller's payout address. A broken
   one does not push that seller off (the list counts per host); a working one can keep an address on while its own host
   is down. On a platform where strangers share one host name, half of that host's endpoints must work.
+- **The robot (v3).** The updater's key is a GitHub Actions secret, read by one workflow with read-only rights on the
+  repository. Whoever can push to the repository can read it, and can also change the list file or the blocklist: the
+  robot trusts the repository, its checks catch mistakes and stale data, not a thief in there. The admin's key, which
+  replaces the updater, must not be kept in the same place.
 - **Look-alike addresses (v3).** The public index names payout addresses by a 40-bit fingerprint. A look-alike can't take
   over or push off an address the list already knows. One published on the very same day as a new seller keeps both off,
   until the index has longer fingerprints.

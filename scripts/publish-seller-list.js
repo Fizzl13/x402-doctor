@@ -1,0 +1,46 @@
+#!/usr/bin/env node
+// Puts the day's seller list on chain (lib/list-publisher.js). Run by .github/workflows/limits-list.yml after the scan.
+//
+//   node scripts/publish-seller-list.js --list seller-list.json             publish it, when the chain needs it
+//   node scripts/publish-seller-list.js --list seller-list.json --dry-run   check everything, send nothing
+//   node scripts/publish-seller-list.js --address                           the robot's address, for the list's admin
+//   node scripts/publish-seller-list.js --list seller-list.json --proof <payout address or token account>
+//          the proof that goes with the root on chain (no key needed)
+//
+// LIST_UPDATER_KEY: the updater's key, 32 random bytes as 64 hex characters. Never printed.
+// LIMITS_CLUSTER (devnet), LIMITS_RPC_URL and LIMITS_LIST: another cluster, node or list.
+const fs = require('node:fs');
+const { CLUSTERS } = require('../lib/limits-policy');
+const { proofOf, rootOf } = require('../lib/seller-list');
+const { signerFrom, accountsFor, createRpc, publishList } = require('../lib/list-publisher');
+
+const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
+const has = (name) => process.argv.includes(`--${name}`);
+const summary = (text) => { if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`); };
+
+async function main() {
+  const cluster = process.env.LIMITS_CLUSTER || 'devnet';
+  const cfg = CLUSTERS[cluster]?.v3;
+  if (!cfg) throw new Error(`no seller list on ${cluster}`);
+  const file = arg('list') ? JSON.parse(fs.readFileSync(arg('list'), 'utf8')) : null;
+  if (has('proof')) {
+    const want = arg('proof'), accounts = accountsFor(file, { cluster });
+    const i = accounts.indexOf(file.sellers.find((s) => s.pay_to === want)?.token_account || want);
+    if (i < 0) { console.error('not on the list'); process.exit(1); }
+    console.log(JSON.stringify({ token_account: accounts[i], root: rootOf(accounts).toString('hex'), proof: proofOf(accounts, i).map((p) => p.toString('hex')) }, null, 2));
+    return;
+  }
+  const signer = await signerFrom(process.env.LIST_UPDATER_KEY);
+  if (has('address')) { console.log(`::notice title=Robot address::${signer.address}`); return; }
+  if (!file) throw new Error('name the list file (--list)');
+  const r = await publishList({
+    file, signer, cluster, program: cfg.program, list: process.env.LIMITS_LIST || cfg.lists[0], dryRun: has('dry-run'), log: console.log,
+    rpc: createRpc({ url: process.env.LIMITS_RPC_URL || CLUSTERS[cluster].rpcUrl }),
+  });
+  if (r.before.total >= 20 && r.total < r.before.total / 2) console.log(`::warning::the list on chain goes from ${r.before.total} to ${r.total} sellers`);
+  const line = { published: `Update ${r.sequence} is on ${cluster}`, up_to_date: `Update ${r.sequence} on ${cluster} already has this list`, would_publish: `Dry run: update ${r.sequence} would go on ${cluster}` }[r.status];
+  console.log(`::notice title=Seller list::${line}: ${r.total} sellers of the scan of ${r.index_day}, root ${r.root.slice(0, 16)}…${r.signature ? `, transaction ${r.signature}` : ''}`);
+  summary(`${line}: **${r.total} sellers** of the scan of ${r.index_day} (was ${r.before.total}).${r.signature ? ` [Transaction](https://explorer.solana.com/tx/${r.signature}?cluster=${cluster})` : ''}`);
+}
+
+main().catch((err) => { console.error(`::error::${err.message}`); process.exit(1); });
