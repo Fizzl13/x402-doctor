@@ -2,7 +2,7 @@
 
 The paid answer, encrypted to a key only the buyer holds, with a post-quantum KEM.
 
-Status: draft by Fizzl, live on x402 Doctor (`x402-doctor.fizzl.eu`, the paid `GET /api/v1/...` routes); Fizzl Pay (`buy.fizzl.eu/v1/pay`) passes it on. Not part of the x402 specification.
+Status: draft by Fizzl, live on x402 Doctor's paid checks (`x402-doctor.fizzl.eu`, `GET /api/v1/` `diagnose`, `fix`, `preflight`, `preflight/batch`, `preflight/deep`, `delivery-check` and `payer-cluster`; not on its credit packs and passes, whose 402 doesn't offer it); Fizzl Pay (`buy.fizzl.eu/v1/pay`) passes it on. Not part of the x402 specification.
 
 ## Why
 
@@ -111,7 +111,7 @@ After a redirect, `target` is the one the seller that answered saw. `"redirected
 
 A service should refuse before any payment when the seller's 402 doesn't declare the extension, and never hand over an unsealed answer to an agent that sent a key. It can only check that an answer is sealed, not what is in it: whether the answer is worth its price is for the agent to judge, after opening. `sealed_to` tells the agent whether the service passed on its key or one of its own.
 
-On Fizzl Pay: `400` for a malformed key, `422` for a seller that doesn't offer it, `502` when the seller then answers unsealed or with more than 1 MB; nothing is charged in any of these. After such a `502` Fizzl Pay doesn't pay that seller for a sealed answer for six hours (`409`); plain calls go on. The delivery record holds the hash of the sealed answer.
+On Fizzl Pay: `400` for a malformed key, `422` for a seller that doesn't offer it, `502` when the seller then answers unsealed or with more than 1 MB; nothing is charged in any of these. After such a `502` Fizzl Pay doesn't pay that seller for a sealed answer for six hours (`409`), whoever asks; plain calls go on. So one buyer who asks a seller for a sealed answer over 1 MB stops Fizzl Pay's sealed calls to that seller for everyone for that time. The delivery record holds the hash of the sealed answer.
 
 ## Steps
 
@@ -138,7 +138,7 @@ A seller that replays stored answers for retried payments (x402's `payment-ident
 const { createSealedRequest, requestTarget } = require('./lib/sealed-delivery');
 const buyer = createSealedRequest();                  // a fresh key for this purchase
 const res = await paidFetch(url, { headers: buyer.headers });
-const answer = buyer.open(await res.json(), { target: requestTarget(url), paymentHeader });
+const answer = buyer.open(await res.json(), { target: requestTarget(url), paymentHeader }); // Node 24; Node 22 sends "/d?" as "/d"
 // then verify the receipt inside `answer`; open() already refuses an answer that names another key in sealed_to
 ```
 

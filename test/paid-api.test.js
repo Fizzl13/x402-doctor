@@ -276,6 +276,30 @@ test('paid request with X-Sealed-Delivery: the signed answer arrives sealed to t
   assert.equal(challenge.extensions['sealed-delivery'].info.kem, 'X-Wing');
 });
 
+test('a paid path with a slash at the end or capitals is the same route: sealed, signed, and a bad key is refused', async () => {
+  const sealedDelivery = require('../lib/sealed-delivery');
+  const client = new x402Client((_version, accepts) => accepts.find((a) => a.network === BASE));
+  client.register(BASE, new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
+  for (const path of ['/api/v1/preflight/', '/API/v1/Preflight']) {
+    let paymentHeader = null;
+    const recording = (input, init) => {
+      const headers = new Headers(input instanceof Request ? input.headers : init && init.headers);
+      if (headers.get('payment-signature')) paymentHeader = headers.get('payment-signature');
+      return fetch(input, init);
+    };
+    const buyer = sealedDelivery.createSealedRequest();
+    const target = `${path}?url=${encodeURIComponent(targetUrl)}`;
+    const settledBefore = state.settle;
+    const res = await wrapFetchWithPayment(recording, client)(`${api}${target}`, { headers: buyer.headers });
+    assert.deepEqual([res.status, res.headers.get('content-type').split(';')[0], state.settle - settledBefore], [200, 'application/x402-sealed+json', 1], path);
+    assert.match(res.headers.get('cache-control'), /no-store/);
+    const answer = buyer.open(await res.json(), { target, paymentHeader }); // the path as it was sent
+    assert.deepEqual([answer.sealed_to, typeof answer.receipt?.signature], [buyer.sealedTo, 'string']);
+    const bad = await fetch(`${api}${target}`, { headers: { 'x-sealed-delivery': 'AAAA' } });
+    assert.deepEqual([bad.status, (await bad.json()).error], [400, 'invalid_sealed_delivery_key'], path);
+  }
+});
+
 test('a malformed X-Sealed-Delivery key is a 400 before the 402: nobody pays for an answer they cannot open', async () => {
   const settledBefore = state.settle;
   const res = await fetch(diagnoseUrl(targetUrl), { headers: { 'x-sealed-delivery': 'AAAA' } });
