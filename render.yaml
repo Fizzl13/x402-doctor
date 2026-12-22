@@ -10,6 +10,8 @@ services:
         sync: false
       - key: SOLANA_FACILITATOR_KEY # optional: switches on the Solana facilitator for sellers (/facilitator, lib/facilitator-service.js); a fresh keypair holding only a little SOL for network fees
         sync: false
+      - key: ROB_SPONSOR_KEY # optional: 64 random hex characters, devnet SOL only; the attempts on /rob then go on chain (lib/rob-agent.js)
+        sync: false
       - key: AGENT_PAYOUT_WALLET
         sync: false
       - key: AGENT_PAYOUT_WALLET_SOLANA

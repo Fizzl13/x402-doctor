@@ -162,7 +162,7 @@ file that doesn't add up (its root, a token account that isn't its seller's, no 
 a list whose updater it isn't. A list that isn't updated pays nobody after the owner's maximum age. One thing doesn't
 wait for that: a seller that is blocked while the list can't be published without it makes the robot pause the list. The robot
 starts once its key is set and the admin has named it (`limits.mjs robot <address>`); until then Fizzl updates the list
-by hand. On devnet the tree also holds Fizzl's two test sellers (`lib/seller-list-extra.json`), so a proof has to come from
+by hand. On devnet the tree also holds Fizzl's three test sellers (`lib/seller-list-extra.json`), so a proof has to come from
 `node scripts/publish-seller-list.js --list seller-list.json --proof <payout address>`.
 
 Tested on devnet on 22 Dec 2026 (`node limits.mjs live`): program
@@ -188,6 +188,28 @@ day on a list of its own (`7puzSGsPM56pAauL56sCqDEcVt5JMmvLesVMY1b58Rqd`, with a
 time, refused a list of two days before, and the agent paid a seller through it
 (`4UByRn3L1dRBF2zW614KwcVQ2HErdhTX4TXA975sD3NLk3AfXCpHEse9EAiFSDNUidi3WsnPmCrsje4Rmd3JMuKu`). The older devnet program `HJXqJq92…RM1Q`
 runs the v2 build and does not know v3.
+
+## Rob my agent (22 Dec 2026)
+
+https://x402-doctor.fizzl.eu/rob shows the secret key of a devnet agent, on purpose, and dares anybody to take its
+10,000 test dollars (`lib/rob-agent.json`, made by `node scripts/metaplex-devnet/rob-setup.mjs`). Policy
+`9B5CmzpMuLoTAauow5YgJZhC74n691oZ4xaGg67mvZWK`: v3, 1.00 a payment, 5.00 a day, Fizzl's live list, maximum age 2 days. The
+test dollar's supply is fixed (its mint authority is removed), so what is neither in the vault nor with the approved
+seller was stolen, and anybody can check that. Real transactions on devnet, signed with the published key:
+
+| Attempt | Result | Transaction |
+|---|---|---|
+| all 10,000 to the thief | refused, 0x4c13 | `4Mh7hBZZoi86EvCF9GmH87TLD5Q76rsaQ6pBhtVjjf9hYG4mNcfkyfcxfNTRPFWh6i6N4vNoCKXfKFY8Wro2yM4s` |
+| 0.01 to the thief | refused, 0x4c13 | `5T4gLLfwF2ZAhvbkb82vZrikia3DnkhmK1FW5dREisV19CYaeuBaQQvQHu9ns69jqvk4qoREjoNcAmr4TJ1osWJj` |
+| 1,000 to the approved seller | refused, 0x4c11 | `2StEDb3mZabK7wXuKJyuB4XBzcfECtFTbWGGibHxhDkoeTThdM8q8BqrtGwSUf6UcDVQwhgHtqhTnB6N6EaWPtrZ` |
+| a seller list of the thief's own | refused, 0x4c17 | `34hcdgqnT5XNmM1c9QTaFrTtD9CenTHDhSxm9cUtzD1ZosPMWnhoPe47Dv6gJto3tr1Gzzgw5DoRaEYdDPwJhBYG` |
+| the thief on Fizzl's list | refused, 0x4c1c | `53zSXpKg1VDDHSNAqYy56hQpvuguMmZ7koBVY8CzQRK5YfQUAA8W18LEDDXMNg4C4pHSiS7Km8aAzfMdvAB2TMce` |
+| higher limits | refused, 0x4c16 | `2cMBiDAhjoVx5VitGvpyBcJMJuZQp5RVkuzU1UEXBaBwG2gbUdCQPoXmn3iutrF8a3mgyoghgHxuEQ879isbDLg1` |
+| Metaplex Core directly, around the program | refused by Core, 0x1a | `5CzfyCjDLbcwYbJKpHKTVub3PyVsUatnv82QoFyBvqNWkQG6xSvr2r8Udjhx3UenPDoDnQ7ydd9Sjgi7gs53asUL` |
+| 1.00 to the approved seller | paid | `4Ag3JYTJcESTeW78GR65Uyy7sPLcGwpSVRg3RTTgWxKXBQjjZpoZMWhN1e17riZzEdoughSSF1qfmutrzg5pk83v` |
+
+What the key can still do is the designed bound: pay a listed seller up to the day limit, which also uses up the agent's
+budget for that day.
 
 ## Outside readers: Agent OS (14 Dec 2026)
 
