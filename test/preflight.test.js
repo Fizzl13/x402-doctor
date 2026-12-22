@@ -772,7 +772,13 @@ test('a hostile 402 next to an MPP offer: the x402 option is still judged, never
   assert.ok(alone.reasons.some((x) => x.code === 'invalid_challenge'), JSON.stringify(alone.reasons));
   const both = await ask(clean, long);
   assert.equal(both.verdict, 'caution');
-  assert.match(both.reasons.find((x) => x.code === 'challenge_mismatch').message, /too large to compare/);
+  // Its own code: whoever reads challenge_mismatch says as a fact that the two differ.
+  assert.match(both.reasons.find((x) => x.code === 'body_too_large').message, /too large to compare/);
+  assert.ok(!both.reasons.some((x) => x.code === 'challenge_mismatch'), JSON.stringify(both.reasons));
+  // White space first, so that is all Doctor gets of it: still JSON to a client that reads on.
+  const padded = `${' '.repeat(2.2 * 1048576)}${text(option(BAD, deep(1)))}`;
+  assert.ok((await ask(null, padded)).reasons.some((x) => x.code === 'invalid_challenge'));
+  assert.ok((await ask(clean, padded)).reasons.some((x) => x.code === 'body_too_large'));
 });
 
 test('header and body: another payment in the body is caution; the same payment in x402 v1 is an info line', async () => {
