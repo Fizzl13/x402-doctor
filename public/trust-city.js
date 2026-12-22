@@ -125,7 +125,7 @@
         float u = max(d.y, 0.0);
         vec3 c = mix(vec3(0.0042, 0.0135, 0.0205), vec3(0.0005, 0.0017, 0.0046), smoothstep(0.0, 0.75, pow(u, 0.6)));
         c += vec3(0.004, 0.018, 0.017) * exp(-u * 12.0);                                   // the city lights up its own haze
-        float s = 0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-5)), uDusk.xz);
+        float s = max(0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-5)), uDusk.xz), 0.0);    // never a hair below 0: pow() of that is undefined
         c += vec3(0.060, 0.019, 0.012) * pow(s, 14.0) * exp(-u * 13.0);                      // the last of the evening light
         float m = max(dot(d, uMoon), 0.0);
         c += vec3(0.036, 0.048, 0.062) * (pow(m, 90.0) * 0.3 + pow(m, 1800.0) * 1.2);         // the moon behind thin cloud
@@ -280,7 +280,7 @@
             // Joints between the panels, and the wall under a window a little darker than the posts.
             float joint = 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.05 + w.y, f.y)) * (1.0 - d1) - 0.12 * step(f.y, 0.24) * (1.0 - d1);
             col = nightLight(stone * joint * (0.92 + 0.16 * hash(vec3(id, seed + face))), n, y, open);
-            vec3 mirror = airColor(reflect(-v, n)) * (0.25 + 0.75 * pow(1.0 - max(dot(n, v), 0.0), 3.0)) * open;
+            vec3 mirror = airColor(reflect(-v, n)) * (0.25 + 0.75 * pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.0)) * open;
             col = mix(col, mirror * 0.9 + 0.002, glass * (1.0 - lit) * (1.0 - d1) + d1 * area * 0.7);
             col = mix(mix(col, inside, glass * lit), col + mean, d1);
             // Tall towers are lit from the top down in the colour of their verdict.
@@ -298,7 +298,7 @@
     });
     towerMat.extensions = { derivatives: true };
     // Per verdict: share of lit windows, how much of the light has the verdict's colour.
-    const KPAR = [[0.30, 0.74], [0.50, 1.0], [0.62, 1.0], [0.03, 0.0]];
+    const KPAR = [[0.30, 0.74], [0.50, 1.0], [0.62, 1.0], [0.36, 1.0]];
     const m = new THREE.Matrix4(), turnM = new THREE.Matrix4(), towers = [];
     for (const shape of SHAPES) {
       const list = pieces[shape];
@@ -542,7 +542,7 @@
     moveSparks(0.35);
     const beamGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 28, 1, true); beamGeo.translate(0, 0.5, 0);
     const beam = new THREE.Mesh(beamGeo, addMat("varying float vH; varying vec3 vP; varying vec3 vQ; void main() { vH = position.y; vP = (modelMatrix * vec4(position, 1.0)).xyz; vQ = normalMatrix * normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-      "varying float vH; varying vec3 vP; varying vec3 vQ; void main() { float e = pow(abs(normalize(vQ).z), 1.5); gl_FragColor = vec4(vec3(0.12, 0.75, 0.52) * e * pow(1.0 - vH, 1.8) * 0.5, 0.0); }"));
+      "varying float vH; varying vec3 vP; varying vec3 vQ; void main() { float e = pow(abs(normalize(vQ).z), 1.5); gl_FragColor = vec4(vec3(0.12, 0.75, 0.52) * e * pow(max(1.0 - vH, 0.0), 1.8) * 0.5, 0.0); }"));
     beam.visible = false; scene.add(beam);
     const light = (si) => { const q = si >= 0 && top.get(si); beam.visible = !!q; if (q) { beam.position.set(q[0], q[2], q[1]); beam.scale.set(1.1, 9 + q[2] * 0.4, 1.1); } };
 
@@ -593,7 +593,7 @@
             float pool = (lampRow(q) + lampRow(q.yx)) * town;
             col = nightLight(alb, n, 0.9, 0.6) + alb * vec3(1.0, 0.72, 0.42) * (0.025 + 0.42 * pool);
             // Wet asphalt gives some of the sky and the lamps back.
-            vec3 v = normalize(vP - uEye); float graze = pow(1.0 - abs(v.y), 4.0);
+            vec3 v = normalize(vP - uEye); float graze = pow(max(1.0 - abs(v.y), 0.0), 4.0);
             col += town * (1.0 - block) * (airColor(vec3(v.x, abs(v.y), v.z)) * 0.6 + vec3(1.0, 0.72, 0.42) * 0.03 * pool) * graze;
           }
           gl_FragColor = vec4(inAir(col, vP), 1.0);
@@ -668,7 +668,7 @@
           m /= sum;
           vec3 n = normalize(vec3(slope.x * 0.10 * calm, 1.0, slope.y * 0.10 * calm)), r = reflect(v, n); r.y = abs(r.y);
           vec3 seen = m.rgb + (1.0 - clamp(m.a, 0.0, 1.0)) * airColor(r);
-          float fres = 0.16 + 0.84 * pow(1.0 - max(-dot(v, n), 0.0), 3.0);
+          float fres = 0.16 + 0.84 * pow(max(1.0 - max(-dot(v, n), 0.0), 0.0), 3.0);
           vec3 col = mix(vec3(0.0020, 0.0070, 0.0090), seen * 0.92, fres);
           col += vec3(0.9, 0.9, 0.8) * pow(max(dot(r, uMoon), 0.0), 700.0) * 0.8;
           gl_FragColor = vec4(inAir(col, vP), 1.0);
@@ -743,8 +743,8 @@
       const r = canvas.getBoundingClientRect();
       mouse.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(mouse, camera);
-      if (ray.intersectObject(gate, false).length) return GATE;
-      const hit = ray.intersectObjects(towers, false)[0];
+      const door = ray.intersectObject(gate, false)[0], hit = ray.intersectObjects(towers, false)[0];
+      if (door && !(hit && hit.distance < door.distance)) return GATE;
       return hit && hit.instanceId !== undefined ? hit.object.userData.who[hit.instanceId] : -1;
     }
     const GATE = -2;
@@ -797,7 +797,7 @@
         const [x, z, h] = top.get(si);
         const to = new THREE.Vector3(x, Math.min(h * 0.6, 6), z);
         const dir = camera.position.clone().sub(controls.target).normalize();
-        dir.y = Math.max(dir.y, 0.5); dir.normalize(); // from above, so the neighbours don't stand in front of it
+        dir.y = Math.max(dir.y, 0.5); dir.normalize(); // from above, so few neighbours stand in front of it
         const dist = Math.max(7, h * 1.9 + 4.5);
         fly = { t: 0, fromT: controls.target.clone(), toT: to, fromP: camera.position.clone(), toP: to.clone().add(dir.multiplyScalar(dist)) };
       }
@@ -854,11 +854,11 @@
     const asked = new URLSearchParams(location.search).get("quality"), STEPS = [1, 0.75, 0.56, 0.42];
     let step = asked === "low" ? 2 : 0;
     const sizes = [];
+    const sharpness = (s) => { const full = Math.min(devicePixelRatio || 1, 2); return Math.max(Math.min(full, 0.6), full * STEPS[s]); };
     function resize() {
       const w = stage.clientWidth, h = stage.clientHeight;
       if (!w || !h) return;
-      const full = Math.min(devicePixelRatio || 1, 2), ratio = Math.max(Math.min(full, 0.6), full * STEPS[step]);
-      renderer.setPixelRatio(ratio);
+      renderer.setPixelRatio(sharpness(step));
       renderer.setSize(w, h, false);
       camera.aspect = w / h; camera.updateProjectionMatrix();
       const W = canvas.width, H = canvas.height, part = (t, d) => t.setSize(Math.max(2, Math.round(W / d)), Math.max(2, Math.round(H / d)));
@@ -871,11 +871,12 @@
     let visible = true;
     new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(stage);
     const clock = new THREE.Clock();
-    let slow = 0.02, shown = 0;
+    let slow = 0.02, shown = 0, idle = true; // idle: the time since the last picture says nothing about the device
+    document.addEventListener("visibilitychange", () => { idle = true; });
     const v = new THREE.Vector3();
     function frame() {
       requestAnimationFrame(frame);
-      if (!visible || document.hidden) { clock.getDelta(); return; }
+      if (!visible || document.hidden) { clock.getDelta(); idle = true; return; }
       const raw = clock.getDelta(), dt = Math.min(raw, 0.1);
       if (!reduced) { time.value += dt; if (ARCS) moveSparks(time.value); }
       if (fly) {
@@ -887,17 +888,26 @@
       }
       controls.update();
       sky.position.copy(camera.position);
-      paint();
-      if (!asked && step < STEPS.length - 1 && raw < 0.5) { // longer than half a second: the tab was away
-        slow = slow * 0.95 + raw * 0.05;
-        if (++shown > 50 && slow > 0.04) { step++; resize(); slow = 0.02; shown = 0; } // under 25 pictures a second for a while
+      // Under 25 pictures a second for a while: a step less sharp. Before the picture is drawn, because a new size wipes it.
+      if (!asked && !idle && step < STEPS.length - 1) {
+        slow = slow * 0.95 + Math.min(raw, 0.1) * 0.05;
+        shown += Math.max(1, raw / 0.04);
+        if (shown > 50 && slow > 0.04) {
+          const now = sharpness(step);
+          do step++; while (step < STEPS.length - 1 && sharpness(step) === now);
+          if (sharpness(step) !== now) resize();
+          slow = 0.02; shown = 0;
+        }
       }
+      idle = false;
+      paint();
       const w = stage.clientWidth, h = stage.clientHeight;
       // Labels nearest the camera first; one that would overlap a label already placed stays hidden.
       const placed = [];
       for (const l of labels) {
         v.copy(l.p).project(camera);
-        const half = l.el.offsetWidth / 2 + 4, x = Math.min(w - half, Math.max(half, ((v.x + 1) / 2) * w)), y = ((1 - v.y) / 2) * h;
+        if (!l.el.hidden) l.w = l.el.offsetWidth; // a hidden label has no width: it would jump, and blink at the edge
+        const half = (l.w || 120) / 2 + 4, x = Math.min(w - half, Math.max(half, ((v.x + 1) / 2) * w)), y = ((1 - v.y) / 2) * h;
         let on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && y > 20; // a label hangs above its point: not half off the top
         if (on) for (const [px, py] of placed) if (Math.abs(px - x) < 150 && Math.abs(py - y) < 22) { on = false; break; }
         l.el.hidden = !on;
