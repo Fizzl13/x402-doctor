@@ -101,6 +101,9 @@ const FREE_PER_HOUR = 10;
 const BUY_ROUTE = '/v1/buy';
 // Fizzl Pay (lib/buy/pay-url.js): any x402 endpoint that takes USDC on Base, paid with the agent's own chain.
 const PAY_ROUTE = '/v1/pay';
+// What Fizzl Pay keeps of one answer for a retry: a seller's answer is at most 256 KB (lib/buy/pay-url.js), and as text
+// inside our JSON it can grow (a quote becomes two bytes, a control character six).
+const PAY_ANSWER_BYTES = 1_700_000;
 const PAY_CAP_USD = 1;
 // Payments for one endpoint that did not settle in a day, from different wallets, before it is held (see payerGate).
 const UNPAID_AT_MOST = 3;
@@ -897,7 +900,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // The answers are also kept (encrypted, for a day) in the vault's Redis, so they survive a restart (lib/answer-store.js).
   const answerStore = deps.answerStore !== undefined ? deps.answerStore : (env.CREDITS_REDIS_URL ? redisAnswerStore(env.CREDITS_REDIS_URL) : null);
   app.use(BUY_ROUTE, express.json({ limit: '16kb' }), (deps.paymentRetry ?? createPaymentRetry({ store: answerStore })).middleware);
-  app.use(PAY_ROUTE, express.json({ limit: '64kb' }), (deps.payRetry ?? createPaymentRetry({ store: answerStore })).middleware);
+  app.use(PAY_ROUTE, express.json({ limit: '64kb' }), (deps.payRetry ?? createPaymentRetry({ store: answerStore, maxBytes: PAY_ANSWER_BYTES })).middleware);
   app.use(deps.oncePerPayment ?? createOncePerPayment({ paths: [BUY_ROUTE, PAY_ROUTE], locks }));
   // Fizzl Pay, before its 402: the endpoint named, checked and quoted (a preflight that must say go, a USDC price on
   // Base within the cap). The 402 asks that quote; nothing is asked for an endpoint Fizzl won't pay.
@@ -955,7 +958,9 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       if (!err.status) console.error('[pay]', err);
       // Paid in CCD: the transfer was on chain before the endpoint answered, so it is sent back (lib/buy/ccd-refund.js).
       const refund = await ccdRefund.refund(req, err.message, `${publicUrl}${req.originalUrl}`).catch(() => null);
-      if (refund) { res.locals.ccdRefund = refund; res.locals.keepForRetry = true; } // a lost "sent back" can be asked again too
+      if (refund) res.locals.ccdRefund = refund;
+      // A lost "sent back" can be asked again too. A refund that failed is not kept: the retry must try it again.
+      if (refund?.refunded) res.locals.keepForRetry = true;
       const message = err.status ? err.message : 'internal error';
       res.status(err.status || 500).json({ error: withRefundNote(message, refund), ...(err.seller_status ? { seller_status: err.seller_status } : {}), ...(refund ? { refund: { refunded: refund.refunded, payment_tx: refund.payment_tx, ...(refund.refund_tx ? { refund_tx: refund.refund_tx, explorer: refund.explorer } : {}) } } : {}) });
     }

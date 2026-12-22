@@ -180,6 +180,7 @@ test('x402_buy: one payment buys one answer, also sent twice at once', async () 
   assert.ok(!(await first).isError);
   const third = await call();
   assert.match(third.content[0].text, /already used/);
+  assert.doesNotMatch(second.content[0].text + third.content[0].text, /payment id/, 'MCP has no retry by id, so it does not promise one');
   assert.deepEqual([paid.length, state.settle], [1, 1]);
   await c.close();
 });

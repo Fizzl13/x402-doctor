@@ -33,7 +33,7 @@ const quiet = { warn() {}, log() {} };
 // The buy server. seller: { hold } a promise the seller waits for before it answers, { status } what it answers.
 async function shop({ store = null, retry, refunded = true } = {}) {
   const seen = { bought: 0, settled: 0, refunds: 0, hashes: new Set() };
-  const seller = { hold: null, status: 200 };
+  const seller = { hold: null, status: 200, refunded, body: (n) => JSON.stringify({ n }), type: 'application/json' };
   const rate = await listen((_q, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ microGTUPerEuro: { denominator: 35769558433, numerator: 12608753779068010496 } })); });
   const facilitator = {
     getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: 'exact', network: BASE }, { x402Version: 2, scheme: 'exact', network: CONCORDIUM_MAINNET, extra: { feePayer: OWNER } }], extensions: [], signers: {} }),
@@ -53,8 +53,8 @@ async function shop({ store = null, retry, refunded = true } = {}) {
     quotes, sanctions: null, trustIndex: null, lure: null, wallet: null, vaultStore: null, answerCheck: { enabled: false }, filler: { enabled: false }, budget: createBudget({ dailyUsd: 5 }),
     refusals: null, signer: null, usageLog: { middleware: () => (_q, _s, n) => n(), record() {} },
     safeFetch: async () => new Response(JSON.stringify(terms), { status: 402, headers: { 'content-type': 'application/json', 'PAYMENT-REQUIRED': b64(terms) } }),
-    payWallet: { address: '0xBuy', balance: async () => 5_000_000, payFetch: async () => { notePayment({ name: 'payment-signature', value: 'signed' }); seen.bought++; const n = seen.bought; await seller.hold; return new Response(JSON.stringify({ n }), { status: seller.status, headers: { 'content-type': 'application/json' } }); } },
-    ccdRefund: { refund: async (req) => { if (!un(req.headers['payment-signature']).payload.submittedTransaction) return null; seen.refunds++; return { refunded, payment_tx: 'x', refund_tx: 'cd'.repeat(32), explorer: 'https://e.test', note: 'Your CCD were sent back.' }; } },
+    payWallet: { address: '0xBuy', balance: async () => 5_000_000, payFetch: async () => { notePayment({ name: 'payment-signature', value: 'signed' }); seen.bought++; const n = seen.bought; await seller.hold; return new Response(seller.body(n), { status: seller.status, headers: { 'content-type': seller.type } }); } },
+    ccdRefund: { refund: async (req) => { if (!un(req.headers['payment-signature']).payload.submittedTransaction) return null; seen.refunds++; return seller.refunded ? { refunded: true, payment_tx: 'x', refund_tx: 'cd'.repeat(32), explorer: 'https://e.test', note: 'Your CCD were sent back.' } : { refunded: false, payment_tx: 'x', note: 'Fizzl refunds it by hand.' }; } },
     answerStore: store, ...(retry ? { payRetry: retry } : {}),
   } });
   const s = await listen(app);
@@ -151,6 +151,51 @@ test('ccd: the seller failed after the buyer hung up: sent back once, and a retr
   } finally { s.close(); }
 });
 
+test('ccd: a refund that failed is not kept: the same request tries it again', async () => {
+  const s = await shop({ refunded: false });
+  try {
+    s.seller.status = 500;
+    const header = await s.ccd();
+    const first = await (await s.send(header)).json();
+    assert.equal(first.refund.refunded, false);
+    s.seller.refunded = true; // the refund service is back
+    for (let i = 0; i < 2; i++) assert.equal((await (await s.send(header)).json()).refund.refunded, true);
+    assert.equal(s.seen.refunds, 2, 'the failed one and the one that worked');
+  } finally { s.close(); }
+});
+
+test('ccd: the buyer hung up while the store was still being asked: bought all the same, and there for the retry', async () => {
+  const store = { get: async () => { await wait(120); return null; }, put: async () => {} };
+  const s = await shop({ store });
+  try {
+    const header = await s.ccd();
+    const req = http.request(s.url, { method: 'POST', headers: { 'payment-signature': header } });
+    req.on('error', () => {});
+    req.end();
+    await wait(40);
+    assert.equal(s.seen.bought, 0);
+    req.destroy();
+    await until(() => s.seen.settled === 1);
+    assert.deepEqual((await (await s.send(header)).json()).answer, { n: 1 });
+    assert.equal(s.seen.bought, 1);
+  } finally { s.close(); }
+});
+
+test('the largest answer a seller may give is kept too, in memory and in the store', async () => {
+  const redis = fakeRedis();
+  const text = '"'.repeat(200_000) + '\u0001'.repeat(56_000); // as text in JSON: 736 KB
+  const one = await shop({ store: redis.store() });
+  const header = await one.ccd();
+  try {
+    Object.assign(one.seller, { body: () => text, type: 'text/plain' });
+    for (let i = 0; i < 2; i++) assert.equal((await (await one.send(header)).json()).answer, text);
+    assert.equal(one.seen.bought, 1);
+    await until(() => redis.data.size === 1);
+  } finally { one.close(); }
+  const two = await shop({ store: redis.store() });
+  try { assert.equal((await (await two.send(header)).json()).answer, text); } finally { two.close(); }
+});
+
 test('ccd: refused before the payment was checked: kept only when the facilitator really sent the CCD back', async () => {
   for (const refunded of [true, false]) { // false: also what a made-up payment gets, which must not fill the store
     const retry = createPaymentRetry();
@@ -237,9 +282,9 @@ test('a retry that waited long enough gets 409 with Retry-After, not a second pu
 
 // A Redis of our own: what is set, by name.
 const fakeRedis = () => {
-  const data = new Map(); const ttl = new Map();
-  const connect = () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: async (k) => data.get(k) ?? null, set: async (k, v, { EX }) => { data.set(k, v); ttl.set(k, EX); } }; };
-  return { data, ttl, store: () => redisAnswerStore('redis://127.0.0.1:6379', { connect, log: quiet }) };
+  const data = new Map(); const ttl = new Map(); const counts = new Map();
+  const connect = () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: async (k) => data.get(k) ?? null, set: async (k, v, { EX }) => { data.set(k, v); ttl.set(k, EX); }, incrBy: async (k, n) => { counts.set(k, (counts.get(k) ?? 0) + n); return counts.get(k); }, expire: async (k, s) => { ttl.set(k, s); } }; };
+  return { data, ttl, counts, store: (o) => redisAnswerStore('redis://127.0.0.1:6379', { connect, log: quiet, ...o }) };
 };
 
 test('the answer survives a restart; Redis holds neither the answer nor the id in the clear', async () => {
@@ -284,7 +329,7 @@ test('a store that is down, slow to fail or holds rubbish never stops a purchase
 
 test('the store: no URL is no store; a Redis that does not answer is given up on; another key opens nothing', async () => {
   assert.equal(redisAnswerStore(''), null);
-  const hangs = redisAnswerStore('redis://127.0.0.1:6379', { log: quiet, timeoutMs: 20, connect: () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: () => new Promise(() => {}), set: () => new Promise(() => {}) }; } });
+  const hangs = redisAnswerStore('redis://127.0.0.1:6379', { log: quiet, timeoutMs: 20, connect: () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: () => new Promise(() => {}), incrBy: () => new Promise(() => {}) }; } });
   await until(() => hangs.ready);
   await assert.rejects(hangs.get('k'), /did not answer/);
   await assert.rejects(hangs.put('k', { status: 200, headers: {}, body: Buffer.from('x'), until: Date.now() + 1000 }), /did not answer/);
@@ -294,6 +339,53 @@ test('the store: no URL is no store; a Redis that does not answer is given up on
   assert.throws(() => open('key-b', sealed));
   assert.notEqual(nameOf('key-a'), nameOf('key-b'));
   assert.notEqual(sealed, seal('key-a', answer), 'a new nonce each time');
+});
+
+test('the store takes a limited number of bytes a day; past it nothing is written', async () => {
+  const redis = fakeRedis();
+  const day = Date.UTC(2026, 11, 22, 12);
+  const answer = { status: 200, headers: {}, body: require('node:crypto').randomBytes(600), until: day + 86_400_000 };
+  const store = redis.store({ maxDayBytes: 2000, now: () => day });
+  await until(() => store.ready);
+  await store.put('a', answer);
+  await store.put('b', answer);
+  await assert.rejects(store.put('c', answer), /used up/);
+  assert.equal(redis.data.size, 2);
+  assert.deepEqual((await store.get('a')).body, answer.body);
+  assert.deepEqual([...redis.counts.keys()], ['fizzl-answers:bytes:2026-12-22']);
+  assert.equal(redis.ttl.get('fizzl-answers:bytes:2026-12-22'), 172_800);
+  const next = redis.store({ maxDayBytes: 2000, now: () => day + 86_300_000 });
+  await until(() => next.ready);
+  await next.put('d', { ...answer, until: day + 2 * 86_400_000 });
+  assert.equal(redis.data.size, 3, 'the next day has room again');
+});
+
+test('memory: expired answers go by themselves, whatever their order; over the total the oldest go', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let clock = 1000;
+  const express = require('express');
+  const fromStore = new Map();
+  const retry = createPaymentRetry({ ttlMs: 1000, maxTotalBytes: 250, now: () => clock, store: { get: async (k) => { for (const [id, a] of fromStore) if (k.includes(id)) return a; return null; }, put: async () => {} } });
+  const app = express();
+  app.use(retry.middleware);
+  app.post('/p', (_req, res) => { res.set('payment-response', 'x'); res.send('y'.repeat(100)); });
+  const s = await listen(app);
+  try {
+    const call = (id) => fetch(`${s.url}/p`, { method: 'POST', headers: { 'payment-signature': b64({ accepted: {}, payload: {}, extensions: { 'payment-identifier': { info: { required: false, id } } } }) } }).then((r) => r.text());
+    await call('id_aaaaaaaaaaaaaaaa'); // until 2000
+    fromStore.set('id_bbbbbbbbbbbbbbbb', { status: 200, headers: {}, body: Buffer.from('old'), until: 1500 });
+    assert.equal(await call('id_bbbbbbbbbbbbbbbb'), 'old');
+    assert.equal(retry.size(), 2);
+    clock = 1600;
+    t.mock.timers.tick(10 * 60_000);
+    assert.equal(retry.size(), 1, 'the later one had expired first');
+    clock = 2001;
+    t.mock.timers.tick(10 * 60_000);
+    assert.equal(retry.size(), 0);
+    fromStore.clear();
+    for (const c of 'cdef') await call(`id_${c.repeat(16)}`);
+    assert.equal(retry.size(), 2, '200 of at most 250 bytes');
+  } finally { s.close(); }
 });
 
 test('the lock: ends with the work, not with the hang-up; a request that never ends counts as used', async () => {
@@ -315,7 +407,7 @@ test('the lock: ends with the work, not with the hang-up; a request that never e
     assert.equal(locks.take(`${BASE}:${PAY_TO}:1`), null, 'failed: free again');
     await hangUp('/p', pay('0x2'));
     finish(200);
-    assert.match(await again(pay('0x2')), /already used/);
+    assert.match(await again(pay('0x2')), /already used.*repeat it exactly, with the same id/);
     await hangUp('/never', pay('0x3'));
     await wait(60);
     assert.match(await again(pay('0x3')), /already used/);
