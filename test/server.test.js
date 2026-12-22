@@ -106,6 +106,31 @@ test('checkEnvelope: an empty challenge header is no header (@x402/core then rea
   assert.equal(junk.challenge, null);
   assert.equal(junk.checks.find((c) => c.id === 'protocol-version').mirror, 'header');
   assert.equal((await read('junk!', '{}')).checks.find((c) => c.id === 'protocol-version').mirror, undefined, 'no x402 body: nothing else to pay');
+  // A header that can be read but holds no options, next to a body that does, stops a client just the same.
+  for (const none of ['{}', '[]', '{"x402Version":2}', '{"x402Version":2,"accepts":[]}', '{"x402Version":2,"accepts":{}}']) {
+    const r = await read(Buffer.from(none).toString('base64'), v1);
+    assert.equal(r.challenge, null, none);
+    assert.equal(r.checks.find((c) => c.id === 'protocol-version').mirror, 'header', none);
+  }
+});
+
+test('checkEnvelope: only PAYMENT-REQUIRED goes before the body; x402 and X-PAYMENT-REQUIRED count when the body asks for nothing', async () => {
+  const read = async (headers, body, more = {}) => {
+    const checks = [];
+    const challenge = await checkEnvelope({ res: { headers: new Map(headers), text: body, ...more } }, checks);
+    return { payTo: challenge?.accepts?.[0]?.payTo, fails: checks.filter((c) => c.status === 'fail').length, mirror: checks.find((c) => c.mirror)?.mirror };
+  };
+  const b64 = (t) => Buffer.from(t).toString('base64');
+  const own = JSON.parse(optionText()).payTo, body = challengeText(optionText({ payTo: OTHER }), 1), head = b64(challengeText(optionText()));
+  for (const name of ['x402', 'X-Payment-Required']) {
+    assert.equal((await read([['payment-required', ''], [name, head]], body)).payTo, JSON.parse(OTHER), 'clients read the body here');
+    assert.equal((await read([[name, head]], body)).payTo, JSON.parse(OTHER));
+    assert.deepEqual(await read([[name, 'true']], body), { payTo: JSON.parse(OTHER), fails: 0, mirror: undefined }, 'a header that means something else');
+    assert.equal((await read([[name, head]], '{}')).payTo, own);
+    assert.equal((await read([[name, head]], '{"x402Version":1,"accepts":[]}')).payTo, own);
+    assert.equal((await read([[name, head]], '{"x402Version":1,"acc', { truncated: true })).mirror, 'unreadable');
+    assert.equal((await read([[name, b64(body)], ['payment-required', head]], '{}')).payTo, own);
+  }
 });
 
 test('checkEnvelope: accepts[] at the top of the header is what clients read, not a { challenge } next to it', async () => {
@@ -121,8 +146,12 @@ test('checkEnvelope: the body price is the one a client of that version signs', 
   const both = (amount, max) => optionText({ amount: `"${amount}"`, maxAmountRequired: `"${max}"` });
   assert.equal((await readEnvelope(challengeText(both(3000, 9990000), 1), head)).mirror.mirror, 'terms', 'v1 clients sign maxAmountRequired');
   assert.equal((await readEnvelope(`{"accepts":[${both(3000, 9990000)}]}`, head)).mirror.mirror, 'terms', 'no version: read by v1 clients');
-  assert.equal((await readEnvelope(challengeText(both(9990000, 3000), 1), head)).mirror.mirror, 'version');
-  assert.equal((await readEnvelope(challengeText(both(3000, 9990000), 2), head)).mirror.mirror, 'format', 'v2 clients sign amount');
+  // Whatever version the body claims: x402-fetch (v1) doesn't look at it, and another client may read amount.
+  for (const [amount, max] of [[9990000, 3000], [3000, 9990000]]) for (const v of [1, 2, 3, '"2"', '"v2"']) {
+    assert.equal((await readEnvelope(challengeText(both(amount, max), v), head)).mirror.mirror, 'terms', `${amount} ${max} ${v}`);
+  }
+  assert.equal((await readEnvelope(challengeText(both(3000, 3000), 2), head)).mirror.mirror, 'format', 'both the same price');
+  assert.equal((await readEnvelope(challengeText(both('0.003', 3000), 1), head)).mirror.mirror, 'version', 'a price nobody can sign says nothing');
 });
 
 test('checkEnvelope: more than 100 payment options: the first 100 are judged, and it says so', async () => {

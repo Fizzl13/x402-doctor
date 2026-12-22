@@ -207,6 +207,24 @@ test('a second 402 with another shape than the first (accepts no list, a payTo t
   }
 });
 
+test('payto-stable: a seller that asks only in the body is compared too, and the options past the first 100 are not', async () => {
+  const run = async (answer) => {
+    let n = 0;
+    const url = await listen((req, res) => {
+      if (!req.url.startsWith('/signal')) return res.writeHead(404).end('{}');
+      const { headers = {}, body } = answer(healthyChallenge(`http://${req.headers.host}`, '/signal/BTC-USDT'), ++n);
+      res.writeHead(402, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
+    });
+    return (await diagnose(`${url}/signal/BTC-USDT`, { safeFetch, rpcUrl })).checks.find((c) => c.id === 'payto-stable');
+  };
+  const payTo = (i) => `0x${String(i).padStart(40, '1')}`;
+  const base = (c, i) => ({ ...c.accepts.find((a) => a.network === 'eip155:8453'), payTo: payTo(i) });
+  assert.equal((await run((c, n) => ({ body: { ...c, x402Version: 1, accepts: [base(c, n)] } }))).status, 'warn');
+  assert.equal((await run((c) => ({ body: { ...c, x402Version: 1, accepts: [base(c, 7)] } }))).status, 'pass');
+  const many = await run((c) => ({ body: { ...c, x402Version: 1, accepts: Array.from({ length: 101 }, (_, i) => base(c, i)) } }));
+  assert.equal(many.status, 'pass', many.message);
+});
+
 test('a payout address that changes from one 402 to the next: a warning, since a buyer asked again may pay twice', async () => {
   let n = 0;
   const url = await listen((req, res) => {

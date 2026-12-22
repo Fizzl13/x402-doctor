@@ -68,6 +68,20 @@ test('a declared receipt, delivery recovery and an auth-capture option count as 
   assert.match(text, /Doctor does not enforce them/);
 });
 
+test("Doctor's own fetch has the text as a string: well-known files are read the same", async () => {
+  clearCache();
+  const promise = { v: 1, kind: 'x402.refund-promise.v1', promise_id: 'p1', terms: { window_days: 30 } };
+  const asString = (files) => async (url) => { const r = await site(files)(url); return { ...r, text: await r.text() }; };
+  const r = await recourseOf({ accepts: [accept()] }, URL_, { safeFetch: asString({ '/.well-known/x402-refund': promise }) });
+  assert.equal(r.refund_promise.covers_this_payment, true);
+  clearCache();
+});
+
+test('more options than Doctor reads: an offer for one of the others is no contradiction', async () => {
+  const ch = { accepts: [accept({ amount: '20000' })], extensions: { 'offer-receipt': { info: { offers: [await offer(payToKey)] } } } };
+  assert.deepEqual((await recourseOf(ch, URL_, { safeFetch: site(), unread: true })).signed_offers.problems, []);
+});
+
 test('a refund promise at /.well-known/x402-refund: ES256 signature checked, scope against this payment', async () => {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1' };

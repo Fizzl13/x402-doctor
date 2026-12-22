@@ -48,6 +48,13 @@ test('payee-name: no extension, no verdict; a listed origin and Base address rec
   assert.equal(coinTypeFor(BASE), 2147492101n);
 });
 
+test('payee-name: options keep their number in the 402, also after an entry that is no option', async () => {
+  const vs = await verifyPayeeName(challenge([5, base(OTHER), null, base()]), ORIGIN, reader(bound));
+  assert.deepEqual(vs.map((v) => [v.accepts_index, v.verdict]), [[1, false], [3, true]]);
+  const none = await verifyPayeeName(challenge([5, base()]), ORIGIN, reader({}));
+  assert.deepEqual(none.map((v) => [v.accepts_index, v.reason]), [[1, 'no-records']]);
+});
+
 test('payee-name: the ENSIP-19 default EVM address and org.x402.payto (CAIP-10, Solana as base58) also bind', async () => {
   let [v] = await verifyPayeeName(challenge([base()]), ORIGIN, reader({ text: bound.text, addr: { [String(0x80000000)]: PAY } }));
   assert.equal(v.reason, 'payee-bound');

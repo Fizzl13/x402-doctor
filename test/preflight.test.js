@@ -814,6 +814,77 @@ test('a 402 with thousands of payment options: 100 are judged, quickly, and the 
   assert.ok(!JSON.stringify(buried).includes('"rest"'));
 });
 
+const servedAs = (make) => listen((req, res) => {
+  res.statusCode = req.url.startsWith('/paid') ? 402 : 404;
+  res.setHeader('content-type', 'application/json');
+  if (res.statusCode === 404) return res.end('{}');
+  const { header, body = {} } = make();
+  if (header) res.setHeader('PAYMENT-REQUIRED', Buffer.from(JSON.stringify(header)).toString('base64'));
+  res.end(JSON.stringify(body));
+});
+const listOnly = (...bad) => ({ enabled: true, ready: async () => ({}), check: (a) => ({ listed: bad.includes(a), entries: bad.includes(a) ? [{ name: 'X', programs: ['T'] }] : [] }) });
+
+test('a "rest" of the seller itself changes nothing: no crash, no address read from it', async () => {
+  const BAD = '0x1111111111111111111111111111111111111111';
+  const plain = { x402Version: 2, accepts: [baseOption('10000')] };
+  for (const rest of [0, null, 'abc', {}, true, [baseOption('10000', { payTo: BAD })]]) {
+    const origin = await servedAs(() => ({ header: { ...plain, rest }, body: { ...plain, rest } }));
+    const r = await run(`${origin}/paid/x`, { sanctions: listOnly(BAD) });
+    assert.equal(r.verdict, 'go', JSON.stringify([rest, r.reasons]));
+    assert.equal(r.signals.sanctions.screened, 1);
+  }
+});
+
+test('a 402 only in the body: judged by the highest price it names, since any client may be the one that pays', async () => {
+  for (const x402Version of [1, 2, '1', 'v2', undefined]) for (const [amount, maxAmountRequired] of [['3000', '99000'], ['99000', '3000']]) {
+    const origin = await servedAs(() => ({ body: { x402Version, accepts: [baseOption(amount, { maxAmountRequired })] } }));
+    const r = await run(`${origin}/paid/x`, { maxUsd: 0.01 });
+    assert.equal(r.options[0].usd, 0.099, `${x402Version} ${amount}`);
+    assert.ok(r.reasons.some((x) => x.code === 'over_budget'), JSON.stringify(r.reasons));
+  }
+  // In the header there is no doubt: v2 clients sign amount.
+  const origin = await servedAs(() => ({ header: { x402Version: 2, accepts: [baseOption('3000', { maxAmountRequired: '99000' })] } }));
+  assert.equal((await run(`${origin}/paid/x`, {})).options[0].usd, 0.003);
+});
+
+test('a Solana payment split with an address on the sanctions list is no_go, also past the first 100 options', async () => {
+  const SOL = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  const PAYEE = '9Vc2Q5W3umdT8S8qc4cZ8k9pMTsqDmP9iAjUw3Z1yfUz', BAD = '2wmVCSfPxGPjrnMMn7rchp4uaeoTqN39mXFC2zhPdri9';
+  const split = { scheme: 'exact', network: SOL, amount: '10000', asset: MINT, payTo: PAYEE, maxTimeoutSeconds: 60, extra: { feePayer: PAYEE, splits: [{ payTo: BAD, amount: '4000' }] } };
+  for (const accepts of [[split], [...Array.from({ length: 100 }, () => baseOption('10000')), split]]) {
+    const origin = await servedAs(() => ({ body: { x402Version: 1, accepts } })); // so many don't fit in a header
+    const r = await run(`${origin}/paid/x`, { sanctions: listOnly(BAD) });
+    assert.equal(r.verdict, 'no_go');
+    assert.match(r.reasons.find((x) => x.code === 'payto_sanctioned').message, new RegExp(`^An address this payment is split with, ${BAD}`));
+    assert.deepEqual(r.signals.sanctions.listed.map((l) => [l.option, l.split, l.pay_to]), [[accepts.length === 1 ? 0 : null, true, BAD]]);
+    if (accepts.length === 1) assert.equal(r.options[0].payable, false);
+  }
+});
+
+test('reading the payout accounts of a long 402 stops at a time limit, and says so with a caution', async () => {
+  const XLM = 'stellar:pubnet', KEY = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+  let asked = 0;
+  const option = { scheme: 'exact', network: XLM, amount: '100000', asset: require('../lib/networks').NETWORKS[XLM].usdc, payTo: KEY, maxTimeoutSeconds: 60 };
+  const origin = await servedAs(() => ({ body: { x402Version: 1, accepts: Array(60).fill(option).map((o, i) => ({ ...o, amount: String(100000 + i) })) } }));
+  const horizonFetch = async () => { asked += 1; await new Promise((r) => setTimeout(r, 30)); return new Response('{}', { status: 404 }); };
+  const r = await run(`${origin}/paid/x`, { horizonFetch, chainBudgetMs: 200 });
+  assert.ok(asked > 0 && asked < 20, `asked ${asked}`);
+  assert.equal(r.reasons.filter((x) => x.code === 'too_many_options').length, 1, JSON.stringify(r.reasons));
+  assert.notEqual(r.verdict, 'go');
+});
+
+test('an address or network that is only past the first 100 options: said as it is, the seller is not accused of hiding it', async () => {
+  const LAST = '0x2222222222222222222222222222222222222222';
+  const accepts = [...Array.from({ length: 100 }, () => baseOption('10000')), baseOption('10000', { payTo: LAST })];
+  const origin = await servedAs(() => ({ body: { x402Version: 1, accepts } }));
+  const r = await run(`${origin}/paid/x`, { payTo: LAST });
+  assert.deepEqual(r.reasons.filter((x) => x.level !== 'info').map((x) => x.code), ['too_many_options']);
+  const other = await run(`${origin}/paid/x`, { payTo: '0x3333333333333333333333333333333333333333' });
+  assert.ok(other.reasons.some((x) => x.code === 'payto_not_shown'));
+  const net = await run(`${origin}/paid/x`, { network: 'eip155:137' });
+  assert.match(net.reasons.find((x) => x.code === 'network_not_offered').message, /among the 100 options checked/);
+});
+
 test('header and body: another payment in the body is caution; the same payment in x402 v1 is an info line', async () => {
   const safeFetch = createSafeFetch({ allowPrivate: true });
   const other = await seller({ accepts: [baseOption('10000')], body: (c) => ({ ...c, accepts: [baseOption('10000', { payTo: '0x1111111111111111111111111111111111111111' })] }) });
