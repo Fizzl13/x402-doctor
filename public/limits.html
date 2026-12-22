@@ -49,7 +49,7 @@ const live = (p, ex) => {
   const l = p.live_list;
   if (!l) return `the live list ${link} (could not be read right now)`;
   const state = l.paused ? '<b class="no">paused: nobody is paid</b>' : l.too_old ? '<b class="no">too old: nobody is paid until the next update</b>' : `<b class="ok">${Number(l.total).toLocaleString('en-US')} sellers</b>`;
-  return `the live list ${link}, ${state}, update ${esc(l.sequence)} of ${esc(l.updated_at.slice(0, 16).replace('T', ' '))} UTC. ${l.by_fizzl ? 'Fizzl makes it from its daily tests and still publishes it by hand (a test): a seller that keeps failing drops off, and the program refuses it from that moment' : `Not a list of Fizzl's: <a class="mono" href="${ex('address', l.admin)}">${esc(l.admin.slice(0, 8))}…</a> decides who is on it`}`;
+  return `the live list ${link}, ${state}, update ${esc(l.sequence)} of ${esc(l.updated_at.slice(0, 16).replace('T', ' '))} UTC. ${l.by_fizzl ? 'Fizzl makes it from its daily tests: a seller that keeps failing drops off, and the program refuses it from that moment' : `Not a list of Fizzl's: <a class="mono" href="${ex('address', l.admin)}">${esc(l.admin.slice(0, 8))}…</a> decides who is on it`}`;
 };
 fetch('/api/v1/limits').then((r) => r.json()).then((d) => {
   if (!d.configured) { document.getElementById('src').textContent = 'Not configured.'; return; }

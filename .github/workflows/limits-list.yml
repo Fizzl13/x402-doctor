@@ -1,0 +1,86 @@
+name: Seller list on chain
+
+# Puts the day's seller list on Solana devnet (scripts/publish-seller-list.js, lib/list-publisher.js): the live list a
+# fizzl-limits v3 policy follows. Runs when a Trust Index scan is done, when the blocklist changes, and three times a day
+# in case GitHub drops the first. It reads seller-list.json from the trust-data branch and does nothing when the chain
+# already has it.
+#
+# The LIST_UPDATER_KEY secret is the list updater's key: 32 random bytes as 64 hex characters, made for this alone. It
+# holds only devnet SOL for fees and can only say who is on this list, not pay. Without the secret the job stops. To stop
+# the robot: disable this workflow, or let the list's admin name another updater (that also pauses the list).
+on:
+  workflow_run:
+    workflows: ["Trust Index scan"]
+    types: [completed]
+    branches: [master]
+  schedule:
+    - cron: "41 6,12,18 * * *"
+  push:
+    branches: [master]
+    paths: [lib/seller-list-blocked.json]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "publish, dry-run (send nothing), or address (show the robot's address)"
+        type: choice
+        options: [publish, dry-run, address]
+        default: publish
+
+permissions:
+  contents: read
+
+concurrency:
+  # One group for publishing. A look (address, dry-run) has its own: only one run waits per group, and it would take
+  # the place of a waiting publish.
+  group: limits-list-${{ github.ref }}-${{ inputs.mode || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # a slow node with every retry used
+    steps:
+      - name: Is there a key?
+        id: key
+        run: |
+          if [ -n "$LIST_UPDATER_KEY" ]; then echo "set=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then echo "::error::LIST_UPDATER_KEY is not set: the changed blocklist is not on chain"; exit 1
+          else echo "::notice::LIST_UPDATER_KEY is not set, nothing published"; fi
+        env:
+          LIST_UPDATER_KEY: ${{ secrets.LIST_UPDATER_KEY }}
+      - uses: actions/checkout@v7
+        if: steps.key.outputs.set == 'true'
+        with:
+          ref: master # not the commit of the event: a re-run of an old job would bring back an old blocklist
+      - uses: actions/setup-node@v7
+        if: steps.key.outputs.set == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev --ignore-scripts
+        if: steps.key.outputs.set == 'true'
+      - name: The list of the latest scan
+        if: steps.key.outputs.set == 'true' && inputs.mode != 'address'
+        run: |
+          for wait in 5 15 45 0; do
+            if git fetch --depth 1 origin trust-data; then fetched=true; break; fi
+            sleep "$wait"
+          done
+          if ! { [ "$fetched" = true ] && git show FETCH_HEAD:seller-list.json > seller-list.json; }; then
+            # A seller was just blocked: go on without the file, so the list is paused.
+            [ "$GITHUB_EVENT_NAME" = push ] || exit 1
+            echo '{}' > seller-list.json
+          fi
+      - name: Publish
+        if: steps.key.outputs.set == 'true'
+        run: |
+          case "$MODE" in
+            address) node scripts/publish-seller-list.js --address ;;
+            dry-run) node scripts/publish-seller-list.js --list seller-list.json --dry-run ;;
+            *) if [ "$GITHUB_EVENT_NAME" = push ]; then set -- --urgent; fi
+               node scripts/publish-seller-list.js --list seller-list.json "$@" ;;
+          esac
+        env:
+          MODE: ${{ inputs.mode }}
+          LIST_UPDATER_KEY: ${{ secrets.LIST_UPDATER_KEY }}

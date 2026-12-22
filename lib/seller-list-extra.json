@@ -1,0 +1,9 @@
+{
+  "devnet": {
+    "why": "Fizzl's own test sellers (scripts/metaplex-devnet/limits.mjs): token accounts of a test token, so the demo agent has somebody to pay. They are not tested and exist on devnet only.",
+    "accounts": [
+      "96cv1dyZb67DnSd2dHYoRAmFxYsVbq8YGHuHYQGRE7wv",
+      "BgmrcLdDVVj86WFtaYxwsSQhLRauGcekdWXcvPLTYayB"
+    ]
+  }
+}
