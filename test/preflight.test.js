@@ -854,6 +854,10 @@ test('a 402 only in the body: judged by the highest price it names, since any cl
     assert.deepEqual([r.verdict, r.options[0].usd], ['caution', null], max);
     assert.match(r.reasons.find((x) => x.code === 'suspicious_amount').message, /is not a whole number of USDC units, so x402 Doctor can't tell what you would pay/);
   }
+  for (const forPeople of ['$0.003', '', '0.003 USDC']) {
+    const text = await servedAs(() => ({ body: { x402Version: 2, accepts: [baseOption('3000', { maxAmountRequired: forPeople })] } }));
+    assert.equal((await run(`${text}/paid/x`, {})).verdict, 'go', `no client signs ${JSON.stringify(forPeople)}`);
+  }
   const dollars = await servedAs(() => ({ body: { x402Version: 1, accepts: [baseOption('3000', { maxAmountRequired: '0.003' })] } }));
   assert.deepEqual([(await run(`${dollars}/paid/x`, {})).options[0].usd, (await run(`${dollars}/paid/x`, {})).verdict], [0.003, 'go'], 'a price in dollars next to it: no client can sign that');
   // In the header there is no doubt: v2 clients sign amount.

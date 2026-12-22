@@ -24,6 +24,17 @@ test('a token payTo can receive passes; one on an allow list it is not on fails,
   assert.match(f.calls[0], /^https:\/\/concordium-preview-mainnet-production\.up\.railway\.app\/payto\?payTo=45R4/);
 });
 
+test('the reads stop when the time for this 402 is up, and a warning says so', async () => {
+  const checks = [];
+  const f = answer(200, LIVE);
+  await checkConcordiumPayout([{ network: 'eip155:8453' }, opt('USDR')], checks, { until: Date.now() - 1, fetchPayTo: f });
+  assert.equal(f.calls.length, 0);
+  assert.deepEqual(checks.map((c) => [c.id, c.status]), [['accepts-count', 'warn']]);
+  const none = [];
+  await checkConcordiumPayout([{ network: 'eip155:8453' }], none, { until: Date.now() - 1, fetchPayTo: f });
+  assert.deepEqual(none, [], 'nothing to read, nothing to say');
+});
+
 test('an unknown token or account fails; an unreadable facilitator says nothing', async () => {
   const unknown = [];
   await checkConcordiumPayout([opt('NOPE')], unknown, { fetchPayTo: answer(200, LIVE) });
