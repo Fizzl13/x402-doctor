@@ -128,22 +128,29 @@ Policy v3, 202 bytes: 0-161 as v1 with version 3; 162 the list (pubkey); 194 max
 
 - a payout address joins after 7 good test days, if at least 90% of its tested days were good and the last one was;
 - it survives one or two failed days. Only three in a row drop it: one bad night is not a bad seller;
-- after a repair the first good test puts it back, at the next update. No new waiting time. `--retest <address>` tests
-  it right away instead of waiting for the daily scan;
+- after a repair the first good test puts it back, at the next update, however long it was away (up to 90 days). No new
+  waiting time. `--retest <address>` tests it right away instead of waiting for the daily scan;
 - a day on which the scan could not test it counts for nothing; after 7 such days it is off without blame;
-- a sanctioned or burn address is off at once, and a *changed* payout address starts from zero, because that is also what
-  a hijacked seller looks like.
+- an address on the OFAC list is off at once; without that list no new seller list is made;
+- every *new* payout address starts from zero, also at a known seller, because that is what a hijacked seller looks like.
 
-A day is good when at least half of the address's endpoints tested that day could be paid. Everything comes from public
-files, so anyone can rebuild the list and compare the root. On 22 Dec 2026: 563 payout addresses, 494 on the list, 7 off
-because they kept failing, 8 that never had a good enough record, 37 too new, 17 not tested lately. Fizzl's own address
-is on it by the same rule.
+Only the Solana option counts: payable on Base but not on Solana is a failed day, and so is a day on which no endpoint
+uses the address any more. Endpoints count per host, and one good host makes a good day (at least half of its tested
+endpoints payable). Anyone can publish an endpoint that names somebody else's address, so a stranger's broken endpoint
+does not count against a seller whose own host works or was not tested that day.
+
+The list file (`seller-list.json` on the trust-data branch) carries its own memory (`state`), because the index keeps 30
+days and does not say per day which network was payable. The first list ever took the past days from the endpoints'
+history; `since` in the file says when. On the index of 22 Dec 2026: 563 payout addresses, 488 on the list, 8 off because
+they kept failing, 19 that never had a good enough record, 31 too new, 17 not tested lately. Fizzl's own address is on it
+by the same rule.
 
 What it does not do: a listed seller answered its tests, it did not promise good work. A patient thief could run an
-honest-looking endpoint for a week, get listed, and then spend a stolen agent key on it, up to the owner's day limit.
+honest-looking endpoint for a week, get listed, and then spend a stolen agent key on it, up to the owner's day limit. And the chain knows when a root was
+published, not of which day the tests were: whoever publishes must refuse a list file whose `index_day` is not recent.
 
 Tested on 22 Dec 2026 on a local Solana node with the Core, agent-identity and agent-tools programs as deployed on
-devnet (`node limits.mjs live`, 494 real sellers and 2 test sellers): paid while listed, 0x4c13 after dropping off (with its old
+devnet (`node limits.mjs live`, 494 sellers of that day's first draft of the list and 2 test sellers): paid while listed, 0x4c13 after dropping off (with its old
 proof and with another seller's), seller 1 paid all along, paid again after coming back; a thief's own list 0x4c17, the
 thief's account on the real list 0x4c13, 0.03 0x4c11, a paused list 0x4c1b. The devnet program `HJXqJq92…RM1Q` runs the
 v2 build and does not know v3.

@@ -188,9 +188,12 @@ jobs:
       - name: Seller list (Solana)
         continue-on-error: true
         run: |
-          { git fetch --depth 1 origin trust-data 2>/dev/null && git show FETCH_HEAD:seller-list.json > prev-seller-list.json 2>/dev/null; } || rm -f prev-seller-list.json
-          node scripts/seller-list.js --dir trust-data --previous prev-seller-list.json --out trust-data/seller-list.json || echo "::warning::seller list not built"
-          [ -f trust-data/seller-list.json ] || [ ! -f prev-seller-list.json ] || cp prev-seller-list.json trust-data/seller-list.json
+          # Yesterday's file carries the memory of the list. Only a branch that was read and has no such file means the
+          # first list; a failed fetch builds nothing.
+          for i in 1 2 3; do git fetch --depth 1 origin trust-data && break; [ "$i" = 3 ] && { echo "::warning::trust-data not read: no seller list"; exit 0; }; sleep 10; done
+          prev=""
+          if git cat-file -e FETCH_HEAD:seller-list.json 2>/dev/null; then git show FETCH_HEAD:seller-list.json > prev-seller-list.json; prev="--previous prev-seller-list.json"; fi
+          node scripts/seller-list.js --dir trust-data $prev --out trust-data/seller-list.json || { echo "::warning::seller list not built"; [ -z "$prev" ] || cp prev-seller-list.json trust-data/seller-list.json; }
       - name: Publish to the trust-data branch
         run: |
           cd trust-data
@@ -226,7 +229,7 @@ jobs:
           if [ -n "$big" ]; then echo "::error::too large to publish: $big"; exit 1; fi
           git init -q -b trust-data
           git add index summary.json categories.json paytos.json submitted.json README.md
-          for f in index.json index.ndjson namesakes.json paytos-solana.json paytos-xrpl.json paytos-stellar.json paytos-algorand.json paytos-xlayer.json paytos-monad.json paytos-polygon.json paytos-arbitrum.json paytos-avalanche.json paytos-optimism.json paytos-celo.json paytos-bsc.json delivery-nohumans.json delivery-payapi.json; do
+          for f in index.json index.ndjson namesakes.json paytos-solana.json paytos-xrpl.json paytos-stellar.json paytos-algorand.json paytos-xlayer.json paytos-monad.json paytos-polygon.json paytos-arbitrum.json paytos-avalanche.json paytos-optimism.json paytos-celo.json paytos-bsc.json delivery-nohumans.json delivery-payapi.json seller-list.json regions.json; do
             if [ -f "$f" ]; then git add "$f"; fi
           done
           if [ -f views/meta.json ]; then git add views keys; fi

@@ -15,27 +15,32 @@ const { buildSellerList, proofFor, retestVerdict, endpointsOf, RULE } = require(
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const readIf = (file) => (file && fs.existsSync(file) ? read(file) : null);
+// No --previous: the first list ever. A named file that isn't there is an error, not a fresh start: the list would forget
+// which addresses are new.
+const readIf = (file) => (file ? read(file) : null);
 
-async function retest(entries, payTos, addresses) {
-  const { scan } = require('../lib/trust-scan');
-  const { createSafeFetch } = require('../lib/safe-fetch');
+async function loadSanctions() {
   const { createSanctions } = require('../lib/sanctions');
   const sanctions = createSanctions();
-  // Without the sanctions list a retest could let a sanctioned address back in: then there is none.
-  if (!(await sanctions.ready({ waitMs: 30000 }))) throw new Error('the sanctions list could not be loaded: no retest now');
-  const out = {};
+  if (!(await sanctions.ready({ waitMs: 30000 }))) throw new Error('the sanctions list could not be loaded: no list now');
+  return sanctions;
+}
+
+async function retest(entries, payTos, addresses, state, sanctions) {
+  const { scan } = require('../lib/trust-scan');
+  const { createSafeFetch } = require('../lib/safe-fetch');
+  const passed = [];
   for (const a of addresses) {
-    const mine = endpointsOf(entries, payTos, a);
+    const mine = endpointsOf(entries, payTos, a, { state });
     if (!mine.length) { console.log(`${a}: no endpoint in the index pays this address`); continue; }
     const results = await scan(mine.map((r) => ({ key: r.url, url: r.url, method: r.m, ...(r.probe ? { probe: r.probe } : {}) })), {
       sanctions, safeFetch: createSafeFetch({ allowPrivate: false, timeoutMs: 10000 }), rpcUrl: process.env.SOLANA_RPC_URL || undefined,
     });
     const v = retestVerdict(results, a);
-    console.log(`${a}: ${v.good} of ${v.tested} endpoints payable now${v.ok === null ? ' (not enough answers: counts for nothing)' : v.ok ? ': good' : ': failed'}`);
-    if (v.ok !== null) out[a] = v.ok;
+    console.log(`${a}: ${v.good} of ${v.tested} endpoints payable on Solana now: ${v.ok ? 'passed' : 'not passed (changes nothing)'}`);
+    if (v.ok) passed.push(a);
   }
-  return out;
+  return passed;
 }
 
 async function main() {
@@ -52,8 +57,9 @@ async function main() {
   const payTos = read(path.join(dir, 'paytos-solana.json')).pay_tos;
   const previous = readIf(arg('previous'));
   const entries = Object.values(index.resources);
-  const again = arg('retest') ? await retest(entries, payTos, arg('retest').split(',').map((a) => a.trim()).filter(Boolean)) : {};
-  const list = await buildSellerList({ entries, days: index.days, payTos, seen: previous?.seen || null, retests: again });
+  const sanctions = await loadSanctions();
+  const retested = arg('retest') ? await retest(entries, payTos, arg('retest').split(',').map((a) => a.trim()).filter(Boolean), previous?.state, sanctions) : [];
+  const list = await buildSellerList({ entries, days: index.days, payTos, previous, retested, screen: (a) => Boolean(sanctions.check(a)?.listed) });
   const why = arg('why');
   if (why) {
     const row = list.sellers.find((s) => s.pay_to === why) || list.off.find((s) => s.pay_to === why);
@@ -65,8 +71,10 @@ async function main() {
   const was = new Set((previous?.sellers || []).map((s) => s.pay_to));
   const is = new Set(list.sellers.map((s) => s.pay_to));
   console.log(`seller list of ${list.index_day}: ${list.total} on, ${list.off.length} off ${JSON.stringify(reasons)}${previous ? `; ${[...is].filter((a) => !was.has(a)).length} came on, ${[...was].filter((a) => !is.has(a)).length} dropped off` : ''}; root ${list.root}`);
-  // Half the list gone in a day is a broken scan or index, not half the market: keep the old list and say so.
-  if (was.size >= 20 && list.total < was.size / 2) throw new Error(`the list would shrink from ${was.size} to ${list.total}: not written`);
+  // Half the list gone in a day needs a look, but the list still goes out: a seller already had three failed days before
+  // it dropped, and holding on to an old list would keep the bad ones on it.
+  if (was.size >= 20 && list.total < was.size / 2) console.log(`::warning::the seller list shrank from ${was.size} to ${list.total}`);
+  if (!previous) console.log('::warning::first seller list: no previous file, history taken from the index');
   if (arg('out')) fs.writeFileSync(arg('out'), JSON.stringify(list));
 }
 

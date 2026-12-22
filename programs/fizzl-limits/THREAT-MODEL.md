@@ -75,6 +75,11 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
   and is not built.
 - **What the list says (v3).** It says a seller kept answering its tests and pays out to the same address, not that its
   answers are good. A patient thief can get an endpoint listed (README, "What it does not do"); the day limit is the bound.
+- **Someone else's endpoints (v3).** Anyone can publish an endpoint that names another seller's payout address. A broken
+  one does not push that seller off (the list counts per host); a working one can keep an address on while its own host
+  is down. On a platform where strangers share one host name, half of that host's endpoints must work.
+- **Old tests under a new root (v3).** The program sees the time of the publish, not the day of the tests. The publisher
+  has to refuse a stale list file (`index_day`).
 - **A list that stops (v3).** When updates stop, followers stop paying after their maximum age. That is on purpose; the
   owner chooses how much delay to accept.
 - **Hot key compromise.** A leaked `agent_key` can spend up to the day limit to listed sellers. That is the designed
