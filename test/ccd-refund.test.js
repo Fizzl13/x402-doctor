@@ -41,7 +41,9 @@ test('refund: asks our facilitator with the secret, and says the CCD went back; 
   assert.match(r2.note, /refunds it by hand/);
   assert.match(r2.note, /at most 10 refunds a day/);
   const down = createCcdRefund(env, { fetch: async () => { throw new Error('ECONNREFUSED'); }, log: {} });
-  assert.equal((await down.refund(reqWith(ccdPayment()), 'x')).refunded, false);
+  const lost = await down.refund(reqWith(ccdPayment()), 'x');
+  assert.equal(lost.refunded, false);
+  assert.match(lost.note, /was started, but it is not confirmed\. If the CCD do not arrive/, 'the request may have got there');
   const off = createCcdRefund({}, { fetch: async () => assert.fail('no call without the secret'), log: {} });
   assert.equal(off.enabled, false);
   assert.match((await off.refund(reqWith(ccdPayment()), 'x')).note, new RegExp(`${HASH}.*by hand`));
@@ -57,6 +59,11 @@ test('refund: "refunded" is said only with a transaction and the account it went
     assert.match(r.note, new RegExp(`${HASH}.*not confirmed.*by hand`));
     assert.doesNotMatch(r.note, /undefined|null|were sent back/);
   }
+  // Sent and not final yet, or its sending answer lost: the transaction is named, and nobody is told it was not sent.
+  const pending = await createCcdRefund(env, { fetch: async () => Response.json({ refunded: false, pending: true, refund_tx: tx, error: 'x' }, { status: 502 }), log: {} }).refund(reqWith(ccdPayment()), 'x');
+  assert.deepEqual([pending.refunded, pending.refund_tx], [false, tx]);
+  assert.match(pending.note, new RegExp(`${HASH}.*was started \\(${tx}\\), but it is not confirmed`));
+  assert.doesNotMatch(pending.note, /could not be sent/);
   const again = await say({ refunded: true, already: true, refund_tx: tx, to: '34Ui' });
   assert.deepEqual([again.refunded, again.already, again.refund_tx], [true, true, tx]);
   assert.equal('already' in await say({ refunded: true, refund_tx: tx, to: '34Ui' }), false);

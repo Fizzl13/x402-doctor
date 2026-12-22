@@ -27,6 +27,7 @@ const json = (res, v) => { res.setHeader('content-type', 'application/json'); re
 const body = async (q) => { let r = ''; for await (const c of q) r += c; return r ? JSON.parse(r) : {}; };
 
 async function doctor({ settles = true } = {}) {
+  const target = { up: true };
   const seen = { settling: 0, settled: 0, handedIn: [] };
   let release;
   const hold = new Promise((r) => { release = r; });
@@ -41,14 +42,14 @@ async function doctor({ settles = true } = {}) {
     return json(res, settles ? { success: true, transaction: `0x${'1'.repeat(64)}`, network: BASE, payer } : { success: false, errorReason: 'insufficient_funds', transaction: '', network: BASE });
   });
   const terms = { x402Version: 2, resource: { url: TARGET }, accepts: [{ scheme: 'exact', network: BASE, amount: '10000', asset: USDC, payTo: PAY_TO, maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } }] };
-  const safeFetch = async (u) => (String(u) === TARGET ? new Response(JSON.stringify(terms), { status: 402, headers: { 'content-type': 'application/json', 'payment-required': Buffer.from(JSON.stringify(terms)).toString('base64') } }) : new Response('not found', { status: 404 }));
+  const safeFetch = async (u) => (String(u) === TARGET && target.up ? new Response(JSON.stringify(terms), { status: 402, headers: { 'content-type': 'application/json', 'payment-required': Buffer.from(JSON.stringify(terms)).toString('base64') } }) : new Response('not found', { status: 404 }));
   const passSale = createPassSale({ key: 'a-long-pass-sale-test-value', walletUrl: 'https://wallet.test', retryMs: [], fetchImpl: async (_u, i) => { seen.handedIn.push(JSON.parse(i.body)); return new Response('{}'); } });
   const deliveryStore = memoryStore();
   const app = express();
   app.use(createPaidApi({ safeFetch, env: { AGENT_PAYOUT_WALLET: PAY_TO, FACILITATOR_URL: facilitator.url, PASS_STATUS_URL: 'http://127.0.0.1:1/s' }, bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, trustIndex: { lookup: async () => null, refresh: () => Promise.resolve(), summary: () => null }, sanctions: null, creditStore: null, vaultStore: memoryVault(), passSale, deliveryStore, deliveryResults: { ids: async () => new Set(), forId: async () => null } }));
   const api = await listen(app);
   return {
-    seen, release, api: api.url, jobs: () => deliveryStore.list(),
+    seen, release, target, deliveryStore, api: api.url, jobs: () => deliveryStore.list(),
     close: () => { api.close(); facilitator.close(); },
     async pay(url, id) {
       const probe = await fetch(url);
@@ -107,6 +108,14 @@ test('a delivery check: the buyer hung up while the payment settled; the job run
     const again = await fetch(url, { headers: { 'payment-signature': header } });
     assert.equal(again.status, 200);
     assert.equal((await again.json()).id, jobs[0].id);
+    // Also when that order took the day's last place, or the endpoint broke since: those are reasons not to sell a new one.
+    d.target.up = false;
+    d.deliveryStore.countToday = async () => 1000;
+    const later = await fetch(url, { headers: { 'payment-signature': header } });
+    assert.equal(later.status, 200, await later.clone().text());
+    assert.equal((await later.json()).id, jobs[0].id);
+    assert.match(later.headers.get('cache-control'), /no-store/);
+    assert.equal((await fetch(url, { headers: { 'payment-signature': header.slice(0, -4) } })).status, 503, 'another request is still refused');
     assert.equal((await d.jobs()).length, 1);
     assert.equal(d.seen.settled, 1);
   } finally { d.close(); }

@@ -264,6 +264,28 @@ test('two at once with the same payment and id: one purchase, both get its answe
   } finally { s.close(); }
 });
 
+test('several at once and the seller fails: Fizzl pays the seller once, and all of them hear the same; a later one buys anew', async () => {
+  for (const kind of ['usdc', 'ccd']) {
+    const s = await shop({ refunded: false });
+    try {
+      const [hold, go] = holding();
+      Object.assign(s.seller, { hold, status: 404 });
+      const header = await s[kind]();
+      const all = Array.from({ length: 5 }, () => s.send(header));
+      await until(() => s.seen.bought === 1);
+      await wait(40);
+      go();
+      const answers = await Promise.all((await Promise.all(all)).map(async (r) => [r.status, r.headers.get('content-type'), await r.text()]));
+      assert.equal(answers[0][0], 502);
+      for (const a of answers) assert.deepEqual(a, answers[0], kind);
+      assert.deepEqual([s.seen.bought, s.seen.settled, s.seen.refunds], [1, 0, kind === 'ccd' ? 1 : 0], kind);
+      s.seller.status = 200;
+      assert.equal((await s.send(header)).status, 200);
+      assert.equal(s.seen.bought, 2);
+    } finally { s.close(); }
+  }
+});
+
 test('a retry that waited long enough gets 409 with Retry-After, not a second purchase', async () => {
   const s = await shop({ retry: createPaymentRetry({ waitMs: 40 }) });
   try {
@@ -402,6 +424,20 @@ test('a store that is down, slow to fail or holds rubbish never stops a purchase
       assert.deepEqual([s.seen.bought, s.seen.settled], [1, 1]);
     } finally { s.close(); }
   }
+});
+
+test('right after a restart the store waits for its first connection; later it does not', async () => {
+  let up, open = false;
+  let t = 0;
+  const store = redisAnswerStore('redis://127.0.0.1:6379', { log: quiet, now: () => t, connect: () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => { up = on.ready; }, get: async () => { if (!open) throw new Error('The client is closed'); return null; } }; } });
+  const asked = store.get('k');
+  await wait(20);
+  open = true;
+  up();
+  assert.equal(await asked, null, 'asked, once connected');
+  const never = redisAnswerStore('redis://127.0.0.1:6379', { log: quiet, now: () => t, timeoutMs: 60_000, connect: () => ({ on() {}, connect: () => new Promise(() => {}) }) });
+  t = 30_000;
+  await assert.rejects(never.get('k'), /not connected/);
 });
 
 test('the store: no URL is no store; a Redis that does not answer is given up on; another key opens nothing', async () => {
