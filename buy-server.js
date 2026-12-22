@@ -66,6 +66,7 @@ const { createCcdRefund, withRefundNote } = require('./lib/buy/ccd-refund');
 const { mirrorChallengeIntoBody, onlyNetworks, xrplPayTo, algorandPayTo, stellarPayTo, xlayerPayTo, usdt0Amount, stellarFacilitator, monadPayTo, monadFacilitator, extraEvmAccepts, celoAccepts, celoFacilitator, CELO, EXTRA_EVM, EXTRA_EVM_NAMES, ALGORAND, STELLAR, XLAYER, XLAYER_USDT0, MONAD, DEFAULT_ALGORAND_FACILITATOR } = require('./lib/paid-api');
 const { merchantExtension, builderCodeExtension } = require('./lib/merchant');
 const { createPaymentRetry, paymentIdentifierExtension } = require('./lib/payment-retry');
+const { redisAnswerStore } = require('./lib/answer-store');
 const { createSigner, signPaidResponses, paymentOf } = require('./lib/receipt');
 const { createUsageLog, mcpPayment, agentOf, setTokenPrice } = require('./lib/usage-log');
 const { createAttester } = require('./lib/sas-attester');
@@ -893,8 +894,10 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   if (paywall) app.use(postOnlyTerms({ paths: [BUY_ROUTE], paywall }));
   // A retry with an x402 payment id this purchase already answered gets that answer again, without buying or charging
   // again. The body is read first, so the same id with another need is a new purchase.
-  app.use(BUY_ROUTE, express.json({ limit: '16kb' }), (deps.paymentRetry ?? createPaymentRetry()).middleware);
-  app.use(PAY_ROUTE, express.json({ limit: '64kb' }), (deps.payRetry ?? createPaymentRetry()).middleware);
+  // The answers are also kept (encrypted, for a day) in the vault's Redis, so they survive a restart (lib/answer-store.js).
+  const answerStore = deps.answerStore !== undefined ? deps.answerStore : (env.CREDITS_REDIS_URL ? redisAnswerStore(env.CREDITS_REDIS_URL) : null);
+  app.use(BUY_ROUTE, express.json({ limit: '16kb' }), (deps.paymentRetry ?? createPaymentRetry({ store: answerStore })).middleware);
+  app.use(PAY_ROUTE, express.json({ limit: '64kb' }), (deps.payRetry ?? createPaymentRetry({ store: answerStore })).middleware);
   app.use(deps.oncePerPayment ?? createOncePerPayment({ paths: [BUY_ROUTE, PAY_ROUTE], locks }));
   // Fizzl Pay, before its 402: the endpoint named, checked and quoted (a preflight that must say go, a USDC price on
   // Base within the cap). The 402 asks that quote; nothing is asked for an endpoint Fizzl won't pay.
@@ -924,6 +927,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       // on chain, so it goes back too (the facilitator checks it is a real payment to us first).
       const refund = carriesPayment(req) ? await ccdRefund.refund(req, err.message, `${publicUrl}${req.originalUrl}`).catch(() => null) : null;
       if (refund) res.locals.ccdRefund = refund;
+      if (refund?.refunded) res.locals.keepForRetry = true; // only then did the facilitator see a real payment
       const message = err.status ? err.message : 'internal error';
       return res.status(err.status || 500).json({ error: withRefundNote(message, refund), ...(err.preflight ? { preflight: err.preflight } : {}), ...(refund ? { refund: { refunded: refund.refunded, payment_tx: refund.payment_tx, ...(refund.refund_tx ? { refund_tx: refund.refund_tx, explorer: refund.explorer } : {}) } } : {}) });
     }
@@ -951,7 +955,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       if (!err.status) console.error('[pay]', err);
       // Paid in CCD: the transfer was on chain before the endpoint answered, so it is sent back (lib/buy/ccd-refund.js).
       const refund = await ccdRefund.refund(req, err.message, `${publicUrl}${req.originalUrl}`).catch(() => null);
-      if (refund) res.locals.ccdRefund = refund;
+      if (refund) { res.locals.ccdRefund = refund; res.locals.keepForRetry = true; } // a lost "sent back" can be asked again too
       const message = err.status ? err.message : 'internal error';
       res.status(err.status || 500).json({ error: withRefundNote(message, refund), ...(err.seller_status ? { seller_status: err.seller_status } : {}), ...(refund ? { refund: { refunded: refund.refunded, payment_tx: refund.payment_tx, ...(refund.refund_tx ? { refund_tx: refund.refund_tx, explorer: refund.explorer } : {}) } } : {}) });
     }

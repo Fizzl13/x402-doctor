@@ -70,6 +70,7 @@
     <li><b>Check:</b> before any payment, x402 Doctor checks the seller: sanctions (OFAC), its track record and known bait.</li>
     <li><b>Quote:</b> the seller's price plus 2% (at least $0.002), up to $1 a call.</li>
     <li><b>Pay:</b> your agent pays on its own chain. Fizzl pays the seller in USDC on Base and returns the seller's answer, with a signed receipt. With a signed x402 payment (USDC, RLUSD, XRP) nothing is charged when the endpoint doesn't deliver: the payment only settles after a real answer.</li>
+    <li><b>Lost the answer?</b> Send the same request again with the same payment and payment id (x402's <code>payment-identifier</code>): within 24 hours you get the answer already bought, without paying again. Without a payment id that is not possible.</li>
   </ol>
 
   <h2>Coins your agent can pay with</h2>
