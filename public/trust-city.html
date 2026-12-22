@@ -121,7 +121,7 @@
     </form>
   </div>
   <div class="legend" aria-hidden="true"><span><i style="background:var(--go)"></i>go</span><span><i style="background:var(--caution)"></i>caution</span><span><i style="background:var(--nogo)"></i>don't pay</span><span><i style="background:var(--none)"></i>unreachable</span></div>
-  <div class="help"><span class="wide">Drag to turn · scroll or pinch to zoom · click a tower</span><span class="phone">Swipe sideways to turn · two fingers to zoom and tilt · tap a tower</span></div>
+  <div class="help"><span class="wide">Drag to turn · scroll or pinch to zoom · click a tower</span><span class="phone">Swipe to turn · two fingers to zoom and tilt · tap a tower</span></div>
   <div class="card" id="card" hidden>
     <button class="x" id="cardClose" type="button" aria-label="Close">×</button>
     <h2 id="cHost"></h2>
@@ -143,8 +143,8 @@
 
 <main>
   <h2>How to read the city</h2>
-  <p>Every tower is one seller of paid APIs for AI agents: the site behind its x402 endpoints. A tower is as tall as its number of paid endpoints (on a log scale, so the largest don't hide the rest), and its floors are coloured by today's verdicts from the <a href="/trust">x402 Trust Index</a>: green where a payment would settle as described, amber where it would but something is off, red where a careful agent should not pay, grey where the endpoint didn't answer. A red light on a roof marks a seller with at least one endpoint not to pay. The biggest sellers stand in the middle. The gate at the edge is the <a href="https://wallet.fizzl.eu">Fizzl Agent Wallet</a>, where an agent comes in to buy: its arcs of light run only to sellers that are all green today.</p>
-  <p>The city is built in your browser from the same data as the Trust Index and <a href="https://atlas.fizzl.eu">atlas.fizzl.eu</a>, and it changes every day after the scan. Click a tower to see its counts and endpoints; each endpoint opens x402 Doctor's free check, never the endpoint itself.</p>
+  <p>Every tower is one seller of paid APIs for AI agents: the site behind its x402 endpoints. A tower is as tall as its number of paid endpoints (on a log scale, so the largest don't hide the rest), and its floors are coloured by today's verdicts from the <a href="/trust">x402 Trust Index</a>: green where a payment would settle as described, amber where it would but something is off, red where a careful agent should not pay, grey where the endpoint didn't answer. The colour is in the lit windows and the lines round the roofs. A red light on a roof marks a seller with at least one endpoint not to pay. The biggest sellers stand in the middle. The gate on the bridge is the <a href="https://wallet.fizzl.eu">Fizzl Agent Wallet</a>, where an agent comes in to buy: its arcs of light run only to sellers that are all green today.</p>
+  <p>The city is built in your browser from the same data as the Trust Index and <a href="https://atlas.fizzl.eu">atlas.fizzl.eu</a>, and it changes every day after the scan. Streets, traffic, parks, water and the shape of a building are only scenery. Click a tower to see its counts and endpoints; each endpoint opens x402 Doctor's free check, never the endpoint itself.</p>
   <h2>Before your agent pays</h2>
   <p>The scan reads each 402 once a day. Your agent can ask before every payment: <a href="/">x402 Doctor</a> checks one endpoint the way a paying agent would (free in the browser, $0.001 as a preflight for agents), and <a href="https://presign-guard.fizzl.eu">presign-guard</a> checks the transaction or signature before it is signed.</p>
   <footer>Made by <a href="https://fizzl.eu">fizzl</a>. Rendered with three.js. Data: x402 Doctor's daily scan of the CDP Bazaar and other x402 catalogues.</footer>
@@ -153,6 +153,6 @@
 <script src="/vendor/three.min.js" defer></script>
 <script src="/vendor/OrbitControls.js" defer></script>
 <script src="/finger-turn.js?v=1" defer></script>
-<script src="/trust-city.js?v=4" defer></script>
+<script src="/trust-city.js?v=5" defer></script>
 </body>
 </html>
