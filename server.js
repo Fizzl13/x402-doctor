@@ -146,7 +146,7 @@ function visitorKeyOf(ip) {
   return `${groups.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(':')}::/64`;
 }
 
-function rateLimit({ windowMs, max }, pass = null) {
+function rateLimit({ windowMs, max, what = 'diagnoses' }, pass = null) {
   const hits = new Map();
   return async (req, res, next) => {
     const now = Date.now();
@@ -155,7 +155,7 @@ function rateLimit({ windowMs, max }, pass = null) {
     const recent = (hits.get(key) || []).filter((t) => now - t < windowMs);
     if (recent.length >= limit) {
       res.set('Retry-After', String(Math.ceil(windowMs / 1000)));
-      return res.status(429).json({ error: `Too many diagnoses; try again in a minute (limit ${limit}/min).` });
+      return res.status(429).json({ error: `Too many ${what}; try again in a minute (limit ${limit}/min).` });
     }
     recent.push(now);
     hits.set(key, recent);
@@ -723,7 +723,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // ROB_SPONSOR_KEY (devnet SOL only) is set, else simulated. ROB_RPC_URL picks the devnet node.
   const rob = robAgent || createRobAgent({ env });
   const robRead = rateLimit({ windowMs: limits.windowMs, max: limits.max * 3 });
-  const robTry = rateLimit({ windowMs: limits.windowMs, max: limits.max });
+  const robTry = rateLimit({ windowMs: limits.windowMs, max: limits.max, what: 'attempts' });
   app.get('/api/v1/rob', robRead, async (_req, res) => {
     res.set('access-control-allow-origin', '*');
     try {

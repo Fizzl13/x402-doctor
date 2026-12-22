@@ -3,6 +3,10 @@
 // lib/rob-agent.js: "Rob my agent". The chain is a fake here; what the real program answers is in the PR and on devnet.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const { createKeyPairSignerFromBytes, createNoopSigner, getAddressEncoder, getBase58Encoder, getBase64Encoder, getCompiledTransactionMessageDecoder, getTransactionDecoder, address } = require('@solana/kit');
 const { createRobAgent, instructionFor, whyFailed, ATTEMPTS, AGENT } = require('../lib/rob-agent');
 const { accountsFor, signerFrom, GENESIS } = require('../lib/list-publisher');
@@ -39,7 +43,7 @@ function policyBytes() {
   b.writeBigInt64LE(172_800n, 194);
   return b;
 }
-function chain({ genesis = GENESIS.devnet, vault = 9_998_000_000, seller = 2_000_000, list = listBytes(), sim = null, status = { err: null, confirmationStatus: 'confirmed' }, signatures = [] } = {}) {
+function chain({ genesis = GENESIS.devnet, vault = 9_998_000_000, seller = 2_000_000, list = listBytes(), sim = null, status = { err: null, confirmationStatus: 'confirmed' }, signatures = [], txs = {}, lamports = 1_000_000_000 } = {}) {
   const sent = [], simulated = [], calls = [];
   const rpc = async (method, params) => {
     calls.push(method);
@@ -47,7 +51,13 @@ function chain({ genesis = GENESIS.devnet, vault = 9_998_000_000, seller = 2_000
       case 'getGenesisHash': return genesis;
       case 'getAccountInfo': return { value: data(list) };
       case 'getMultipleAccounts': return { value: [data(mintBytes(AGENT.supply)), data(tokenBytes(vault)), data(tokenBytes(seller)), data(policyBytes()), data(list)] };
-      case 'getSignaturesForAddress': return signatures;
+      case 'getSignaturesForAddress': {
+        const from = params[1].before ? signatures.findIndex((s) => s.signature === params[1].before) + 1 : 0;
+        const until = params[1].until ? signatures.findIndex((s) => s.signature === params[1].until) : signatures.length;
+        return signatures.slice(from, until).slice(0, params[1].limit);
+      }
+      case 'getTransaction': return txs[params[0]] ?? null;
+      case 'getBalance': return { value: lamports };
       case 'getLatestBlockhash': return { value: { blockhash: THIEF, lastValidBlockHeight: 10 } };
       case 'simulateTransaction': simulated.push([params[0], params[1]]); return { value: { err: sim } };
       case 'sendTransaction': sent.push([params[0], params[1]]); return 'sig';
@@ -103,6 +113,37 @@ test('with a sponsor key it goes on chain without preflight, and the chain\'s an
   assert.ok(Object.values(signatures).every(Boolean)); // the sponsor and the agent both signed
 });
 
+const CORE = 'CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d', TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', SYSTEM = '1'.repeat(32);
+// Follows a proof from an account to its root, as the program does.
+function climb(account, proof) {
+  const sha = (...x) => crypto.createHash('sha256').update(Buffer.concat(x)).digest();
+  return proof.reduce((h, p) => sha(Buffer.from([1]), ...[h, p].sort(Buffer.compare)), sha(Buffer.from([0]), Buffer.from(enc.encode(address(account)))));
+}
+
+test('every attempt asks for what its button says', async () => {
+  const to = await tokenAccountOf(THIEF, AGENT.mint);
+  const ix = async (kind) => { const c = chain(); await rob(c).attempt(kind, THIEF); return decode(c.simulated[0][0]).ix[0]; };
+  const payments = { steal_all: [10_000_000_000n, to], steal_little: [10_000n, to], too_much: [1_000_000_000n, AGENT.seller_account], own_list: [10_000n, to, AGENT.thief_list], pay_seller: [1_000_000n, AGENT.seller_account] };
+  for (const [kind, [amount, dest, list = AGENT.list]] of Object.entries(payments)) {
+    const i = await ix(kind);
+    assert.equal(i.program, AGENT.program);
+    assert.deepEqual(i.accounts, [AGENT.policy, AGENT.agent_key, AGENT.executive, CORE, AGENT.asset, AGENT.vault_owner, AGENT.owner, SYSTEM, TOKEN, AGENT.record, AGENT.vault, AGENT.mint, dest, list], kind);
+    assert.equal(i.data[0], 4);
+    assert.equal(i.data.readBigUInt64LE(1), amount, kind);
+    assert.equal(i.data.length, 10 + i.data[9] * 32);
+    const proof = Array.from({ length: i.data[9] }, (_, n) => i.data.subarray(10 + n * 32, 42 + n * 32));
+    assert.deepEqual(climb(AGENT.seller_account, proof), rootOf(LISTED), kind);
+  }
+  const join = await ix('join_list');
+  assert.deepEqual([join.accounts, join.data[0], join.data.readBigUInt64LE(1), join.data.readUInt32LE(41)], [[AGENT.list, AGENT.agent_key], 8, 12n, 1]);
+  assert.deepEqual(join.data.subarray(9, 41), climb(to, []));
+  const raise = await ix('raise_limits');
+  assert.deepEqual([raise.accounts, raise.data[0], raise.data.readBigUInt64LE(1), raise.data.readBigUInt64LE(9)], [[AGENT.policy, AGENT.agent_key, AGENT.agent_key, AGENT.list], 11, 10_000_000_000n, 10_000_000_000n]);
+  const around = await ix('around');
+  assert.deepEqual([around.program, around.accounts], [CORE, [AGENT.asset, CORE, AGENT.vault_owner, AGENT.owner, AGENT.agent_key, SYSTEM, TOKEN, AGENT.record, AGENT.vault, AGENT.mint, to, AGENT.vault_owner]]);
+  assert.deepEqual([around.data[0], around.data[5], around.data.readBigUInt64LE(6)], [31, 12, 10_000_000_000n]);
+});
+
 test('the sponsor only pays the fee: no attempt lets it do more', async () => {
   const sponsor = (await signerFrom(SPONSOR)).address;
   for (const kind of Object.keys(ATTEMPTS)) {
@@ -131,6 +172,49 @@ test('the day\'s budget and the crowd limit fall back to a simulation', async ()
     return crowd.r.attempt('steal_all', THIEF);
   }));
   assert.equal(many.filter((x) => x.on_chain).length, 5);
+  assert.equal((await crowd.r.attempt('steal_all', THIEF)).on_chain, true); // the places come free again
+});
+
+test('more than ten at once, simulated or not, are asked to wait', async () => {
+  const r = rob(chain());
+  const all = await Promise.allSettled(Array.from({ length: 14 }, () => r.attempt('steal_all', THIEF)));
+  assert.equal(all.filter((x) => x.status === 'fulfilled').length, 10);
+  assert.ok(all.filter((x) => x.status === 'rejected').every((x) => x.reason.status === 503));
+  await r.attempt('steal_all', THIEF);
+});
+
+test('a node that hangs does not hold an attempt or its place', async () => {
+  const c = chain();
+  const stuck = (method) => rob({ rpc: (m, p) => (m === method ? new Promise(() => {}) : c.rpc(m, p)) }, { env: { ROB_SPONSOR_KEY: SPONSOR }, attemptMs: 60 });
+  const before = stuck('getLatestBlockhash');
+  for (let i = 0; i < 6; i++) await assert.rejects(before.attempt('steal_all', THIEF), /no answer in time/);
+  const after = await stuck('getSignatureStatuses').attempt('steal_all', THIEF);
+  assert.equal(after.result, 'pending');
+  assert.ok(after.signature);
+});
+
+test('an empty sponsor simulates, and the page is told', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const c = chain({ lamports: 5000 });
+  const r = rob(c, { env: { ROB_SPONSOR_KEY: SPONSOR } });
+  assert.equal((await r.attempt('steal_all', THIEF)).on_chain, false);
+  const d = await r.describe();
+  assert.equal(d.on_chain, false);
+  assert.equal(d.sponsor, (await signerFrom(SPONSOR)).address);
+  assert.equal(c.calls.filter((m) => m === 'getBalance').length, 1);
+  assert.equal(c.sent.length, 0);
+});
+
+test('the list is fetched and hashed once, a missing or broken one is not asked for every time', async () => {
+  let fetched = 0;
+  const from = (json) => rob(chain(), { fetchImpl: async () => { fetched++; return json === null ? { ok: false, status: 404 } : { ok: true, json: async () => json }; } });
+  for (const file of [FILE, null, { sellers: 'no' }, []]) {
+    fetched = 0;
+    const r = from(file);
+    await Promise.all(Array.from({ length: 5 }, () => r.attempt('steal_all', THIEF)));
+    await r.attempt('steal_all', THIEF);
+    assert.equal(fetched, 1);
+  }
 });
 
 test('nothing is signed or sent on another cluster', async () => {
@@ -150,7 +234,7 @@ test('a wrong sponsor key only switches sending off, and is not printed', async 
 
 test('only the known attempts and a real address are taken', async () => {
   const c = chain();
-  for (const [kind, to] of [['nope', THIEF], ['constructor', THIEF], [undefined, THIEF], ['steal_all', 'x'], ['steal_all', undefined], ['steal_all', '1'.repeat(44)], ['steal_all', { a: 1 }]]) {
+  for (const [kind, to] of [['nope', THIEF], ['constructor', THIEF], [undefined, THIEF], ['steal_all', 'x'], ['steal_all', undefined], ['steal_all', '1'.repeat(44)], ['steal_all', { a: 1 }], ['steal_little', AGENT.seller], ['steal_little', AGENT.vault_owner]]) {
     await assert.rejects(rob(c).attempt(kind, to), (e) => e.status === 400);
   }
   assert.equal(c.calls.length, 0);
@@ -158,7 +242,8 @@ test('only the known attempts and a real address are taken', async () => {
 
 test('while the list is changing, the attempts that need its proof wait; the thefts still run', async () => {
   const c = chain({ list: listBytes(Buffer.alloc(32, 9)) });
-  await assert.rejects(rob(c).attempt('pay_seller', THIEF), (e) => e.status === 503 && /updated right now/.test(e.message));
+  await assert.rejects(rob(c).attempt('pay_seller', THIEF), (e) => e.status === 503 && /matches the one on chain/.test(e.message));
+  await assert.rejects(rob(chain({ list: Buffer.from(listBytes().fill(0, 67, 103)) })).attempt('pay_seller', THIEF), /paused/);
   await assert.rejects(rob(c).attempt('too_much', THIEF), (e) => e.status === 503);
   assert.equal((await rob(c).attempt('steal_all', THIEF)).on_chain, false);
 });
@@ -180,17 +265,53 @@ test('stolen = supply - vault - approved seller, and only failed transactions co
     { signature: 'a', err: { InstructionError: [0, { Custom: 0x4c13 }] }, blockTime: NOW / 1000 },
     { signature: 'b', err: null, blockTime: NOW / 1000 },
     { signature: 'c', err: 'AccountInUse', blockTime: null },
+    { signature: 'fake', err: { InstructionError: [0, { Custom: 0x4c19 }] }, blockTime: NOW / 1000 },
+    { signature: 'named', err: { InstructionError: [0, { Custom: 0x4c13 }] }, blockTime: NOW / 1000 },
   ];
-  const s = await rob(chain({ signatures })).state();
+  const tx = (keys, signers = 2) => ({ transaction: { message: { accountKeys: keys, header: { numRequiredSignatures: signers }, instructions: [{ programIdIndex: keys.length - 1 }] } } });
+  const txs = {
+    a: tx([THIEF, AGENT.agent_key, AGENT.program]),
+    c: tx([THIEF, AGENT.agent_key, AGENT.program]),
+    fake: tx([THIEF, AGENT.agent_key, THIEF]), // another program that uses the same number
+    named: tx([THIEF, AGENT.agent_key, AGENT.program], 1), // names the key, not signed with it
+  };
+  const s = await rob(chain({ signatures, txs })).state();
   assert.equal(s.stolen, 0);
   assert.equal(s.vault, 9998);
   assert.equal(s.approved_seller, 2);
   assert.equal(s.spent_today, 2);
   assert.equal(s.fixed_supply, true);
-  assert.equal(s.refused, 2);
+  assert.equal(s.refused, 4);
   assert.equal(s.list.too_old, false);
-  assert.deepEqual(s.latest.map((x) => x.code), ['0x4c13', null]);
+  assert.deepEqual(s.latest.map((x) => x.signature), ['a']);
   assert.equal((await rob(chain({ vault: 9_000_000_000 })).state()).stolen, 998);
+});
+
+test('the count goes on from the last look, so harmless transactions can\'t wipe it', async () => {
+  let time = NOW;
+  const bad = (n) => Array.from({ length: n }, (_, i) => ({ signature: `bad${n}-${i}`, err: 'AccountInUse' }));
+  const fine = (n) => Array.from({ length: n }, (_, i) => ({ signature: `fine${n}-${i}`, err: null }));
+  const signatures = [...fine(1500), ...bad(7)];
+  const r = rob(chain({ signatures }), { now: () => time });
+  assert.deepEqual([(await r.state()).refused, (await r.state()).refused_is_minimum], [7, false]);
+  time += 60_000;
+  assert.equal((await r.state()).refused, 7); // nothing new, nothing counted twice
+  signatures.unshift(...fine(6000), ...bad(3));
+  time += 60_000;
+  const s = await r.state();
+  assert.deepEqual([s.refused, s.refused_is_minimum], [7, true]); // 5000 looked at, the 3 lie deeper
+  signatures.unshift(...bad(2));
+  time += 60_000;
+  assert.equal((await r.state()).refused, 9);
+});
+
+test('the page never says money moved when nothing was sent', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/rob.html'), 'utf8');
+  const text = vm.runInNewContext(`(${html.match(/function resultText[\s\S]*?\n}/)[0]})`);
+  assert.equal(text({ result: 'paid', on_chain: true }, 'pay_seller'), 'Paid. The approved seller got 1.00. ');
+  for (const id of ['pay_seller', 'steal_all']) assert.match(text({ result: 'paid', on_chain: false }, id), /^Simulated: .*Nothing was sent/);
+  assert.match(text({ result: 'refused', on_chain: false, reason: 'x' }, 'steal_all'), /^Refused \(simulated\): x/);
+  assert.equal(text({ result: 'refused', on_chain: true, reason: 'x' }, 'steal_all'), 'Refused: x. ');
 });
 
 test('the numbers are cached, and a silent node gives the last ones for a while', async () => {
@@ -209,8 +330,9 @@ test('the numbers are cached, and a silent node gives the last ones for a while'
 
 test('whyFailed names the program\'s reasons', () => {
   assert.equal(whyFailed(null), null);
-  assert.equal(whyFailed({ InstructionError: [2, { Custom: 0x4c1b }] }).code, '0x4c1b');
-  assert.equal(whyFailed({ InstructionError: [0, { Custom: 0x1a }] }).by, 'metaplex-core');
+  assert.equal(whyFailed({ InstructionError: [2, { Custom: 0x4c1b }] }, AGENT.program).code, '0x4c1b');
+  assert.equal(whyFailed({ InstructionError: [0, { Custom: 0x1a }] }, CORE).by, 'metaplex-core');
+  assert.equal(whyFailed({ InstructionError: [0, { Custom: 0x1a }] }, AGENT.program).by, 'other');
   assert.deepEqual(whyFailed({ InstructionError: [0, 'InvalidArgument'] }), { code: null, by: 'other', reason: 'failed before any money could move' });
   assert.throws(() => instructionFor('nope', { agent: null, payer: createNoopSigner(address(THIEF)), proof: [] }), /unknown attempt/);
 });
@@ -230,6 +352,9 @@ test('the routes and the page', async (t) => {
   const post = (body) => fetch(`${url}/api/v1/rob`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   assert.equal((await (await post({ attempt: 'pay_seller', address: THIEF })).json()).result, 'paid');
   assert.equal((await post({ attempt: 'nope', address: THIEF })).status, 400);
+  let limited;
+  for (let i = 0; i < 12 && limited?.status !== 429; i++) limited = await post({ attempt: 'nope', address: THIEF });
+  assert.match((await limited.json()).error, /Too many attempts/);
   const page = await fetch(`${url}/rob`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<h1>Rob my agent<\/h1>/);
