@@ -140,6 +140,11 @@ test('homeFill: the day count, a bar per scanned day and the reasons that mean "
   assert.doesNotMatch(html, /5,000|99,999|home-scan/);
   // A day that isn't a date, or a half scan, is no bar; too few days, or no data: the page keeps its own picture.
   assert.equal(homeFill({ daily: [...daily, { ...day(23, 5), date: '"><script>' }, { date: '2026-12-24', go: 3, caution: 0, no_go: 2, unreachable: 0 }], reasons: [] })[0][1].match(/<i style/g).length, 22);
+  const half = { date: '2026-12-23', go: 4000, caution: 100, no_go: 50, unreachable: 20 };
+  const [[, after]] = homeFill({ daily: [...daily, half], reasons });
+  assert.equal(after.match(/<i style/g).length, 22, 'a scan that stopped half way is no bar');
+  assert.match(after, /<b>1,310<\/b> of 10,810/);
+  assert.doesNotMatch(after, /<li>/, "and its reasons don't stand under another day's count");
   for (const none of [null, {}, { daily: daily.slice(0, 6) }, { daily: daily.map((d) => ({ ...d, no_go: 0, unreachable: 0 })) }]) assert.deepEqual(homeFill(none), []);
 });
 

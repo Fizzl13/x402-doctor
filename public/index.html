@@ -459,7 +459,7 @@
   </div>
 
   <section aria-labelledby="buyerTitle">
-    <h2 id="buyerTitle">Six questions before your agent pays</h2>
+    <h2 id="buyerTitle">Six questions it answers</h2>
     <p class="intro">Your agent asks, x402 Doctor answers in one call. No account and no API key: the agent pays per question.</p>
     <ul class="asks">
       <li><h3>Can I pay this one?</h3><p>Go, caution or no_go, with the reasons and the payment option to use. A payout address on the OFAC sanctions list is a no_go.<code>GET /api/v1/preflight?url=…&amp;max_usd=0.05</code></p><span class="price">$0.001</span></li>
@@ -492,7 +492,7 @@
 
   <section aria-labelledby="lookTitle">
     <h2 id="lookTitle">Walk through the market</h2>
-    <p class="intro">Free to use, and built on the same daily scan.</p>
+    <p class="intro">Three things to try, all free.</p>
     <div class="tiles">
       <a class="tile" href="/trust/city"><img class="pic" src="/media/trust-city-card.webp" width="720" height="405" alt="A city of glowing towers, green and red" loading="lazy" decoding="async"><div class="txt"><h3>Trust City</h3><p>Every seller is a building. Green can be paid, red can't. Fly through it in 3D.</p></div></a>
       <a class="tile" href="/payer-check"><img class="pic" src="/media/payer-check-card.webp" width="720" height="405" alt="A wallet linked to its funder and to other wallets of the same funder" loading="lazy" decoding="async"><div class="txt"><h3>Payer check</h3><p>Who funded the wallet that pays you? See if many payers share one funder, and screen both against OFAC.</p></div></a>
@@ -512,7 +512,7 @@
     <h2 id="ccdTitle">Know who you pay, and who pays you</h2>
     <p class="intro">On Concordium, a wallet can prove something about its owner without showing who they are. These three checks are free.</p>
     <div class="cols">
-      <div><h3>Is the seller registered?</h3><p>Checks that the agent is active in Concordium's Agent Registry, its card still matches the hash on chain and lists this site, and payTo is its own wallet. Owners: <a href="/concordium-agent.html">pin your Agent Card</a>.</p></div>
+      <div><h3>Is the seller registered?</h3><p>Checks that the agent is active in Concordium's Agent Registry, its card still matches the hash on chain and lists this site, and payTo is its own wallet or a key bound to it. Owners: <a href="/concordium-agent.html">pin your Agent Card</a>.</p></div>
       <div><h3>Who stands behind the seller?</h3><p>The owner proves that a verified adult, or an EU resident, stands behind the payTo. Nothing else is revealed, and a copy fails on another site. <a href="/concordium-proof.html">Make the proof</a>.</p></div>
       <div><h3>Who stands behind the buyer?</h3><p>Sell only to agents whose owner proved a fact, such as being 18 or older. The owner makes the proof once. <a href="/concordium-proof.html?role=buyer">Make a buyer proof</a>.</p></div>
     </div>
@@ -689,6 +689,7 @@ async function diagnose(url, method, body = '') {
     $('diagnoseBtn').disabled = false;
     $('diagnoseBtn').textContent = 'Diagnose →';
     $('form').classList.remove('busy');
+    toReport();
     return;
   }
 
@@ -741,8 +742,7 @@ async function diagnose(url, method, body = '') {
     $('diagnoseBtn').disabled = false;
     $('diagnoseBtn').textContent = 'Diagnose →';
     $('form').classList.remove('busy');
-    // The report is below the fold on most screens: bring its verdict into view.
-    if ($('report').getBoundingClientRect().top > innerHeight * .6) $('report').scrollIntoView({ block: 'start' });
+    toReport();
   }
 }
 
@@ -1043,6 +1043,11 @@ $('shareLink').addEventListener('click', async (e) => {
   }
 });
 
+// The report is below the fold on most screens: bring its verdict into view.
+function toReport() {
+  if ($('report').getBoundingClientRect().top > innerHeight * .6) $('report').scrollIntoView({ block: 'start' });
+}
+
 // "Today's rounds": the day under the pointer or finger, in the line below the bars.
 const bars = $('bars');
 if (bars) {
@@ -1054,7 +1059,8 @@ if (bars) {
   };
   bars.addEventListener('pointermove', (e) => { const bar = e.target.closest('i'); if (bar) show(bar); });
   bars.addEventListener('pointerdown', (e) => { const bar = e.target.closest('i'); if (bar) show(bar); });
-  bars.addEventListener('pointerleave', () => show(null));
+  // A finger that lifts leaves its day on screen; a mouse that moves away gives today back.
+  bars.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') show(null); });
 }
 
 for (const button of document.querySelectorAll('[data-copy]')) button.addEventListener('click', async () => {

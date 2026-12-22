@@ -296,7 +296,7 @@
         <p>Fizzl Pay pays any x402 endpoint that takes USDC on Base, with the coin your agent holds.</p>
         <a class="btn" href="/v1/pay">See Fizzl Pay</a>
       </div>
-      <ul class="coins"><li>CCD on Concordium</li><li>RLUSD</li><li>XRP</li><li>USDC on Solana</li><li>USDC on 7 other chains</li></ul>
+      <ul class="coins"><li>CCD on Concordium</li><li>RLUSD</li><li>XRP</li><li>USDC on Solana</li><li>USDC on 8 other chains</li></ul>
     </div>
   </section>
 
@@ -331,7 +331,7 @@ const row = (label, value, small, cls = '') => {
   if (small) { const s = document.createElement('small'); s.textContent = small; b.append(s); }
   r.append(a, b); return r;
 };
-const usd = (x) => `$${Number(x).toFixed(4).replace(/0{1,2}$/, '')}`;
+const usd = (x) => (x > 0 && x < 0.0001 ? `$${Number(x).toFixed(9).replace(/0+$/, '')}` : `$${Number(x).toFixed(4).replace(/0{1,2}$/, '')}`);
 const short = (t, n) => (t.length > n ? `${t.slice(0, n).replace(/\s+\S*$/, '')}…` : t);
 let run = 0;
 async function pick(need) {

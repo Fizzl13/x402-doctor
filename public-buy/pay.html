@@ -242,7 +242,7 @@
       <li><h3>Pay</h3><p>Your agent pays on its own chain. Fizzl pays the seller in USDC on Base and returns its answer, with a signed receipt.</p></li>
     </ol>
     <div class="cols" style="margin-top:44px">
-      <div><h3>If the endpoint doesn't deliver</h3><p>With a signed x402 payment (USDC, RLUSD, XRP) nothing is charged: it only settles after a real answer. With CCD the wallet sends the transfer itself, so the CCD moves before the endpoint answers. That is why the endpoint is checked first.</p></div>
+      <div><h3>If the endpoint doesn't deliver</h3><p>With a signed x402 payment (USDC, RLUSD, XRP) nothing is charged: it only settles after a real answer. With CCD the wallet sends the transfer itself, before the endpoint answers. If it then doesn't deliver, the CCD is sent back in full.</p></div>
       <div><h3>If the answer gets lost</h3><p>Send the same request with the same payment and payment id (x402's <code>payment-identifier</code>; use a random one, it proves the answer is yours). Within 24 hours you get the answer already bought, without paying again. Without a payment id that is not possible.</p></div>
     </div>
   </section>
@@ -260,6 +260,7 @@
     <li>USDC · Polygon</li>
     <li>USDC · Arbitrum</li>
     <li>USDC · Avalanche</li>
+    <li>USDC · Celo</li>
     <li>USDC · Monad</li>
     <li>USDC · Base</li>
   </ul>
