@@ -55,6 +55,27 @@ test('middleware: signs 200 JSON on paid routes only, also when mounted under a 
 
 const { paymentOf, paymentFromHeaders, svmPayer, base58 } = require('../lib/receipt');
 
+test('middleware: a call paid from credits or over MPP names no x402 payment, also when a payment header came along', async () => {
+  const signer = createSigner({ RECEIPT_SIGNER_SECRET: SECRET });
+  const app = express();
+  app.use((req, _res, next) => { if (req.get('x-test-credits')) req.fizzlCredits = { cost: 1 }; if (req.get('x-test-mpp')) req.mppPaid = { payer: null }; next(); });
+  app.use(signPaidResponses(signer, ['GET /api/v1/preflight']));
+  app.get('/api/v1/preflight', (_req, res) => res.json({ verdict: 'go' }));
+  const server = app.listen(0);
+  const url = `http://127.0.0.1:${server.address().port}/api/v1/preflight`;
+  const header = Buffer.from(JSON.stringify({ x402Version: 2, accepted: { network: 'eip155:8453', amount: '10000' }, payload: { authorization: { from: '0x0fD3D46E688855B24536df33BBa3dFa35b67445C', nonce: '0xabc' } } })).toString('base64');
+  try {
+    const paid = await (await fetch(url, { headers: { 'payment-signature': header } })).json();
+    assert.equal(paid.receipt.payment.nonce, '0xabc');
+    const credits = await (await fetch(url, { headers: { 'payment-signature': header, 'x-test-credits': '1' } })).json();
+    assert.ok(credits.receipt);
+    assert.ok(!credits.receipt.payment);
+    const mpp = await (await fetch(url, { headers: { 'payment-signature': header, 'x-test-mpp': '1' } })).json();
+    assert.ok(mpp.receipt);
+    assert.ok(!mpp.receipt.payment);
+  } finally { server.close(); }
+});
+
 test('payment: EVM EIP-3009 payer + nonce from either header name; inside the signed bytes', async () => {
   const payload = {
     x402Version: 2,
@@ -124,4 +145,14 @@ test('examples/canonical.py matches canonicalJson byte for byte', (t) => {
   assert.equal(run.status, 0, run.stderr);
   const py = JSON.parse(run.stdout);
   cases.forEach((c, i) => assert.equal(py[i], canonicalJson(c), `case ${i}`));
+});
+
+test('payment: an x402 v1 payload puts only what was signed in the receipt', () => {
+  const { paymentFromHeaders } = require('../lib/receipt');
+  const of = (p) => paymentFromHeaders({ 'x-payment': Buffer.from(JSON.stringify(p)).toString('base64') });
+  const authorization = { from: '0x0fD3D46E688855B24536df33BBa3dFa35b67445C', to: '0x6B0F4651eD42893ab58139938175E4a69f175F25', value: '10000', nonce: '0xabc' };
+  const claimed = { network: 'eip155:1', asset: '0xother', amount: '999000000', payTo: '0x0000000000000000000000000000000000000001' };
+  assert.deepEqual(of({ x402Version: 1, scheme: 'exact', ...claimed, network: 'base', accepted: claimed, payload: { signature: '0x11', authorization } }),
+    { network: 'base', asset: null, amount: '10000', pay_to: authorization.to, payer: authorization.from, nonce: '0xabc', proof: 'eip3009' });
+  assert.equal(of({ x402Version: 1, scheme: 'exact', network: 'xrpl', accepted: claimed, payload: { signedTxBlob: 'AB' } }), null);
 });

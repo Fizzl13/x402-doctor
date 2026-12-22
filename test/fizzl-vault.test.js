@@ -194,3 +194,43 @@ test('Fizzl Buy: a purchase is paid from the vault (skipping the paywall) and gi
   assert.equal(await store.balance([OWNER]), 30000, 'given back');
   assert.equal((await (await fetch(`${base}/v1/vault`, { headers: { 'x-fizzl-pass': pass } })).json()).balance_usd, 0.03);
 });
+
+const express = require('express');
+test('a call paid from the vault that fails after the caller hung up gives the credit back', async () => {
+  const store = memoryVault();
+  const W = '0x' + '7'.repeat(40);
+  const vault = createVault({ store, pass: createPassVerifier({ keys: jwks }), fetchImpl: async () => ({ ok: true, json: async () => ({ pass: null }) }) });
+  await store.credit(W, 30_000, 86400);
+  let ended = 0, arrived = () => {}; // arrived: the handler runs, with the caller still there
+  const app = express();
+  app.use(vault.payFromVault(() => 0.01));
+  app.get('/:how', async (req, res) => {
+    const gone = req.headers['x-hang-up'] && new Promise((r) => res.once('close', r));
+    arrived();
+    await gone;
+    ended++;
+    if (req.params.how === 'fails') return res.status(502).json({ error: 'upstream' });
+    if (req.params.how === 'throws') throw new Error('boom');
+    res.json({ ok: true });
+  });
+  app.use((_err, _req, res, _next) => res.status(500).json({ error: 'internal' }));
+  const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  const call = (how, signal) => fetch(`http://127.0.0.1:${server.address().port}/${how}`, { headers: { 'x-fizzl-pass': proof({ tier: 'gold', wallets: [W] }), ...(signal && { 'x-hang-up': '1' }) }, signal });
+  try {
+    for (const how of ['fails', 'throws']) {
+      const caller = new AbortController();
+      let taken;
+      arrived = async () => { taken = store.balance([W]); caller.abort(); };
+      await assert.rejects(call(how, caller.signal));
+      assert.equal(await taken, 20_000);
+      arrived = () => {};
+      for (let i = 0; i < 100 && await store.balance([W]) !== 30_000; i++) await new Promise((r) => setTimeout(r, 20));
+      assert.equal(await store.balance([W]), 30_000, `${how}: given back though the caller is gone`);
+      assert.ok((await call(how)).status >= 500);
+      assert.equal(await store.balance([W]), 30_000, 'once when the caller stays');
+    }
+    assert.equal((await call('works')).status, 200);
+    assert.equal(await store.balance([W]), 20_000);
+    assert.equal(ended, 5);
+  } finally { server.close(); }
+});

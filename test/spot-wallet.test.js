@@ -29,7 +29,7 @@ function v1Seller(maxAmountRequired) {
 test('spot wallet: pays an x402 v1 seller (network "base", X-PAYMENT) within the cap', async () => {
   const seller = await v1Seller('1000');
   try {
-    const wallet = createSpotWallet({ key: generatePrivateKey(), capUsd: 0.05 });
+    const wallet = createSpotWallet({ key: generatePrivateKey(), capUsd: 0.05, allowPrivate: true });
     const res = await wallet.payFetch(seller.url);
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { price: 67000 });
@@ -45,7 +45,7 @@ test('spot wallet: pays an x402 v1 seller (network "base", X-PAYMENT) within the
 test('spot wallet: a v1 price above the cap is refused before anything is signed', async () => {
   const seller = await v1Seller('2000000'); // $2.00, cap $0.05
   try {
-    const wallet = createSpotWallet({ key: generatePrivateKey(), capUsd: 0.05 });
+    const wallet = createSpotWallet({ key: generatePrivateKey(), capUsd: 0.05, allowPrivate: true });
     await assert.rejects(wallet.payFetch(seller.url));
     assert.equal(seller.paid.length, 0);
   } finally { seller.close(); }

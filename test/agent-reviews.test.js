@@ -30,7 +30,7 @@ test('stars: a 0-100 value as 0-5 in half stars; measurements and out-of-range v
 test('the review file: a data: URI decoded; an https file checked against its hash', async () => {
   assert.deepEqual(await readFile(dataUri({ comment: 'fast' }), null, null), { comment: 'fast' });
   const body = JSON.stringify({ comment: 'good answers' });
-  const fetchImpl = async () => ({ ok: true, arrayBuffer: async () => Buffer.from(body) });
+  const fetchImpl = async () => ({ status: 200, text: body });
   assert.deepEqual(await readFile('https://r.example/1.json', keccak256(toBytes(body)), fetchImpl), { comment: 'good answers' });
   assert.deepEqual(await readFile('https://r.example/1.json', `0x${'ab'.repeat(32)}`, fetchImpl), { _hashMismatch: true });
   assert.equal(await readFile('http://plain.example/1.json', null, fetchImpl), null, 'only https');

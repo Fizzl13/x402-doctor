@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { notePayment } = require('../lib/spot-wallet');
 const { candidatesFor, searchQuery, leftOut } = require('../lib/buy/search');
 const { createFiller, requestOf } = require('../lib/buy/fill');
 const { buy, createBudget, BuyError } = require('../lib/buy/purchase');
@@ -113,6 +114,7 @@ test('budget: per UTC day, rolling over at midnight', () => {
 async function deps({ results, answers = [], checks = [], balance = 5_000_000, dailyUsd = 5 }) {
   const paid = [];
   const payFetch = async (url, init) => {
+    notePayment({ name: 'payment-signature', value: 'signed' }); // as the real wallet does
     paid.push({ url, method: init.method, body: init.body });
     const a = answers[paid.length - 1] ?? { status: 200, body: { temp_c: 11 } };
     return new Response(typeof a.body === 'string' ? a.body : JSON.stringify(a.body), { status: a.status, headers: { 'content-type': 'application/json' } });
@@ -367,7 +369,7 @@ test('spent log: the other instances\' spending in today\'s usage-log files (the
 test('once per payment: the payer and nonce on EVM, the transaction on Solana', () => {
   const header = (p) => Buffer.from(JSON.stringify(p)).toString('base64');
   const evm = (nonce, extra = {}) => header({ x402Version: 2, accepted: { network: 'eip155:8453' }, payload: { signature: '0xs', authorization: { from: '0xAbC', nonce }, ...extra } });
-  assert.equal(paymentKey(evm('0x01')), 'eip155:8453:0xabc:0x01');
+  assert.equal(paymentKey(evm('0x01')), 'eip155:8453:0xabc:1');
   assert.equal(paymentKey(evm('0x01', { signature: '0xother' })), paymentKey(evm('0x01')), 'the same authorization, whatever else changes');
   assert.match(paymentKey(header({ x402Version: 2, accepted: { network: 'solana:x' }, payload: { transaction: 'AAAA' } })), /^solana:x:tx:[0-9a-f]{64}$/);
   assert.equal(paymentKey('not base64 json'), null);

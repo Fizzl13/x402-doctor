@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { PayError, feeFor, urlShape, targetOf, createQuotes, quoteFor, payUrl } = require('../lib/buy/pay-url');
 const { createBudget } = require('../lib/buy/purchase');
+const { notePayment } = require('../lib/spot-wallet'); // a mock wallet says it paid, as the real one does
 const { createBuyApp, routesFor } = require('../buy-server');
 
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
@@ -72,7 +73,7 @@ test('pay: the seller is paid on Base and its answer returned; no delivery, a hi
   const state = { amount: 10000 };
   const paid = [];
   const answers = [];
-  const payFetch = async (url, init) => { paid.push({ url, method: init.method, body: init.body }); const a = answers.shift() ?? { status: 200, body: '{"temp_c":11}' }; return new Response(a.body, { status: a.status, headers: { 'content-type': 'application/json' } }); };
+  const payFetch = async (url, init) => { notePayment({ name: 'payment-signature', value: 'signed' }); paid.push({ url, method: init.method, body: init.body }); const a = answers.shift() ?? { status: 200, body: '{"temp_c":11}' }; return new Response(a.body, { status: a.status, headers: { 'content-type': 'application/json' } }); };
   const budget = createBudget({ dailyUsd: 5 });
   const deps = { safeFetch: sellerFetch(state), capUsd: 1, payFetch, balance: async () => 5_000_000, budget };
   const quote = await quoteFor({ url: 'https://seller.test/w', method: 'POST', body: '{"place":"Amsterdam"}' }, deps);
@@ -101,7 +102,7 @@ test('pay: the seller\'s Base transaction (its PAYMENT-RESPONSE) goes into the a
   const state = { amount: 10000 };
   const tx = `0x${'ab'.repeat(32)}`;
   const settled = Buffer.from(JSON.stringify({ success: true, transaction: tx, network: 'eip155:8453', payer: '0xBuy' })).toString('base64');
-  const answer = (headers) => async () => new Response('{"signal":"bearish"}', { status: 200, headers: { 'content-type': 'application/json', ...headers } });
+  const answer = (headers) => async () => (notePayment({ name: 'payment-signature', value: 'signed' }), new Response('{"signal":"bearish"}', { status: 200, headers: { 'content-type': 'application/json', ...headers } }));
   const base = { safeFetch: sellerFetch(state), capUsd: 1, balance: async () => 5_000_000, budget: createBudget({ dailyUsd: 5 }) };
   const quote = await quoteFor({ url: 'https://seller.test/w', method: 'GET' }, base);
   const out = await payUrl(quote, {}, { ...base, payFetch: answer({ 'payment-response': settled }) });
@@ -119,7 +120,7 @@ test('pay route: quoted before the 402; the price function asks the quote; the p
   const quotes = createQuotes();
   const env = { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO, XRPL_XRP: 'off' };
   const noLog = { middleware: () => (_req, _res, next) => next(), record() {} };
-  const app = createBuyApp({ env, deps: { safeFetch: sellerFetch(state), sanctions: null, trustIndex: null, lure: null, answerCheck: { enabled: false }, filler: { enabled: false }, wallet: null, payWallet: { address: '0xBuy', payFetch: async (url, init) => { paid.push({ url, method: init.method }); return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }); }, balance: async () => 5_000_000 }, budget: createBudget({ dailyUsd: 5 }), usageLog: noLog, signer: null, quotes, refusals: null } });
+  const app = createBuyApp({ env, deps: { safeFetch: sellerFetch(state), sanctions: null, trustIndex: null, lure: null, answerCheck: { enabled: false }, filler: { enabled: false }, wallet: null, payWallet: { address: '0xBuy', payFetch: async (url, init) => { notePayment({ name: 'payment-signature', value: 'signed' }); paid.push({ url, method: init.method }); return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }); }, balance: async () => 5_000_000 }, budget: createBudget({ dailyUsd: 5 }), usageLog: noLog, signer: null, quotes, refusals: null } });
   const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
@@ -191,7 +192,7 @@ test('pay route end to end: the real paywall asks the quote on the agent\'s chai
   await resourceServer.initialize();
   const paywall = paymentMiddleware({ 'POST /v1/pay': routes['POST /v1/pay'] }, resourceServer, { appName: 'Fizzl Buy', testnet: false }, undefined, false);
   const noLog = { middleware: () => (_req, _res, next) => next(), record() {} };
-  const app = createBuyApp({ env, paywall, resourceServer, deps: { safeFetch: sellerFetch(state), sanctions: null, trustIndex: null, lure: null, answerCheck: { enabled: false }, filler: { enabled: false }, wallet: null, payWallet: { address: '0xBuy', payFetch: async (url) => { paid.push(url); const a = answers.shift() ?? { status: 200, body: '{"temp_c":11}' }; return new Response(a.body, { status: a.status, headers: { 'content-type': 'application/json' } }); }, balance: async () => 5_000_000 }, budget: createBudget({ dailyUsd: 5 }), usageLog: noLog, signer: null, quotes, refusals: null } });
+  const app = createBuyApp({ env, paywall, resourceServer, deps: { safeFetch: sellerFetch(state), sanctions: null, trustIndex: null, lure: null, answerCheck: { enabled: false }, filler: { enabled: false }, wallet: null, payWallet: { address: '0xBuy', payFetch: async (url) => { notePayment({ name: 'payment-signature', value: 'signed' }); paid.push(url); const a = answers.shift() ?? { status: 200, body: '{"temp_c":11}' }; return new Response(a.body, { status: a.status, headers: { 'content-type': 'application/json' } }); }, balance: async () => 5_000_000 }, budget: createBudget({ dailyUsd: 5 }), usageLog: noLog, signer: null, quotes, refusals: null } });
   const api = await listen(app);
   try {
     const url = `${api}/v1/pay?url=${encodeURIComponent('https://seller.test/w?place=Amsterdam')}`;
@@ -254,6 +255,7 @@ test('pay route: an endpoint that took a payment and did not deliver is not paid
   const { createStrikes } = require('../lib/buy/strikes');
   const payStrikes = createStrikes({ now: () => now });
   const payFetch = async (url) => {
+    notePayment({ name: 'payment-signature', value: 'signed' });
     paid.push(url);
     if (url.includes('refuses')) return new Response('{"error":"Payment required"}', { status: 402, headers: { 'content-type': 'application/json' } });
     if (url.includes('picky')) return new Response('{"error":"q is required"}', { status: 400, headers: { 'content-type': 'application/json' } });
