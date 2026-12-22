@@ -48,7 +48,7 @@ The buyer makes a new X-Wing key pair for each purchase and sends the public key
 X-Sealed-Delivery: <base64url X-Wing public key>
 ```
 
-The seller checks the key **before** it asks for or takes payment. A malformed key, or any key while the seller has sealing turned off, is a `400`, so nobody pays for an answer they could not open or would get in the clear:
+The seller checks the key **before** it asks for or takes payment. Its length is not enough: 1216 bytes can still hold ML-KEM numbers above the modulus or an X25519 point of low order, and then the encapsulation fails. So the seller checks both (FIPS 203's modulus check, and that X25519 with the point isn't all zeros), or tries one encapsulation. A malformed key, or any key while the seller has sealing turned off, is a `400`, so nobody pays for an answer they could not open or would get in the clear:
 
 ```json
 { "error": "invalid_sealed_delivery_key", "message": "…" }
@@ -57,7 +57,7 @@ The seller checks the key **before** it asks for or takes payment. A malformed k
 
 ## Response
 
-A `200` answer comes as `Content-Type: application/x402-sealed+json`:
+Every `2xx` answer to the paid request comes sealed, as `Content-Type: application/x402-sealed+json`, with nothing next to `sealed`. That includes a `202` that only says where to fetch the result: that address is worth as much as the answer.
 
 ```json
 {
@@ -80,7 +80,7 @@ The AEAD's associated data is this UTF-8 string, four lines joined by `\n`:
 ```
 x402-sealed-delivery:v1
 <METHOD, upper case>
-<request target: path and query exactly as sent, e.g. /api/v1/diagnose?url=https%3A%2F%2Fexample.com>
+<request target: path and query exactly as sent, e.g. /api/v1/diagnose?url=https%3A%2F%2Fexample.com (a query that is only "?" counts too)>
 <lowercase hex SHA-256 of the PAYMENT-SIGNATURE header value as sent (else X-PAYMENT), or "-" when the call was paid another way>
 ```
 
@@ -103,13 +103,15 @@ An agent can buy through a service that pays the seller itself (Fizzl Pay, a gat
 ```json
 {
   "answer": { "sealed": { "…": "as above" } },
-  "sealed_for": { "method": "GET", "target": "/api/v1/diagnose?url=…", "payment_sha256": "<third line's hash: SHA-256 of the payment header the seller saw>" }
+  "sealed_for": { "method": "GET", "target": "/api/v1/diagnose?url=…", "payment_sha256": "<the last line's hash: SHA-256 of the payment header the seller saw>" }
 }
 ```
 
+After a redirect, `target` is the one the seller that answered saw. `"redirected": true` is there when a `POST` was redirected: a `302` or `303` turns it into a `GET`, a `307` or `308` doesn't, so the agent opens with `POST` and, if that fails, with `GET`.
+
 A service should refuse before any payment when the seller's 402 doesn't declare the extension, and never hand over an unsealed answer to an agent that sent a key. It can only check that an answer is sealed, not what is in it: whether the answer is worth its price is for the agent to judge, after opening. `sealed_to` tells the agent whether the service passed on its key or one of its own.
 
-On Fizzl Pay: `400` for a malformed key, `422` for a seller that doesn't offer it, `502` when the seller then answers unsealed; nothing is charged in any of these. The delivery record holds the hash of the sealed answer.
+On Fizzl Pay: `400` for a malformed key, `422` for a seller that doesn't offer it, `502` when the seller then answers unsealed or with more than 1 MB; nothing is charged in any of these. After such a `502` Fizzl Pay doesn't pay that seller for a sealed answer for six hours (`409`); plain calls go on. The delivery record holds the hash of the sealed answer.
 
 ## Steps
 
@@ -133,11 +135,10 @@ A seller that replays stored answers for retried payments (x402's `payment-ident
 ## Use from Node
 
 ```js
-const { createSealedRequest } = require('./lib/sealed-delivery');
+const { createSealedRequest, requestTarget } = require('./lib/sealed-delivery');
 const buyer = createSealedRequest();                  // a fresh key for this purchase
 const res = await paidFetch(url, { headers: buyer.headers });
-const { pathname, search } = new URL(url);
-const answer = buyer.open(await res.json(), { target: pathname + search, paymentHeader });
+const answer = buyer.open(await res.json(), { target: requestTarget(url), paymentHeader });
 // then verify the receipt inside `answer`; open() already refuses an answer that names another key in sealed_to
 ```
 
@@ -148,7 +149,8 @@ Through Fizzl Pay:
 ```js
 const res = await paidFetch(`https://buy.fizzl.eu/v1/pay?url=${encodeURIComponent(url)}`, { method: 'POST', headers: buyer.headers });
 const out = await res.json();
-const answer = buyer.open(out.answer, { method: out.sealed_for.method, target: out.sealed_for.target, paymentSha256: out.sealed_for.payment_sha256 });
+const { payment_sha256: paymentSha256, ...request } = out.sealed_for;
+const answer = buyer.open(out.answer, { ...request, paymentSha256 });
 ```
 
 ## Turning it off

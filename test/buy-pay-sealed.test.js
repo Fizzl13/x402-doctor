@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const sealed = require('../lib/sealed-delivery');
-const { quoteFor, sealKeyOf, payUrl, createQuotes, PayError } = require('../lib/buy/pay-url');
+const { quoteFor, sealKeyOf, payUrl, targetOf, createQuotes, PayError } = require('../lib/buy/pay-url');
 const { createBudget } = require('../lib/buy/purchase');
 const { notePayment } = require('../lib/spot-wallet');
 const { createStrikes } = require('../lib/buy/strikes');
@@ -85,10 +85,49 @@ test('paid, but answered unsealed, cut off or too large: nothing is charged and 
   const quote = await quoteFor({ url: URL_, method: 'GET' }, deps);
   await assert.rejects(payUrl(quote, { sealKey: key }, deps), (e) => e.status === 502 && e.spent === 0.01 && e.seller_status === 200 && /answered unsealed/.test(e.message) && !e.message.includes('temp_c'));
   state.plain = false;
-  state.answer = { text: 'x'.repeat(250 * 1024) }; // within the 256 KB of a plain answer
+  state.answer = { text: 'x'.repeat(1000 * 1024) }; // a plain one is cut off at 256 KB; a sealed one can't be
   assert.equal((await payUrl(quote, { sealKey: key }, deps)).delivered, true);
-  state.answer = { text: 'x'.repeat(270 * 1024) };
-  await assert.rejects(payUrl(quote, { sealKey: key }, deps), (e) => e.status === 502 && /larger than Fizzl Pay passes on \(256 KB/.test(e.message));
+  state.answer = { text: 'x'.repeat(1100 * 1024) };
+  await assert.rejects(payUrl(quote, { sealKey: key }, deps), (e) => e.status === 502 && /larger than Fizzl Pay passes on \(1 MB/.test(e.message));
+});
+
+test('a key of the right length that is not a key: refused before anyone pays', async () => {
+  const good = sealed.keyPair().publicKey;
+  const bad = { 'numbers above the modulus': Buffer.alloc(sealed.PUBLIC_KEY_BYTES, 0xff), 'an X25519 point of low order': Buffer.concat([good.subarray(0, 1184), Buffer.alloc(32)]) };
+  for (const [what, key] of Object.entries(bad)) {
+    assert.throws(() => sealed.parsePublicKey(key.toString('base64url')), /not an X-Wing key/, what);
+    assert.throws(() => sealKeyOf(key.toString('base64url'), { sealed: true }), (e) => e.status === 400 && /Nothing was charged/.test(e.message), what);
+  }
+  assert.deepEqual(sealed.parsePublicKey(good.toString('base64url')), good);
+});
+
+test('sealed_for is what the seller saw: a bare "?" and a redirect', async () => {
+  assert.equal(targetOf({ url: 'https://seller.test/data?' }).url, 'https://seller.test/data');
+  assert.equal(targetOf({ url: 'https://seller.test/data?a=%20b#c' }).url, 'https://seller.test/data?a=%20b');
+  assert.deepEqual(['https://a.test/d?', 'https://a.test/d?#x', 'https://a.test/d?q=?', 'https://a.test', 'https://a.test/d#?'].map(sealed.requestTarget), ['/d?', '/d?', '/d?q=?', '/', '/d']);
+  for (const [as, target] of [['GET', '/new?'], ['POST', '/new']]) { // a 303, then a 307
+    const buyer = sealed.createSealedRequest();
+    const state = { seals: true, paid: [] };
+    const deps = depsOf(state);
+    const quote = await quoteFor({ url: URL_, method: 'POST', body: '{}' }, deps);
+    deps.payFetch = async (_url, init) => {
+      notePayment({ name: 'payment-signature', value: PAYMENT });
+      const out = { sealed: sealed.seal(Buffer.from('{"ok":1}'), new Headers(init.headers).get(sealed.HEADER), { aad: sealed.aadOf({ method: as, target, paymentHeader: PAYMENT }) }) };
+      return Object.defineProperties(new Response(JSON.stringify(out), { status: 200 }), { url: { value: `https://seller.test${target}` }, redirected: { value: true } });
+    };
+    const out = await payUrl(quote, { body: '{}', sealKey: buyer.headers[sealed.HEADER] }, deps);
+    const { payment_sha256: paymentSha256, ...request } = out.sealed_for;
+    assert.deepEqual(request, { method: 'POST', target, redirected: true });
+    assert.deepEqual(buyer.open(out.answer, { ...request, paymentSha256 }), { ok: 1 }, as);
+  }
+});
+
+test('anything in the clear next to the sealed part is not a sealed answer', () => {
+  const env = { sealed: sealed.seal(Buffer.from('{}'), sealed.keyPair().publicKey) };
+  assert.equal(sealed.isSealed(env), true);
+  assert.equal(sealed.isSealed({ ...env, temp_c: 11 }), false);
+  assert.equal(sealed.isSealed({ sealed: { ...env.sealed, preview: 'temp_c 11' } }), false);
+  for (const v of [null, [], 'x', { sealed: null }, { sealed: [] }]) assert.equal(sealed.isSealed(v), false);
 });
 
 test('the delivery record of a sealed answer: the hash of the sealed bytes, and Jev is not asked', async () => {
@@ -103,7 +142,7 @@ test('the delivery record of a sealed answer: the hash of the sealed bytes, and 
   assert.deepEqual([asked, kept.length, kept[0][1].jev], [0, 1, null]);
 });
 
-test('POST /v1/pay with X-Sealed-Delivery: the quote says who seals, refusals come before the 402, unsealed is a strike', async () => {
+test('POST /v1/pay with X-Sealed-Delivery: the quote says who seals, refusals come before the 402, unsealed is a strike for sealed calls only', async () => {
   const state = { seals: true, paid: [] };
   const deps = depsOf(state);
   const payStrikes = createStrikes();
@@ -124,7 +163,16 @@ test('POST /v1/pay with X-Sealed-Delivery: the quote says who seals, refusals co
     const plain = await call(URL_, buyer.headers);
     assert.equal(plain.status, 502);
     assert.equal(JSON.stringify(await plain.json()).includes('temp_c'), false);
-    assert.equal(payStrikes.has('seller.test'), true, 'it took the money and did not seal: not paid again for a while');
+    assert.equal(payStrikes.has('sealed seller.test'), true, 'it took the money and did not seal: not paid for that again for a while');
+    const paid = state.paid.length;
+    const again = await call(URL_, buyer.headers);
+    assert.equal(again.status, 409);
+    assert.match((await again.json()).error, /for a sealed answer again until then\. Without X-Sealed-Delivery it still does\. Nothing was charged/);
+    assert.equal(state.paid.length, paid);
+    const others = await call(URL_);
+    assert.deepEqual([others.status, (await others.json()).answer], [200, { temp_c: 11 }], 'a buyer without a key has no part in it');
+    const notAKey = await call(URL_, { 'x-sealed-delivery': Buffer.alloc(1216, 0xff).toString('base64url') });
+    assert.deepEqual([notAKey.status, state.paid.length], [400, paid + 1]);
     state.seals = false;
     const none = await call('https://plain.test/w', buyer.headers);
     assert.equal(none.status, 422);

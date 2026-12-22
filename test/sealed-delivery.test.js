@@ -62,6 +62,32 @@ test('the public key header: exactly 1216 bytes, canonical base64url without pad
   assert.throws(() => s.parsePublicKey(`${kp.header}A`), /1216 bytes|canonical/);
 });
 
+test('the public key header: what is refused is exactly what an encapsulation fails on', () => {
+  const { ml_kem768_x25519: xwing } = require('@noble/post-quantum/hybrid.js');
+  const good = s.keyPair().publicKey;
+  const point = (hex) => Buffer.concat([good.subarray(0, 1184), Buffer.from(hex.padEnd(64, '0'), 'hex')]);
+  const number = (at, value) => { // one 12-bit ML-KEM number set to value
+    const k = Buffer.from(good);
+    const i = Math.floor(at / 2) * 3;
+    if (at % 2) { k[i + 1] = (k[i + 1] & 15) | ((value & 15) << 4); k[i + 2] = value >> 4; } else { k[i] = value & 255; k[i + 1] = (k[i + 1] & 240) | (value >> 8); }
+    return k;
+  };
+  const f = 'f'.repeat(60);
+  const cases = [good, Buffer.alloc(1216, 0xff), Buffer.alloc(1216), number(0, 3328), number(0, 3329), number(767, 3328), number(767, 3329), number(400, 4095),
+    // X25519: the low-order points, the same ones not reduced, with the top bit set, and unreduced numbers that are fine
+    point('00'), point('01'), point('e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800'), point('5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157'),
+    point(`ec${f}7f`), point(`ed${f}7f`), point(`ee${f}7f`), point(`ed${f}ff`), point(`ef${f}7f`), point(`f6${f}7f`), point(`ff${f}ff`), point('09')];
+  const verdicts = cases.map((key) => {
+    let fits = true;
+    try { xwing.encapsulate(key); } catch { fits = false; }
+    let taken = true;
+    try { s.parsePublicKey(key.toString('base64url')); } catch (err) { taken = false; assert.match(err.message, /not an X-Wing key/); }
+    return [fits, taken];
+  });
+  assert.deepEqual(verdicts.map((v) => v[1]), verdicts.map((v) => v[0]));
+  assert.deepEqual([verdicts.filter((v) => v[1]).length > 4, verdicts.filter((v) => !v[1]).length > 8], [true, true], 'both kinds are in the list');
+});
+
 test('the 402 declaration is small and names the algorithms and the header', () => {
   const d = s.declare()['sealed-delivery'];
   assert.deepEqual(d.info, { version: 1, kem: 'X-Wing', aead: 'AES-256-GCM', kdf: 'HKDF-SHA256', header: 'X-Sealed-Delivery', spec: s.SPEC });

@@ -102,7 +102,8 @@ const BUY_ROUTE = '/v1/buy';
 // Fizzl Pay (lib/buy/pay-url.js): any x402 endpoint that takes USDC on Base, paid with the agent's own chain.
 const PAY_ROUTE = '/v1/pay';
 // What Fizzl Pay keeps of one answer for a retry: a seller's answer is at most 256 KB (lib/buy/pay-url.js), and as text
-// inside our JSON it can grow (a quote becomes two bytes, a control character six).
+// inside our JSON it can grow (a quote becomes two bytes, a control character six). A sealed one is at most 1.4 MB and
+// doesn't grow.
 const PAY_ANSWER_BYTES = 1_700_000;
 const PAY_CAP_USD = 1;
 // Payments for one endpoint that did not settle in a day, from different wallets, before it is held (see payerGate).
@@ -417,7 +418,10 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // an error or nothing) is not paid again for STRIKE hours, for anyone: the next agent would pay the same failure
   // (the kit buyer paid x402uselessfacts.vercel.app on 5 Dec and got a second 402). Refused at the quote, so nothing
   // is charged; a CCD payment sent along is sent back as for any refused quote.
+  // A call for a sealed answer that failed counts for sealed calls only (key "sealed <host>"): what went wrong can be the
+  // sealing (or its size), and a buyer who wants the plain answer has no part in that.
   const payStrikes = deps.payStrikes ?? createStrikes();
+  const strikeKey = (res) => `${res.locals.sealKey ? 'sealed ' : ''}${res.locals.payHost}`;
   // The other side: a seller that was paid and delivered while the buyer's own payment then did not settle (its wallet
   // was emptied in between). One purchase at a time per wallet, and that buyer is refused for a day (lib/buy/payer-gate.js).
   // An endpoint it happens to UNPAID_AT_MOST times in a day is not paid for the strike hours either.
@@ -920,6 +924,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
         q = quotes.set(await quoteFor({ url: t.url, method: t.method, body }, { safeFetch, sanctions, trustIndex, lure, capUsd: payCap, refusals }));
       }
       res.locals.sealKey = sealKeyOf(req.get('x-sealed-delivery'), q);
+      if (res.locals.sealKey && payStrikes.has(strikeKey(res))) throw new PayError(409, `This endpoint took a payment for a sealed answer through Fizzl Pay in the last ${Math.round(STRIKE_HOLD_MS / 3_600_000)} hours and did not deliver one it could pass on; Fizzl Pay doesn't pay it for a sealed answer again until then. Without X-Sealed-Delivery it still does. Nothing was charged.`);
       if (q.seller_usd > budget.left()) throw new PayError(503, 'Fizzl Pay has spent its budget for today; try again tomorrow. Nothing was charged.');
       res.locals.payQuote = q;
       res.locals.vaultCreditUsd = q.fee_usd; // the seller's price passes through: Fizzl Pass credit is over the fee
@@ -956,7 +961,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       // nothing, or the call broke off. A 4xx other than 402 is about the request the caller sent, so it is not held
       // against the seller (else anyone could block a seller for the price of one bad call).
       const st = err.seller_status;
-      if (err.spent > 0 && (st === undefined || st === 402 || st >= 500 || (st >= 200 && st < 300))) payStrikes.add(new URL(q.url).host);
+      if (err.spent > 0 && (st === undefined || st === 402 || st >= 500 || (st >= 200 && st < 300))) payStrikes.add(strikeKey(res));
       if (!err.status) console.error('[pay]', err);
       // Paid in CCD: the transfer was on chain before the endpoint answered, so it is sent back (lib/buy/ccd-refund.js).
       const refund = await ccdRefund.refund(req, err.message, `${publicUrl}${req.originalUrl}`).catch(() => null);
