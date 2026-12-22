@@ -76,27 +76,38 @@
     const fogUniforms = { fogColor: { value: new THREE.Color(FOG) }, fogNear: { value: scene.fog.near }, fogFar: { value: scene.fog.far } };
     const time = { value: 0 };
 
-    // ---------------------------------------------------------------- towers: one instanced box per verdict floor
+    // ---------------------------------------------------------------- towers: one instanced box per verdict floor, more where the tower steps back
     const segs = [];   // [x, z, y0, y1, foot, kind, seller]
     const crowns = []; // [x, z, y, foot, kind]
+    const roofs = [];  // [x, y, z, w, h, d]: plant rooms on the lower roofs
     const beacons = []; const tips = [];
     const top = new Map(); // seller -> [x, z, height]
     const rnd = (() => { let s = 402; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
     order.forEach((si, n) => {
       const [x, z] = cells[n];
       const t = total(si), h = height(t), foot = h < 4 ? 0.6 : 0.66;
+      // Tall towers step back twice near the top, like the old skyscrapers.
+      const steps = h > 3 ? [[h * 0.62, foot], [h * 0.86, foot * 0.76], [h, foot * 0.52]] : h > 1.9 ? [[h * 0.8, foot], [h, foot * 0.74]] : [[h, foot]];
+      const footAt = (yy) => (steps.find((q) => yy < q[0] - 1e-6) || steps[steps.length - 1])[1];
       let y = 0, topKind = 3;
       for (let k = 0; k < 4; k++) {
         const c = sc[si * 4 + k];
         if (!c) continue;
         const dy = (h * c) / t;
-        segs.push([x, z, y, y + dy, foot, k, si]);
+        // A floor of one verdict that crosses a step is drawn in two or three pieces.
+        for (let a = y; a < y + dy - 1e-6;) {
+          const stop = steps.find((q) => a < q[0] - 1e-6), b = stop ? Math.min(y + dy, stop[0]) : y + dy;
+          segs.push([x, z, a, b, footAt(a), k, si]);
+          if (steps.length > 1 && stop && Math.abs(b - stop[0]) < 1e-6 && b < h - 1e-6) crowns.push([x, z, b, stop[1], k]);
+          a = b;
+        }
         y += dy; topKind = k;
       }
       top.set(si, [x, z, h]);
-      if (h > 1.5) crowns.push([x, z, h, foot, topKind]);
+      if (h > 1.5) crowns.push([x, z, h, footAt(h - 1e-3), topKind]);
+      if (h > 0.55 && h < 3 && n < 1400) roofs.push([x + (rnd() - 0.5) * 0.2, h, z + (rnd() - 0.5) * 0.2, 0.12 + rnd() * 0.14, 0.05 + rnd() * 0.09, 0.12 + rnd() * 0.14]);
       if (sc[si * 4 + 2]) beacons.push([x, h + 0.14, z, 1 + Math.min(1, sc[si * 4 + 2] / t)]);
-      if (n < 60 && h > 3) { const mh = (0.5 + rnd() * 0.9) * (1 + h / 15); tips.push([x + (rnd() - 0.5) * 0.24, h + mh, z + (rnd() - 0.5) * 0.24, mh]); }
+      if (n < 60 && h > 3) { const mh = (0.5 + rnd() * 0.9) * (1 + h / 15); tips.push([x + (rnd() - 0.5) * 0.2, h + mh, z + (rnd() - 0.5) * 0.2, mh]); }
     });
 
     const box = new THREE.BoxGeometry(1, 1, 1);
@@ -132,7 +143,8 @@
           float far = smoothstep(0.35, 0.9, max(fwidth(uc), fwidth(zr)));
           win = mix(win, vPar.x * 0.36 * 0.85 * side, far);
           float light = 0.35 + 0.65 * max(dot(n, normalize(vec3(-0.45, 0.8, 0.35))), 0.0);
-          vec3 base = (vCol * 0.07 + 0.012) * light;
+          // The street lights the lowest floors; a cool sky light falls on the roofs.
+          vec3 base = (vCol * 0.07 + 0.012) * light + vec3(0.03, 0.12, 0.10) * exp(-vWorld.y * 1.6) * side + vec3(0.010, 0.030, 0.036) * max(n.y, 0.0);
           float band = step(f.y, 0.07) * side * 0.06;
           vec3 col = base + vCol * (win * vPar.y + vPar.z + band);
           col = mix(col, col * 1.6 + vec3(0.12), vHi * 0.6);
@@ -173,6 +185,11 @@
     });
     rings.count = crowns.length;
     scene.add(rings);
+
+    const plant = new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial({ color: "#10231f", fog: true }), Math.max(1, roofs.length));
+    roofs.forEach(([x, y, z, w, hh, dd], i) => { m.makeScale(w, hh, dd); m.setPosition(x, y, z); plant.setMatrixAt(i, m); });
+    plant.count = roofs.length;
+    scene.add(plant);
 
     // Plinths under every tower.
     const plinths = new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial({ color: "#0a1513", fog: true }), N);
@@ -224,6 +241,31 @@
       tips.forEach(([x, y, z, mh], i) => { m.makeScale(0.025, mh, 0.025); m.setPosition(x, y - mh, z); masts.setMatrixAt(i, m); });
       scene.add(masts);
     }
+
+    // ---------------------------------------------------------------- the night sky: the haze of the horizon rises into the
+    // dark, brighter behind the city, with stars above it. It moves with the camera, so the street always ends in haze.
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(side * 4, 48, 32), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
+      uniforms: { fogColor: fogUniforms.fogColor, uTime: time, uCity: { value: new THREE.Vector2(0, -1) } },
+      vertexShader: "varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: `
+        uniform vec3 fogColor; uniform float uTime; uniform vec2 uCity; varying vec3 vP;
+        float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+        void main() {
+          vec3 p = normalize(vP);
+          float up = max(p.y, 0.0);
+          float toCity = 0.5 + 0.5 * dot(normalize(p.xz + vec2(1e-5)), uCity);
+          vec3 c = mix(fogColor, vec3(0.008, 0.027, 0.031), smoothstep(0.0, 0.42, up));
+          c += vec3(0.012, 0.062, 0.052) * pow(toCity, 4.0) * exp(-up * 6.0) * smoothstep(0.0, 0.12, up);
+          vec3 g = p * 90.0; vec3 id = floor(g); float r = hash(id);
+          float star = step(0.978, r) * smoothstep(0.42, 0.0, length(fract(g) - 0.5)) * smoothstep(0.05, 0.3, up);
+          c += vec3(0.75, 0.95, 0.90) * star * (0.35 + 0.35 * sin(uTime * (0.5 + r) + r * 400.0));
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+    }));
+    sky.renderOrder = -10;
+    sky.frustumCulled = false;
+    scene.add(sky);
 
     // ---------------------------------------------------------------- wet street with light pulses along the lanes
     const groundMat = new THREE.ShaderMaterial({
@@ -475,6 +517,8 @@
         if (fly.t >= 1) fly = null;
       }
       controls.update();
+      sky.position.copy(camera.position);
+      sky.material.uniforms.uCity.value.set(-camera.position.x, -camera.position.z).normalize();
       renderer.render(scene, camera);
       const w = stage.clientWidth, h = stage.clientHeight;
       // Labels nearest the camera first; one that would overlap a label already placed stays hidden.
