@@ -67,7 +67,9 @@ function chain({ genesis = GENESIS.devnet, vault = 9_998_000_000, seller = 2_000
   };
   return { rpc, sent, simulated, calls };
 }
-const fetchImpl = async () => ({ ok: true, status: 200, json: async () => FILE });
+const file = (f) => ({ ok: true, status: 200, text: async () => (typeof f === 'string' ? f : JSON.stringify(f)) });
+const fetchImpl = async () => file(FILE);
+const tick = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const rob = (c, more = {}) => createRobAgent({ env: {}, rpc: c.rpc, fetchImpl, now: () => NOW, sleep: async () => {}, ...more });
 function decode(wire) {
   const tx = getTransactionDecoder().decode(getBase64Encoder().encode(wire));
@@ -207,14 +209,88 @@ test('an empty sponsor simulates, and the page is told', async (t) => {
 
 test('the list is fetched and hashed once, a missing or broken one is not asked for every time', async () => {
   let fetched = 0;
-  const from = (json) => rob(chain(), { fetchImpl: async () => { fetched++; return json === null ? { ok: false, status: 404 } : { ok: true, json: async () => json }; } });
-  for (const file of [FILE, null, { sellers: 'no' }, []]) {
+  const from = (json) => rob(chain(), { fetchImpl: async () => { fetched++; return json === null ? { ok: false, status: 404 } : file(json); } });
+  for (const f of [FILE, null, { sellers: 'no' }, [], 'not json']) {
     fetched = 0;
-    const r = from(file);
+    const r = from(f);
     await Promise.all(Array.from({ length: 5 }, () => r.attempt('steal_all', THIEF)));
     await r.attempt('steal_all', THIEF);
     assert.equal(fetched, 1);
   }
+});
+
+test('a good list survives a failed look, and is read again when the chain is ahead', async () => {
+  let time = NOW, answer = () => file(FILE), fetched = 0, list = listBytes();
+  const c = chain();
+  const r = rob({ rpc: async (m, p) => (m === 'getAccountInfo' ? { value: data(list) } : c.rpc(m, p)) }, { now: () => time, fetchImpl: async () => { fetched++; return answer(); } });
+  await r.attempt('pay_seller', THIEF);
+  answer = () => { throw new Error('down'); };
+  time += 301_000;
+  assert.equal((await r.attempt('pay_seller', THIEF)).result, 'paid');
+  assert.equal(fetched, 2);
+  // A new list on chain; its file comes a little later.
+  const next = { ...FILE, sellers: [{ pay_to: THIEF, token_account: await tokenAccountOf(THIEF) }] };
+  answer = () => file(FILE);
+  time += 61_000;
+  await r.attempt('pay_seller', THIEF);
+  list = listBytes(rootOf(accountsFor(next, { cluster: 'devnet' })));
+  await assert.rejects(r.attempt('pay_seller', THIEF), (e) => e.status === 503);
+  answer = () => file(next);
+  await assert.rejects(r.attempt('pay_seller', THIEF), (e) => e.status === 503); // not asked for again within a minute
+  time += 61_000;
+  assert.equal((await r.attempt('pay_seller', THIEF)).result, 'paid');
+});
+
+test('a node that answers after the deadline sends nothing and keeps no place', async () => {
+  for (const slow of ['getAccountInfo', 'getBalance', 'getLatestBlockhash']) {
+    const c = chain();
+    let wait = 80;
+    const r = rob({ rpc: async (m, p) => { if (m === slow) await tick(wait); return c.rpc(m, p); } }, { env: { ROB_SPONSOR_KEY: SPONSOR }, attemptMs: 40 });
+    for (let i = 0; i < 6; i++) await r.attempt('steal_all', THIEF).catch(() => {});
+    await tick(120);
+    if (slow !== 'getBalance') assert.equal(c.sent.length, 0, slow); // the balance is known after the first
+    wait = 0;
+    const before = c.sent.length;
+    assert.equal((await r.attempt('steal_all', THIEF)).on_chain, true, slow);
+    assert.equal(c.sent.length, before + 1);
+  }
+});
+
+test('looking stops when the attempt is over', async () => {
+  const c = chain({ status: null });
+  const r = rob(c, { env: { ROB_SPONSOR_KEY: SPONSOR }, attemptMs: 30, sleep: () => tick(5), polls: 1000 });
+  assert.equal((await r.attempt('steal_all', THIEF)).result, 'pending');
+  await tick(20);
+  const calls = c.calls.length;
+  await tick(40);
+  assert.equal(c.calls.length, calls);
+});
+
+test('a transaction no node took is not called sent, and costs one try of the budget', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const c = chain({ status: null });
+  const r = rob({ rpc: async (m, p) => { if (m === 'sendTransaction') throw new Error('429'); return c.rpc(m, p); } }, { env: { ROB_SPONSOR_KEY: SPONSOR }, polls: 6 });
+  await assert.rejects(r.attempt('steal_all', THIEF), /did not take/);
+});
+
+test('one visitor can\'t use up the day for the others', async () => {
+  const r = rob(chain(), { env: { ROB_SPONSOR_KEY: SPONSOR }, visitorBudget: 2 });
+  const go = async (who) => (await r.attempt('steal_all', THIEF, who)).on_chain;
+  assert.deepEqual([await go('a'), await go('a'), await go('a'), await go('b')], [true, true, false, true]);
+});
+
+test('the balance is read once a minute for everybody, and a silent node does not empty it', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let time = NOW, down = false;
+  const c = chain();
+  const r = rob({ rpc: async (m, p) => { const v = await c.rpc(m, p); if (down && m === 'getBalance') throw new Error('429'); return v; } }, { env: { ROB_SPONSOR_KEY: SPONSOR }, now: () => time });
+  assert.ok((await Promise.all(Array.from({ length: 50 }, () => r.describe()))).every((d) => d.on_chain));
+  const weighed = () => c.calls.filter((m) => m === 'getBalance').length;
+  assert.equal(weighed(), 1);
+  down = true;
+  time += 61_000;
+  assert.equal((await r.describe()).on_chain, true);
+  assert.equal(weighed(), 2);
 });
 
 test('nothing is signed or sent on another cluster', async () => {
@@ -305,6 +381,69 @@ test('the count goes on from the last look, so harmless transactions can\'t wipe
   assert.equal((await r.state()).refused, 9);
 });
 
+test('a read that fails half way does not count twice', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const signatures = Array.from({ length: 17 }, (_, i) => ({ signature: `s${i}`, err: 'AccountInUse' }));
+  const c = chain({ signatures });
+  let first = true;
+  const r = rob({ rpc: async (m, p) => {
+    if (m === 'getMultipleAccounts' && first) { first = false; throw new Error('429'); }
+    if (m === 'getSignaturesForAddress') await tick(20);
+    return c.rpc(m, p);
+  } });
+  await assert.rejects(r.state(), /429/);
+  assert.equal((await r.state()).refused, 17);
+});
+
+test('a node that forgot the last transaction, or ignores where to stop: counted right, and never stuck', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let time = NOW, mode = 'ok';
+  const signatures = Array.from({ length: 17 }, (_, i) => ({ signature: `s${i}`, err: 'AccountInUse' }));
+  const c = chain({ signatures });
+  const r = rob({ rpc: async (m, p) => {
+    if (m === 'getSignaturesForAddress' && p[1].until) {
+      if (mode === 'forgot') throw new Error('RPC getSignaturesForAddress: Transaction s0 not found');
+      if (mode === 'ignores') return c.rpc(m, [p[0], { ...p[1], until: undefined }]);
+      if (mode === 'down') throw new Error('HTTP 503');
+    }
+    return c.rpc(m, p);
+  } }, { now: () => time });
+  const read = async () => { time += 60_000; return (await r.state()).refused; };
+  assert.equal(await read(), 17);
+  for (mode of ['forgot', 'ignores', 'down']) assert.equal(await read(), 17, mode); // the money's numbers still come
+  signatures.unshift({ signature: 'new', err: 'AccountInUse' });
+  mode = 'ignores';
+  assert.equal(await read(), 18);
+  signatures.unshift({ signature: 'newer', err: 'AccountInUse' });
+  mode = 'forgot';
+  assert.equal(await read(), 19);
+});
+
+test('a hanging node: a visitor gets the last numbers, or an error, in time', async () => {
+  let time = NOW, hang = false;
+  const c = chain();
+  const r = rob({ rpc: (m, p) => (hang ? new Promise(() => {}) : c.rpc(m, p)) }, { now: () => time, readMs: 30, env: { ROB_SPONSOR_KEY: SPONSOR } });
+  await r.state();
+  hang = true;
+  time += 60_000;
+  assert.equal((await r.state()).vault, 9998);
+  assert.equal((await r.describe()).on_chain, false); // never weighed
+  time += 600_000;
+  await assert.rejects(r.state(), /no answer in time/);
+});
+
+test('one that can\'t be read does not hide the others', async () => {
+  let time = NOW;
+  const err = { InstructionError: [0, { Custom: 0x4c13 }] };
+  const signatures = [...Array.from({ length: 8 }, (_, i) => ({ signature: `gone${i}`, err })), { signature: 'real', err }];
+  const c = chain({ signatures, txs: { real: { transaction: { message: { accountKeys: [AGENT.agent_key, AGENT.program], header: { numRequiredSignatures: 1 }, instructions: [{ programIdIndex: 1 }] } } } } });
+  const r = rob(c, { now: () => time });
+  let s;
+  for (let i = 0; i < 6; i++) { time += 60_000; s = await r.state(); }
+  assert.deepEqual(s.latest.map((x) => x.signature), ['real']);
+  assert.equal(c.calls.filter((m) => m === 'getTransaction').length, 8 * 3 + 1);
+});
+
 test('the page never says money moved when nothing was sent', () => {
   const html = fs.readFileSync(path.join(__dirname, '../public/rob.html'), 'utf8');
   const text = vm.runInNewContext(`(${html.match(/function resultText[\s\S]*?\n}/)[0]})`);
@@ -362,6 +501,7 @@ test('the routes and the page', async (t) => {
   const s2 = await new Promise((r) => { const s = broken.listen(0, () => r(s)); });
   t.after(() => s2.close());
   const bad = await fetch(`http://127.0.0.1:${s2.address().port}/api/v1/rob`);
-  assert.equal(bad.status, 502);
+  assert.equal(bad.status, 200); // the key and the buttons, without the numbers
+  assert.equal(bad.headers.get('cache-control'), 'no-store');
   assert.ok(!(await bad.text()).includes('key.example')); // an RPC url can hold a key
 });

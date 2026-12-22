@@ -726,18 +726,15 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   const robTry = rateLimit({ windowMs: limits.windowMs, max: limits.max, what: 'attempts' });
   app.get('/api/v1/rob', robRead, async (_req, res) => {
     res.set('access-control-allow-origin', '*');
-    try {
-      res.set('cache-control', 'public, max-age=5').json({ ...await rob.describe(), state: await rob.state() });
-    } catch (err) {
-      console.error(`[rob] state: ${err.message}`);
-      res.status(502).set('cache-control', 'no-store').json({ error: 'chain_unreachable', message: 'Solana devnet did not answer. Try again in a minute.' });
-    }
+    // Without the chain's numbers the page still has the key, the addresses and the buttons.
+    const [about, state] = await Promise.all([rob.describe(), rob.state().catch((err) => { console.error(`[rob] state: ${err.message}`); return null; })]);
+    res.set('cache-control', state ? 'public, max-age=5' : 'no-store').json({ ...about, state, ...(state ? {} : { message: 'Solana devnet did not answer. Try again in a minute.' }) });
   });
   app.post('/api/v1/rob', robTry, express.json({ limit: '2kb' }), async (req, res) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     res.set('cache-control', 'no-store');
     try {
-      res.json(await rob.attempt(body.attempt, body.address));
+      res.json(await rob.attempt(body.attempt, body.address, visitorKeyOf(req.ip)));
     } catch (err) {
       if (err.status) return res.status(err.status).json({ error: err.message });
       console.error(`[rob] attempt: ${err.message}`);

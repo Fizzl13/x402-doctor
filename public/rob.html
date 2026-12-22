@@ -97,7 +97,8 @@
   <li>Fizzl's own keys decide who is on the list. The key on this page is not one of them.</li>
   <li>This is test money, on devnet. The program has not been audited, so it is not on mainnet. I can still upgrade it, and an upgrade could change these rules.</li>
 </ul>
-<p>The numbers are easy to check: there are exactly 10,000 of these test dollars and nobody can make more. What is not in the vault and not with the approved seller is stolen. The failed attempts are all failed transactions that name this key, so anybody can add to that number. If that number ever moves, <a href="https://github.com/Fizzl13/x402-doctor/issues">tell me how you did it</a>.</p>
+<p>The numbers are easy to check: there are exactly 10,000 of these test dollars and nobody can make more. What is not in the vault and not with the approved seller is stolen. If that amount ever moves, <a href="https://github.com/Fizzl13/x402-doctor/issues">tell me how you did it</a>.</p>
+<p class="soft">The failed attempts are all failed transactions that name this key, so anybody can add to that count.</p>
 <p class="soft">Made by <a href="https://fizzl.eu">Fizzl</a>. More about the limits: <a href="/limits">agent spending limits on Solana</a>.</p>
 </main>
 <script>
@@ -112,14 +113,14 @@ function showState(s) {
   $('vault').textContent = money(s.vault);
   $('stolen').textContent = money(s.stolen);
   $('stolen').className = s.stolen > 0 ? 'no' : '';
-  $('refused').textContent = s.refused.toLocaleString('en-US') + (s.refused_is_minimum ? '+' : '');
+  $('refused').textContent = s.refused === null ? '…' : s.refused.toLocaleString('en-US') + (s.refused_is_minimum ? '+' : '');
   const list = s.list && (s.list.paused || s.list.too_old) ? ' The seller list is paused or too old right now, so nobody is paid at all.' : '';
   $('read').textContent = `Read from Solana devnet at ${s.read_at.slice(11, 16)} UTC. ${money(s.approved_seller)} went to the approved seller, ${money(s.spent_today)} of it today.${list}`;
   $('latest').replaceChildren(...(s.latest.length ? s.latest.map((t) => {
     const li = el('li', `${t.at ? `${t.at.slice(0, 10)} ${t.at.slice(11, 16)} UTC: ` : ''}${t.reason}. `);
     li.append(link('tx', t.signature));
     return li;
-  }) : [el('li', 'None yet. Be the first.')]));
+  }) : [el('li', s.refused === 0 ? 'None yet. Be the first.' : 'The latest ones can\'t be shown right now.')]));
 }
 
 function showOnce(d) {
@@ -146,9 +147,10 @@ async function load() {
     if (!r.ok) throw new Error(d.message || d.error);
     if (!ready) showOnce(d);
     $('how').textContent = d.on_chain ? 'It goes to Solana devnet and I pay the network fee, so the refusal is on chain for everybody to see.' : 'Right now it is only simulated against the live program on Solana devnet: nothing is recorded, and it does not count in the numbers above.';
+    if (!d.state) throw new Error(d.message);
     showState(d.state);
   } catch (err) {
-    $('read').textContent = `${err.message || 'This page could not reach the server.'}${ready ? ' The numbers above are from before.' : ''}`;
+    $('read').textContent = `${err.message || 'This page could not reach the server.'}${$('vault').textContent === '…' ? '' : ' The numbers above are from before.'}`;
   }
 }
 
