@@ -739,15 +739,40 @@ test('payto_changed: a moved address that is the seller\'s Concordium agent key 
   assert.equal(r.verdict, 'go', JSON.stringify(r.reasons));
 });
 
-test('header and body: a body nested too deep to compare is caution, not an error without a verdict', async () => {
-  const other = await seller({ accepts: [baseOption('10000')], body: (c) => {
-    let extra = [];
-    for (let i = 0; i < 1000; i++) extra = [extra];
-    return { ...c, accepts: [baseOption('10000', { payTo: '0x1111111111111111111111111111111111111111', extra })] };
-  } });
-  const r = await preflight(other, { safeFetch: createSafeFetch({ allowPrivate: true }) });
-  assert.equal(r.verdict, 'caution');
-  assert.match(r.reasons.find((x) => x.code === 'challenge_mismatch').message, /nested too deep/);
+test('a hostile 402 next to an MPP offer: the x402 option is still judged, never a go because it was hard to read', async () => {
+  const BAD = '0x1111111111111111111111111111111111111111';
+  const sanctions = { enabled: true, ready: async () => ({}), check: (a) => (String(a).toLowerCase() === BAD ? { listed: true, entries: [{ name: 'X', programs: ['T'] }] } : { listed: false, entries: [] }) };
+  const mpp = Buffer.from(JSON.stringify({ amount: '10000', currency: USDC_BASE, recipient: PAY_TO_BASE, methodDetails: { chainId: 8453 } })).toString('base64url');
+  const text = (option) => `{"x402Version":2,"accepts":[${option}]}`;
+  const option = (payTo, extra) => JSON.stringify(baseOption('10000', { payTo, extra: 0 })).replace('"extra":0', `"extra":${extra}`);
+  const deep = (n) => `{"name":"USD Coin","version":"2","x":${'['.repeat(n)}${']'.repeat(n)}}`;
+  const ask = async (head, body) => {
+    const origin = await listen((req, res) => {
+      if (!req.url.startsWith('/paid')) { res.statusCode = 404; return res.end('{}'); }
+      res.statusCode = 402;
+      res.setHeader('content-type', 'application/json');
+      if (head) res.setHeader('PAYMENT-REQUIRED', Buffer.from(head).toString('base64'));
+      res.setHeader('WWW-Authenticate', `Payment id="c1", realm="${req.headers.host}", method="evm", intent="charge", request="${mpp}", expires="${new Date(Date.now() + 300000).toISOString()}"`);
+      res.end(body);
+    });
+    return run(`${origin}/paid/1`, { sanctions });
+  };
+  const clean = text(option(PAY_TO_BASE, deep(1)));
+  assert.equal((await ask(clean, clean)).verdict, 'go', 'the same offer without anything odd');
+  for (const levels of [300, 3500]) {
+    const r = await ask(text(option(BAD, deep(levels))), '{}');
+    assert.equal(r.verdict, 'no_go');
+    assert.ok(r.reasons.some((x) => x.code === 'payto_sanctioned'), JSON.stringify(r.reasons));
+  }
+  // Only in the body: read, and when it is longer than Doctor reads, not cleared by the MPP offer.
+  assert.ok((await ask(null, text(option(BAD, deep(6000))))).reasons.some((x) => x.code === 'payto_sanctioned'));
+  const long = `{"pad":"${'x'.repeat(2.2 * 1048576)}",${text(option(BAD, deep(1))).slice(1)}`;
+  const alone = await ask(null, long);
+  assert.equal(alone.verdict, 'no_go');
+  assert.ok(alone.reasons.some((x) => x.code === 'invalid_challenge'), JSON.stringify(alone.reasons));
+  const both = await ask(clean, long);
+  assert.equal(both.verdict, 'caution');
+  assert.match(both.reasons.find((x) => x.code === 'challenge_mismatch').message, /too large to compare/);
 });
 
 test('header and body: another payment in the body is caution; the same payment in x402 v1 is an info line', async () => {
