@@ -11,17 +11,19 @@ const PUBLIC = path.join(__dirname, '..', 'public');
 function setUp() {
   const on = {};
   const zone = { clientWidth: 400, addEventListener: (type, fn, opts) => { on[type] = { fn, opts }; } };
-  const controls = { object: { position: { x: 0, y: 5, z: 10 } }, target: { x: 0, y: 0, z: 0 } };
+  const controls = { autoRotate: true, object: { position: { x: 0, y: 5, z: 10 } }, target: { x: 0, y: 0, z: 0 } };
   const window = {};
   vm.runInNewContext(fs.readFileSync(path.join(PUBLIC, 'finger-turn.js'), 'utf8'), { window });
   let started = 0;
   window.fingerTurn(zone, () => controls, () => { started++; });
+  let y = 0;
+  const at = (v) => { y = v; };
   const send = (type, ...xs) => {
     let stopped = false;
-    on[type].fn({ touches: xs.map((clientX) => ({ clientX })), stopImmediatePropagation: () => { stopped = true; } });
+    on[type].fn({ touches: xs.map((clientX) => ({ clientX, clientY: y })), stopImmediatePropagation: () => { stopped = true; } });
     return stopped;
   };
-  return { on, send, controls, started: () => started };
+  return { on, send, at, controls, started: () => started };
 }
 
 test('one finger: a swipe over the whole width is half a turn, at the same distance and height, and OrbitControls never sees it', () => {
@@ -33,6 +35,28 @@ test('one finger: a swipe over the whole width is half a turn, at the same dista
   assert.ok(Math.abs(p.x) < 1e-9 && Math.abs(p.z + 10) < 1e-9 && p.y === 5, JSON.stringify(p));
   // Passive, so the browser may scroll the page; capture, so it comes before OrbitControls' listeners on the canvas.
   for (const type of ['touchstart', 'touchmove']) assert.ok(on[type].opts.passive && on[type].opts.capture, type);
+});
+
+test('a swipe to the left over half the width turns the camera a quarter to the right, and nothing turns by itself meanwhile', () => {
+  const { send, controls } = setUp();
+  send('touchstart', 400);
+  assert.equal(controls.autoRotate, false);
+  for (let x = 380; x >= 200; x -= 20) send('touchmove', x);
+  const p = controls.object.position;
+  assert.ok(Math.abs(p.x - 10) < 1e-9 && Math.abs(p.z) < 1e-9, JSON.stringify(p));
+  send('touchend');
+  assert.equal(controls.autoRotate, true);
+});
+
+test('a finger that goes up or down scrolls the page: the view keeps still, also when the finger drifts sideways', () => {
+  const { send, at, controls } = setUp();
+  at(300); send('touchstart', 100);
+  at(285); send('touchmove', 104);
+  at(200); send('touchmove', 180);
+  assert.deepEqual({ ...controls.object.position }, { x: 0, y: 5, z: 10 });
+  send('touchend');
+  send('touchstart', 100); send('touchmove', 140); // the next swipe turns again
+  assert.notEqual(controls.object.position.x, 0);
 });
 
 test('two fingers go to OrbitControls; the finger that stays turns on from where it is, without a jump', () => {
@@ -54,6 +78,7 @@ test('Trust City and the payer check load it before their own script and leave u
     const html = fs.readFileSync(path.join(PUBLIC, `${page}.html`), 'utf8');
     assert.ok(html.indexOf('/finger-turn.js') > 0 && html.indexOf('/finger-turn.js') < html.indexOf(`/${page}.js`), page);
     assert.ok(!/touch-action: none/.test(html), page);
+    for (const rule of page === 'trust-city' ? [/\.view \{[^}]*touch-action: pan-y/, /#city \{[^}]*touch-action: pan-y/] : [/#swarm \{[^}]*touch-action: pan-y/]) assert.match(html, rule);
     const js = fs.readFileSync(path.join(PUBLIC, `${page}.js`), 'utf8');
     assert.ok(js.indexOf(`window.fingerTurn(${script},`) < js.indexOf('new THREE.OrbitControls('), page);
     assert.ok(js.includes(`window.fingerTurn(${script},`), page);

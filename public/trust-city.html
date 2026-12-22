@@ -79,15 +79,21 @@
   main h2 { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); margin: 28px 0 8px; }
   main p, main li { color: #d6e0dd; }
   footer { margin-top: 36px; color: var(--soft); font-size: 12.5px; }
+  @media (max-width: 640px), (pointer: coarse) { .help .wide { display: none; } .help .phone { display: inline; } }
+  @media (max-height: 480px) and (min-width: 641px) and (pointer: coarse) { /* a phone on its side */
+    .stage { height: 100vh; height: 100svh; min-height: 0; }
+    .stats { max-width: 46%; font-size: 11.5px; padding: 5px 9px; } form.find input { width: 190px; font-size: 16px; }
+    .card { top: 8px; max-height: calc(100% - 16px); } .card .x { right: 2px; top: 2px; width: 44px; height: 44px; font-size: 24px; }
+  }
   @media (max-width: 640px) {
     /* Phones: the numbers and the search box above the city, the legend below it, nothing on top of it but a card. */
     .stage { height: auto; min-height: 0; display: flex; flex-direction: column; }
     .view { position: relative; inset: auto; order: 1; height: clamp(290px, 56vh, 520px); }
     .hud { position: static; order: 0; padding: 0 12px 10px; }
     .stats { max-width: none; width: 100%; padding: 6px 10px; font-size: 12.5px; line-height: 1.45; }
-    form.find { margin-left: 0; width: 100%; } form.find input { flex: 1; width: auto; max-width: none; font-size: 16px; } form.find button { min-width: 64px; }
+    form.find { margin-left: 0; width: 100%; } form.find input { flex: 1; min-width: 0; width: auto; max-width: none; font-size: 16px; } form.find button { min-width: 64px; }
     .legend { position: static; order: 2; margin: 10px 12px 0; max-width: none; justify-content: space-between; }
-    .help { position: static; order: 3; padding: 8px 12px 0; text-align: center; } .help .wide { display: none; } .help .phone { display: inline; }
+    .help { position: static; order: 3; padding: 8px 12px 0; text-align: center; }
     .label { padding: 5px 10px; }
     .card { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 236px; border-radius: 12px 12px 0 0; }
     .card .x { right: 2px; top: 2px; width: 44px; height: 44px; font-size: 24px; }
@@ -115,7 +121,7 @@
     </form>
   </div>
   <div class="legend" aria-hidden="true"><span><i style="background:var(--go)"></i>go</span><span><i style="background:var(--caution)"></i>caution</span><span><i style="background:var(--nogo)"></i>don't pay</span><span><i style="background:var(--none)"></i>unreachable</span></div>
-  <div class="help"><span class="wide">Drag to turn · scroll or pinch to zoom · click a tower</span><span class="phone">Swipe sideways to turn · two fingers to zoom · tap a tower</span></div>
+  <div class="help"><span class="wide">Drag to turn · scroll or pinch to zoom · click a tower</span><span class="phone">Swipe sideways to turn · two fingers to zoom and tilt · tap a tower</span></div>
   <div class="card" id="card" hidden>
     <button class="x" id="cardClose" type="button" aria-label="Close">×</button>
     <h2 id="cHost"></h2>

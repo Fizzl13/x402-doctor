@@ -92,6 +92,7 @@
     display: grid; gap: 6px; font-size: 12px; color: var(--soft); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
     backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); max-width: 260px; }
   .legend .phone { display: none; }
+  @media (max-width: 720px), (pointer: coarse) { .legend .wide { display: none; } .legend .phone { display: inline; } }
   .legend b { color: var(--text); font-weight: 600; }
   .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 0; }
   .scroll-hint { position: absolute; z-index: 3; left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 12px; color: var(--soft); text-decoration: none; }
@@ -121,7 +122,6 @@
     .panel { position: relative; left: auto; top: auto; width: auto; max-height: none; margin: 0 12px; padding: 18px 16px 16px; }
     .field input { font-size: 16px; }
     .legend { position: relative; right: auto; bottom: auto; margin: 12px; max-width: none; }
-    .legend .wide { display: none; } .legend .phone { display: inline; }
     .scroll-hint { display: none; }
     .top nav { display: none; }
   }
@@ -166,7 +166,7 @@
   <div class="legend" aria-hidden="true">
     <span><i style="background:#7fd8ff"></i>each dot: a wallet (an illustration; your check is real)</span>
     <span class="wide"><b>Drag</b> to turn · <b>scroll</b> to zoom · <b>move</b> to stir</span>
-    <span class="phone"><b>Swipe</b> sideways to turn · <b>two fingers</b> to zoom</span>
+    <span class="phone"><b>Swipe</b> sideways to turn · <b>two fingers</b> to zoom and tilt</span>
   </div>
   <a class="scroll-hint" href="#how">How it works ↓</a>
 </section>

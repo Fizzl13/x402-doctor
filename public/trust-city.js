@@ -61,7 +61,8 @@
     camera.position.set(-side * 0.36, side * 0.2, side * 0.46);
     let controls = null;
     if (window.fingerTurn) window.fingerTurn(stage, () => controls, () => { controls.autoRotate = false; });
-    controls = new THREE.OrbitControls(camera, canvas);
+    controls = new THREE.OrbitControls(camera, stage); // the box round the canvas: a pinch may start on a label
+    controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE; // two fingers zoom and tilt; one finger is finger-turn.js
     controls.target.set(0, 2.6, 0);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
