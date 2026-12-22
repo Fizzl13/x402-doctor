@@ -17,7 +17,7 @@ on:
     - cron: "41 6,12,18 * * *"
   push:
     branches: [master]
-    paths: [lib/seller-list-blocked.json, lib/seller-list-extra.json]
+    paths: [lib/seller-list-blocked.json]
   workflow_dispatch:
     inputs:
       mode:
@@ -60,15 +60,19 @@ jobs:
       - name: The list of the latest scan
         if: steps.key.outputs.set == 'true' && inputs.mode != 'address'
         run: |
-          git fetch --depth 1 origin trust-data
-          git show FETCH_HEAD:seller-list.json > seller-list.json
+          if ! { git fetch --depth 1 origin trust-data && git show FETCH_HEAD:seller-list.json > seller-list.json; }; then
+            # A seller was just blocked: go on without the file, so the list is paused.
+            [ "$GITHUB_EVENT_NAME" = push ] || exit 1
+            echo '{}' > seller-list.json
+          fi
       - name: Publish
         if: steps.key.outputs.set == 'true'
         run: |
           case "$MODE" in
             address) node scripts/publish-seller-list.js --address ;;
             dry-run) node scripts/publish-seller-list.js --list seller-list.json --dry-run ;;
-            *) node scripts/publish-seller-list.js --list seller-list.json ;;
+            *) if [ "$GITHUB_EVENT_NAME" = push ]; then set -- --urgent; fi
+               node scripts/publish-seller-list.js --list seller-list.json "$@" ;;
           esac
         env:
           MODE: ${{ inputs.mode }}

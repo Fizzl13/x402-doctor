@@ -4,9 +4,13 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const http = require('node:http');
+const os = require('node:os');
+const { once } = require('node:events');
+const { execFile } = require('node:child_process');
 const { getAddressEncoder, getAddressDecoder, getBase58Decoder, getBase64Encoder, getTransactionDecoder, getCompiledTransactionMessageDecoder } = require('@solana/kit');
 const { signerFrom, accountsFor, problemWith, isStale, publishInstruction, publishList, GENESIS } = require('../lib/list-publisher');
-const { rootOf, tokenAccountOf, SOLANA, USDC_MINT } = require('../lib/seller-list');
+const { leafOf, nodeOf, rootOf, tokenAccountOf, SOLANA, USDC_MINT } = require('../lib/seller-list');
 const { CLUSTERS } = require('../lib/limits-policy');
 
 const enc = getAddressEncoder();
@@ -169,7 +173,7 @@ test('one busy answer of the node, at any step, does not end the run', async () 
 
 test('an update the program refused, or that is only processed, is not a success', async () => {
   const { address } = await signerFrom(KEY), file = await listFile();
-  await assert.rejects(run(fakeChain({ updater: address, drop: Array(4).fill('never arrived') }), file), /429/);
+  await assert.rejects(run(fakeChain({ updater: address, drop: Array(8).fill('never arrived') }), file), /429/);
   // Refused in the block: nothing changed on chain.
   const refused = fakeChain({ updater: address });
   const rpc = async (method, params) => {
@@ -178,7 +182,7 @@ test('an update the program refused, or that is only processed, is not a success
     return refused.rpc(method, params);
   };
   await assert.rejects(run({ rpc }, file), /refused the update/);
-  assert.equal(refused.s.sent, 4);
+  assert.equal(refused.s.sent, 8);
   let polls = 0;
   const slow = fakeChain({ updater: address, status: () => ({ err: null, confirmationStatus: ++polls < 3 ? 'processed' : 'confirmed' }) });
   assert.equal((await run(slow, file)).status, 'published');
@@ -236,6 +240,113 @@ test('the committed test sellers and blocklist are used', async () => {
   } finally { delete blocked[name]; }
 });
 
+test('a refresh with the same sellers whose send was lost is not reported as done', async () => {
+  const { address } = await signerFrom(KEY), file = await listFile();
+  const chain = fakeChain({ updater: address, root: Buffer.from(file.root, 'hex'), total: 3, drop: ['never arrived'] });
+  const r = await run(chain, file);
+  assert.deepEqual([r.status, r.sequence, chain.s.sent, chain.s.at], ['published', 6, 2, NOW]);
+});
+
+test('one seller swapped for another is another list; one root with another count too', async () => {
+  const { address } = await signerFrom(KEY), file = await listFile(), other = await listFile({ name: 'other' });
+  const chain = fakeChain({ updater: address, root: Buffer.from(other.root, 'hex'), total: 3, at: NOW });
+  assert.equal((await run(chain, file)).status, 'published');
+  assert.equal(chain.s.root.toString('hex'), file.root);
+  const count = fakeChain({ updater: address, root: Buffer.from(file.root, 'hex'), total: 4, at: NOW });
+  assert.equal((await run(count, file)).status, 'published');
+});
+
+test('a confirmed update that is not on chain when read back is tried again; the transaction named is the one that landed', async () => {
+  const { address } = await signerFrom(KEY), file = await listFile();
+  const chain = fakeChain({ updater: address });
+  let ids = [];
+  // The first two sends are confirmed by the node but change nothing; the third lands.
+  const rpc = async (method, params) => {
+    if (method === 'sendTransaction' && ids.length < 2) { ids.push(1); return 'ok'; }
+    if (method === 'getSignatureStatuses' && !chain.s.known.length) return { value: [{ err: null, confirmationStatus: 'confirmed' }] };
+    return chain.rpc(method, params);
+  };
+  const r = await run({ rpc }, file);
+  assert.deepEqual([r.status, r.signature], ['published', chain.s.known[0]]);
+  // Two sent; the first was refused in the block, the answer about the second got lost.
+  ids = [];
+  const two = fakeChain({ updater: address, drop: ['', 'answer lost'] });
+  const first = async (method, params) => {
+    if (method === 'getLatestBlockhash' && !ids.length) return { value: { blockhash: addr('older block'), lastValidBlockHeight: 1 } }; // two different transactions
+    if (method === 'sendTransaction' && !ids.length) { ids.push(1); throw new Error('RPC sendTransaction: HTTP 504'); }
+    if (method === 'sendTransaction') { two.s.sent++; await two.rpc(method, params).catch(() => {}); throw new Error('RPC sendTransaction: HTTP 504'); }
+    if (method === 'getSignatureStatuses' && params[0].length === 2) return { value: [{ err: { x: 1 }, confirmationStatus: 'confirmed' }, { err: null, confirmationStatus: 'confirmed' }] };
+    return two.rpc(method, params);
+  };
+  assert.equal((await run({ rpc: first }, file)).signature, two.s.known[0]);
+});
+
+test('right after a seller was blocked, a file that cannot be published pauses the list, whatever is wrong with it', async () => {
+  const { address } = await signerFrom(KEY), good = await listFile();
+  const live = { updater: address, root: Buffer.from(good.root, 'hex'), total: 3 };
+  const old = await listFile({ n: 2, day: '2026-12-20', built: '2026-12-20T03:40:00.000Z' }); // without the blocked one
+  for (const file of [old, {}, null, await listFile({ n: 0 }), { ...good, root: 'ab'.repeat(32) }]) {
+    const chain = fakeChain(live);
+    await assert.rejects(run(chain, file), /not published/);
+    assert.equal(chain.s.sent, 0, 'not without --urgent');
+    const r = await run(chain, file, { urgent: true });
+    assert.deepEqual([r.status, chain.s.total], ['paused', 0]);
+    assert.match(r.why, /not published/);
+  }
+  const chain = fakeChain(live);
+  assert.equal((await run(chain, good, { urgent: true })).status, 'published', 'a good file is simply published');
+  const same = fakeChain({ ...live, root: Buffer.from(old.root, 'hex'), total: 2 });
+  await assert.rejects(run(same, old, { urgent: true }), /not published/);
+  assert.equal(same.s.sent, 0, 'the chain already is what this file asks');
+});
+
+test('the wrong network or version is refused, and more sellers than fit', async () => {
+  const good = await listFile();
+  for (const x of [{ network: 'solana:x' }, { version: 2 }, { sellers: Array(8193).fill(good.sellers[0]), total: 8193 }]) assert.ok(await problemWith({ ...good, ...x }, { now: NOW }));
+  const { address } = await signerFrom(KEY), chain = fakeChain({ updater: addr('new updater') });
+  await assert.rejects(run(chain, good), /not this robot/);
+  assert.equal(chain.s.calls.filter((c) => c === 'getAccountInfo').length, 1, 'no use trying again');
+  assert.ok(address);
+});
+
+test('the command: publishes, looks, proves, and ends in an error after a pause', async () => {
+  const today = new Date().toISOString().slice(0, 10), signer = await signerFrom(KEY);
+  const file = await listFile({ day: today, built: new Date(Math.max(Date.parse(today), Date.now() - 60_000)).toISOString() });
+  const chain = fakeChain({ updater: signer.address, root: Buffer.alloc(32, 1), total: 3, clock: () => Date.now() });
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; }).on('end', async () => {
+      const { method, params } = JSON.parse(body);
+      const out = await chain.rpc(method, params).then((result) => ({ result: JSON.parse(JSON.stringify(result)) }), (err) => ({ error: { message: err.message } }));
+      res.end(JSON.stringify(out));
+    });
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'list-'));
+  const save = (name, x) => { const f = path.join(dir, name); fs.writeFileSync(f, JSON.stringify(x)); return f; };
+  const cmd = (...args) => new Promise((resolve) => {
+    execFile(process.execPath, [path.join(__dirname, '../scripts/publish-seller-list.js'), ...args], { env: { ...process.env, GITHUB_STEP_SUMMARY: '', LIST_UPDATER_KEY: KEY, LIMITS_RPC_URL: `http://127.0.0.1:${server.address().port}` } }, (err, out, errOut) => resolve({ code: err?.code || 0, out: out + errOut }));
+  });
+  try {
+    const f = save('list.json', file), seller = file.sellers[0];
+    assert.match((await cmd('--address')).out, new RegExp(signer.address));
+    const dry = await cmd('--list', f, '--dry-run');
+    assert.deepEqual([dry.code, chain.s.sent], [0, 0], dry.out);
+    assert.match((await cmd('--list', f, '--proof', seller.pay_to)).out, /not the one of this file/);
+    const done = await cmd('--list', f);
+    assert.deepEqual([done.code, chain.s.sent, chain.s.total], [0, 1, 5], done.out);
+    const p = JSON.parse((await cmd('--list', f, '--proof', seller.pay_to)).out);
+    let node = leafOf(seller.token_account);
+    for (const x of p.proof) node = nodeOf(node, Buffer.from(x, 'hex'));
+    assert.equal(node.toString('hex'), chain.s.root.toString('hex'));
+    assert.match((await cmd('--proof', seller.pay_to)).out, /name the list file/);
+    const paused = await cmd('--list', save('broken.json', {}), '--urgent');
+    assert.deepEqual([paused.code, chain.s.total], [1, 0], paused.out);
+    assert.match(paused.out, /is paused because a seller was blocked/);
+    for (const r of [dry, done, paused]) assert.ok(!r.out.includes(KEY));
+  } finally { server.close(); fs.rmSync(dir, { recursive: true }); }
+});
+
 test('the workflow: on master, no write rights, the key only where it is used, and a look sends nothing', () => {
   const yml = fs.readFileSync(path.join(__dirname, '../.github/workflows/limits-list.yml'), 'utf8');
   const scan = fs.readFileSync(path.join(__dirname, '../.github/workflows/trust-scan.yml'), 'utf8');
@@ -246,5 +357,6 @@ test('the workflow: on master, no write rights, the key only where it is used, a
   assert.equal(yml.match(/\$LIST_UPDATER_KEY/g).length, 1, 'looked at once: is it empty');
   assert.match(yml, /if \[ -n "\$LIST_UPDATER_KEY" \]/);
   assert.match(yml, /ref: master/);
+  assert.match(yml, /push:\n {4}branches: \[master\]\n {4}paths: \[lib\/seller-list-blocked\.json\]\n/, 'a push is urgent, so only the blocklist');
   assert.match(yml, / {12}address\) node scripts\/publish-seller-list\.js --address ;;\n {12}dry-run\) node \S+ --list seller-list\.json --dry-run ;;/);
 });

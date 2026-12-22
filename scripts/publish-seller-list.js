@@ -5,12 +5,13 @@
 //   node scripts/publish-seller-list.js --list seller-list.json --dry-run   check everything, send nothing
 //   node scripts/publish-seller-list.js --address                           the robot's address, for the list's admin
 //   node scripts/publish-seller-list.js --list seller-list.json --proof <payout address or token account>
-//          the proof that goes with the root on chain (no key needed)
+//          the proof for the root on chain (no key needed); an error when the chain has another list than this file
+//   --urgent   the blocklist just changed: when this file can't be published, pause the list on chain
 //
 // LIST_UPDATER_KEY: the updater's key, 32 random bytes as 64 hex characters. Never printed.
 // LIMITS_CLUSTER (devnet), LIMITS_RPC_URL and LIMITS_LIST: another cluster, node or list.
 const fs = require('node:fs');
-const { CLUSTERS } = require('../lib/limits-policy');
+const { CLUSTERS, decodeList } = require('../lib/limits-policy');
 const { proofOf, rootOf } = require('../lib/seller-list');
 const { signerFrom, accountsFor, createRpc, publishList } = require('../lib/list-publisher');
 
@@ -23,8 +24,14 @@ async function main() {
   const cfg = CLUSTERS[cluster]?.v3;
   if (!cfg) throw new Error(`no seller list on ${cluster}`);
   const file = arg('list') ? JSON.parse(fs.readFileSync(arg('list'), 'utf8')) : null;
+  const list = process.env.LIMITS_LIST || cfg.lists[0];
+  const rpc = createRpc({ url: process.env.LIMITS_RPC_URL || CLUSTERS[cluster].rpcUrl });
   if (has('proof')) {
+    if (!file?.sellers) throw new Error('name the list file (--list)');
     const want = arg('proof'), accounts = accountsFor(file, { cluster });
+    const { value } = await rpc('getAccountInfo', [list, { encoding: 'base64', commitment: 'confirmed' }]);
+    const live = value?.owner === cfg.program ? decodeList(list, value.data[0]) : null;
+    if (live?.root !== rootOf(accounts).toString('hex')) throw new Error(live?.paused ? 'the list on chain is paused' : 'the list on chain is not the one of this file (and this checkout): get the latest of both');
     const i = accounts.indexOf(file.sellers.find((s) => s.pay_to === want)?.token_account || want);
     if (i < 0) { console.error('not on the list'); process.exit(1); }
     console.log(JSON.stringify({ token_account: accounts[i], root: rootOf(accounts).toString('hex'), proof: proofOf(accounts, i).map((p) => p.toString('hex')) }, null, 2));
@@ -34,12 +41,11 @@ async function main() {
   if (has('address')) { console.log(`::notice title=Robot address::${signer.address}`); return; }
   if (!file) throw new Error('name the list file (--list)');
   const r = await publishList({
-    file, signer, cluster, program: cfg.program, list: process.env.LIMITS_LIST || cfg.lists[0], dryRun: has('dry-run'), log: console.log,
-    rpc: createRpc({ url: process.env.LIMITS_RPC_URL || CLUSTERS[cluster].rpcUrl }),
+    file, signer, cluster, program: cfg.program, list, rpc, dryRun: has('dry-run'), urgent: has('urgent'), log: console.log,
   });
   if (r.before.total >= 20 && r.total < r.before.total / 2) console.log(`::warning::the list on chain goes from ${r.before.total} to ${r.total} sellers`);
   if (r.status === 'paused' || r.status === 'would_pause') {
-    const text = `a blocked seller is in the scan of ${r.index_day}, which is too old to publish without it: the list on ${cluster} ${r.status === 'paused' ? 'is paused, nobody is paid until a new scan' : 'would be paused'}${r.signature ? ` (transaction ${r.signature})` : ''}`;
+    const text = `${r.why}. The list on ${cluster} ${r.status === 'paused' ? 'is paused because a seller was blocked: nobody is paid until a new scan' : 'would be paused because a seller was blocked'}${r.signature ? ` (transaction ${r.signature})` : ''}`;
     summary(text);
     throw new Error(text);
   }

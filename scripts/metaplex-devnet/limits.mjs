@@ -37,8 +37,8 @@
 //                            list and a paused list are refused. Its list is number 1 of the same admin (LIST_ID): number 0 is
 //                            the real one, which the robot updates (.github/workflows/limits-list.yml).
 //   node limits.mjs robot <address>   the admin names this address as the updater of list LIST_ID (0), makes the list first
-//                            when there is none, and sends the robot devnet SOL for its fees. The list is paused until
-//                            the robot publishes.
+//                            when there is none, and sends the robot devnet SOL for its fees. A new updater pauses the
+//                            list until it publishes: do it when there is a list of today or yesterday to publish.
 //   node limits.mjs follow   the owner points the v3 policy at list 0, and the agent pays seller 1 through it with the
 //                            proof from SELLER_LIST=<the file the robot published>
 //
@@ -284,6 +284,7 @@ if (['live', 'robot', 'follow'].includes(mode)) {
   if (mode === 'robot') {
     const robot = publicKey(process.argv[3]);
     if (!(await exists(list))) await send([ix([meta(list, false, true), meta(admin.publicKey, true, true), meta(robot), meta(SYSTEM)], [7, listId, ...rootData([])], [admin])], `list ${list} made, paused, updater ${robot}`);
+    else if (String(pkSer().deserialize((await umi.rpc.getAccount(list)).data.slice(35, 67))[0]) === String(robot)) console.log(`${robot} already is the updater of list ${list}`);
     else await send([ix([meta(list, false, true), meta(admin.publicKey, true), meta(robot)], [9], [admin])], `updater of list ${list} is now ${robot}; paused until it publishes`);
     if ((await umi.rpc.getBalance(robot)).basisPoints < sol(0.05).basisPoints) await send([transferSol(umi, { destination: robot, amount: sol(0.1) })], 'devnet SOL for the robot\'s fees');
     process.exit(0);
