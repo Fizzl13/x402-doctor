@@ -47,7 +47,7 @@
 
   .stage { position: relative; height: 100vh; height: 100svh; min-height: 620px; overflow: hidden;
     background: radial-gradient(120% 80% at 70% 40%, #0b2433 0%, #061423 40%, #03070d 78%); }
-  #swarm { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #swarm { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
   #swarm:active { cursor: grabbing; }
   #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   .tag { position: absolute; left: 0; top: 0; transform: translate(-200px, -200px); font: 600 11.5px/1.3 var(--mono); color: var(--text);
@@ -91,6 +91,7 @@
   .legend { position: absolute; z-index: 3; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px));
     display: grid; gap: 6px; font-size: 12px; color: var(--soft); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
     backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); max-width: 260px; }
+  .legend .phone { display: none; }
   .legend b { color: var(--text); font-weight: 600; }
   .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 0; }
   .scroll-hint { position: absolute; z-index: 3; left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 12px; color: var(--soft); text-decoration: none; }
@@ -114,10 +115,13 @@
 
   @media (max-width: 720px) {
     .stage { height: auto; min-height: 0; display: flex; flex-direction: column; }
-    #swarm { position: relative; height: 58vh; min-height: 360px; }
-    #labels, .nogl { height: 58vh; min-height: 360px; bottom: auto; }
-    .panel { position: relative; left: auto; top: auto; width: auto; max-height: none; margin: -40px 12px 0; }
+    /* Phones: the swarm has the top of the page to itself and the check starts right under it. */
+    #swarm, #labels, .nogl { height: clamp(250px, 46vh, 430px); min-height: 0; }
+    #swarm { position: relative; } #labels, .nogl { bottom: auto; }
+    .panel { position: relative; left: auto; top: auto; width: auto; max-height: none; margin: 0 12px; padding: 18px 16px 16px; }
+    .field input { font-size: 16px; }
     .legend { position: relative; right: auto; bottom: auto; margin: 12px; max-width: none; }
+    .legend .wide { display: none; } .legend .phone { display: inline; }
     .scroll-hint { display: none; }
     .top nav { display: none; }
   }
@@ -161,7 +165,8 @@
 
   <div class="legend" aria-hidden="true">
     <span><i style="background:#7fd8ff"></i>each dot: a wallet (an illustration; your check is real)</span>
-    <span><b>Drag</b> to turn · <b>scroll</b> to zoom · <b>move</b> to stir</span>
+    <span class="wide"><b>Drag</b> to turn · <b>scroll</b> to zoom · <b>move</b> to stir</span>
+    <span class="phone"><b>Swipe</b> sideways to turn · <b>two fingers</b> to zoom</span>
   </div>
   <a class="scroll-hint" href="#how">How it works ↓</a>
 </section>
@@ -213,6 +218,7 @@
 <script src="/vendor/three.min.js" defer></script>
 <script src="/vendor/OrbitControls.js" defer></script>
 <script src="/payer-check-sound.js?v=4" defer></script>
-<script src="/payer-check.js?v=3" defer></script>
+<script src="/finger-turn.js?v=1" defer></script>
+<script src="/payer-check.js?v=4" defer></script>
 </body>
 </html>

@@ -59,7 +59,9 @@
     scene.fog = new THREE.Fog(FOG, side * 0.35, side * 1.45);
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, side * 6);
     camera.position.set(-side * 0.36, side * 0.2, side * 0.46);
-    const controls = new THREE.OrbitControls(camera, canvas);
+    let controls = null;
+    if (window.fingerTurn) window.fingerTurn(stage, () => controls, () => { controls.autoRotate = false; });
+    controls = new THREE.OrbitControls(camera, canvas);
     controls.target.set(0, 2.6, 0);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
@@ -526,7 +528,7 @@
       for (const l of labels) {
         v.copy(l.p).project(camera);
         const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h;
-        let on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
+        let on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && y > 20; // a label hangs above its point: not half off the top
         if (on) for (const [px, py] of placed) if (Math.abs(px - x) < 150 && Math.abs(py - y) < 22) { on = false; break; }
         l.el.hidden = !on;
         if (on) { placed.push([x, y]); l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`; }
