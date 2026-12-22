@@ -179,6 +179,12 @@ test('nothing to fix', () => {
   assert.equal(out.summary, 'Nothing to fix: every check passes.');
 });
 
+test('well-known: a list that is too large gets the advice to make it smaller', () => {
+  const wk = fix(buildFixes(report({ checks: [{ id: 'well-known', status: 'warn', group: 'discovery', message: '/.well-known/x402 is too large to read (over 2.0 MB), so Doctor could not check its list; crawlers may give up on it too.' }] })), 'well-known');
+  assert.equal(wk.title, 'Make /.well-known/x402 smaller');
+  assert.match(wk.steps[0], /only the URLs/);
+});
+
 test('domain move: /.well-known/x402 on another host and a Bazaar listing only under the old host', () => {
   const out = buildFixes(report({
     url: 'https://api.example.com/v1/thing',

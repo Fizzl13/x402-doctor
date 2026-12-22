@@ -739,6 +739,17 @@ test('payto_changed: a moved address that is the seller\'s Concordium agent key 
   assert.equal(r.verdict, 'go', JSON.stringify(r.reasons));
 });
 
+test('header and body: a body nested too deep to compare is caution, not an error without a verdict', async () => {
+  const other = await seller({ accepts: [baseOption('10000')], body: (c) => {
+    let extra = [];
+    for (let i = 0; i < 1000; i++) extra = [extra];
+    return { ...c, accepts: [baseOption('10000', { payTo: '0x1111111111111111111111111111111111111111', extra })] };
+  } });
+  const r = await preflight(other, { safeFetch: createSafeFetch({ allowPrivate: true }) });
+  assert.equal(r.verdict, 'caution');
+  assert.match(r.reasons.find((x) => x.code === 'challenge_mismatch').message, /nested too deep/);
+});
+
 test('header and body: another payment in the body is caution; the same payment in x402 v1 is an info line', async () => {
   const safeFetch = createSafeFetch({ allowPrivate: true });
   const other = await seller({ accepts: [baseOption('10000')], body: (c) => ({ ...c, accepts: [baseOption('10000', { payTo: '0x1111111111111111111111111111111111111111' })] }) });
