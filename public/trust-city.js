@@ -267,7 +267,7 @@
             vec3 lamp = mix(mix(vec3(0.95, 1.0, 0.93), vec3(1.0, 0.80, 0.56), step(0.7, r2)), vCol * 2.1, vKind.y * (0.55 + 0.6 * r2));
             // A look into the room: along the line of sight to its back wall, side walls, floor or ceiling.
             vec3 ray = -v, go = vec3(dot(ray, vec3(-n.z, 0.0, n.x)) * 12.0, ray.y * 9.0, max(-dot(ray, n), 0.02) * 9.0);
-            vec3 hit = vec3((go.x > 0.0 ? 1.0 - f.x : -f.x) / (abs(go.x) < 1e-3 ? 1e-3 : go.x), (go.y > 0.0 ? 1.0 - f.y : -f.y) / (abs(go.y) < 1e-3 ? 1e-3 : go.y), 1.1 / go.z);
+            vec3 hit = vec3((go.x > 0.0 ? 1.0 - f.x : -f.x) / (abs(go.x) < 1e-3 ? (go.x > 0.0 ? 1e-3 : -1e-3) : go.x), (go.y > 0.0 ? 1.0 - f.y : -f.y) / (abs(go.y) < 1e-3 ? (go.y > 0.0 ? 1e-3 : -1e-3) : go.y), 1.1 / go.z);
             float deep = min(hit.z, min(hit.x, hit.y)); vec3 spot = vec3(f, 0.0) + go * deep;
             float shade = deep == hit.z ? 0.74 - 0.42 * step(spot.y, 0.22 + 0.3 * hash(vec3(floor(spot.x * 4.0), id))) : deep == hit.y ? (go.y > 0.0 ? 1.0 + 1.3 * step(abs(spot.x - 0.5), 0.2) : 0.30) : 0.56;
             float blind = step(0.62, hash(room + 3.3)); shade = mix(shade * (1.15 - 0.4 * spot.z), 0.95, blind * step(1.0 - 0.75 * hash(vec3(id, seed)), f.y));
@@ -426,7 +426,7 @@
     const POINT_FS = AIR_GLSL + `
       uniform vec3 color; varying vec4 vA; varying vec3 vP;
       void main() {
-        float d = length(gl_PointCoord - 0.5) * 2.0, a = (smoothstep(0.4, 0.0, d) * 1.6 + pow(max(0.0, 1.0 - d), 2.5) * 0.5) * vA.w * (1.0 - hazeAt(vP));
+        float d = length(gl_PointCoord - 0.5) * 2.0, a = ((1.0 - smoothstep(0.0, 0.4, d)) * 1.6 + pow(max(0.0, 1.0 - d), 2.5) * 0.5) * vA.w * (1.0 - hazeAt(vP));
         gl_FragColor = vec4(vA.rgb * color * a, 0.0);
       }`;
     const glows = [];
@@ -615,7 +615,7 @@
           vec3 d = normalize(vD), c = airColor(d);
           float up = max(d.y, 0.0);
           vec3 g = d * 260.0, id = floor(g); float r = hash(id);
-          float star = step(0.988, r) * smoothstep(0.4, 0.0, length(fract(g) - 0.5)) * smoothstep(0.06, 0.35, up);
+          float star = step(0.988, r) * (1.0 - smoothstep(0.0, 0.4, length(fract(g) - 0.5))) * smoothstep(0.06, 0.35, up);
           float cloud = smoothstep(0.42, 0.85, fbm(d.xz / (up + 0.16) * 1.1 + vec2(uTime * 0.004, 0.0))) * smoothstep(0.015, 0.16, up);
           c += vec3(0.75, 0.88, 1.0) * star * (0.5 + 0.3 * sin(uTime * (0.5 + r) + r * 400.0)) * (1.0 - cloud);
           float m = dot(d, uMoon), disc = smoothstep(0.99978, 0.99984, m);
@@ -765,8 +765,8 @@
       }
       if (si < 0) { tip.hidden = true; canvas.style.cursor = ""; return; }
       canvas.style.cursor = "pointer";
-      const [g, c, n] = counts(si);
-      tip.textContent = `${sellers[si][0]} · ${fmt(total(si))} endpoints · ${fmt(g)} go, ${fmt(c)} caution, ${fmt(n)} don't pay`;
+      const [g, c, n, no] = counts(si);
+      tip.textContent = `${sellers[si][0]} · ${fmt(total(si))} endpoint${total(si) === 1 ? "" : "s"} · ${fmt(g)} go, ${fmt(c)} caution, ${fmt(n)} don't pay${no ? `, ${fmt(no)} unreachable` : ""}`;
       const r = stage.getBoundingClientRect();
       tip.style.left = Math.min(ev.clientX - r.left + 14, r.width - 280) + "px";
       tip.style.top = ev.clientY - r.top + 14 + "px";
