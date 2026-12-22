@@ -17,6 +17,7 @@ const { createMetaplexPayments } = require('./lib/metaplex-payments');
 const { createReputation } = require('./lib/sas-reputation');
 const { createLimitsReader } = require('./lib/limits-policy');
 const { createRobAgent } = require('./lib/rob-agent');
+const { createSellerProof } = require('./lib/seller-proof');
 const { createNearFacilitator, nearConfig } = require('./lib/near-facilitator');
 const { facilitatorOf, summarizeFacilitator } = require('./lib/facilitator-usage');
 const PAYEE_DELEGATIONS = require('./lib/payee-delegations.json');
@@ -65,7 +66,7 @@ const { createMediaCache } = require('./lib/media');
 const { createCardStore, createCardRoutes } = require('./lib/concordium-cards');
 const crypto = require('crypto');
 const { createUsageLog, mcpToolCall, mcpPayment, agentOf, visitorOf } = require('./lib/usage-log');
-const { NETWORKS } = require('./lib/networks');
+const { NETWORKS, isSolanaAddress } = require('./lib/networks');
 const { languageOf, createAgentKinds, createDownloads } = require('./lib/usage-insights');
 const { createFeedback } = require('./lib/feedback');
 const { createOutcomes } = require('./lib/outcomes');
@@ -335,7 +336,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
+function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, sellerProof = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -718,6 +719,22 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     }
   });
   app.get('/limits', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'limits.html')));
+  // The live seller list (lib/seller-proof.js): is this Solana seller on it, why not, and the proof an agent needs to pay
+  // it. Free. Without pay_to: the list itself, in numbers.
+  const sellerProofs = sellerProof || createSellerProof({ env });
+  const openToAll = (_req, res, next) => { res.set('access-control-allow-origin', '*'); next(); };
+  app.get('/api/v1/seller-list', openToAll, rateLimit({ windowMs: limits.windowMs, max: limits.max * 3, what: 'lookups' }), async (req, res) => {
+    const asked = req.query.pay_to;
+    const who = asked === undefined ? null : typeof asked === 'string' ? asked.trim() : '';
+    if (who !== null && !(who.length <= 44 && isSolanaAddress(who))) return res.status(400).json({ error: 'pay_to must be a Solana address: the seller\'s payout address or its USDC token account' });
+    try {
+      const answer = who ? await sellerProofs.seller(who) : await sellerProofs.summary();
+      res.set('cache-control', 'public, max-age=30').json(answer);
+    } catch (err) {
+      if (!err.code) console.error(`[seller-proof] ${err.message}`);
+      res.status(503).set({ 'cache-control': 'no-store', 'retry-after': '60' }).json({ error: err.code || 'unavailable', message: err.code ? err.message : 'Try again in a minute.' });
+    }
+  });
   // "Rob my agent" (lib/rob-agent.js, public/rob.html): a devnet agent whose key is published on purpose. Free. GET:
   // what the chain says now. POST { attempt, address }: one of a fixed set of thefts, sent to devnet when
   // ROB_SPONSOR_KEY (devnet SOL only) is set, else simulated. ROB_RPC_URL picks the devnet node.

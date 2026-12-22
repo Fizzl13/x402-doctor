@@ -27,6 +27,10 @@
   ul { padding-left:18px; margin:8px 0 0; } li { margin:4px 0; }
   a { color:var(--accent); }
   .note { color:var(--text-soft); font-size:14px; }
+  form { display:flex; gap:8px; flex-wrap:wrap; }
+  input { flex:1 1 260px; min-width:0; padding:10px 12px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; font-size:16px; }
+  button { padding:10px 16px; background:var(--accent); color:var(--bg); border:0; border-radius:8px; font:600 15px 'IBM Plex Sans',system-ui,sans-serif; cursor:pointer; }
+  input:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 </style>
 </head>
 <body><div class="wrap">
@@ -35,6 +39,10 @@
 <p class="note" id="src">Loading…</p>
 <p class="note" id="upgrade"></p>
 <p class="note">Want to test that? <a href="/rob">Rob my agent</a>: I published an agent's key, and its test money is still there to take.</p>
+<h2>Is this seller on the live list?</h2>
+<p class="note">An agent that follows the live list can pay only sellers that keep working in my daily scan. Paste a Solana payout address.</p>
+<form id="ask"><input id="who" class="mono" aria-label="Solana payout address" placeholder="Solana payout address" autocomplete="off" spellcheck="false" maxlength="60"> <button>Look up</button></form>
+<div id="answer" aria-live="polite"></div>
 <h2>Policies</h2>
 <div id="list"><p class="note">Loading…</p></div>
 <h2>Check it yourself</h2>
@@ -80,5 +88,24 @@ fetch('/api/v1/limits').then((r) => r.json()).then((d) => {
     </ul>
   </div>`; }).join('') : '<p class="note">No policies yet.</p>';
 }).catch(() => { document.getElementById('src').textContent = 'Could not read the chain right now.'; });
+let asks = 0;
+document.getElementById('ask').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const out = document.getElementById('answer'), who = document.getElementById('who').value.trim();
+  if (!who) return;
+  const mine = ++asks; // an answer that comes after a newer question is not shown
+  const show = (html) => { if (mine === asks) out.innerHTML = html; };
+  show('<p class="note">Looking…</p>');
+  try {
+    const url = `/api/v1/seller-list?pay_to=${encodeURIComponent(who)}`;
+    const r = await fetch(url);
+    const d = await r.json();
+    if (!r.ok) return show(`<p class="note">${esc(d.message || d.error)}</p>`);
+    const days = d.tested_days ? ` Worked on ${esc(d.good_days)} of ${esc(d.tested_days)} tested days${d.hosts.length ? `, at ${d.hosts.map(esc).join(', ')}` : ''}.` : '';
+    const more = d.on ? `${d.test_account ? ` ${esc(d.test_account)}` : ''}${d.proof ? ` Its proof has ${d.proof.length} steps (<a href="${esc(url)}">JSON</a>).` : ''}` : ` ${esc(d.how_back || d.how_on || '')}`;
+    const head = d.current ? (d.on ? 'On the list' : 'Not on the list') : (d.on ? 'On the last list read' : 'Not on the last list read');
+    show(`<div class="card"><p class="mono">${esc(d.asked)}</p><p><b class="${d.on && d.current ? 'ok' : 'no'}">${head}.</b>${days}${more}</p>${d.current ? '' : `<p><b>${esc(d.why_not_current)}</b></p>`}<p class="note">Scan of ${esc(d.index_day)}${d.current ? `, on Solana since ${esc(String(d.on_chain.published).slice(0, 16).replace('T', ' '))} UTC` : ''}.${d.devnet ? ` ${esc(d.devnet)}` : ''}</p></div>`);
+  } catch { show('<p class="note">Could not read the list right now.</p>'); }
+});
 </script>
 </body></html>
