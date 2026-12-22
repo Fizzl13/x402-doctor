@@ -194,3 +194,31 @@ test('helpers: example arguments and SSE parsing', () => {
   res.headers.get = res.headers.get.bind(res.headers);
   assert.deepEqual(rpcAnswer(res, 7), { jsonrpc: '2.0', id: 7, result: {} });
 });
+
+test('diagnose: an MCP server that asks for no payment is a report, not an error', async () => {
+  const { diagnose } = require('../lib/diagnose');
+  const free = { name: 'add', description: 'Adds two numbers. Free.', inputSchema: { type: 'object', properties: {} } };
+  for (const [tools, onCall] of [[[free], null], [[], null], [[paidTool], () => ({ content: [{ type: 'text', text: 'hello' }] })], [[paidTool], () => ({ isError: true, content: [{ type: 'text', text: 'no' }] })]]) {
+    const { url } = await mcpServer({ tools, onCall });
+    const r = await diagnose(url, { safeFetch, rpcUrl: 'http://127.0.0.1:9', evmRpcUrls: {} });
+    assert.equal(byId(r.checks, 'mcp-server')[0].status, 'pass');
+  }
+});
+
+test('diagnose: a payment requirement over MCP with odd values gives a verdict too', async () => {
+  const { diagnose } = require('../lib/diagnose');
+  for (const network of [{ toString: 1 }, { valueOf: null, toString: null }, ['eip155:8453'], {}]) {
+    const odd = { ...PR, accepts: [{ ...PR.accepts[0], network }] };
+    const { url } = await mcpServer({ tools: [paidTool], onCall: () => ({ isError: true, structuredContent: odd, content: [{ type: 'text', text: JSON.stringify(odd) }] }) });
+    const r = await diagnose(url, { safeFetch, rpcUrl: 'http://127.0.0.1:9', evmRpcUrls: {} });
+    assert.equal(r.overall, 'fail');
+    assert.match(byId(r.checks, 'accepts[0]-network')[0].message, Array.isArray(network) ? /"network" is a list, not text/ : /"network" is an object, not text/);
+  }
+});
+
+test('diagnose: a tool that is no object in tools/list is skipped, the others are read', async () => {
+  const { diagnose } = require('../lib/diagnose');
+  const { url } = await mcpServer({ tools: [null, 'x', paidTool], onCall: () => ({ isError: true, structuredContent: PR, content: [{ type: 'text', text: JSON.stringify(PR) }] }) });
+  const r = await diagnose(url, { safeFetch, rpcUrl: 'http://127.0.0.1:9', evmRpcUrls: {} });
+  assert.match(byId(r.checks, 'mcp-server')[0].message, /: 1 tool, tools\/list works/);
+});

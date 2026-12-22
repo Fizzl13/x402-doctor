@@ -8,7 +8,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { declareDiscoveryExtension } = require('@x402/extensions/bazaar');
-const { diagnose, checkResource, checkAccepts, checkOpenApi, checkWellKnown, checkBazaarListing, checkPaywall, checkMerchant, checkBuilderCode } = require('../lib/diagnose');
+const { diagnose, checkResource, checkAccepts, checkOpenApi, checkWellKnown, checkBazaarListing, checkPaywall, checkMerchant, checkBuilderCode, checkEvmPayTo } = require('../lib/diagnose');
 const { createBazaarIndex } = require('../lib/bazaar-index');
 const { createSafeFetch, guardedLookup } = require('../lib/safe-fetch');
 const { createApp } = require('../server');
@@ -191,6 +191,38 @@ test('healthy v2 service: no failures, every group covered', async () => {
   assert.equal(summary.status, 'info');
   assert.match(summary.message, /^Who can pay: MetaMask ✓ Base \(may warn\) .*Phantom ✓ Base, ✗ Solana/);
   assert.equal(summary.hint, undefined);
+});
+
+test('a second 402 with another shape than the first (accepts no list, a payTo that throws as text) stops nothing', async () => {
+  for (const second of ['{"x402Version":2,"accepts":{}}', '{"challenge":{"accepts":7}}', '{"x402Version":2,"accepts":[{"network":"eip155:8453","scheme":"exact","payTo":{"toString":1}}]}']) {
+    let n = 0;
+    const url = await listen((req, res) => {
+      if (!req.url.startsWith('/signal')) return res.writeHead(404).end('{}');
+      const challenge = healthyChallenge(`http://${req.headers.host}`, '/signal/BTC-USDT');
+      if (++n % 2) res.writeHead(402, { 'content-type': 'application/json', 'payment-required': b64(challenge) }).end(JSON.stringify(challenge));
+      else res.writeHead(402, { 'content-type': 'application/json' }).end(second);
+    });
+    const report = await diagnose(`${url}/signal/BTC-USDT`, { safeFetch, rpcUrl });
+    assert.ok(report.checks.some((c) => c.id === 'wallets'), 'the whole report is there');
+  }
+});
+
+test('payto-stable: a seller that asks only in the body is compared too, and the options past the first 100 are not', async () => {
+  const run = async (answer) => {
+    let n = 0;
+    const url = await listen((req, res) => {
+      if (!req.url.startsWith('/signal')) return res.writeHead(404).end('{}');
+      const { headers = {}, body } = answer(healthyChallenge(`http://${req.headers.host}`, '/signal/BTC-USDT'), ++n);
+      res.writeHead(402, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
+    });
+    return (await diagnose(`${url}/signal/BTC-USDT`, { safeFetch, rpcUrl })).checks.find((c) => c.id === 'payto-stable');
+  };
+  const payTo = (i) => `0x${String(i).padStart(40, '1')}`;
+  const base = (c, i) => ({ ...c.accepts.find((a) => a.network === 'eip155:8453'), payTo: payTo(i) });
+  assert.equal((await run((c, n) => ({ body: { ...c, x402Version: 1, accepts: [base(c, n)] } }))).status, 'warn');
+  assert.equal((await run((c) => ({ body: { ...c, x402Version: 1, accepts: [base(c, 7)] } }))).status, 'pass');
+  const many = await run((c) => ({ body: { ...c, x402Version: 1, accepts: Array.from({ length: 101 }, (_, i) => base(c, i)) } }));
+  assert.equal(many.status, 'pass', many.message);
 });
 
 test('a payout address that changes from one 402 to the next: a warning, since a buyer asked again may pay twice', async () => {
@@ -1926,4 +1958,22 @@ test('Base: AllUnity EURAU, CHFAU and SEKAU are known, priced in their currency,
   assert.match(get('accepts[2]-amount').message, /SEK 1 SEKAU/);
   assert.equal(get('accepts[3]-extra').status, 'fail');
   assert.match(get('accepts[3]-extra').message, /EURAU on Base signs as "AllUnity EUR" v1/);
+});
+
+test('the payout wallets of a long list are read once each, and not past the time limit', async () => {
+  let asked = 0;
+  const rpc = await listen(async (req, res) => {
+    asked += 1;
+    const { id } = JSON.parse(await readBody(req));
+    setTimeout(() => res.end(JSON.stringify({ jsonrpc: '2.0', id, result: '0x' })), 20);
+  });
+  const wallet = (i) => ({ scheme: 'exact', network: BASE, amount: '10000', asset: USDC_BASE, payTo: `0x${String(i + 1).padStart(40, 'a')}` });
+  const accepts = Array.from({ length: 40 }, (_, i) => wallet(i));
+  const checks = [];
+  await checkEvmPayTo([...accepts.slice(0, 2), ...accepts.slice(0, 2)], checks, { evmRpcUrls: { [BASE]: rpc } });
+  assert.deepEqual([asked, checks.map((c) => [c.id, c.option])], [2, [['evm-payto-eoa', 0], ['evm-payto-eoa', 1]]]);
+  const late = [];
+  await checkEvmPayTo(accepts.slice(5), late, { evmRpcUrls: { [BASE]: rpc }, until: Date.now() + 100 });
+  assert.ok(asked < 20, `asked ${asked}`);
+  assert.equal(late.filter((c) => c.id === 'accepts-count' && c.unread).length, 1);
 });
