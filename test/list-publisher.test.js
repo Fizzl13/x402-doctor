@@ -229,14 +229,14 @@ test('a full list still has room for the test sellers: the sellers known shortes
 
 test('the committed test sellers and blocklist are used', async () => {
   const file = await listFile(), extra = require('../lib/seller-list-extra.json').devnet.accounts, blocked = require('../lib/seller-list-blocked.json');
-  assert.equal(extra.length, 2);
+  assert.equal(extra.length, 3); // two of limits.mjs, one of "Rob my agent"
   assert.ok(extra.every((a) => accountsFor(file).includes(a)));
   const chain = fakeChain({ updater: (await signerFrom(KEY)).address });
   const name = file.sellers[0].pay_to;
   blocked[name] = 'test';
   try {
     const r = await publishList({ file, signer: await signerFrom(KEY), rpc: chain.rpc, program: PROGRAM, list: LIST, now: () => NOW, sleep: async () => {} });
-    assert.equal(r.total, 2 + 2);
+    assert.equal(r.total, 2 + extra.length);
   } finally { delete blocked[name]; }
 });
 
@@ -350,7 +350,7 @@ test('the command: publishes, looks, proves, and ends in an error after a pause'
     assert.deepEqual([dry.code, chain.s.sent], [0, 0], dry.out);
     assert.match((await cmd('--list', f, '--proof', seller.pay_to)).out, /not the one of this file/);
     const done = await cmd('--list', f);
-    assert.deepEqual([done.code, chain.s.sent, chain.s.total], [0, 1, 5], done.out);
+    assert.deepEqual([done.code, chain.s.sent, chain.s.total], [0, 1, 3 + 3], done.out);
     const p = JSON.parse((await cmd('--list', f, '--proof', seller.pay_to)).out);
     let node = leafOf(seller.token_account);
     for (const x of p.proof) node = nodeOf(node, Buffer.from(x, 'hex'));

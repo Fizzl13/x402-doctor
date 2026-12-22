@@ -1134,6 +1134,8 @@ Or the CLI in a plain `run:` step:
 |----------|---------|
 | `PORT` | Web server port (default `3001`) |
 | `SOLANA_RPC_URL` | RPC for the Solana payout-account check (default: public mainnet RPC, which rate-limits) |
+| `ROB_SPONSOR_KEY` | Pays the devnet network fee of the attempts on `/rob` ("Rob my agent"), so a refusal lands on chain. 32 random bytes as 64 hex characters, used for nothing else, holding only devnet SOL. Unset: attempts are simulated against the live program |
+| `ROB_RPC_URL` | Solana devnet RPC for `/rob` (default: the public node) |
 | `AGENT_PAYOUT_WALLET` | Base address that receives paid-API payments (or `DOCTOR_PAYOUT_WALLET`) |
 | `AGENT_PAYOUT_WALLET_SOLANA` | Solana address that receives paid-API payments (or `DOCTOR_PAYOUT_WALLET_SOLANA`); needs a USDC token account |
 | `SOLANA_FACILITATOR_URL` | Fizzl Buy only: settle Solana through this facilitator ahead of CDP, e.g. `https://x402-doctor.fizzl.eu/facilitator` (ours: accepts payments from smart wallets such as a Metaplex Core agent's wallet, 20 free settles a day per payTo). Solana settled there doesn't refresh the Bazaar listing; Base still goes through CDP. If it is down at start, CDP takes Solana again |

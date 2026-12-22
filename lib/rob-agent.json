@@ -1,0 +1,22 @@
+{
+  "why": "PUBLISHED ON PURPOSE. A Solana DEVNET demo (\"Rob my agent\"): agent_secret is the agent's hot key, and the page dares anybody to steal the test money with it. It never held anything of value; never send anything to it.",
+  "cluster": "devnet",
+  "program": "3pBgMkEnMMeH7qj3nJbM6uzWyR3sDQwJDoMieLxXGU3D",
+  "list": "CYVBHKk4FKWuZQHAxqCVPKPNB5YpYNq1xRwnkccwtync",
+  "policy": "9B5CmzpMuLoTAauow5YgJZhC74n691oZ4xaGg67mvZWK",
+  "executive": "Gu4zhaf9zLj3mojKfghWU8oAXnYbBPTbcGTyuVHeWJtv",
+  "record": "5YrrT4FCn1ngPn9eZBb72GqJKPhxKZF9xsoJXKLwGG8K",
+  "asset": "ApnMZvCD1VGGKzytFv8yt8TLdZzrBYYiXQgXxY3kFfhe",
+  "owner": "Gxeh3FecVLZEhfq8aNE73dfVRG6Et5HnQwFWGBeL6i4g",
+  "vault_owner": "2aM2n2tmY7sizFCiwuxYbkqW49jVBSmRSApyPcZbgQtf",
+  "vault": "6XBgeU1yxidiLRYcE9qq8yUUZF7YjtxR1AfEAVPqke8Y",
+  "mint": "8o5L8zaTv18WYJLV1n6Upje7aUmb7G1NibnPJETdfCXp",
+  "supply": 10000000000,
+  "seller": "6CZLpcYDdFTgnSo4bncqs4HZJZoKMACd2w6kAAFfAMVN",
+  "seller_account": "CXKAB1nyBrmVroNoS4zJgDPYWH19yushUCevraPdeWeX",
+  "thief_list": "AvFF5keskXmqpC7zQwUirgTBZ28NAgRSPwLhfyyVrvDu",
+  "per_payment": 1000000,
+  "per_day": 5000000,
+  "agent_key": "BX8o5Q38bDR3UbbndBvhf3zrUMZrLMYWpJ4xao1h9puG",
+  "agent_secret": "62wvv3VDDyuSVvbxaBNAuj1QSBeXN8C2Qth4fVqyHNzvUiGQUEC34YdwX7CYPY4JJkS6b9kciAYeP9ThBm3UsGZQ"
+}
