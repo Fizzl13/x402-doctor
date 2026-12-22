@@ -48,8 +48,8 @@ const live = (p, ex) => {
   const link = `<a class="mono" href="${ex('address', p.list)}">${esc(p.list.slice(0, 8))}…</a>`;
   const l = p.live_list;
   if (!l) return `the live list ${link} (could not be read right now)`;
-  const state = l.paused ? '<b class="no">paused: nobody is paid</b>' : l.too_old ? '<b class="no">too old: nobody is paid until the next update</b>' : `<b class="ok">${Number(l.total).toLocaleString('en-US')} sellers right now</b>`;
-  return `the live list ${link}, ${state}, update ${esc(l.sequence)} of ${esc(l.updated_at.slice(0, 16).replace('T', ' '))} UTC. A seller that fails its tests drops off, and the program refuses it from that moment`;
+  const state = l.paused ? '<b class="no">paused: nobody is paid</b>' : l.too_old ? '<b class="no">too old: nobody is paid until the next update</b>' : `<b class="ok">${Number(l.total).toLocaleString('en-US')} sellers</b>`;
+  return `the live list ${link}, ${state}, update ${esc(l.sequence)} of ${esc(l.updated_at.slice(0, 16).replace('T', ' '))} UTC. ${l.by_fizzl ? 'Fizzl makes it from its daily tests and still publishes it by hand (a test): a seller that keeps failing drops off, and the program refuses it from that moment' : `Not a list of Fizzl's: <a class="mono" href="${ex('address', l.admin)}">${esc(l.admin.slice(0, 8))}…</a> decides who is on it`}`;
 };
 fetch('/api/v1/limits').then((r) => r.json()).then((d) => {
   if (!d.configured) { document.getElementById('src').textContent = 'Not configured.'; return; }
@@ -63,7 +63,11 @@ fetch('/api/v1/limits').then((r) => r.json()).then((d) => {
     up.innerHTML = `<b>Who can change the program:</b> a Squads multisig, <b>${esc(m.threshold)} of ${esc(m.members)}</b> members, with a <b>${esc(lock)}</b> time lock${m.config_authority ? '' : ' and no admin key'}: <a class="mono" href="${ex('address', m.address)}">${esc(m.address.slice(0, 8))}…</a>. Its vault <a class="mono" href="${ex('address', m.vault)}">${esc(m.vault.slice(0, 8))}…</a> holds the upgrade key, so no single key can replace the code, and every upgrade sits on chain for the time lock before it can run. ${d.cluster === 'devnet' ? 'On devnet the members are our test keys; on mainnet they will be Fizzl\'s own hardware keys, with a longer time lock, or the key is removed after the audit.' : ''} <a href="https://github.com/Fizzl13/x402-doctor/blob/master/programs/fizzl-limits/THREAT-MODEL.md">Threat model</a>.`;
   } else if (d.upgradeable === true) up.innerHTML = `<b>Who can change the program:</b> its upgrade key <a class="mono" href="${ex('address', d.upgrade_key)}">${esc(d.upgrade_key.slice(0, 8))}…</a> can replace the code, and with it these limits. ${d.cluster === 'devnet' ? 'On devnet that is our deploy key. On mainnet the key goes to a multisig with a timelock, or is removed after the audit, and this line will say which.' : ''} <a href="https://github.com/Fizzl13/x402-doctor/blob/master/programs/fizzl-limits/THREAT-MODEL.md">Threat model</a>.`;
   else up.textContent = 'Who can change the program: could not be read right now.';
-  document.getElementById('list').innerHTML = d.policies.length ? d.policies.map((p) => {
+  // Policies that follow a live seller list run on a program of their own (v3).
+  const v3 = d.v3?.configured ? d.v3.policies : [];
+  const all = [...v3, ...d.policies];
+  if (v3.length) document.getElementById('src').innerHTML += ` · live seller lists: program <a class="mono" href="${ex('address', d.v3.program)}">${esc(d.v3.program.slice(0, 8))}…</a>${d.v3.upgrade_key ? ` (upgrade key <a class="mono" href="${ex('address', d.v3.upgrade_key)}">${esc(d.v3.upgrade_key.slice(0, 8))}…</a>, a test key)` : ''}`;
+  document.getElementById('list').innerHTML = all.length ? all.map((p) => {
     const full = p.spent != null && p.per_day != null && p.spent >= p.per_day;
     return `<div class="card">
     <div class="row"><span>Agent <a class="mono" href="${ex('address', p.asset)}">${esc(p.asset)}</a></span><span class="rate ${p.active ? 'ok' : 'no'}">${p.active ? 'active' : 'closed'}</span></div>

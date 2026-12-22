@@ -66,11 +66,12 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
   (`upgrade_key`, `upgrade_multisig` with threshold, members and time lock). For mainnet: the members are Fizzl's
   own hardware keys and the time lock long enough to react (24 h or more), or the key is removed after the audit.
   The devnet member keys were throwaway files on one machine, and on 22 Dec 2026 they were gone with it: that devnet
-  program can no longer be upgraded and stays at v2 (v3 gets a program address of its own). On mainnet that would be the
+  program can no longer be upgraded and stays at v2. v3 has a program address of its own, whose upgrade key is one
+  throwaway key too, no multisig. On mainnet that would be the
   same as removing the key, by accident: the members' keys need a backup before anything is deployed there.
 - **List updater compromise (v3).** With only the updater key a thief can put any account on the list or empty it, but
   cannot pay. With the updater key *and* an agent key they can pay themselves, up to that owner's day limit. The admin
-  replaces the updater; until then a follower's owner can lower the limits, close the policy, or go back to v2 with a
+  replaces the updater, and that pauses the list, so the thief's last root is gone at once; until then a follower's owner can lower the limits, close the policy, or go back to v2 with a
   list of their own. New sellers take effect at once: a delay on additions (not on removals) would give time to notice,
   and is not built.
 - **What the list says (v3).** It says a seller kept answering its tests and pays out to the same address, not that its
@@ -101,4 +102,4 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 ## Checked by
 
 `cargo test` (policy logic, 13), `tests/limits.spec.mjs` in LiteSVM against the built `.so` (14), the devnet runs
-(13 and 14 Dec 2026, v1 and v2), a local node with the real Core program (22 Dec 2026, v2 and v3), and x402 Doctor's facilitator tests. CI: `.github/workflows/fizzl-limits.yml`.
+(13 and 14 Dec 2026, v1 and v2; 22 Dec 2026, v3), a local node with the real Core program (22 Dec 2026, v2 and v3), and x402 Doctor's facilitator tests. CI: `.github/workflows/fizzl-limits.yml`.

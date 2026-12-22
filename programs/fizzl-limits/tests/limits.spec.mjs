@@ -296,6 +296,9 @@ test('live list: only the PDA of the signer, only once, also on a pre-funded add
   const setUpdater = (signer, next) => t.send([w(t.list), s(signer), ro(next)], [9]);
   assert.equal((await setUpdater(t.updater, t.stranger.address)).code, L.listKey);
   assert.ok((await setUpdater(t.admin, t.stranger.address)).ok);
+  const paused = t.svm.getAccount(t.list).data;
+  assert.ok([...paused.slice(67, 103)].every((x) => x === 0), 'root and total are gone: the last root may be the thief\'s');
+  assert.equal(new DataView(paused.buffer, paused.byteOffset).getBigUint64(103, true), 2n, 'the sequence goes on');
   assert.equal((await t.publish(3, t.all)).code, L.listKey, 'the old updater is out');
   assert.ok((await t.publish(3, t.all, t.stranger)).ok);
 });

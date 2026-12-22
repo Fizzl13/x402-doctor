@@ -3,21 +3,23 @@
 // chain: it writes a file. Publishing its root is a separate step with the list updater's key.
 //
 //   node scripts/seller-list.js --dir trust-data --previous prev.json --out seller-list.json   build it (daily scan)
-//   node scripts/seller-list.js --dir trust-data --why <payout address>                        where one seller stands
 //   node scripts/seller-list.js --dir trust-data --previous prev.json --out seller-list.json --retest <address,...>
 //          test these sellers again now (at most 20 of their endpoints each, an unpaid request per endpoint, as the
 //          daily scan does), so a seller that repaired its code doesn't wait for tomorrow's scan
+//   node scripts/seller-list.js --list seller-list.json --why <payout address>                 where one seller stands
 //   node scripts/seller-list.js --list seller-list.json --proof <payout address>               token account and proof
+//   --first instead of --previous: a list without memory, its past days taken from the index. Only ever done once
+//          (lib/seller-list-first.json); doing it again would forget which addresses are new.
 const fs = require('node:fs');
 const path = require('node:path');
 const { readIndexDir } = require('../lib/index-files');
-const { buildSellerList, proofFor, retestVerdict, endpointsOf, RULE } = require('../lib/seller-list');
+const { buildSellerList, proofFor, retestVerdict, endpointsOf } = require('../lib/seller-list');
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-// No --previous: the first list ever. A named file that isn't there is an error, not a fresh start: the list would forget
-// which addresses are new.
-const readIf = (file) => (file ? read(file) : null);
+// A list this large is not a list of sellers any more. GitHub refuses files over 100 MB, and one would stop the whole
+// daily publish.
+const MAX_BYTES = 40e6;
 
 async function loadSanctions() {
   const { createSanctions } = require('../lib/sanctions');
@@ -45,6 +47,12 @@ async function retest(entries, payTos, addresses, state, sanctions) {
 
 async function main() {
   const listFile = arg('list');
+  if (listFile && arg('why')) {
+    const list = read(listFile), why = arg('why');
+    const row = list.sellers.find((s) => s.pay_to === why) || list.off.find((s) => s.pay_to === why);
+    console.log(row ? JSON.stringify({ listed: !row.reason, index_day: list.index_day, ...row, rule: list.rule }, null, 2) : 'no endpoint in the index pays this address on Solana');
+    return;
+  }
   if (listFile) {
     const p = proofFor(read(listFile), arg('proof'));
     if (!p) { console.error('not on the list'); process.exit(1); }
@@ -55,27 +63,24 @@ async function main() {
   const index = readIndexDir(dir);
   if (!index?.resources) throw new Error(`no index in ${dir}`);
   const payTos = read(path.join(dir, 'paytos-solana.json')).pay_tos;
-  const previous = readIf(arg('previous'));
+  const first = process.argv.includes('--first');
+  if (Boolean(arg('previous')) === first) throw new Error('name the previous list (--previous), or --first for a list without memory');
+  const previous = first ? null : read(arg('previous'));
   const entries = Object.values(index.resources);
   const sanctions = await loadSanctions();
   const retested = arg('retest') ? await retest(entries, payTos, arg('retest').split(',').map((a) => a.trim()).filter(Boolean), previous?.state, sanctions) : [];
   const list = await buildSellerList({ entries, days: index.days, payTos, previous, retested, screen: (a) => Boolean(sanctions.check(a)?.listed) });
-  const why = arg('why');
-  if (why) {
-    const row = list.sellers.find((s) => s.pay_to === why) || list.off.find((s) => s.pay_to === why);
-    console.log(row ? JSON.stringify({ listed: !row.reason, ...row, rule: RULE }, null, 2) : 'no endpoint in the index pays this address on Solana');
-    return;
-  }
   const reasons = {};
   for (const s of list.off) reasons[s.reason] = (reasons[s.reason] || 0) + 1;
-  const was = new Set((previous?.sellers || []).map((s) => s.pay_to));
+  const was = new Set(Object.keys(previous?.state || {}).filter((a) => previous.state[a].on));
   const is = new Set(list.sellers.map((s) => s.pay_to));
   console.log(`seller list of ${list.index_day}: ${list.total} on, ${list.off.length} off ${JSON.stringify(reasons)}${previous ? `; ${[...is].filter((a) => !was.has(a)).length} came on, ${[...was].filter((a) => !is.has(a)).length} dropped off` : ''}; root ${list.root}`);
   // Half the list gone in a day needs a look, but the list still goes out: a seller already had three failed days before
   // it dropped, and holding on to an old list would keep the bad ones on it.
   if (was.size >= 20 && list.total < was.size / 2) console.log(`::warning::the seller list shrank from ${was.size} to ${list.total}`);
-  if (!previous) console.log('::warning::first seller list: no previous file, history taken from the index');
-  if (arg('out')) fs.writeFileSync(arg('out'), JSON.stringify(list));
+  const text = JSON.stringify(list);
+  if (text.length > MAX_BYTES) throw new Error(`the list file would be ${Math.round(text.length / 1e6)} MB: not written`);
+  if (arg('out')) fs.writeFileSync(arg('out'), text);
 }
 
 main().catch((err) => { console.error(err.message); process.exit(1); });

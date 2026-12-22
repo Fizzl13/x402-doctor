@@ -94,10 +94,14 @@ test('a new payout address starts from zero, also at a proven seller, and also w
   assert.equal(reasonOf(out[37], hijacker), 'too_new');
   assert.equal(reasonOf(out[38], hijacker), 'on', 'seven good days of its own');
   assert.equal(reasonOf(out[34], old), 'failing', 'nobody uses the old address any more: off after three days');
-  // The first list dates a change of the Solana address itself, and leaves a change on Base alone.
-  const start = await build([entry(old, G, { s: DAYS[27], c: [BASE] }), entry(hijacker, G, { s: DAYS[27], c: [SOLANA] })], { addresses: [old, hijacker] });
-  assert.equal(reasonOf(start, old), 'on');
-  assert.equal(reasonOf(start, hijacker), 'too_new');
+  // The first list trusts no day before the last change of any payout address: the index keeps only the last one, and an
+  // earlier change on Solana could be hidden behind it.
+  const start = await build([entry(old, G, { s: DAYS[27], c: [BASE] }), entry(hijacker, G)], { addresses: [old, hijacker] });
+  assert.equal(reasonOf(start, old), 'too_new');
+  assert.equal(reasonOf(start, hijacker), 'on');
+  // After that, a change on Base is nothing to the Solana address.
+  const later = await run(30, 30, () => ({ addresses: [hijacker], entries: [entry(hijacker, G, { s: dayNo(30), c: [BASE] })] }), start);
+  assert.equal(reasonOf(later[30], hijacker), 'on');
 });
 
 test('endpoints of strangers that name a seller\'s address do not push it off', async () => {
@@ -118,6 +122,53 @@ test('one dead endpoint among good ones on a host changes nothing', async () => 
   const mixed = addr(2);
   const list = await build([entry(mixed, G, { path: '1' }), entry(mixed, G, { path: '2' }), entry(mixed, 'n'.repeat(30), { path: '3' })], { addresses: [mixed] });
   assert.equal(reasonOf(list, mixed), 'on');
+});
+
+test('a seller that renames its routes stays on while catalogues still list the old ones', async () => {
+  const a = addr(15);
+  const out = await run(29, 45, (i) => ({ addresses: [a], entries: i < 31
+    ? Array.from({ length: 6 }, (_, k) => entry(a, G, { path: `old${k}` }))
+    : [...Array.from({ length: 6 }, (_, k) => entry(a, `${G}${'n'.repeat(i - 30)}`.slice(-30), { path: `old${k}` })), ...Array.from({ length: 5 }, (_, k) => entry(a, 'g'.repeat(i - 30), { path: `new${k}` }))] }));
+  for (let i = 30; i <= 45; i++) assert.equal(reasonOf(out[i], a), 'on', `day ${i}`);
+});
+
+test('a very large host that the scan takes turns on counts as proven', async () => {
+  const a = addr(16);
+  // 14 endpoints, each tested on 2 of 30 days; then three days without a test, with a stranger's dead endpoint around.
+  const turns = (i) => Array.from({ length: 14 }, (_, k) => entry(a, Array.from({ length: 30 }, (_, d) => { const day = i - 29 + d; return day <= 30 && ((day % 14) + 14) % 14 === k ? 'g' : '-'; }).join(''), { host: 'big.example', path: String(k) }));
+  const out = await run(29, 33, (i) => ({ addresses: [a], entries: [...turns(i), entry(a, `${G}${'n'.repeat(Math.max(0, i - 30))}`.slice(-30), { host: 'stranger.example' })] }));
+  assert.equal(reasonOf(out[33], a), 'on');
+});
+
+test('no good test for seven days is off, also when the untested days are broken up by a failed one', () => {
+  assert.equal(standing(walk('ggggggg......')).on, true);
+  assert.equal(standing(walk('ggggggg......n')).on, false);
+  assert.equal(standing(walk('ggggggg......n')).reason, 'failing');
+  assert.equal(standing(walk('ggggggg.n.....')).reason, 'failing');
+  assert.equal(standing(walk('ggggggg.n....g')).on, true);
+});
+
+test('addresses that come and go do not pile up, and a full list keeps the ones known longest', async () => {
+  const a = addr(17);
+  const out = await run(29, 40, (i) => ({ addresses: [a], entries: [entry(a, G), ...Array.from({ length: 50 }, (_, k) => entry(addr(`rotating ${i} ${k}`), G, { host: 'rotating.example', path: String(k) }))] }));
+  assert.ok(Object.keys(out[40].state).length <= 51 + 50, `${Object.keys(out[40].state).length} addresses remembered`);
+  const many = Array.from({ length: 5 }, (_, i) => addr(`many ${i}`));
+  const old = await build([entry(many[4], G)], { addresses: many });
+  const args = { entries: many.map((x) => entry(x, G)), days: Array.from({ length: 30 }, (_, k) => dayNo(1 + k)), payTos: Object.fromEntries(many.map((x) => [x, 1])), screen: () => false, max: 1 };
+  const state = { ...old.state, ...Object.fromEntries(many.slice(0, 4).map((x) => [x, { ...old.state[many[4]], first: DAYS[5] }])) };
+  const full = await buildSellerList({ ...args, previous: { ...old, state } });
+  assert.deepEqual(full.sellers.map((x) => x.pay_to), [many[4]]);
+  assert.equal(full.off.filter((x) => x.reason === 'list_full').length, 4);
+});
+
+test('the memory of the first list, for a run that finds no file on the branch: later addresses start from zero', async () => {
+  const first = require('../lib/seller-list-first.json');
+  const known = Object.keys(first.state).find((a) => first.state[a].on);
+  const late = addr(18);
+  const days = Array.from({ length: 30 }, (_, k) => dayNo(60 + k));
+  const list = await buildSellerList({ entries: [entry(known, G), entry(late, G)], days, payTos: { [known]: 1, [late]: 1 }, previous: first, screen: () => false });
+  assert.equal(reasonOf(list, known), 'on');
+  assert.equal(reasonOf(list, late), 'too_new');
 });
 
 test('the sanctions check looks at the address itself, every time, and there is no list without it', async () => {
@@ -208,10 +259,11 @@ test('the token account is the seller\'s associated USDC account', async () => {
 
 test('a retest asks the failed endpoints first and only counts ones that still pay this address on Solana', () => {
   const [a, b] = [1, 2].map(addr);
-  const entries = [entry(a, G, { path: 'fine' }), entry(a, 'gnnn', { path: 'broken' }), entry(b, G)];
+  const entries = [entry(a, G, { path: 'fine' }), entry(a, 'gn', { path: 'broken' }), entry(a, 'gnnn', { path: 'retired' }), entry(b, G)];
   assert.deepEqual(endpointsOf(entries, { [a]: 1, [b]: 1 }, a).map((r) => r.url.split('/').pop()), ['broken', 'fine']);
   assert.deepEqual(endpointsOf(entries, {}, a), []);
   assert.equal(endpointsOf(entries, {}, a, { state: { [a]: { first: DAYS[0] } } }).length, 2);
+  assert.equal(endpointsOf([entry(a, 'gnnn', { path: '1' }), entry(a, 'gnnn', { path: '2' })], { [a]: 1 }, a).length, 2, 'all of them down: all are asked');
   const ok = { url: 'https://x.example/1', verdict: 'go', networks: [SOLANA], sol_pay_tos: [a] };
   assert.deepEqual(retestVerdict([ok, { url: 'https://x.example/2', verdict: 'no_go' }], a), { good: 1, tested: 2, ok: true });
   assert.equal(retestVerdict([{ ...ok, sol_pay_tos: [b] }], a).ok, false, 'pays someone else now');

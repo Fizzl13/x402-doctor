@@ -295,6 +295,9 @@ if (mode === 'live') {
   await publish([], 'the updater pauses the list');
   await refused([payLive(10_000n, sellerAtas[0], everyone)], 'pay 0.01 to seller 1 while the list is paused', 0x4c1b);
   await publish(everyone, 'the updater opens the list again');
+  await send([ix([meta(list, false, true), meta(admin.publicKey, true), meta(updater.publicKey)], [9], [admin])], 'the admin names the updater anew (what it does after a leak): the list pauses');
+  await refused([payLive(10_000n, sellerAtas[0], everyone)], 'pay 0.01 to seller 1 before the new updater has published', 0x4c1b);
+  await publish(everyone, 'the new updater publishes');
   const got = (await balance(sellerAtas[1])) - start;
   if (got !== 40_000n) { console.error(`FAIL: seller 2 received ${got}, expected 40000`); process.exitCode = 1; }
   console.log(`program ${PROGRAM}  policy ${policy}  list ${list}`);

@@ -113,7 +113,7 @@ updater can do: decide who is on it. It cannot pay: only the agent key asks, and
 |---|---|---|---|
 | 7 | `init_list(id u8, root, total)` | the admin | list PDA `["list", admin, id]`; names the updater |
 | 8 | `publish_list(sequence, root, total)` | the updater | a new root; the sequence must be the next one; the time comes from the Clock; total 0 pauses the list |
-| 9 | `set_list_updater` | the admin | another updater key, when the robot's key leaks |
+| 9 | `set_list_updater` | the admin | another updater key, when the robot's key leaks; pauses the list until the new updater publishes |
 | 10 | `init_policy_v3(limits)` | the asset's owner | as `init_policy`, with the list account after the system program |
 | 11 | `update_policy_v3(limits)` | the policy's owner | new limits, agent key or list; the day's spending is kept |
 
@@ -130,30 +130,49 @@ Policy v3, 202 bytes: 0-161 as v1 with version 3; 162 the list (pubkey); 194 max
 - it survives one or two failed days. Only three in a row drop it: one bad night is not a bad seller;
 - after a repair the first good test puts it back, at the next update, however long it was away (up to 90 days). No new
   waiting time. `--retest <address>` tests it right away instead of waiting for the daily scan;
-- a day on which the scan could not test it counts for nothing; after 7 such days it is off without blame;
+- a day on which the scan could not test it counts for nothing; after 7 days without a good test, for whatever reason,
+  it is off;
 - an address on the OFAC list is off at once; without that list no new seller list is made;
 - every *new* payout address starts from zero, also at a known seller, because that is what a hijacked seller looks like.
 
 Only the Solana option counts: payable on Base but not on Solana is a failed day, and so is a day on which no endpoint
 uses the address any more. Endpoints count per host, and one good host makes a good day (at least half of its tested
 endpoints payable). Anyone can publish an endpoint that names somebody else's address, so a stranger's broken endpoint
-does not count against a seller whose own host works or was not tested that day.
+does not count against a seller whose own host works or was not tested that day. Routes that stopped answering three
+tests ago count for nothing while the same host has working ones: a seller that renames its routes stays on.
 
 The list file (`seller-list.json` on the trust-data branch) carries its own memory (`state`), because the index keeps 30
-days and does not say per day which network was payable. The first list ever took the past days from the endpoints'
-history; `since` in the file says when. On the index of 22 Dec 2026: 563 payout addresses, 488 on the list, 8 off because
-they kept failing, 19 that never had a good enough record, 31 too new, 17 not tested lately. Fizzl's own address is on it
-by the same rule.
+days and does not say per day which network was payable. The first list took the past days from the endpoints' history;
+its state is in `lib/seller-list-first.json`, and a run that finds no file on the branch starts from there, so an address
+that came later never gets days it did not have. On the index of 22 Dec 2026: 563 payout addresses, 487 on the list, 7
+off because they kept failing, 18 that never had a good enough record, 34 too new, 17 not tested lately. Fizzl's own
+address is on it by the same rule. At most 32,768 sellers (a proof of 15 steps still fits in a transaction with x402's
+compute budget instructions); when it is full, the ones known longest stay.
 
 What it does not do: a listed seller answered its tests, it did not promise good work. A patient thief could run an
 honest-looking endpoint for a week, get listed, and then spend a stolen agent key on it, up to the owner's day limit. And the chain knows when a root was
 published, not of which day the tests were: whoever publishes must refuse a list file whose `index_day` is not recent.
 
-Tested on 22 Dec 2026 on a local Solana node with the Core, agent-identity and agent-tools programs as deployed on
-devnet (`node limits.mjs live`, 494 sellers of that day's first draft of the list and 2 test sellers): paid while listed, 0x4c13 after dropping off (with its old
-proof and with another seller's), seller 1 paid all along, paid again after coming back; a thief's own list 0x4c17, the
-thief's account on the real list 0x4c13, 0.03 0x4c11, a paused list 0x4c1b. The devnet program `HJXqJq92…RM1Q` runs the
-v2 build and does not know v3.
+Tested on devnet on 22 Dec 2026 (`node limits.mjs live`): program
+`3pBgMkEnMMeH7qj3nJbM6uzWyR3sDQwJDoMieLxXGU3D`, list `CYVBHKk4FKWuZQHAxqCVPKPNB5YpYNq1xRwnkccwtync` with 487 real sellers
+and 2 test sellers, policy `AZHBUNuAgL3Tp2163VHZBz83HB6JzJwB6f9ksibqmiuc`:
+
+| Step | Result |
+|---|---|
+| 0.02 to seller 2 | `5x7FDRAMfcTFdnPMEdP95ynymBodK3b8z9KrouopqvzyCS2row2hdYcRDYouKgW9onx7mUZB3aNyhKswcJ3XddVZ` |
+| seller 2 drops off the list | `5ZoHcDUF2LQspZ9aYZtSkrfM4TpwzBszouUnxHirpV8hK23kymUgnjy5211o7PfvNTpX18ucppm1wRpPaBqKYEhs` |
+| the same payment, with its old proof or another seller's | refused, 0x4c13 |
+| 0.02 to seller 1, still on it | `zuhiJ8uYSYaBk5Gv9vebzL9PDCN7ZgpAFWAcfACb8qkUTf5XyMmENf2wN8GdotymJirQ5S9ggZDLiC64JCkQLoE` |
+| seller 2 comes back | `2Sh56tNzxEVi3Hgh2zRrxqtb4uGj65ZfZVX5Cyr8LGLWuSHNi9cAzw7TPBcN2yLP5aCdiAK47vSj7dD3VBwdwkh3` |
+| 0.02 to seller 2 again | `4bbntPz7HkahQxvScjQUmpxANLeFAFULFRrpKioAuDGYWfCVEZ56cpUmzxPMAWJzgZXRGJihPCK1hJrzVqBXHRzS` |
+| the stolen agent key, through a thief's own list | refused, 0x4c17 |
+| the stolen agent key pays the thief on the real list | refused, 0x4c13 |
+| 0.03 to seller 1 | refused, 0x4c11 |
+| the list paused, and after the admin replaced the updater | refused, 0x4c1b |
+
+The refusals are simulations against the program on devnet, so they have no transaction. Nobody updates that list every
+day yet: two days after the last update its policy pays nobody, as it should. The older devnet program `HJXqJq92…RM1Q`
+runs the v2 build and does not know v3.
 
 ## Outside readers: Agent OS (14 Dec 2026)
 

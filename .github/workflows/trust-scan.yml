@@ -146,6 +146,7 @@ jobs:
             git show FETCH_HEAD:paytos-xlayer.json > trust-data/paytos-xlayer.json 2>/dev/null || rm -f trust-data/paytos-xlayer.json
             git show FETCH_HEAD:paytos-monad.json > trust-data/paytos-monad.json 2>/dev/null || rm -f trust-data/paytos-monad.json
             for k in polygon arbitrum avalanche optimism celo bsc; do git show FETCH_HEAD:paytos-$k.json > trust-data/paytos-$k.json 2>/dev/null || rm -f trust-data/paytos-$k.json; done
+            git show FETCH_HEAD:seller-list.json > prev-seller-list.json 2>/dev/null || rm -f prev-seller-list.json
             git show FETCH_HEAD:submitted.json > trust-data/submitted.json || rm -f trust-data/submitted.json
             git show FETCH_HEAD:delivery-nohumans.json > trust-data/delivery-nohumans.json 2>/dev/null || rm -f trust-data/delivery-nohumans.json
             git show FETCH_HEAD:delivery-payapi.json > trust-data/delivery-payapi.json 2>/dev/null || rm -f trust-data/delivery-payapi.json
@@ -188,12 +189,11 @@ jobs:
       - name: Seller list (Solana)
         continue-on-error: true
         run: |
-          # Yesterday's file carries the memory of the list. Only a branch that was read and has no such file means the
-          # first list; a failed fetch builds nothing.
-          for i in 1 2 3; do git fetch --depth 1 origin trust-data && break; [ "$i" = 3 ] && { echo "::warning::trust-data not read: no seller list"; exit 0; }; sleep 10; done
-          prev=""
-          if git cat-file -e FETCH_HEAD:seller-list.json 2>/dev/null; then git show FETCH_HEAD:seller-list.json > prev-seller-list.json; prev="--previous prev-seller-list.json"; fi
-          node scripts/seller-list.js --dir trust-data $prev --out trust-data/seller-list.json || { echo "::warning::seller list not built"; [ -z "$prev" ] || cp prev-seller-list.json trust-data/seller-list.json; }
+          # Yesterday's file carries the memory of the list. Without it: the state of the first list, so that every address
+          # that came later starts from zero.
+          prev=prev-seller-list.json
+          [ -s "$prev" ] || { prev=lib/seller-list-first.json; echo "::warning::no seller list on the trust-data branch: starting from $prev"; }
+          node scripts/seller-list.js --dir trust-data --previous "$prev" --out trust-data/seller-list.json || { echo "::warning::seller list not built, yesterday's stays"; [ ! -s prev-seller-list.json ] || cp prev-seller-list.json trust-data/seller-list.json; }
       - name: Publish to the trust-data branch
         run: |
           cd trust-data

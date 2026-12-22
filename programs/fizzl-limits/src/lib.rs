@@ -31,7 +31,7 @@
 //! its updater can't pay: only the agent key asks.
 //! - 7 `init_list(id, root, total)`: anyone creates their own list PDA `["list", admin, id]` and names its updater.
 //! - 8 `publish_list(sequence, root, total)`: the updater replaces the root; the time comes from the Clock.
-//! - 9 `set_list_updater`: the admin (a cold key) replaces the updater (the robot's hot key).
+//! - 9 `set_list_updater`: the admin (a cold key) replaces the updater (the robot's hot key); pauses the list.
 //! - 10 `init_policy_v3`, 11 `update_policy_v3`: limits, the list account and the list's maximum age.
 #![allow(unexpected_cfgs)]
 
@@ -663,7 +663,8 @@ fn publish_list(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> P
     Ok(())
 }
 
-/// 9 set_list_updater: [list (w), admin (s), new updater]. The admin's way out when the updater's hot key leaks.
+/// 9 set_list_updater: [list (w), admin (s), new updater]. The admin's way out when the updater's hot key leaks. The
+/// list is paused with it: the last root may be the thief's. It opens again with the new updater's first publish.
 fn set_list_updater(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
     let [list, admin, updater, ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
     is_list(program_id, list)?;
@@ -672,7 +673,8 @@ fn set_list_updater(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramRes
         return fail(LimitError::NotListKey, "the list's admin must sign");
     }
     d[L_UPDATER..L_UPDATER + 32].copy_from_slice(updater.key.as_ref());
-    msg!("fizzl-limits: list updater replaced");
+    d[L_ROOT..L_TOTAL + 4].fill(0);
+    msg!("fizzl-limits: list updater replaced, list paused");
     Ok(())
 }
 

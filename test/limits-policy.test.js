@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getAddressEncoder, getAddressDecoder, getProgramDerivedAddress, address } = require('@solana/kit');
-const { decodePolicy, decodeList, decodeSquads, createLimitsReader, POLICY_LEN } = require('../lib/limits-policy');
+const { decodePolicy, decodeList, decodeSquads, createLimitsReader, POLICY_LEN, CLUSTERS } = require('../lib/limits-policy');
 const { createApp } = require('../server');
 
 const enc = getAddressEncoder();
@@ -249,8 +249,24 @@ test('a v3 policy comes with the live list it follows: sellers, sequence, paused
   assert.equal(p.list, LIST);
   assert.equal(p.list_max_age_s, 86_400);
   assert.deepEqual([p.live_list.total, p.live_list.sequence, p.live_list.paused, p.live_list.too_old, p.live_list.updater], [494, 7, false, false, addr(22)]);
+  assert.equal(p.live_list.by_fizzl, false, 'anybody can make a list');
   assert.equal((await readWith({ owner: PROGRAM, data: [list({ updated: at - 86_401 }), 'base64'] })).live_list.too_old, true);
   assert.equal((await readWith({ owner: PROGRAM, data: [list({ total: 0 }), 'base64'] })).live_list.paused, true);
   assert.equal((await readWith(null)).live_list, null, 'an account of another program is no list');
   assert.equal(decodeList('x', policy.toString('base64')), null);
+});
+
+test('the program with live lists is read next to the first one, and its failure hides nothing', async () => {
+  const { fetchImpl } = fakeRpc([['Policy1', policyBytes()]]);
+  const v = await createLimitsReader({ env: {}, fetchImpl, now: () => DAY * 86_400_000 }).policies();
+  assert.equal(v.v3.program, CLUSTERS.devnet.v3.program);
+  assert.notEqual(v.v3.executive, v.executive);
+  assert.equal(v.v3.policies.length, 1);
+  assert.equal(v.v3.v3, undefined);
+  const half = async (url, init) => (init.body.includes(CLUSTERS.devnet.v3.program) ? { ok: false, status: 503 } : fetchImpl(url, init));
+  const w = await createLimitsReader({ env: {}, fetchImpl: half, now: () => DAY * 86_400_000 }).policies();
+  assert.equal(w.policies.length, 1);
+  assert.equal(w.v3, null);
+  const named = await createLimitsReader({ env: { LIMITS_PROGRAM: PROGRAM }, fetchImpl, now: () => DAY * 86_400_000 }).policies();
+  assert.equal('v3' in named, false);
 });
