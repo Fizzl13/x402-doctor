@@ -59,7 +59,10 @@
     scene.fog = new THREE.Fog(FOG, side * 0.35, side * 1.45);
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, side * 6);
     camera.position.set(-side * 0.36, side * 0.2, side * 0.46);
-    const controls = new THREE.OrbitControls(camera, canvas);
+    let controls = null;
+    if (window.fingerTurn) window.fingerTurn(stage, () => controls, () => { controls.autoRotate = false; });
+    controls = new THREE.OrbitControls(camera, stage); // the box round the canvas: a pinch may start on a label
+    controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE; // two fingers zoom and tilt; one finger is finger-turn.js
     controls.target.set(0, 2.6, 0);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
@@ -70,8 +73,11 @@
     controls.autoRotateSpeed = 0.35;
     controls.update();
     const stopAuto = () => { controls.autoRotate = false; };
-    canvas.addEventListener("pointerdown", stopAuto);
-    canvas.addEventListener("wheel", stopAuto, { passive: true });
+    let down = null; // where the pointer went down; null once a second finger joins, then lifting one is no tap
+    stage.addEventListener("pointerdown", (ev) => { stopAuto(); down = ev.isPrimary ? [ev.clientX, ev.clientY] : null; }, true);
+    stage.addEventListener("wheel", stopAuto, { passive: true, capture: true });
+    const dragged = (ev) => !down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 6;
+    const onLabel = (el, open) => el.addEventListener("click", (ev) => { if (!ev.detail || !dragged(ev)) open(); }); // detail 0: the keyboard
 
     const fogUniforms = { fogColor: { value: new THREE.Color(FOG) }, fogNear: { value: scene.fog.near }, fogFar: { value: scene.fog.far } };
     const time = { value: 0 };
@@ -364,13 +370,13 @@
     for (const si of named) {
       const [x, z, h] = top.get(si);
       const el = Object.assign(document.createElement("button"), { type: "button", className: "label" + (si === HOME ? " home" : ""), textContent: sellers[si][0] });
-      el.addEventListener("click", () => select(si, true));
+      onLabel(el, () => select(si, true));
       labelsEl.appendChild(el);
       labels[si === HOME ? "unshift" : "push"]({ el, p: new THREE.Vector3(x, h + 0.55, z) });
     }
     {
       const el = Object.assign(document.createElement("button"), { type: "button", className: "label gate", textContent: "Fizzl Agent Wallet" });
-      el.addEventListener("click", () => openGate(true));
+      onLabel(el, () => openGate(true));
       labelsEl.appendChild(el);
       labels.unshift({ el, p: new THREE.Vector3(gx, 3.9 * GS, gz) });
     }
@@ -412,10 +418,8 @@
       tip.hidden = false;
     });
     canvas.addEventListener("pointerleave", () => { tip.hidden = true; if (selected < 0) towerMat.uniforms.uHi.value = -1; });
-    let down = null;
-    canvas.addEventListener("pointerdown", (ev) => { down = [ev.clientX, ev.clientY]; });
     canvas.addEventListener("pointerup", (ev) => {
-      if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 6) return;
+      if (!ev.isPrimary || dragged(ev)) return;
       const si = pick(ev);
       if (si === GATE) openGate(false); else if (si >= 0) select(si, false); else closeCard();
     });
@@ -526,7 +530,7 @@
       for (const l of labels) {
         v.copy(l.p).project(camera);
         const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h;
-        let on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
+        let on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && y > 20; // a label hangs above its point: not half off the top
         if (on) for (const [px, py] of placed) if (Math.abs(px - x) < 150 && Math.abs(py - y) < 22) { on = false; break; }
         l.el.hidden = !on;
         if (on) { placed.push([x, y]); l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`; }

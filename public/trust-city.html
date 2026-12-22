@@ -37,7 +37,9 @@
   .top nav { display: flex; gap: 14px; font-size: 14px; flex-wrap: wrap; }
   .stage { position: relative; height: min(78vh, 860px); min-height: 440px; overflow: hidden;
     background: radial-gradient(120% 90% at 50% 100%, #0b3a31 0%, #04191a 38%, #020708 75%); }
-  #city { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .view { position: absolute; inset: 0; overflow: hidden; touch-action: pan-y; }
+  .help .phone { display: none; }
+  #city { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
   .hud { position: absolute; left: max(12px, env(safe-area-inset-left, 0px)); top: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; pointer-events: none; }
   .hud > * { pointer-events: auto; }
   .stats { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 13px; color: var(--soft); max-width: 520px; backdrop-filter: blur(6px); }
@@ -77,11 +79,25 @@
   main h2 { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); margin: 28px 0 8px; }
   main p, main li { color: #d6e0dd; }
   footer { margin-top: 36px; color: var(--soft); font-size: 12.5px; }
+  @media (max-width: 640px), (pointer: coarse) { .help .wide { display: none; } .help .phone { display: inline; } }
+  @media (max-height: 480px) and (min-width: 641px) and (pointer: coarse) { /* a phone on its side */
+    .stage { height: 100vh; height: 100svh; min-height: 0; }
+    .stats { max-width: 46%; font-size: 11.5px; padding: 5px 9px; } form.find input { width: 190px; font-size: 16px; }
+    .card { top: 8px; max-height: calc(100% - 16px); } .card .x { right: 2px; top: 2px; width: 44px; height: 44px; font-size: 24px; }
+  }
   @media (max-width: 640px) {
-    .stage { height: 72vh; }
-    form.find { margin-left: 0; width: 100%; } form.find input { flex: 1; width: auto; max-width: none; }
-    .card { top: auto; bottom: 52px; max-height: 52%; }
-    .help { display: none; }
+    /* Phones: the numbers and the search box above the city, the legend below it, nothing on top of it but a card. */
+    .stage { height: auto; min-height: 0; display: flex; flex-direction: column; }
+    .view { position: relative; inset: auto; order: 1; height: clamp(290px, 56vh, 520px); }
+    .hud { position: static; order: 0; padding: 0 12px 10px; }
+    .stats { max-width: none; width: 100%; padding: 6px 10px; font-size: 12.5px; line-height: 1.45; }
+    form.find { margin-left: 0; width: 100%; } form.find input { flex: 1; min-width: 0; width: auto; max-width: none; font-size: 16px; } form.find button { min-width: 64px; }
+    .legend { position: static; order: 2; margin: 10px 12px 0; max-width: none; justify-content: space-between; }
+    .help { position: static; order: 3; padding: 8px 12px 0; text-align: center; }
+    .label { padding: 5px 10px; }
+    .card { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 236px; border-radius: 12px 12px 0 0; }
+    .card .x { right: 2px; top: 2px; width: 44px; height: 44px; font-size: 24px; }
+    main { padding-top: 12px; }
   }
 </style>
 </head>
@@ -90,11 +106,13 @@
   <h1>x402 Trust <span>City</span></h1>
   <nav><a href="/trust">Trust Index</a><a href="https://atlas.fizzl.eu">Atlas</a><a href="/">Check an endpoint</a></nav>
 </header>
-<section class="stage" id="stage" aria-label="3D city of x402 sellers">
+<section class="stage" aria-label="3D city of x402 sellers">
+  <div class="view" id="stage">
   <canvas id="city" aria-hidden="true"></canvas>
   <div id="labels" aria-hidden="true"></div>
   <div id="tip" hidden></div>
   <div class="msg" id="msg">Building the city from today's scan…</div>
+  </div>
   <div class="hud">
     <div class="stats" id="stats" aria-live="polite">Loading today's scan…</div>
     <form class="find" id="find" role="search">
@@ -103,7 +121,7 @@
     </form>
   </div>
   <div class="legend" aria-hidden="true"><span><i style="background:var(--go)"></i>go</span><span><i style="background:var(--caution)"></i>caution</span><span><i style="background:var(--nogo)"></i>don't pay</span><span><i style="background:var(--none)"></i>unreachable</span></div>
-  <div class="help">Drag to turn · scroll or pinch to zoom · click a tower</div>
+  <div class="help"><span class="wide">Drag to turn · scroll or pinch to zoom · click a tower</span><span class="phone">Swipe to turn · two fingers to zoom and tilt · tap a tower</span></div>
   <div class="card" id="card" hidden>
     <button class="x" id="cardClose" type="button" aria-label="Close">×</button>
     <h2 id="cHost"></h2>
@@ -134,6 +152,7 @@
 
 <script src="/vendor/three.min.js" defer></script>
 <script src="/vendor/OrbitControls.js" defer></script>
-<script src="/trust-city.js?v=3" defer></script>
+<script src="/finger-turn.js?v=1" defer></script>
+<script src="/trust-city.js?v=4" defer></script>
 </body>
 </html>

@@ -168,10 +168,13 @@
     world.fog = new THREE.FogExp2(0x03070d, 0.0085);
     const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 600);
     camera.position.set(34, 22, 74);
-    const controls = new THREE.OrbitControls(camera, canvas);
+    let controls = null;
+    if (window.fingerTurn) window.fingerTurn(canvas, () => controls);
+    controls = new THREE.OrbitControls(camera, canvas);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
     controls.enablePan = false;
+    controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE; // two fingers zoom, and tilt; one finger is finger-turn.js
     controls.minDistance = 28;
     controls.maxDistance = 150;
     controls.autoRotate = !reduced;
@@ -432,6 +435,8 @@
       const covered = !narrow.matches && panel ? panel.getBoundingClientRect().right : 0;
       viewShift = covered ? -Math.round(covered / 2) : 0;
       if (viewShift) camera.setViewOffset(w, h, viewShift, 0, w, h); else camera.clearViewOffset();
+      // A narrow screen shows a narrow slice of the swarm: a wider lens there, so the flocks stay in the picture.
+      camera.fov = narrow.matches ? Math.min(74, 2 * Math.atan(Math.tan(26 * Math.PI / 180) * Math.max(1, 1.45 / camera.aspect)) * 180 / Math.PI) : 52;
       camera.updateProjectionMatrix();
     }
     window.addEventListener('resize', resize);
