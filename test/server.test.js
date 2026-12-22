@@ -61,6 +61,29 @@ test('checkEnvelope: a v1-shaped body with plain network names is the same payme
   assert.equal(other.mirror, 'terms');
 });
 
+test('checkEnvelope: a body with the same accepts[] in another key order is a mirror, not another way of writing (boternity.com)', async () => {
+  const header = { x402Version: 2, accepts: [{ amount: '3000', asset: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', extra: { name: 'USD Coin', version: '2' }, maxTimeoutSeconds: 60, network: 'eip155:8453', payTo: '0xC38df5C342281de85120d97df5eB1FD6F0233B9a', scheme: 'exact' }] };
+  const reordered = { scheme: 'exact', network: 'eip155:8453', asset: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', payTo: '0xC38df5C342281de85120d97df5eB1FD6F0233B9a', amount: '3000', maxTimeoutSeconds: 60, extra: { version: '2', name: 'USD Coin' } };
+  const run = async (body, head = header) => {
+    const checks = [];
+    await checkEnvelope({ res: { headers: new Map([['payment-required', Buffer.from(typeof head === 'string' ? head : JSON.stringify(head)).toString('base64')]]), async text() { return typeof body === 'string' ? body : JSON.stringify(body); } } }, checks);
+    return checks.find((c) => c.id === 'envelope-body-mirror');
+  };
+  const same = await run({ x402Version: 2, accepts: [reordered] });
+  assert.equal(same.status, 'pass');
+  assert.equal(same.mirror, undefined);
+  // Still a warning: a value that differs, a missing field, another x402 version, another payment.
+  assert.equal((await run({ x402Version: 2, accepts: [{ ...reordered, maxTimeoutSeconds: 300 }] })).mirror, 'format');
+  assert.equal((await run({ x402Version: 2, accepts: [{ ...reordered, amount: 3000 }] })).mirror, 'format');
+  const { extra, ...noExtra } = reordered;
+  assert.equal((await run({ x402Version: 2, accepts: [noExtra] })).mirror, 'format');
+  assert.equal((await run({ x402Version: 1, accepts: [reordered] })).mirror, 'version');
+  assert.equal((await run({ x402Version: 2, accepts: [{ ...reordered, amount: '4000' }] })).mirror, 'terms');
+  // Nested deeper than the comparison can go: a warning, not an error.
+  const deep = (first) => `{"x402Version":2,"accepts":[{${first ? '"scheme":"exact",' : ''}"network":"eip155:8453","amount":"1","extra":${'['.repeat(3000)}${']'.repeat(3000)}${first ? '' : ',"scheme":"exact"'}}]}`;
+  assert.equal((await run(deep(true), deep(false))).mirror, 'format');
+});
+
 test('checkAccepts flags malformed accepts entries and accepts valid CAIP-2 network ids', () => {
   const checks = [];
   const accepts = [
