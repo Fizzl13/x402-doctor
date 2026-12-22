@@ -66,7 +66,7 @@ const { createMediaCache } = require('./lib/media');
 const { createCardStore, createCardRoutes } = require('./lib/concordium-cards');
 const crypto = require('crypto');
 const { createUsageLog, mcpToolCall, mcpPayment, agentOf, visitorOf } = require('./lib/usage-log');
-const { NETWORKS } = require('./lib/networks');
+const { NETWORKS, isSolanaAddress } = require('./lib/networks');
 const { languageOf, createAgentKinds, createDownloads } = require('./lib/usage-insights');
 const { createFeedback } = require('./lib/feedback');
 const { createOutcomes } = require('./lib/outcomes');
@@ -722,10 +722,11 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // The live seller list (lib/seller-proof.js): is this Solana seller on it, why not, and the proof an agent needs to pay
   // it. Free. Without pay_to: the list itself, in numbers.
   const sellerProofs = sellerProof || createSellerProof({ env });
-  app.get('/api/v1/seller-list', limitsLimit, async (req, res) => {
-    const who = req.query.pay_to === undefined ? null : String(req.query.pay_to).trim();
-    if (who !== null && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(who)) return res.status(400).json({ error: 'pay_to must be a Solana address: the seller\'s payout address or its USDC token account' });
-    res.set('access-control-allow-origin', '*');
+  const openToAll = (_req, res, next) => { res.set('access-control-allow-origin', '*'); next(); };
+  app.get('/api/v1/seller-list', openToAll, rateLimit({ windowMs: limits.windowMs, max: limits.max * 3, what: 'lookups' }), async (req, res) => {
+    const asked = req.query.pay_to;
+    const who = asked === undefined ? null : typeof asked === 'string' ? asked.trim() : '';
+    if (who !== null && !(who.length <= 44 && isSolanaAddress(who))) return res.status(400).json({ error: 'pay_to must be a Solana address: the seller\'s payout address or its USDC token account' });
     try {
       const answer = who ? await sellerProofs.seller(who) : await sellerProofs.summary();
       res.set('cache-control', 'public, max-age=30').json(answer);

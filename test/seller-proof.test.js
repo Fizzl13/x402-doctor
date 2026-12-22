@@ -56,7 +56,8 @@ test('a seller on the list, by payout address or token account: its proof holds 
       assert.deepEqual([a.on, a.pay_to, a.token_account, a.asked], [true, s.pay_to, s.token_account, who]);
       assert.ok(holds(a.token_account, a.proof, a.on_chain.root), who);
       assert.equal(a.on_chain.sequence, 7);
-      assert.equal(a.reason, undefined);
+      assert.deepEqual([a.reason, a.current, a.why_not_current, a.test_account], [undefined, true, undefined, undefined]);
+      assert.match(a.holds, /maximum age its owner set/);
     }
   }
   assert.deepEqual([w.files, w.calls], [1, 1], 'one file and one chain read for all of them');
@@ -72,9 +73,10 @@ test('off the list: the reason and the way back, and no proof; an address nobody
   assert.equal((await w.proofs.seller(await tokenAccountOf(gone))).pay_to, gone, 'by its token account too');
   const b = await w.proofs.seller(addr('nobody'));
   assert.deepEqual([b.on, b.reason, b.proof], [false, 'not_known', null]);
-  assert.match(b.how_on, /work for 7 days/);
+  assert.match(b.how_on, /registr.*7 tested days/);
+  assert.deepEqual([a.current, b.current, a.holds, b.on_chain.root], [true, true, undefined, w.proofs && a.on_chain.root]);
   const s = await w.proofs.summary();
-  assert.deepEqual([s.sellers, s.off, s.proofs, s.on_chain.total, s.on_chain.test_accounts], [3, 2, true, 4, 1]);
+  assert.deepEqual([s.sellers, s.off, s.current, s.on_chain.total, s.on_chain.test_accounts], [3, 2, true, 4, 1]);
   assert.ok(!JSON.stringify([a, b, s]).includes('secretly'));
 });
 
@@ -88,9 +90,9 @@ test('an address that claims somebody else\'s token account changes nothing for 
 
 test('no proof that would be refused: an old scan, a paused list, or a list being updated', async () => {
   const list = await fileOf(5);
-  const ask = async (w) => { const a = await w.proofs.seller(addr(1)); const s = await w.proofs.summary(); assert.equal(s.proofs, a.proof !== null); return [a.on, a.proof, a.why_no_proof || '']; };
+  const ask = async (w) => { const a = await w.proofs.seller(addr(1)); const s = await w.proofs.summary(); assert.deepEqual([s.current, a.current, a.why_not_current], [a.proof !== null, a.proof !== null, s.why_not_current]); return [a.on, a.proof, a.why_not_current || '']; };
   const old = stand(await fileOf(5, { index_day: '2026-12-21' }));
-  assert.match((await ask(old))[2], /too old/);
+  assert.match((await ask(old))[2], /before yesterday/);
   const yesterday = stand(await fileOf(5, { index_day: '2026-12-22' }));
   assert.ok((await ask(yesterday))[1]);
   const paused = stand(list);
@@ -99,7 +101,85 @@ test('no proof that would be refused: an old scan, a paused list, or a list bein
   const other = stand(list);
   other.chain = publish(await fileOf(6));
   assert.deepEqual((await ask(other)).slice(0, 2), [true, null]);
-  assert.match((await ask(other))[2], /being updated/);
+  assert.match((await ask(other))[2], /not the last one read/);
+});
+
+test('"not on the list" says so too when it can be out of date', async () => {
+  const gone = addr('gone');
+  const off = [{ pay_to: gone, token_account: await tokenAccountOf(gone), reason: 'failing', how_back: HOW }];
+  for (const [w, why] of [[stand(await fileOf(5, { off, index_day: '2026-12-21' })), /before yesterday.*out of date/], [stand(await fileOf(5, { off })), /not the last one read.*out of date/]]) {
+    w.chain = publish(await fileOf(6)); // seller 5 is on the list on chain, not in the file read here
+    for (const who of [gone, addr(5)]) {
+      const a = await w.proofs.seller(who);
+      assert.deepEqual([a.on, a.current, a.proof], [false, false, null]);
+      assert.match(a.why_not_current, why);
+      assert.ok(a.on_chain.root);
+    }
+  }
+});
+
+test('a new file before its list is on chain: the one before still counts, with proofs that hold', async () => {
+  const w = stand(await fileOf(6));
+  const chain = w.chain;
+  await w.proofs.seller(addr(5));
+  for (const n of [5, 4]) { // two new files, and the list on chain is still the first
+    w.file = await fileOf(n);
+    w.clock += 301_000;
+    const a = await w.proofs.seller(addr(5));
+    assert.deepEqual([a.on, a.current], [true, true]);
+    assert.ok(holds(a.token_account, a.proof, a.on_chain.root));
+    assert.equal((await w.proofs.summary()).sellers, 6);
+    const files = w.files;
+    w.clock += 61_000;
+    await w.proofs.seller(addr(5));
+    assert.equal(w.files, files, 'no reason to read it more often than every five minutes');
+  }
+  w.chain = publish(w.file);
+  w.clock += 16_000;
+  const files = w.files;
+  assert.deepEqual([(await w.proofs.seller(addr(5))).reason, (await w.proofs.seller(addr(1))).current, w.files], ['not_known', true, files]);
+  // The list on chain stays behind for two days: its own file is too old then, the new one is not on chain.
+  w.chain = chain; w.clock += 2 * 86_400_000;
+  w.file = await fileOf(3, { index_day: '2026-12-25' });
+  const late = await w.proofs.seller(addr(5));
+  assert.deepEqual([late.current, late.index_day], [false, '2026-12-25']);
+  assert.match(late.why_not_current, /not the last one read/);
+});
+
+test('Fizzl\'s test sellers are on the list on chain: found by their token account, with a proof', async () => {
+  const w = stand(await fileOf(4));
+  const a = await w.proofs.seller(addr('test shop'));
+  assert.deepEqual([a.on, a.pay_to, a.token_account, a.reason, a.hosts], [true, null, addr('test shop'), undefined, []]);
+  assert.match(a.test_account, /own test seller/);
+  assert.ok(holds(a.token_account, a.proof, a.on_chain.root));
+  // A test seller that is a scanned seller too is just a seller.
+  const list = await fileOf(4);
+  const both = stand(list, { extra: { devnet: { accounts: [list.sellers[0].token_account] } } });
+  both.chain = account({ root: list.root, total: 4 });
+  const b = await both.proofs.seller(list.sellers[0].pay_to);
+  assert.deepEqual([b.on, b.test_account, b.good_days], [true, undefined, 9]);
+});
+
+test('a file that does not add up is checked once, and Solana gets a pause after a failure', async (t) => {
+  const errors = t.mock.method(console, 'error', () => {});
+  const w = stand(await fileOf(4));
+  await w.proofs.seller(addr(1));
+  w.file = JSON.stringify({ ...w.file, sellers: w.file.sellers.map((s) => ({ ...s })), root: '11'.repeat(32) });
+  let checks = 0;
+  const parse = JSON.parse;
+  t.mock.method(JSON, 'parse', (x) => { if (x === w.file) checks++; return parse(x); });
+  for (let i = 0; i < 3; i++) { w.clock += 301_000; assert.equal((await w.proofs.seller(addr(1))).current, true); }
+  assert.deepEqual([checks, errors.mock.callCount()], [1, 3]);
+  w.clock += 3_600_000; // it can be right later: a clock that was wrong
+  await w.proofs.seller(addr(1));
+  assert.equal(checks, 2);
+  w.chain = null; w.clock += 16_000;
+  const calls = w.calls;
+  for (let i = 0; i < 4; i++) { await assert.rejects(w.proofs.summary(), { code: 'chain_unreachable' }); w.clock += 1_000; }
+  assert.equal(w.calls, calls + 1);
+  w.clock += 5_000;
+  await assert.rejects(w.proofs.summary(), { code: 'chain_unreachable' });
+  assert.equal(w.calls, calls + 2);
 });
 
 test('a new list on chain: the file is read again at once, but not more than once a minute', async () => {
@@ -163,17 +243,26 @@ test('a full tree: the test sellers keep their place, and a seller without one h
 test('GET /api/v1/seller-list: open to other sites, 400 on nonsense, 503 when it can not be read', async (t) => {
   quiet(t);
   const w = stand(await fileOf(3));
-  const server = http.createServer(createApp({ allowPrivate: true, env: {}, bazaarIndex: { lookup: async () => ({}) }, sellerProof: w.proofs }));
+  const server = http.createServer(createApp({ allowPrivate: true, env: {}, rateLimit: { windowMs: 60_000, max: 5 }, bazaarIndex: { lookup: async () => ({}) }, sellerProof: w.proofs }));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}`;
   try {
     const all = await fetch(`${url}/api/v1/seller-list`);
     assert.deepEqual([all.status, all.headers.get('access-control-allow-origin'), all.headers.get('cache-control'), (await all.json()).sellers], [200, '*', 'public, max-age=30', 3]);
     assert.equal((await (await fetch(`${url}/api/v1/seller-list?pay_to=${addr(1)}`)).json()).on, true);
-    for (const bad of ['', 'nope!', '0x1111111111111111111111111111111111111111', `${addr(1)}&pay_to=${addr(2)}`]) assert.equal((await fetch(`${url}/api/v1/seller-list?pay_to=${bad}`)).status, 400, bad);
+    for (const bad of ['', 'nope!', '0x1111111111111111111111111111111111111111', `${addr(1)}&pay_to=${addr(2)}`, addr(1).slice(0, -2), `${addr(1)}1`]) {
+      const no = await fetch(`${url}/api/v1/seller-list?pay_to=${bad}`);
+      assert.deepEqual([no.status, no.headers.get('access-control-allow-origin')], [400, '*'], bad);
+    }
+    assert.equal((await fetch(`${url}/api/v1/seller-list?pay_to[toString]=x`)).status, 400);
     w.chain = null; w.clock += 16_000;
     const down = await fetch(`${url}/api/v1/seller-list?pay_to=${addr(1)}`);
     assert.deepEqual([down.status, down.headers.get('cache-control'), down.headers.get('retry-after'), (await down.json()).error], [503, 'no-store', '60', 'chain_unreachable']);
     assert.match(await (await fetch(`${url}/limits`)).text(), /Is this seller on the live list/);
+    let many;
+    for (let i = 0; i < 15; i++) many = await fetch(`${url}/api/v1/seller-list`);
+    assert.deepEqual([many.status, many.headers.get('access-control-allow-origin')], [429, '*']);
+    assert.match((await many.json()).error, /Too many lookups.*limit 15/);
+    assert.notEqual((await fetch(`${url}/api/v1/limits?asset=x`)).status, 429, 'and /api/v1/limits has its own count');
   } finally { server.closeAllConnections(); server.close(); }
 });
