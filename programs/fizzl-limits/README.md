@@ -165,8 +165,8 @@ starts once its key is set and the admin has named it (`limits.mjs robot <addres
 by hand. On devnet the tree also holds Fizzl's three test sellers (`lib/seller-list-extra.json`), so a proof has to come from
 `node scripts/publish-seller-list.js --list seller-list.json --proof <payout address>` or from
 `GET https://x402-doctor.fizzl.eu/api/v1/seller-list?pay_to=<payout address>` (free): whether the seller is on the list, why not and
-how it gets back, and the proof against the root on chain (`current: false`: the file read there is not the list on chain now,
-so there is no proof). For a test seller, ask by its token account.
+how it gets back, and the proof against the root on chain (`current: false`, and no proof, when the list on
+chain is paused or is not the file read there, or when its scan is of before yesterday). For a test seller, ask by its token account.
 
 Tested on devnet on 22 Dec 2026 (`node limits.mjs live`): program
 `3pBgMkEnMMeH7qj3nJbM6uzWyR3sDQwJDoMieLxXGU3D`, list `CYVBHKk4FKWuZQHAxqCVPKPNB5YpYNq1xRwnkccwtync` with 487 real sellers

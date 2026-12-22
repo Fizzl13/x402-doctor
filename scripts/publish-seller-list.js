@@ -33,7 +33,7 @@ async function main() {
     const { value } = await rpc('getAccountInfo', [list, { encoding: 'base64', commitment: 'confirmed' }]);
     const live = value?.owner === cfg.program ? decodeList(list, value.data[0]) : null;
     if (live?.root !== rootOf(accounts).toString('hex')) throw new Error(live?.paused ? 'the list on chain is paused' : 'the list on chain is not the one of this file (and this checkout): get the latest of both');
-    const i = accounts.indexOf(file.sellers.find((s) => s.pay_to === want)?.token_account || want);
+    const i = accounts.indexOf(accounts.includes(want) ? want : file.sellers.find((s) => s.pay_to === want)?.token_account);
     if (i < 0) { console.error('not on the list'); process.exit(1); }
     console.log(JSON.stringify({ token_account: accounts[i], root: rootOf(accounts).toString('hex'), proof: proofOf(accounts, i).map((p) => p.toString('hex')) }, null, 2));
     return;

@@ -8,7 +8,7 @@ const http = require('node:http');
 const { getAddressDecoder, getAddressEncoder } = require('@solana/kit');
 const { createSellerProof } = require('../lib/seller-proof');
 const { createApp } = require('../server');
-const { rootOf, tokenAccountOf, leafOf, nodeOf, SOLANA, USDC_MINT, RULE } = require('../lib/seller-list');
+const { rootOf, proofFor, tokenAccountOf, leafOf, nodeOf, SOLANA, USDC_MINT, RULE } = require('../lib/seller-list');
 const { accountsFor } = require('../lib/list-publisher');
 const { CLUSTERS } = require('../lib/limits-policy');
 
@@ -39,7 +39,7 @@ function stand(list, o = {}) {
   const w = { clock: NOW, file: list, chain: list && publish(list), files: 0, calls: 0, fileStatus: 200 };
   w.proofs = createSellerProof({
     env: {}, now: () => w.clock, extra: EXTRA, blocked: {}, ...o,
-    fetchImpl: async () => { w.files++; return new Response(typeof w.file === 'string' ? w.file : JSON.stringify(w.file), { status: w.fileStatus }); },
+    fetchImpl: async () => { w.files++; await w.hang; return new Response(typeof w.file === 'string' ? w.file : JSON.stringify(w.file), { status: w.fileStatus }); },
     rpc: async (method, [at]) => { w.calls++; assert.deepEqual([method, at], ['getAccountInfo', LIST]); if (!w.chain) throw new Error('down'); return { value: w.chain }; },
   });
   return w;
@@ -73,7 +73,7 @@ test('off the list: the reason and the way back, and no proof; an address nobody
   assert.equal((await w.proofs.seller(await tokenAccountOf(gone))).pay_to, gone, 'by its token account too');
   const b = await w.proofs.seller(addr('nobody'));
   assert.deepEqual([b.on, b.reason, b.proof], [false, 'not_known', null]);
-  assert.match(b.how_on, /registr.*7 tested days/);
+  assert.match(b.how_on, /registr.*7 tested days, and on at least 90% of its tested days/);
   assert.deepEqual([a.current, b.current, a.holds, b.on_chain.root], [true, true, undefined, w.proofs && a.on_chain.root]);
   const s = await w.proofs.summary();
   assert.deepEqual([s.sellers, s.off, s.current, s.on_chain.total, s.on_chain.test_accounts], [3, 2, true, 4, 1]);
@@ -86,6 +86,63 @@ test('an address that claims somebody else\'s token account changes nothing for 
   list.off.push({ pay_to: victim.token_account, token_account: await tokenAccountOf(victim.token_account), hosts: ['evil.example'], reason: 'failing', how_back: HOW });
   const a = await stand(list).proofs.seller(victim.token_account);
   assert.deepEqual([a.on, a.pay_to], [true, victim.pay_to]);
+  // Also when that address is on the list itself, whatever the order, and when the victim is off it.
+  const token = await tokenAccountOf(addr('off'));
+  const row = async (pay_to) => ({ pay_to, token_account: await tokenAccountOf(pay_to), hosts: ['evil.example'], endpoints: 1, good_days: 9, tested_days: 9, failed_in_a_row: 0, untested_days: 0 });
+  const more = await fileOf(12, { off: [{ pay_to: addr('off'), token_account: token, reason: 'failing', how_back: HOW }] });
+  const victims = [...more.sellers];
+  for (const t of [...victims.map((v) => v.token_account), token]) more.sellers.push(await row(t));
+  more.sellers.sort((x, y) => (x.token_account < y.token_account ? -1 : 1));
+  Object.assign(more, { total: more.sellers.length, root: rootOf(more.sellers.map((x) => x.token_account)).toString('hex') });
+  const w = stand(more);
+  for (const v of victims) {
+    const b = await w.proofs.seller(v.token_account);
+    assert.deepEqual([b.on, b.pay_to, b.token_account], [true, v.pay_to, v.token_account]);
+    assert.ok(holds(v.token_account, b.proof, b.on_chain.root));
+    assert.equal(proofFor(more, v.token_account).pay_to, v.pay_to);
+  }
+  const c = await w.proofs.seller(token);
+  assert.deepEqual([c.on, c.pay_to, c.proof], [false, addr('off'), null]);
+});
+
+test('GitHub hangs: nobody waits for it while the file read before is the list on chain', { timeout: 20_000 }, async () => {
+  const list = await fileOf(4);
+  const w = stand(list);
+  await w.proofs.seller(addr(1));
+  let answer;
+  w.hang = new Promise((r) => { answer = r; });
+  w.clock += 301_000;
+  for (let i = 0; i < 3; i++) assert.equal((await w.proofs.seller(addr(1))).current, true);
+  assert.equal(w.files, 2, 'one read, in the background');
+  // The list on chain is another one now: this answer does wait, and is right.
+  w.file = await fileOf(5); w.chain = publish(w.file); w.clock += 16_000;
+  const late = w.proofs.seller(addr(4));
+  answer();
+  assert.deepEqual([(await late).on, (await late).current, w.files], [true, true, 2]);
+});
+
+test('a node that is behind, and an older file after a newer one: the answer does not go back', async () => {
+  const old = await fileOf(4), list = { ...await fileOf(5), built: '2026-12-23T05:00:00.000Z' };
+  const w = stand(old);
+  await w.proofs.seller(addr(1));
+  w.file = list; w.clock += 301_000;
+  await w.proofs.seller(addr(1)); await w.proofs.idle();
+  w.file = old; w.clock += 301_000; // GitHub serves the older file again
+  await w.proofs.seller(addr(1)); await w.proofs.idle();
+  w.chain = publish(list, { sequence: 8n }); w.clock += 16_000;
+  assert.deepEqual([(await w.proofs.seller(addr(4))).current, w.files], [true, 3]);
+  w.chain = publish(old, { sequence: 7n }); w.clock += 16_000;
+  const a = await w.proofs.seller(addr(4));
+  assert.deepEqual([a.on, a.current, a.on_chain.sequence], [true, true, 8]);
+  assert.ok(holds(a.token_account, a.proof, rootOf(accountsFor(list, { cluster: 'devnet', extra: EXTRA })).toString('hex')));
+  // An older file read for the first time, not on chain: the newer one stays in front.
+  const x = stand(list);
+  await x.proofs.seller(addr(1));
+  x.file = old; x.clock += 301_000;
+  await x.proofs.seller(addr(1)); await x.proofs.idle();
+  assert.equal((await x.proofs.summary()).built, list.built);
+  x.chain = publish(await fileOf(7)); x.clock += 16_000; // and when the list on chain is neither of them
+  assert.deepEqual([(await x.proofs.summary()).built, (await x.proofs.summary()).current], [list.built, false]);
 });
 
 test('no proof that would be refused: an old scan, a paused list, or a list being updated', async () => {
@@ -98,6 +155,7 @@ test('no proof that would be refused: an old scan, a paused list, or a list bein
   const paused = stand(list);
   paused.chain = account({ root: '00'.repeat(32), total: 0 });
   assert.match((await ask(paused))[2], /paused/);
+  assert.equal((await paused.proofs.summary()).on_chain.test_accounts, undefined);
   const other = stand(list);
   other.chain = publish(await fileOf(6));
   assert.deepEqual((await ask(other)).slice(0, 2), [true, null]);
@@ -129,6 +187,7 @@ test('a new file before its list is on chain: the one before still counts, with 
     assert.deepEqual([a.on, a.current], [true, true]);
     assert.ok(holds(a.token_account, a.proof, a.on_chain.root));
     assert.equal((await w.proofs.summary()).sellers, 6);
+    await w.proofs.idle();
     const files = w.files;
     w.clock += 61_000;
     await w.proofs.seller(addr(5));
@@ -168,10 +227,10 @@ test('a file that does not add up is checked once, and Solana gets a pause after
   let checks = 0;
   const parse = JSON.parse;
   t.mock.method(JSON, 'parse', (x) => { if (x === w.file) checks++; return parse(x); });
-  for (let i = 0; i < 3; i++) { w.clock += 301_000; assert.equal((await w.proofs.seller(addr(1))).current, true); }
+  for (let i = 0; i < 3; i++) { w.clock += 301_000; assert.equal((await w.proofs.seller(addr(1))).current, true); await w.proofs.idle(); }
   assert.deepEqual([checks, errors.mock.callCount()], [1, 3]);
   w.clock += 3_600_000; // it can be right later: a clock that was wrong
-  await w.proofs.seller(addr(1));
+  await w.proofs.seller(addr(1)); await w.proofs.idle();
   assert.equal(checks, 2);
   w.chain = null; w.clock += 16_000;
   const calls = w.calls;
@@ -202,10 +261,12 @@ test('a file that does not add up or is gone: the one before stays; without one:
   for (const bad of ['{', JSON.stringify({ ...w.file, root: '11'.repeat(32) }), JSON.stringify({ ...w.file, total: 3 }), JSON.stringify({ ...w.file, sellers: w.file.sellers.filter((s) => s.pay_to !== addr(1)) })]) {
     w.file = bad; w.clock += 301_000;
     assert.equal((await w.proofs.seller(addr(1))).on, true);
+    await w.proofs.idle();
+    assert.equal((await w.proofs.seller(addr(1))).on, true);
   }
   w.fileStatus = 404; w.clock += 301_000;
   const before = w.files;
-  for (let i = 0; i < 4; i++) { w.clock += 10_000; assert.equal((await w.proofs.seller(addr(1))).on, true); }
+  for (let i = 0; i < 4; i++) { w.clock += 10_000; assert.equal((await w.proofs.seller(addr(1))).on, true); await w.proofs.idle(); }
   assert.equal(w.files, before + 1, 'and it is not asked again within a minute');
   const none = stand(await fileOf(4));
   none.fileStatus = 404;
@@ -230,6 +291,11 @@ test('blocked since the file was built: off the list right away, and the others 
   assert.ok((await w.proofs.seller(addr(3))).proof);
   const s = await w.proofs.summary();
   assert.deepEqual([s.sellers, s.off], [4, 1]);
+  // Off the list and blocked: repairing its endpoints doesn't bring it back.
+  const gone = addr('gone');
+  const both = stand(await fileOf(3, { off: [{ pay_to: gone, token_account: await tokenAccountOf(gone), reason: 'failing', how_back: HOW }] }), { blocked: { [gone]: 'key stolen' } });
+  const b = await both.proofs.seller(gone);
+  assert.deepEqual([b.reason, /Taken off by hand/.test(b.how_back)], ['blocked', true]);
 });
 
 test('a full tree: the test sellers keep their place, and a seller without one hears that the list is full', async () => {
