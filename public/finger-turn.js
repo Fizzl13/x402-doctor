@@ -22,7 +22,7 @@ window.fingerTurn = function (zone, getControls, onStart) {
     e.stopImmediatePropagation();
     const now = e.touches[0].clientX, dx = Math.abs(now - x0), dy = Math.abs(e.touches[0].clientY - y0), controls = getControls();
     if (x === null || !controls || way === "scroll") return;
-    if (!way) { if (Math.max(dx, dy) < 6) return; way = dy > dx ? "scroll" : "turn"; if (way === "scroll") return; }
+    if (!way) { if (Math.max(dx, dy) < 12) return; way = dy > dx ? "scroll" : "turn"; if (way === "scroll") return; }
     // A swipe over the whole width is half a turn.
     const a = ((x - now) / Math.max(1, zone.clientWidth)) * Math.PI, p = controls.object.position, t = controls.target;
     const px = p.x - t.x, pz = p.z - t.z;
@@ -30,8 +30,8 @@ window.fingerTurn = function (zone, getControls, onStart) {
     x = now;
   }, opts);
   zone.addEventListener("touchend", (e) => {
-    if (one(e)) { from(e); way = "turn"; } else x = null; // one finger left after a pinch: it turns on from where it is
-    if (!e.touches.length) release();
+    if (one(e)) { from(e); way = "turn"; hold(); } else x = null; // one finger left after a pinch: it turns on from where it is
+    if (![...e.touches].some((t) => zone.contains(t.target))) release(); // a finger elsewhere on the page doesn't count
   }, opts);
   zone.addEventListener("touchcancel", () => { x = null; release(); }, opts);
 };
