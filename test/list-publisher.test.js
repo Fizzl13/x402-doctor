@@ -9,7 +9,7 @@ const os = require('node:os');
 const { once } = require('node:events');
 const { execFile } = require('node:child_process');
 const { getAddressEncoder, getAddressDecoder, getBase58Decoder, getBase64Encoder, getTransactionDecoder, getCompiledTransactionMessageDecoder } = require('@solana/kit');
-const { signerFrom, accountsFor, problemWith, isStale, publishInstruction, publishList, GENESIS } = require('../lib/list-publisher');
+const { signerFrom, accountsFor, problemWith, isStale, unknownBlocked, publishInstruction, publishList, GENESIS } = require('../lib/list-publisher');
 const { leafOf, nodeOf, rootOf, tokenAccountOf, SOLANA, USDC_MINT } = require('../lib/seller-list');
 const { CLUSTERS } = require('../lib/limits-policy');
 
@@ -285,7 +285,7 @@ test('right after a seller was blocked, a file that cannot be published pauses t
   const { address } = await signerFrom(KEY), good = await listFile();
   const live = { updater: address, root: Buffer.from(good.root, 'hex'), total: 3 };
   const old = await listFile({ n: 2, day: '2026-12-20', built: '2026-12-20T03:40:00.000Z' }); // without the blocked one
-  for (const file of [old, {}, null, await listFile({ n: 0 }), { ...good, root: 'ab'.repeat(32) }]) {
+  for (const file of [old, {}, null, { ...good, total: 1, sellers: [null] }, await listFile({ n: 0 }), { ...good, root: 'ab'.repeat(32) }]) {
     const chain = fakeChain(live);
     await assert.rejects(run(chain, file), /not published/);
     assert.equal(chain.s.sent, 0, 'not without --urgent');
@@ -298,6 +298,22 @@ test('right after a seller was blocked, a file that cannot be published pauses t
   const same = fakeChain({ ...live, root: Buffer.from(old.root, 'hex'), total: 2 });
   await assert.rejects(run(same, old, { urgent: true }), /not published/);
   assert.equal(same.s.sent, 0, 'the chain already is what this file asks');
+});
+
+test('blocked by token account works too, and a blocked address nobody has is named', async () => {
+  const file = await listFile(), [a, b] = file.sellers;
+  assert.ok(!accountsFor(file, { extra: {}, blocked: { [a.token_account]: 'stolen' } }).includes(a.token_account));
+  file.off = [{ pay_to: addr('off') }];
+  file.state = { [addr('waiting')]: {} };
+  assert.deepEqual(unknownBlocked(file, { [a.pay_to]: '', [b.token_account]: '', [addr('off')]: '', [addr('waiting')]: '', typo: '' }), ['typo']);
+  assert.deepEqual(unknownBlocked({}, { typo: '' }), ['typo']);
+});
+
+test('the last attempt can land late', async () => {
+  const { address } = await signerFrom(KEY), file = await listFile();
+  const chain = fakeChain({ updater: address, drop: [...Array(7).fill('never arrived'), 'answer lost'] });
+  const r = await run(chain, file);
+  assert.deepEqual([r.status, r.signature], ['published', chain.s.known[0]]);
 });
 
 test('the wrong network or version is refused, and more sellers than fit', async () => {
@@ -343,7 +359,11 @@ test('the command: publishes, looks, proves, and ends in an error after a pause'
     const paused = await cmd('--list', save('broken.json', {}), '--urgent');
     assert.deepEqual([paused.code, chain.s.total], [1, 0], paused.out);
     assert.match(paused.out, /is paused because a seller was blocked/);
-    for (const r of [dry, done, paused]) assert.ok(!r.out.includes(KEY));
+    fs.writeFileSync(path.join(dir, 'half.json'), '{"version":1,');
+    chain.s.root = Buffer.alloc(32, 1); chain.s.total = 3;
+    const half = await cmd('--list', path.join(dir, 'half.json'), '--urgent');
+    assert.deepEqual([half.code, chain.s.total], [1, 0], half.out);
+    for (const r of [dry, done, paused, half]) assert.ok(!r.out.includes(KEY));
   } finally { server.close(); fs.rmSync(dir, { recursive: true }); }
 });
 
@@ -355,7 +375,7 @@ test('the workflow: on master, no write rights, the key only where it is used, a
   assert.match(yml, /if: github\.ref == 'refs\/heads\/master'/);
   assert.equal(yml.match(/secrets\./g).length, 2);
   assert.equal(yml.match(/\$LIST_UPDATER_KEY/g).length, 1, 'looked at once: is it empty');
-  assert.match(yml, /if \[ -n "\$LIST_UPDATER_KEY" \]/);
+  assert.match(yml, /if \[ -n "\$LIST_UPDATER_KEY" \]; then echo "set=true"/);
   assert.match(yml, /ref: master/);
   assert.match(yml, /push:\n {4}branches: \[master\]\n {4}paths: \[lib\/seller-list-blocked\.json\]\n/, 'a push is urgent, so only the blocklist');
   assert.match(yml, / {12}address\) node scripts\/publish-seller-list\.js --address ;;\n {12}dry-run\) node \S+ --list seller-list\.json --dry-run ;;/);

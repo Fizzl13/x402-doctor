@@ -13,7 +13,7 @@
 const fs = require('node:fs');
 const { CLUSTERS, decodeList } = require('../lib/limits-policy');
 const { proofOf, rootOf } = require('../lib/seller-list');
-const { signerFrom, accountsFor, createRpc, publishList } = require('../lib/list-publisher');
+const { signerFrom, accountsFor, unknownBlocked, createRpc, publishList } = require('../lib/list-publisher');
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const has = (name) => process.argv.includes(`--${name}`);
@@ -23,7 +23,8 @@ async function main() {
   const cluster = process.env.LIMITS_CLUSTER || 'devnet';
   const cfg = CLUSTERS[cluster]?.v3;
   if (!cfg) throw new Error(`no seller list on ${cluster}`);
-  const file = arg('list') ? JSON.parse(fs.readFileSync(arg('list'), 'utf8')) : null;
+  let file = arg('list') ? fs.readFileSync(arg('list'), 'utf8') : null;
+  try { file = JSON.parse(file); } catch (err) { console.log(`::warning::the list file is not JSON: ${err.message}`); file = {}; }
   const list = process.env.LIMITS_LIST || cfg.lists[0];
   const rpc = createRpc({ url: process.env.LIMITS_RPC_URL || CLUSTERS[cluster].rpcUrl });
   if (has('proof')) {
@@ -40,6 +41,7 @@ async function main() {
   const signer = await signerFrom(process.env.LIST_UPDATER_KEY);
   if (has('address')) { console.log(`::notice title=Robot address::${signer.address}`); return; }
   if (!file) throw new Error('name the list file (--list)');
+  for (const a of unknownBlocked(file)) console.log(`::warning::${a} is on the blocklist, but no seller in this file has that payout address or token account: is it right?`);
   const r = await publishList({
     file, signer, cluster, program: cfg.program, list, rpc, dryRun: has('dry-run'), urgent: has('urgent'), log: console.log,
   });
