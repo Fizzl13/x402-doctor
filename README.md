@@ -864,6 +864,16 @@ What Fizzl Pay paid sellers for purchases still open, or whose buyer's payment t
 `PAY_UNSETTLED_USD` a day over all buyers together (default 2); above it, purchases get a 503 until payments settle or
 the next UTC day (`lib/buy/payer-gate.js`).
 
+A lost answer can be fetched again: when the payment carries an id (x402's `payment-identifier`), the same request with
+the same id gets the answer already bought, for a day, without a second purchase or payment
+(`lib/payment-retry.js`). It works when the connection dropped before the answer was ready: the purchase goes on, and a
+retry that comes while it runs waits up to a minute for it, then gets a 409 with `Retry-After`. The same holds for Fizzl
+Pay's "your CCD was sent back". With `CREDITS_REDIS_URL` the answers also survive a restart; they are stored encrypted
+with a key made from the payment id, which itself is not stored (`lib/answer-store.js`), and take at most 10 MB a day
+there. The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
+with the same transaction, and its hash alone, which is public on chain, gets no answer. Without an id there is no way
+to tell a retry from someone else, so it stays refused.
+
 Solana: with `SOLANA_FACILITATOR_URL` set (x402 Doctor's own facilitator), an agent can also pay Fizzl Buy and Fizzl Pay
 from a smart wallet, such as a Metaplex Core agent paying from its asset's own wallet through Core Execute; CDP refuses
 those payments. The same facilitator settled the first such payment for Ichimoku Signal on 12 Dec 2026.
