@@ -159,8 +159,10 @@ a robot with the updater's key, after every daily scan, when the blocklist chang
 drops a run. The chain knows when a root was published, not of which day the tests were, so the robot only publishes a
 list whose scan is of today or yesterday, and publishes the same sellers again only for a newer scan. It also refuses a
 file that doesn't add up (its root, a token account that isn't its seller's, no sellers), a node on another cluster, and
-a list whose updater it isn't. Refusing is safe: a list that isn't updated pays nobody after the owner's maximum age. On
-devnet the tree also holds Fizzl's two test sellers (`lib/seller-list-extra.json`), so a proof has to come from
+a list whose updater it isn't. A list that isn't updated pays nobody after the owner's maximum age. One thing doesn't
+wait for that: a seller blocked while the last scan is too old to publish makes the robot pause the list. The robot
+starts once its key is set and the admin has named it (`limits.mjs robot <address>`); until then Fizzl updates the list
+by hand. On devnet the tree also holds Fizzl's two test sellers (`lib/seller-list-extra.json`), so a proof has to come from
 `node scripts/publish-seller-list.js --list seller-list.json --proof <payout address>`.
 
 Tested on devnet on 22 Dec 2026 (`node limits.mjs live`): program

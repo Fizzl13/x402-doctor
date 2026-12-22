@@ -220,7 +220,8 @@ jobs:
           purchase, the listing's status, its id] (from its CC BY 4.0 catalogue); `delivery-payapi.json` the same for the
           routes PayAPI Market paid once and got product from, with the listing page. `seller-list.json`: the Solana
           sellers that pass the daily tests, with the Merkle root of their USDC accounts for fizzl-limits policy v3, and
-          the ones that don't, with the reason and how to get back on (lib/seller-list.js). See
+          the ones that don't, with the reason and how to get back on (lib/seller-list.js); the list on devnet also holds Fizzl's test sellers, so
+          its root differs, and `scripts/publish-seller-list.js --proof` gives the proof that fits. See
           https://x402-doctor.fizzl.eu/trust
           MD
           # GitHub refuses a file over 100 MB in a push (and warns from 50 MB): say which, before the push fails.

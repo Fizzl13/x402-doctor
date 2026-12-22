@@ -38,6 +38,11 @@ async function main() {
     rpc: createRpc({ url: process.env.LIMITS_RPC_URL || CLUSTERS[cluster].rpcUrl }),
   });
   if (r.before.total >= 20 && r.total < r.before.total / 2) console.log(`::warning::the list on chain goes from ${r.before.total} to ${r.total} sellers`);
+  if (r.status === 'paused' || r.status === 'would_pause') {
+    const text = `a blocked seller is in the scan of ${r.index_day}, which is too old to publish without it: the list on ${cluster} ${r.status === 'paused' ? 'is paused, nobody is paid until a new scan' : 'would be paused'}${r.signature ? ` (transaction ${r.signature})` : ''}`;
+    summary(text);
+    throw new Error(text);
+  }
   const line = { published: `Update ${r.sequence} is on ${cluster}`, up_to_date: `Update ${r.sequence} on ${cluster} already has this list`, would_publish: `Dry run: update ${r.sequence} would go on ${cluster}` }[r.status];
   console.log(`::notice title=Seller list::${line}: ${r.total} sellers of the scan of ${r.index_day}, root ${r.root.slice(0, 16)}…${r.signature ? `, transaction ${r.signature}` : ''}`);
   summary(`${line}: **${r.total} sellers** of the scan of ${r.index_day} (was ${r.before.total}).${r.signature ? ` [Transaction](https://explorer.solana.com/tx/${r.signature}?cluster=${cluster})` : ''}`);

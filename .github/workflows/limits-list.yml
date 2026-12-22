@@ -30,7 +30,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: limits-list
+  # One group for publishing. A look (address, dry-run) has its own: only one run waits per group, and it would take
+  # the place of a waiting publish.
+  group: limits-list-${{ github.ref }}-${{ inputs.mode || 'publish' }}
   cancel-in-progress: false
 
 jobs:
@@ -46,6 +48,8 @@ jobs:
           LIST_UPDATER_KEY: ${{ secrets.LIST_UPDATER_KEY }}
       - uses: actions/checkout@v7
         if: steps.key.outputs.set == 'true'
+        with:
+          ref: master # not the commit of the event: a re-run of an old job would bring back an old blocklist
       - uses: actions/setup-node@v7
         if: steps.key.outputs.set == 'true'
         with:

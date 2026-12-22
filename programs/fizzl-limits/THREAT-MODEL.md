@@ -55,7 +55,7 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 | 24 | v3: publish someone else's list, or put an old root over a new one | the updater must sign; the sequence must be exactly the next one | `live list: only the PDA…` (0x4c1c, 0x4c18) |
 | 25 | v3: pre-fund the list address | the same `create_pda` as the policy (row 9) | same test |
 | 26 | v3: pass a policy as a list, or a list as a policy | four different sizes, plus version byte or tag | `v3_accounts_do_not_mix`, `v3 policy: only the owner…` |
-| 27 | v3: make old tests look fresh, or publish a tampered list file | the robot only takes a scan of today or yesterday, and only a file whose root and token accounts add up | `test/list-publisher.test.js` in x402-doctor |
+| 27 | v3: publish an old or broken list file, so old tests look fresh | the robot only takes a scan of today or yesterday, and only a file whose root and token accounts add up (not a file somebody changed on purpose: see "The robot") | `test/list-publisher.test.js` in x402-doctor |
 
 ## Known limits and open points
 

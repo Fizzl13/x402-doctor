@@ -8,6 +8,7 @@
 //          daily scan does), so a seller that repaired its code doesn't wait for tomorrow's scan
 //   node scripts/seller-list.js --list seller-list.json --why <payout address>                 where one seller stands
 //   node scripts/seller-list.js --list seller-list.json --proof <payout address>               token account and proof
+//          (against this file; for the list on chain, which has more accounts: scripts/publish-seller-list.js --proof)
 //   --first instead of --previous: a list without memory, its past days taken from the index. Only ever done once
 //          (lib/seller-list-first.json); doing it again would forget which addresses are new.
 const fs = require('node:fs');
