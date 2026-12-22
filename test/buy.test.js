@@ -242,6 +242,13 @@ test('server: free pick with its limit, the purchase, bad input, no wallet, disc
   assert.match(home, /over x402 \(USDC on Base\), for services/);
   assert.doesNotMatch(home, /\{\{networks\}\}/);
   assert.match(home, /href="https:\/\/fizzl\.eu\/terms\/">Terms<\/a>/);
+  // The page's pictures are served, and only the pictures.
+  for (const src of [...home.matchAll(/<img src="(\/[^"]+)"/g)].map((m) => m[1])) {
+    const img = await fetch(`${base}${src}`);
+    assert.equal(img.status, 200, src);
+    assert.equal(img.headers.get('content-type'), 'image/webp', src);
+  }
+  assert.equal((await fetch(`${base}/media/..%2findex.html`)).status, 404);
   // Fizzl Pay's page for a person who opens /v1/pay in a browser; any other GET is still a 404, paying is a POST.
   const payPage = await fetch(`${base}/v1/pay`, { headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } });
   assert.equal(payPage.status, 200);
