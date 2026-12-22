@@ -54,7 +54,7 @@ async function shop({ store = null, retry, refunded = true } = {}) {
     refusals: null, signer: null, usageLog: { middleware: () => (_q, _s, n) => n(), record() {} },
     safeFetch: async () => new Response(JSON.stringify(terms), { status: 402, headers: { 'content-type': 'application/json', 'PAYMENT-REQUIRED': b64(terms) } }),
     payWallet: { address: '0xBuy', balance: async () => 5_000_000, payFetch: async () => { notePayment({ name: 'payment-signature', value: 'signed' }); seen.bought++; const n = seen.bought; await seller.hold; return new Response(seller.body(n), { status: seller.status, headers: { 'content-type': seller.type } }); } },
-    ccdRefund: { refund: async (req) => { if (!un(req.headers['payment-signature']).payload.submittedTransaction) return null; seen.refunds++; return seller.refunded ? { refunded: true, payment_tx: 'x', refund_tx: 'cd'.repeat(32), explorer: 'https://e.test', note: 'Your CCD were sent back.' } : { refunded: false, payment_tx: 'x', note: 'Fizzl refunds it by hand.' }; } },
+    ccdRefund: { refund: async (req) => { if (!un(req.headers['payment-signature']).payload.submittedTransaction) return null; seen.refunds++; return seller.refunded ? { refunded: true, ...(seller.already ? { already: true } : {}), payment_tx: 'x', refund_tx: 'cd'.repeat(32), explorer: 'https://e.test', note: 'Your CCD were sent back.' } : { refunded: false, payment_tx: 'x', note: 'Fizzl refunds it by hand.' }; } },
     answerStore: store, ...(retry ? { payRetry: retry } : {}),
   } });
   const s = await listen(app);
@@ -197,16 +197,19 @@ test('the largest answer a seller may give is kept too, in memory and in the sto
 });
 
 test('ccd: refused before the payment was checked: kept only when the facilitator really sent the CCD back', async () => {
-  for (const refunded of [true, false]) { // false: also what a made-up payment gets, which must not fill the store
+  // false: also what a made-up payment gets, which must not fill the store; already: sent back at an earlier request.
+  for (const [refunded, already] of [[true, false], [false, false], [true, true]]) {
     const retry = createPaymentRetry();
     const s = await shop({ retry, refunded });
+    s.seller.already = already;
+    const kept = refunded && !already;
     try {
       const header = await s.ccd();
       const bad = s.url.replace(/url=.*/, 'url=not-a-url');
       assert.equal((await s.send(header, bad)).status, 400);
-      assert.equal(retry.size(), refunded ? 1 : 0);
+      assert.equal(retry.size(), kept ? 1 : 0);
       assert.equal((await s.send(header, bad)).status, 400);
-      assert.equal(s.seen.refunds, refunded ? 1 : 2);
+      assert.equal(s.seen.refunds, kept ? 1 : 2);
     } finally { s.close(); }
   }
 });
@@ -277,6 +280,80 @@ test('a retry that waited long enough gets 409 with Retry-After, not a second pu
     await wait(20);
     assert.equal((await s.send(header)).status, 200);
     assert.equal(s.seen.bought, 1);
+  } finally { s.close(); }
+});
+
+test('retries that wait: at most maxWaiting; one whose own buyer hung up buys nothing', async () => {
+  const s = await shop({ retry: createPaymentRetry({ maxWaiting: 1 }) });
+  try {
+    const [hold, go] = holding();
+    s.seller.hold = hold;
+    const header = await s.usdc();
+    await s.drop(header);
+    const waiting = http.request(s.url, { method: 'POST', headers: { 'payment-signature': header } });
+    waiting.on('error', () => {});
+    waiting.end();
+    await wait(60);
+    assert.equal((await s.send(header)).status, 409, 'no room to wait');
+    waiting.destroy();
+    await wait(30);
+    s.seller.status = 404; // the first one fails (a 404 is not held against the seller), so a retry that still waited would buy next
+    go();
+    await wait(80);
+    assert.deepEqual([s.seen.bought, s.seen.settled], [1, 0]);
+    s.seller.status = 200;
+    const last = s.send(header);
+    assert.deepEqual((await (await last).json()).answer, { n: 2 }, 'and its place is free again');
+  } finally { s.close(); }
+});
+
+test('a waiting retry whose buyer hung up starts nothing, and leaves its place to the next (without a lock behind it)', async () => {
+  const [hold, go] = holding();
+  let ran = 0;
+  const app = require('express')();
+  app.use(createPaymentRetry({ maxWaiting: 1 }).middleware);
+  app.get('/p', async (_req, res) => { const n = ++ran; await hold; res.set('payment-response', 'x'); res.json({ n }); });
+  const s = await listen(app);
+  try {
+    const headers = { 'payment-signature': b64({ payload: {}, extensions: { 'payment-identifier': { info: { required: false, id: ID } } } }) };
+    const ask = () => { const q = http.request(`${s.url}/p`, { headers }); q.on('error', () => {}); q.end(); return q; };
+    ask();
+    await until(() => ran === 1);
+    const gone = ask();
+    await wait(40);
+    gone.destroy();
+    await wait(40);
+    const next = fetch(`${s.url}/p`, { headers });
+    await wait(40);
+    assert.equal(ran, 1);
+    go();
+    const answer = await next;
+    assert.equal(answer.status, 200);
+    assert.deepEqual(await answer.json(), { n: 1 });
+  } finally { s.close(); }
+});
+
+test('two at once while the store is slow: one purchase', async () => {
+  const s = await shop({ store: { get: async () => { await wait(60); return null; }, put: async () => {} } });
+  try {
+    const header = await s.ccd();
+    const all = await Promise.all([s.send(header), s.send(header), s.send(header)]);
+    for (const r of all) assert.deepEqual((await r.json()).answer, { n: 1 });
+    assert.deepEqual([s.seen.bought, s.seen.settled], [1, 1]);
+  } finally { s.close(); }
+});
+
+test('ccd: "sent back earlier" is asked again each time, not kept anew for every id', async () => {
+  const retry = createPaymentRetry();
+  const s = await shop({ retry });
+  try {
+    s.seller.status = 404;
+    s.seller.already = true;
+    for (const id of ['id_aaaaaaaaaaaaaaaa', 'id_bbbbbbbbbbbbbbbb']) assert.equal((await (await s.send(await s.ccd(undefined, id))).json()).refund.refunded, true);
+    assert.equal(retry.size(), 0);
+    s.seller.already = false;
+    await (await s.send(await s.ccd('ef'.repeat(32)))).json();
+    assert.equal(retry.size(), 1);
   } finally { s.close(); }
 });
 

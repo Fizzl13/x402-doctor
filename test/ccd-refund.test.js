@@ -47,6 +47,21 @@ test('refund: asks our facilitator with the secret, and says the CCD went back; 
   assert.match((await off.refund(reqWith(ccdPayment()), 'x')).note, new RegExp(`${HASH}.*by hand`));
 });
 
+test('refund: "refunded" is said only with a transaction and the account it went to', async () => {
+  const say = async (j) => createCcdRefund(env, { fetch: async () => Response.json(j), log: {} }).refund(reqWith(ccdPayment()), 'x');
+  const tx = 'cd'.repeat(32);
+  // A facilitator from before 22 Dec 2026, asked again after a refund that failed: "already", and no account.
+  for (const j of [{ refunded: true, already: true, refund_tx: null }, { refunded: true, already: true, refund_tx: tx }, { refunded: true, to: '34Ui' }]) {
+    const r = await say(j);
+    assert.equal(r.refunded, false, JSON.stringify(j));
+    assert.match(r.note, new RegExp(`${HASH}.*not confirmed.*by hand`));
+    assert.doesNotMatch(r.note, /undefined|null|were sent back/);
+  }
+  const again = await say({ refunded: true, already: true, refund_tx: tx, to: '34Ui' });
+  assert.deepEqual([again.refunded, again.already, again.refund_tx], [true, true, tx]);
+  assert.equal('already' in await say({ refunded: true, refund_tx: tx, to: '34Ui' }), false);
+});
+
 test('the message: "Nothing was charged" is replaced by what happened to the CCD', () => {
   const m = withRefundNote('The endpoint did not deliver (HTTP 500). Nothing was charged.', { note: 'Your 21 CCD were sent back to 34Ui: cdcd.' });
   assert.equal(m, 'The endpoint did not deliver (HTTP 500). Your 21 CCD were sent back to 34Ui: cdcd.');

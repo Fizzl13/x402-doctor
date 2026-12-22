@@ -930,7 +930,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       // on chain, so it goes back too (the facilitator checks it is a real payment to us first).
       const refund = carriesPayment(req) ? await ccdRefund.refund(req, err.message, `${publicUrl}${req.originalUrl}`).catch(() => null) : null;
       if (refund) res.locals.ccdRefund = refund;
-      if (refund?.refunded) res.locals.keepForRetry = true; // only then did the facilitator see a real payment
+      // Only then did the facilitator see a real payment; and once per payment, not for every new id sent with it.
+      if (refund?.refunded && !refund.already) res.locals.keepForRetry = true;
       const message = err.status ? err.message : 'internal error';
       return res.status(err.status || 500).json({ error: withRefundNote(message, refund), ...(err.preflight ? { preflight: err.preflight } : {}), ...(refund ? { refund: { refunded: refund.refunded, payment_tx: refund.payment_tx, ...(refund.refund_tx ? { refund_tx: refund.refund_tx, explorer: refund.explorer } : {}) } } : {}) });
     }
@@ -959,8 +960,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       // Paid in CCD: the transfer was on chain before the endpoint answered, so it is sent back (lib/buy/ccd-refund.js).
       const refund = await ccdRefund.refund(req, err.message, `${publicUrl}${req.originalUrl}`).catch(() => null);
       if (refund) res.locals.ccdRefund = refund;
-      // A lost "sent back" can be asked again too. A refund that failed is not kept: the retry must try it again.
-      if (refund?.refunded) res.locals.keepForRetry = true;
+      // A lost "sent back" can be asked again too. A refund that failed is not kept: the retry must ask again.
+      if (refund?.refunded && !refund.already) res.locals.keepForRetry = true;
       const message = err.status ? err.message : 'internal error';
       res.status(err.status || 500).json({ error: withRefundNote(message, refund), ...(err.seller_status ? { seller_status: err.seller_status } : {}), ...(refund ? { refund: { refunded: refund.refunded, payment_tx: refund.payment_tx, ...(refund.refund_tx ? { refund_tx: refund.refund_tx, explorer: refund.explorer } : {}) } } : {}) });
     }

@@ -869,7 +869,7 @@ the same id gets the answer already bought, for a day, without a second purchase
 (`lib/payment-retry.js`). It works when the connection dropped before the answer was ready: the purchase goes on, and a
 retry that comes while it runs waits up to a minute for it, then gets a 409 with `Retry-After`. The same holds for Fizzl
 Pay's "your CCD was sent back". With `CREDITS_REDIS_URL` the answers also survive a restart; they are stored encrypted
-with a key made from the payment id, which itself is not stored (`lib/answer-store.js`), and take at most 25 MB a day
+with a key made from the payment id, which itself is not stored (`lib/answer-store.js`), and take at most 10 MB a day
 there. The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
 with the same transaction, and its hash alone, which is public on chain, gets no answer. Without an id there is no way
 to tell a retry from someone else, so it stays refused.
