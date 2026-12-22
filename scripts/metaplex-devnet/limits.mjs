@@ -29,6 +29,16 @@
 //                            the facilitator pays the fee and settles; a payment over the limit is refused at verify,
 //                            because the chain would refuse it
 //
+//   node limits.mjs live     policy v3 (a live seller list): an updater key publishes the list, the owner's policy follows
+//                            it. SELLER_LIST=<file> takes the real sellers of scripts/seller-list.js (their mainnet USDC
+//                            accounts, never paid here) next to the two test sellers; without it 200 random ones. The
+//                            agent pays seller 2; seller 2 drops off the list and the same payment is refused, while
+//                            seller 1 is still paid; seller 2 is repaired, comes back and is paid again; a thief's own
+//                            list and a paused list are refused. The v3 policy and the list stay in place.
+//
+// SOLANA_LOCAL=1 with DEVNET_RPC_URL=http://127.0.0.1:8899 runs any mode on a local solana-test-validator (with Core and
+// the agent programs loaded) instead of devnet. DEVNET_KEYS_DIR moves the throwaway keys out of this folder.
+//
 // Uses the agent asset, owner, mint and sellers of delegate.mjs (.devnet-exec/state.json). Devnet only.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,17 +65,18 @@ const MEMO = publicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
 const CORE = publicKey('CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d');
 const TOOLS = publicKey('TLREGni9ZEyGC3vnPZtqUh95xQ8oPqJSvNjvB7FGK8S');
 const SYSTEM = publicKey('11111111111111111111111111111111');
-const DIR = path.join(HERE, '.devnet-exec');
+const DIR = process.env.DEVNET_KEYS_DIR || path.join(HERE, '.devnet-exec');
 // fizzl-limits errors are 0x4c10 + n, apart from token program errors (SPL Token's InsufficientFunds is also 1).
-const ERRORS = { 0x4c11: 'over the per-payment limit', 0x4c12: 'over the day limit', 0x4c13: 'seller not on the owner\'s list', 0x4c14: 'wrong token', 0x4c15: 'not the agent\'s key', 0x4c16: 'not the owner', 0x4c17: 'bad account', 0x4c18: 'bad data', 0x4c19: 'policy closed' };
+const ERRORS = { 0x4c11: 'over the per-payment limit', 0x4c12: 'over the day limit', 0x4c13: 'seller not on the owner\'s list', 0x4c14: 'wrong token', 0x4c15: 'not the agent\'s key', 0x4c16: 'not the owner', 0x4c17: 'bad account', 0x4c18: 'bad data', 0x4c19: 'policy closed', 0x4c1a: 'the seller list is too old', 0x4c1b: 'the seller list is paused', 0x4c1c: 'not the list\'s key' };
 const MAX_PER_PAYMENT = 20_000n; // 0.02 of the 6-decimal test token
 const MAX_PER_DAY = 60_000n; // 0.06 a UTC day
 const mode = process.argv[2] || 'run';
-if (!['run', 'close', 'x402', 't22', 'v2', 'agentos'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402 | t22 | v2 | agentos]');
+if (!['run', 'close', 'x402', 't22', 'v2', 'agentos', 'live'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402 | t22 | v2 | agentos | live]');
 
-const umi = createUmi(RPC).use(mplCore()).use(mplToolbox()).use(mplAgentIdentity()).use(mplAgentTools());
+const umi = createUmi(RPC, 'confirmed').use(mplCore()).use(mplToolbox()).use(mplAgentIdentity()).use(mplAgentTools());
 const genesis = await umi.rpc.call('getGenesisHash', []);
-if (!String(genesis).startsWith(DEVNET_GENESIS)) throw new Error(`not devnet (genesis ${genesis}); refusing to run`);
+const local = process.env.SOLANA_LOCAL === '1' && ['127.0.0.1', 'localhost'].includes(new URL(RPC).hostname);
+if (!local && !String(genesis).startsWith(DEVNET_GENESIS)) throw new Error(`not devnet (genesis ${genesis}); refusing to run`);
 
 const keyFile = (name) => path.join(DIR, `${name}.json`);
 function loadOrCreate(name) {
@@ -100,15 +111,22 @@ async function send(items, label) {
   return sig58(r.signature);
 }
 
-// A payment the program must refuse: simulate it and read the program's custom error.
-async function refused(items, label) {
+// A payment the program must refuse: simulate it and read the program's custom error. Only the error we expect counts as
+// a refusal (`expected`, a fizzl-limits code; 'other' for a refusal by another program): a node that lost the blockhash
+// also answers with an error, and that says nothing about the limits.
+async function refused(items, label, expected) {
   const b = items.reduce((t, i) => t.add(i), transactionBuilder());
   const tx = await b.buildAndSign(umi);
-  const sim = await umi.rpc.call('simulateTransaction', [Buffer.from(umi.transactions.serialize(tx)).toString('base64'), { encoding: 'base64', sigVerify: true }]);
+  const sim = await umi.rpc.call('simulateTransaction', [Buffer.from(umi.transactions.serialize(tx)).toString('base64'), { encoding: 'base64', sigVerify: true, commitment: 'confirmed' }]);
   const err = sim.value?.err;
   const code = err?.InstructionError?.[1]?.Custom;
   const why = (sim.value?.logs || []).find((l) => l.includes('fizzl-limits:'));
   if (!err) { console.error(`FAIL ${label}: the chain would have accepted it`); process.exitCode = 1; return; }
+  if (expected === 'other' ? ERRORS[code] || !err.InstructionError : code !== expected) {
+    console.error(`FAIL ${label}: expected ${expected === 'other' ? 'a refusal by another program' : `0x${expected?.toString(16)}`}, got ${JSON.stringify(err)}`);
+    process.exitCode = 1;
+    return;
+  }
   console.log(`${label}: refused on chain (error ${code != null ? `0x${Number(code).toString(16)}` : JSON.stringify(err)}: ${ERRORS[code] || 'see logs'})${why ? ` [${why.replace(/^Program log: /, '')}]` : ''}`);
 }
 
@@ -176,16 +194,16 @@ if (mode === 't22') {
   const counted = await spentToday();
   console.log(`  seller received ${Number(got) / 1e6} (fee ${Number(20_000n - got) / 1e6} withheld), policy counted ${Number(counted) / 1e6}`);
   if (got !== 19_800n || counted !== 20_000n) { console.error('FAIL: expected 0.0198 received and 0.02 counted'); process.exitCode = 1; }
-  await refused([payIx(30_000n, fee.sellers[0], agentKey, feePayer, fee)], 'pay 0.03');
+  await refused([payIx(30_000n, fee.sellers[0], agentKey, feePayer, fee)], 'pay 0.03', 0x4c11);
   await send([payIx(20_000n, fee.sellers[1], agentKey, feePayer, fee)], 'pay 0.02 to seller 2 (day 0.04)');
   await send([payIx(20_000n, fee.sellers[1], agentKey, feePayer, fee)], 'pay 0.02 to seller 2 (day 0.06)');
-  await refused([payIx(1n, fee.sellers[0], agentKey, feePayer, fee)], 'pay 0.000001 more today (the fees did not free any room)');
-  await refused([payIx(10_000n, sellerAtas[0], agentKey, feePayer, fee)], 'pay to the seller\'s account of the OTHER token');
+  await refused([payIx(1n, fee.sellers[0], agentKey, feePayer, fee)], 'pay 0.000001 more today (the fees did not free any room)', 0x4c12);
+  await refused([payIx(10_000n, sellerAtas[0], agentKey, feePayer, fee)], 'pay to the seller\'s account of the OTHER token', 0x4c13);
 
   const hook = await makeMint('hook');
   await setPolicy(hook.mint, hook.sellers, MAX_PER_DAY, 'owner points the policy at the hook mint');
   const hookBefore = await balance(hook.source);
-  await refused([payIx(10_000n, hook.sellers[0], agentKey, feePayer, hook)], 'pay 0.01 in a token with a transfer hook');
+  await refused([payIx(10_000n, hook.sellers[0], agentKey, feePayer, hook)], 'pay 0.01 in a token with a transfer hook', 'other');
   if ((await balance(hook.source)) !== hookBefore) { console.error('FAIL: tokens moved'); process.exitCode = 1; }
 
   await setPolicy(s.mint, sellerAtas, 100_000n, 'restore: the original policy (test token, 0.02 a payment, 0.10 a day)');
@@ -213,13 +231,76 @@ if (mode === 'v2') {
   const acct = await umi.rpc.getAccount(policy);
   console.log(`  policy is now ${acct.data.length} bytes, version ${acct.data[0]} (a v1 reader refuses it: size and version)`);
   await send([pay2(20_000n, sellerAtas[1], proofOf(sellers, 143))], `pay 0.02 to seller 2 with its ${proofOf(sellers, 143).length}-step proof`);
-  await refused([pay2(10_000n, notListed, proofOf(sellers, 143))], 'pay 0.01 to a stranger\'s account with seller 2\'s proof');
-  await refused([pay2(30_000n, sellerAtas[0], proofOf(sellers, 17))], 'pay 0.03 to seller 1 (proof ok, over the per-payment limit)');
-  await refused([payIx(10_000n, sellerAtas[0])], 'pay 0.01 the v1 way (no proof) to a v2 policy');
+  await refused([pay2(10_000n, notListed, proofOf(sellers, 143))], 'pay 0.01 to a stranger\'s account with seller 2\'s proof', 0x4c13);
+  await refused([pay2(30_000n, sellerAtas[0], proofOf(sellers, 17))], 'pay 0.03 to seller 1 (proof ok, over the per-payment limit)', 0x4c11);
+  await refused([payIx(10_000n, sellerAtas[0])], 'pay 0.01 the v1 way (no proof) to a v2 policy', 0x4c18);
   await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true)], [3], [owner])], 'owner closes the v2 policy');
   await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true), meta(s.asset), meta(agentKey.publicKey), meta(s.mint), meta(SYSTEM)],
     [1, ...u64(MAX_PER_PAYMENT), ...u64(100_000n), sellerAtas.length, ...sellerAtas.flatMap((k) => [...pkSer().serialize(k)])], [owner])],
     'restore: the original v1 policy (0.02 a payment, 0.10 a day, 2 sellers)');
+  process.exit(process.exitCode || 0);
+}
+if (mode === 'live') {
+  const require = createRequire(import.meta.url);
+  const { rootOf, proofOf } = require('../../lib/seller-list.js'); // the same code that builds the real list
+  const { randomBytes } = await import('node:crypto');
+  const admin = createSignerFromKeypair(umi, loadOrCreate('list-admin')); // a cold key: names the updater, nothing else
+  const updater = createSignerFromKeypair(umi, loadOrCreate('list-updater')); // the robot's hot key: publishes roots
+  const thief = strangerKey;
+  const listOf = (who, id = 0) => umi.eddsa.findPda(PROGRAM, [seed('list'), pkSer().serialize(who), Uint8Array.from([id])])[0];
+  const list = listOf(admin.publicKey);
+  for (const k of [admin, thief]) {
+    if ((await umi.rpc.getBalance(k.publicKey)).basisPoints < sol(0.003).basisPoints) await send([transferSol(umi, { destination: k.publicKey, amount: sol(0.005) })], 'devnet SOL for a list account');
+  }
+  const u32 = (n) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+  const rootData = (accounts) => [...rootOf(accounts.map(String)), ...u32(accounts.length)];
+  const file = process.env.SELLER_LIST ? JSON.parse(fs.readFileSync(process.env.SELLER_LIST)) : null;
+  const others = file ? file.sellers.map((x) => x.token_account) : Array.from({ length: 200 }, () => String(publicKey(randomBytes(32))));
+  const everyone = [...others, ...sellerAtas.map(String)].sort();
+  const without2 = everyone.filter((a) => a !== String(sellerAtas[1]));
+  const sequence = async () => { const a = await umi.rpc.getAccount(list); return a.exists ? new DataView(a.data.buffer, a.data.byteOffset).getBigUint64(103, true) : 0n; };
+  const publish = async (accounts, label) => {
+    const next = (await sequence()) + 1n;
+    if (next === 1n) return send([ix([meta(list, false, true), meta(admin.publicKey, true, true), meta(updater.publicKey), meta(SYSTEM)], [7, 0, ...rootData(accounts)], [admin])], `${label} (list ${list} created, update 1)`);
+    return send([ix([meta(list, false, true), meta(updater.publicKey, true)], [8, ...u64(next), ...rootData(accounts)], [updater])], `${label} (update ${next})`);
+  };
+  const payLive = (amount, to, accounts, { follow = list } = {}) => {
+    const i = accounts.indexOf(String(to));
+    const proof = i < 0 ? proofOf(accounts, 0) : proofOf(accounts, i); // not on it: borrow someone else's proof
+    const p = payIx(amount, to);
+    p.instruction.data = Uint8Array.from([4, ...u64(amount), proof.length, ...proof.flatMap((x) => [...x])]);
+    p.instruction.keys.push(meta(follow));
+    return p;
+  };
+  const balance = async (a) => BigInt((await umi.rpc.call('getTokenAccountBalance', [String(a), { commitment: 'confirmed' }])).value.amount);
+
+  await publish(everyone, `the updater publishes ${everyone.length} sellers${file ? ` (${others.length} real ones of ${file.index_day} and 2 test sellers)` : ''}`);
+  if (await exists(policy)) await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true)], [3], [owner])], 'owner closes the old policy');
+  await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true), meta(s.asset), meta(agentKey.publicKey), meta(s.mint), meta(SYSTEM), meta(list)],
+    [10, ...u64(MAX_PER_PAYMENT), ...u64(100_000n), ...u64(2 * 86_400)], [owner])], 'owner writes a v3 policy: 0.02 a payment, 0.10 a day, only sellers on the live list, at most 2 days old');
+  const start = await balance(sellerAtas[1]);
+  await send([payLive(20_000n, sellerAtas[1], everyone)], 'pay 0.02 to seller 2');
+  await publish(without2, 'seller 2 fails its tests and drops off');
+  await refused([payLive(20_000n, sellerAtas[1], everyone)], 'the same payment, with its old proof', 0x4c13);
+  await refused([payLive(10_000n, sellerAtas[1], without2)], 'pay 0.01 to seller 2 with another seller\'s proof', 0x4c13);
+  await send([payLive(20_000n, sellerAtas[0], without2)], 'pay 0.02 to seller 1, still on the list');
+  await publish(everyone, 'seller 2 is repaired, passes and comes back');
+  await send([payLive(20_000n, sellerAtas[1], everyone)], 'pay 0.02 to seller 2 again (the owner signed nothing)');
+  // The agent's key is stolen and the thief brings a list of their own, with their account on it.
+  const own = listOf(thief.publicKey);
+  if (!(await exists(own))) await send([ix([meta(own, false, true), meta(thief.publicKey, true, true), meta(thief.publicKey), meta(SYSTEM)], [7, 0, ...rootData([notListed])], [thief])], 'a thief makes a list with their own account on it');
+  await refused([payLive(10_000n, notListed, [String(notListed)], { follow: own })], 'the stolen agent key pays the thief through the thief\'s list', 0x4c17);
+  await refused([payLive(10_000n, notListed, everyone)], 'the stolen agent key pays the thief on the real list', 0x4c13);
+  await refused([payLive(30_000n, sellerAtas[0], everyone)], 'pay 0.03 to seller 1 (over the per-payment limit)', 0x4c11);
+  await publish([], 'the updater pauses the list');
+  await refused([payLive(10_000n, sellerAtas[0], everyone)], 'pay 0.01 to seller 1 while the list is paused', 0x4c1b);
+  await publish(everyone, 'the updater opens the list again');
+  await send([ix([meta(list, false, true), meta(admin.publicKey, true), meta(updater.publicKey)], [9], [admin])], 'the admin names the updater anew (what it does after a leak): the list pauses');
+  await refused([payLive(10_000n, sellerAtas[0], everyone)], 'pay 0.01 to seller 1 before the new updater has published', 0x4c1b);
+  await publish(everyone, 'the new updater publishes');
+  const got = (await balance(sellerAtas[1])) - start;
+  if (got !== 40_000n) { console.error(`FAIL: seller 2 received ${got}, expected 40000`); process.exitCode = 1; }
+  console.log(`program ${PROGRAM}  policy ${policy}  list ${list}`);
   process.exit(process.exitCode || 0);
 }
 if (mode === 'agentos') {
@@ -254,10 +335,10 @@ if (mode === 'agentos') {
   if (e.allowed) await send([aosPay(20_000n, sellerAtas[1], proof2)], '  paid on chain with the pay data Agent OS encoded');
   e = check(30_000n, sellerAtas[0], proof1);
   console.log(`Agent OS pre-check, 0.03 to seller 1: ${e.allowed ? 'ALLOWED (wrong)' : `refused ${e.code}`}`);
-  await refused([aosPay(30_000n, sellerAtas[0], proof1)], '  the same payment on chain');
+  await refused([aosPay(30_000n, sellerAtas[0], proof1)], '  the same payment on chain', 0x4c11);
   e = check(10_000n, notListed, proof2);
   console.log(`Agent OS pre-check, 0.01 to a stranger's account with seller 2's proof: ${e.allowed ? 'ALLOWED (wrong)' : `refused ${e.code}`}`);
-  await refused([aosPay(10_000n, notListed, proof2)], '  the same payment on chain');
+  await refused([aosPay(10_000n, notListed, proof2)], '  the same payment on chain', 0x4c13);
   d = await decode();
   console.log(`Agent OS reads the policy again: spent today ${d.policy.spent} (0.02 = 20000)`);
   await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true)], [3], [owner])], 'owner closes the v2 policy');
@@ -270,7 +351,7 @@ if (mode === 'agentos') {
 }
 if (mode === 'close') {
   await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true)], [3], [owner])], 'owner closes the policy');
-  await refused([payIx(10_000n, sellerAtas[0])], 'pay 0.01 after the close');
+  await refused([payIx(10_000n, sellerAtas[0])], 'pay 0.01 after the close', 0x4c17);
   process.exit(process.exitCode || 0);
 }
 if (!(await exists(policy))) {
@@ -322,9 +403,9 @@ if (mode === 'x402') {
 }
 
 await send([payIx(20_000n, sellerAtas[0])], 'pay 0.02 to seller 1, inside the limits');
-await refused([payIx(30_000n, sellerAtas[0])], 'pay 0.03');
-await refused([payIx(10_000n, notListed)], 'pay 0.01 to a seller that is not on the list');
-await refused([payIx(10_000n, sellerAtas[0], strangerKey)], 'a stranger\'s key asks for 0.01');
+await refused([payIx(30_000n, sellerAtas[0])], 'pay 0.03', 0x4c11);
+await refused([payIx(10_000n, notListed)], 'pay 0.01 to a seller that is not on the list', 0x4c13);
+await refused([payIx(10_000n, sellerAtas[0], strangerKey)], 'a stranger\'s key asks for 0.01', 0x4c15);
 await send([payIx(20_000n, sellerAtas[1])], 'pay 0.02 to seller 2 (day 0.04)');
 await send([payIx(20_000n, sellerAtas[1])], 'pay 0.02 to seller 2 (day 0.06)');
-await refused([payIx(10_000n, sellerAtas[0])], 'pay 0.01 more today');
+await refused([payIx(10_000n, sellerAtas[0])], 'pay 0.01 more today', 0x4c12);

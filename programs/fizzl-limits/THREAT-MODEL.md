@@ -21,6 +21,8 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 | Agent hot key (`agent_key`) | ask `pay` for an amount to a listed seller | exceed the limits, pay an unlisted account, change the policy |
 | Anyone else | call any instruction, pass any accounts, pre-fund addresses | sign as the owner, the agent key, or the PDA |
 | A listed seller | receive payments | pull funds; only the agent key asks |
+| List updater (v3, a robot's hot key) | decide which sellers are on the list its followers accept; pause it | pay, change amounts, change its own key's rights |
+| List admin (v3, a cold key) | create the list, replace the updater | publish (unless it names itself updater), pay |
 | Fizzl (us) | deploy and upgrade the program (upgrade authority) | — see "upgrade key" below |
 
 ## Attacks and what stops them
@@ -47,6 +49,12 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 | 18 | v2: pass an inner node as a seller (second preimage) | leaves are hashed with 0x00, nodes with 0x01 | `v2_a_node_cannot_pass_as_a_seller` |
 | 19 | v2: a huge proof to burn compute | at most 16 proof steps; data length must be exactly 9 + 32n | `v2 pay…` (0x4c18) |
 | 20 | v2: mix up versions (v1 pay or update on a v2 policy, or the reverse) | each path checks the account size and version byte | `v2_limits_hold_and_versions_do_not_mix`, `v2: … a v1 update can't touch it` |
+| 21 | v3: pay a seller that dropped off the live list, with its old proof or another's | `pay` folds the proof to the root in the list account at that moment | `v3 pay: a dropped seller…` (0x4c13) |
+| 22 | v3: bring a list of one's own | the list must be the account the policy names, owned by the program, 119 bytes, tag `L` | `v3 pay: too old, paused, the wrong list…` (0x4c17) |
+| 23 | v3: stop the updates so a bad seller stays on | the owner's maximum age: an older list pays nobody | 0x4c1a |
+| 24 | v3: publish someone else's list, or put an old root over a new one | the updater must sign; the sequence must be exactly the next one | `live list: only the PDA…` (0x4c1c, 0x4c18) |
+| 25 | v3: pre-fund the list address | the same `create_pda` as the policy (row 9) | same test |
+| 26 | v3: pass a policy as a list, or a list as a policy | four different sizes, plus version byte or tag | `v3_accounts_do_not_mix`, `v3 policy: only the owner…` |
 
 ## Known limits and open points
 
@@ -57,7 +65,29 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
   lock was refused, and it ran after the lock (`2vVgEQ1w…`). /limits and `/api/v1/limits` show this from the chain
   (`upgrade_key`, `upgrade_multisig` with threshold, members and time lock). For mainnet: the members are Fizzl's
   own hardware keys and the time lock long enough to react (24 h or more), or the key is removed after the audit.
-  Open point: the devnet member keys are throwaway files on one machine, which is fine for a rehearsal only.
+  The devnet member keys were throwaway files on one machine, and on 22 Dec 2026 they were gone with it: that devnet
+  program can no longer be upgraded and stays at v2. v3 has a program address of its own, whose upgrade key is one
+  throwaway key too, no multisig. On mainnet that would be the
+  same as removing the key, by accident: the members' keys need a backup before anything is deployed there.
+- **List updater compromise (v3).** With only the updater key a thief can put any account on the list or empty it, but
+  cannot pay. With the updater key *and* an agent key they can pay themselves, up to that owner's day limit. The admin
+  replaces the updater, and that pauses the list, so the thief's last root is gone at once; until then a follower's owner can lower the limits, close the policy, or go back to v2 with a
+  list of their own. New sellers take effect at once: a delay on additions (not on removals) would give time to notice,
+  and is not built.
+- **What the list says (v3).** It says a seller kept answering its tests and pays out to the same address, not that its
+  answers are good. A patient thief can get an endpoint listed (README, "What it does not do"); the day limit is the bound.
+- **Someone else's endpoints (v3).** Anyone can publish an endpoint that names another seller's payout address. A broken
+  one does not push that seller off (the list counts per host); a working one can keep an address on while its own host
+  is down. On a platform where strangers share one host name, half of that host's endpoints must work.
+- **Look-alike addresses (v3).** The public index names payout addresses by a 40-bit fingerprint. A look-alike can't take
+  over or push off an address the list already knows. One published on the very same day as a new seller keeps both off,
+  until the index has longer fingerprints.
+- **Very large hosts (v3).** The scan takes turns on a host with more than 5,000 endpoints, so an address with a single
+  endpoint there may not get its 7 good days within 30, and then doesn't get on.
+- **Old tests under a new root (v3).** The program sees the time of the publish, not the day of the tests. The publisher
+  has to refuse a stale list file (`index_day`).
+- **A list that stops (v3).** When updates stop, followers stop paying after their maximum age. That is on purpose; the
+  owner chooses how much delay to accept.
 - **Hot key compromise.** A leaked `agent_key` can spend up to the day limit to listed sellers. That is the designed
   bound; the owner rotates the key with `update_policy`.
 - **Owner changes.** If the Core asset is transferred, the old owner still controls an existing policy until it is
@@ -76,5 +106,5 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 
 ## Checked by
 
-`cargo test` (policy logic, 4), `tests/limits.spec.mjs` in LiteSVM against the built `.so` (8), the devnet run
-(13 Dec 2026), and x402 Doctor's facilitator tests. CI: `.github/workflows/fizzl-limits.yml`.
+`cargo test` (policy logic, 13), `tests/limits.spec.mjs` in LiteSVM against the built `.so` (14), the devnet runs
+(13 and 14 Dec 2026, v1 and v2; 22 Dec 2026, v3), a local node with the real Core program (22 Dec 2026, v2 and v3), and x402 Doctor's facilitator tests. CI: `.github/workflows/fizzl-limits.yml`.
