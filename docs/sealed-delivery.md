@@ -71,7 +71,7 @@ Every `2xx` answer to the paid request comes sealed, as `Content-Type: applicati
 }
 ```
 
-`type` is the media type of the plaintext. The response also has `Vary: X-Sealed-Delivery` and `Cache-Control: no-store`.
+`type` is the media type of the plaintext. The seal doesn't cover it, so whoever carries the answer can change it: check `sealed_to` whatever `type` says. The response also has `Vary: X-Sealed-Delivery` and `Cache-Control: no-store`.
 
 ## What the answer is bound to (AAD)
 
@@ -122,7 +122,7 @@ Seller:
 3. `nonce` = 12 random bytes
 4. `ct = AES-256-GCM.Seal(key, nonce, plaintext, aad)` (tag appended)
 
-Buyer: `ss = X-Wing.Decapsulate(enc, sk)`, the same `key`, then `AES-256-GCM.Open`. Anything that fails (wrong key, changed bytes, another request, an unknown `v`, `kem`, `aead` or `kdf`) is an error, never a partial answer.
+Buyer: `ss = X-Wing.Decapsulate(enc, sk)`, the same `key`, then `AES-256-GCM.Open`. Anything that fails (wrong key, a changed `enc`, `nonce` or `ct`, another request, an unknown `v`, `kem`, `aead` or `kdf`) is an error, never a partial answer.
 
 ## Retries
 

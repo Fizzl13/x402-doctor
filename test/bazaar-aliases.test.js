@@ -10,3 +10,13 @@ test('an alias path is rewritten to its route, query kept; other paths untouched
   assert.equal(run('/api/v1/preflight'), '/api/v1/preflight');
   assert.equal(run('/api/v1/x402-preflight-other'), '/api/v1/x402-preflight-other');
 });
+
+test('a path of very many slashes is read in no time', () => {
+  const { canonicalPath } = require('../lib/buy/once');
+  const long = `${'/'.repeat(300_000)}x`;
+  const start = Date.now();
+  bazaarAliases({ '/a': '/b' })({ url: long }, null, () => {});
+  assert.equal(canonicalPath(long), long);
+  assert.ok(Date.now() - start < 2000, 'the pattern /\\/+$/ needs minutes for this');
+  assert.deepEqual(['/A/b//', '/', '', '//'].map(canonicalPath), ['/a/b', '/', '/', '/']);
+});
