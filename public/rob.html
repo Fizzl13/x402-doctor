@@ -65,7 +65,7 @@
 <div class="score" aria-live="polite">
   <div><b id="vault">…</b><span>still in the vault</span></div>
   <div><b id="stolen">…</b><span>stolen</span></div>
-  <div><b id="refused">…</b><span>refused on chain</span></div>
+  <div><b id="refused">…</b><span>failed attempts on chain</span></div>
 </div>
 <p class="soft" id="read">Reading Solana…</p>
 
@@ -88,15 +88,17 @@
 <p>The key can only ask. A program on Solana holds the right to pay, and it checks every request against rules the owner set:</p>
 <ul class="plain">
   <li>at most 1.00 a payment and 5.00 a day;</li>
-  <li>only to sellers on Fizzl's live list, made from daily tests. Yours is not on it;</li>
+  <li>only to sellers on Fizzl's live list, made from daily tests (on devnet it also holds three test accounts of mine). Yours is not on it;</li>
   <li>only the owner's key can change the rules. That one I did not publish.</li>
 </ul>
 <h2>What a thief can still do</h2>
 <ul class="plain">
   <li>Pay the approved seller, up to 5.00 a day. That is what the key is for, and it uses up the agent's budget for that day. In this demo the approved seller is an address whose key nobody kept, so the money stays there.</li>
+  <li>Fizzl's own keys decide who is on the list. The key on this page is not one of them.</li>
   <li>This is test money, on devnet. The program has not been audited, so it is not on mainnet. I can still upgrade it, and an upgrade could change these rules.</li>
 </ul>
-<p>The numbers are easy to check: there are exactly 10,000 of these test dollars and nobody can make more. What is not in the vault and not with the approved seller is stolen. If that number ever moves, <a href="https://github.com/Fizzl13/x402-doctor/issues">tell me how you did it</a>.</p>
+<p>The numbers are easy to check: there are exactly 10,000 of these test dollars and nobody can make more. What is not in the vault and not with the approved seller is stolen. If that amount ever moves, <a href="https://github.com/Fizzl13/x402-doctor/issues">tell me how you did it</a>.</p>
+<p class="soft">The failed attempts are all failed transactions that name this key, so anybody can add to that count.</p>
 <p class="soft">Made by <a href="https://fizzl.eu">Fizzl</a>. More about the limits: <a href="/limits">agent spending limits on Solana</a>.</p>
 </main>
 <script>
@@ -111,19 +113,18 @@ function showState(s) {
   $('vault').textContent = money(s.vault);
   $('stolen').textContent = money(s.stolen);
   $('stolen').className = s.stolen > 0 ? 'no' : '';
-  $('refused').textContent = s.refused.toLocaleString('en-US') + (s.refused_is_minimum ? '+' : '');
+  $('refused').textContent = s.refused === null ? '…' : s.refused.toLocaleString('en-US') + (s.refused_is_minimum ? '+' : '');
   const list = s.list && (s.list.paused || s.list.too_old) ? ' The seller list is paused or too old right now, so nobody is paid at all.' : '';
   $('read').textContent = `Read from Solana devnet at ${s.read_at.slice(11, 16)} UTC. ${money(s.approved_seller)} went to the approved seller, ${money(s.spent_today)} of it today.${list}`;
   $('latest').replaceChildren(...(s.latest.length ? s.latest.map((t) => {
     const li = el('li', `${t.at ? `${t.at.slice(0, 10)} ${t.at.slice(11, 16)} UTC: ` : ''}${t.reason}. `);
     li.append(link('tx', t.signature));
     return li;
-  }) : [el('li', 'None yet. Be the first.')]));
+  }) : [el('li', s.refused === 0 ? 'None yet. Be the first.' : 'The latest ones can\'t be shown right now.')]));
 }
 
 function showOnce(d) {
   $('secret').textContent = d.agent.secret;
-  $('how').textContent = d.on_chain ? 'It goes to Solana devnet and I pay the network fee, so the refusal is on chain for everybody to see.' : 'It is run against the live program on Solana devnet without being recorded, so it does not count in the number above.';
   $('accounts').replaceChildren(...[['program', d.agent.program], ['agent', d.agent.asset], ['agent key', d.agent.key], ['policy', d.agent.policy], ['seller list', d.agent.list], ['vault', d.agent.vault], ['test dollar', d.agent.mint], ['approved seller', d.agent.seller_account], ['owner', d.agent.owner]]
     .flatMap(([name, id]) => { const dd = el('dd'); dd.append(link('address', id, id)); return [el('dt', name), dd]; }));
   $('tries').replaceChildren(...d.attempts.map((a) => {
@@ -145,10 +146,20 @@ async function load() {
     const d = await r.json();
     if (!r.ok) throw new Error(d.message || d.error);
     if (!ready) showOnce(d);
+    $('how').textContent = d.on_chain ? 'It goes to Solana devnet and I pay the network fee, so the refusal is on chain for everybody to see.' : 'Right now it is only simulated against the live program on Solana devnet: nothing is recorded, and it does not count in the numbers above.';
+    if (!d.state) throw new Error(d.message);
     showState(d.state);
   } catch (err) {
-    $('read').textContent = `${err.message || 'This page could not reach the server.'}${ready ? ' The numbers above are from before.' : ''}`;
+    $('read').textContent = `${err.message || 'This page could not reach the server.'}${$('vault').textContent === '…' ? '' : ' The numbers above are from before.'}`;
   }
+}
+
+// What an attempt's answer says. A simulated one never reads as if money moved.
+function resultText(d, id) {
+  if (d.result === 'pending') return 'Sent, but Solana has not confirmed it yet. ';
+  if (d.result === 'refused') return `Refused${d.on_chain ? '' : ' (simulated)'}: ${d.reason}. `;
+  if (!d.on_chain) return id === 'pay_seller' ? 'Simulated: the program would pay the approved seller 1.00. Nothing was sent. ' : 'Simulated: the program would let this through. Nothing was sent. ';
+  return id === 'pay_seller' ? 'Paid. The approved seller got 1.00. ' : 'It went through! ';
 }
 
 async function attempt(id, b, out) {
@@ -170,7 +181,7 @@ async function attempt(id, b, out) {
     if (!r.ok) throw new Error(d.error);
     const paid = d.result === 'paid';
     out.className = d.result === 'refused' ? 'no' : paid ? 'ok' : '';
-    out.textContent = d.result === 'pending' ? 'Sent, but Solana has not confirmed it yet. ' : d.result === 'refused' ? `Refused: ${d.reason}. ` : id === 'pay_seller' ? 'Paid. The approved seller got 1.00. ' : 'It went through! ';
+    out.textContent = resultText(d, id);
     if (d.signature) out.append(link('tx', d.signature, 'See it on chain'));
     if (d.on_chain) load();
   } catch (err) {
