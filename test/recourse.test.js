@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { generatePrivateKey, privateKeyToAccount } = require('viem/accounts');
 const { createOfferEIP712 } = require('@x402/extensions/offer-receipt');
-const { recourseOf, describe, canonical, clearCache } = require('../lib/recourse');
+const { recourseOf, describe, canonical, clearCache, cached } = require('../lib/recourse');
 
 test.beforeEach(() => clearCache());
 
@@ -75,6 +75,21 @@ test("Doctor's own fetch has the text as a string: well-known files are read the
   const r = await recourseOf({ accepts: [accept()] }, URL_, { safeFetch: asString({ '/.well-known/x402-refund': promise }) });
   assert.equal(r.refund_promise.covers_this_payment, true);
   clearCache();
+});
+
+test('well-known files are kept for repeated checks, but never more than a few megabytes of them', async () => {
+  let asked = 0;
+  const pad = `[${Array(20000).fill('{}').join(',')}]`; // small as text, 40 times as large once read
+  const big = async () => { asked += 1; return { status: 200, text: `{"kind":"x402.refund-promise.v1","terms":{"window_days":30},"pad":${pad}}` }; };
+  const check = (i) => recourseOf({ accepts: [accept()] }, `https://s${i}.example/api`, { safeFetch: big });
+  for (let i = 0; i < 100; i++) assert.equal((await check(i)).refund_promise.window_days, 30);
+  assert.equal(asked, 100);
+  assert.equal((await check(99)).refund_promise.window_days, 30);
+  assert.equal(asked, 100, 'the last one is still there');
+  const { files, characters } = cached();
+  assert.ok(files > 50 && files < 100 && characters <= 4 * 1024 * 1024, JSON.stringify({ files, characters }));
+  clearCache();
+  assert.deepEqual(cached(), { files: 0, characters: 0 });
 });
 
 test('more options than Doctor reads: an offer for one of the others is no contradiction', async () => {

@@ -842,6 +842,20 @@ test('a 402 only in the body: judged by the highest price it names, since any cl
     assert.equal(r.options[0].usd, 0.099, `${x402Version} ${amount}`);
     assert.ok(r.reasons.some((x) => x.code === 'over_budget'), JSON.stringify(r.reasons));
   }
+  // The other price written another way: what x402-fetch signs counts, and what can't be read is no known price.
+  for (const max of ['0x182b8', ' 99000', '099000', '0'.repeat(80) + '99000']) {
+    const origin = await servedAs(() => ({ body: { x402Version: 1, accepts: [baseOption('3000', { maxAmountRequired: max })] } }));
+    const r = await run(`${origin}/paid/x`, { maxUsd: 0.01 });
+    assert.deepEqual([r.verdict, r.options[0].usd, r.options[0].amount], ['no_go', 0.099, '99000'], max);
+  }
+  for (const max of ['99_000', '9.9e4', 'x', '9'.repeat(100)]) {
+    const origin = await servedAs(() => ({ body: { x402Version: 1, accepts: [baseOption('3000', { maxAmountRequired: max })] } }));
+    const r = await run(`${origin}/paid/x`, { maxUsd: 0.01 });
+    assert.deepEqual([r.verdict, r.options[0].usd], ['caution', null], max);
+    assert.match(r.reasons.find((x) => x.code === 'suspicious_amount').message, /is not a whole number of USDC units, so x402 Doctor can't tell what you would pay/);
+  }
+  const dollars = await servedAs(() => ({ body: { x402Version: 1, accepts: [baseOption('3000', { maxAmountRequired: '0.003' })] } }));
+  assert.deepEqual([(await run(`${dollars}/paid/x`, {})).options[0].usd, (await run(`${dollars}/paid/x`, {})).verdict], [0.003, 'go'], 'a price in dollars next to it: no client can sign that');
   // In the header there is no doubt: v2 clients sign amount.
   const origin = await servedAs(() => ({ header: { x402Version: 2, accepts: [baseOption('3000', { maxAmountRequired: '99000' })] } }));
   assert.equal((await run(`${origin}/paid/x`, {})).options[0].usd, 0.003);
@@ -871,6 +885,18 @@ test('reading the payout accounts of a long 402 stops at a time limit, and says 
   assert.ok(asked > 0 && asked < 20, `asked ${asked}`);
   assert.equal(r.reasons.filter((x) => x.code === 'too_many_options').length, 1, JSON.stringify(r.reasons));
   assert.notEqual(r.verdict, 'go');
+});
+
+test('a 402 that is both too long and too slow to read says both', async () => {
+  const XLM = 'stellar:pubnet', KEY = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+  const option = { scheme: 'exact', network: XLM, asset: require('../lib/networks').NETWORKS[XLM].usdc, payTo: KEY, maxTimeoutSeconds: 60 };
+  const origin = await servedAs(() => ({ body: { x402Version: 1, accepts: Array.from({ length: 101 }, (_, i) => ({ ...option, amount: String(100000 + i) })) } }));
+  const horizonFetch = async () => { await new Promise((r) => setTimeout(r, 30)); return new Response('{}', { status: 404 }); };
+  const r = await run(`${origin}/paid/x`, { horizonFetch, chainBudgetMs: 100 });
+  const said = r.reasons.filter((x) => x.code === 'too_many_options').map((x) => x.message);
+  assert.equal(said.length, 2);
+  assert.match(said[0], /first 100/);
+  assert.match(said[1], /only some of them/);
 });
 
 test('an address or network that is only past the first 100 options: said as it is, the seller is not accused of hiding it', async () => {

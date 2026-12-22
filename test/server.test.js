@@ -152,6 +152,23 @@ test('checkEnvelope: the body price is the one a client of that version signs', 
   }
   assert.equal((await readEnvelope(challengeText(both(3000, 3000), 2), head)).mirror.mirror, 'format', 'both the same price');
   assert.equal((await readEnvelope(challengeText(both('0.003', 3000), 1), head)).mirror.mirror, 'version', 'a price nobody can sign says nothing');
+  // Written another way, but signed all the same (x402-fetch), or readable to some other client: never left out.
+  for (const max of ['0x989680', ' 9990000', '9990000\\t', '0'.repeat(80) + '9990000', '+9990000', '0b11', '9_990_000', '1e7', 'x']) {
+    assert.equal((await readEnvelope(challengeText(both(3000, max), 1), head)).mirror.mirror, 'terms', max);
+  }
+  for (const same of ['0xbb8', ' 3000', '003000', '+3000']) assert.equal((await readEnvelope(challengeText(both(3000, same), 1), head)).mirror.mirror, 'version', `${same} is 3000`);
+});
+
+test('checkEnvelope: the challenge in a header no client reads is said, whatever the body holds', async () => {
+  const text = challengeText(optionText()), head = Buffer.from(text).toString('base64');
+  const read = async (body, name = 'x-payment-required') => {
+    const checks = [];
+    const challenge = await checkEnvelope({ res: { headers: new Map([[name, head]]), text: body } }, checks);
+    return [challenge?.accepts?.length, checks.find((c) => c.id === 'challenge-header')?.status, checks.find((c) => c.id === 'protocol-version').message];
+  };
+  assert.deepEqual(await read(text), [1, 'warn', 'x402 v2 challenge in the JSON body, not in the PAYMENT-REQUIRED header v2 clients read.']);
+  assert.deepEqual(await read(`{"challenge":${text}}`), [1, 'warn', 'x402 v2 challenge in the x-payment-required header.'], 'a wrapped one in the body is read by no client either');
+  assert.deepEqual((await read(text, 'x-other')).slice(0, 2), [1, undefined]);
 });
 
 test('checkEnvelope: more than 100 payment options: the first 100 are judged, and it says so', async () => {

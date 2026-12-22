@@ -138,6 +138,18 @@ test('payee verification: endpoint-unlisted, no-agent-wallet, not-read and no-id
   assert.equal(named[0].outcome, 'verified-wallet', 'an identity named in extra.erc8004 is read from the registry and its tokenURI');
 });
 
+test('payee verification stops reading at a time limit: the rest is not-read', async () => {
+  let asked = 0;
+  const other = (id) => opt({ extra: { erc8004: { registry: `eip155:8453:${REGISTRY}`, agentId: String(id) } } });
+  const rpc = async (...args) => { asked += 1; await new Promise((r) => setTimeout(r, 20)); return chain()(...args); };
+  const r = await run([1, 2, 3, 4, 5, 6].map((n) => other(n + 10)), { rpc, until: Date.now() + 30 });
+  assert.equal(r.length, 6);
+  assert.deepEqual([r.at(-1).outcome, r.at(-1).notRead], ['not-read', 'time']);
+  const before = asked;
+  assert.equal((await run([other(20)], { rpc, until: Date.now() - 1 }))[0].notRead, 'time');
+  assert.equal(asked, before, 'nothing is asked after the limit');
+});
+
 test('payee verification: an x402 v1 network name ("base") counts as eip155:8453', async () => {
   const [v1] = await run([opt({ network: 'base' })]);
   assert.equal(v1.outcome, 'verified-wallet');

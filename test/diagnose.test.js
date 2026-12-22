@@ -8,7 +8,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { declareDiscoveryExtension } = require('@x402/extensions/bazaar');
-const { diagnose, checkResource, checkAccepts, checkOpenApi, checkWellKnown, checkBazaarListing, checkPaywall, checkMerchant, checkBuilderCode } = require('../lib/diagnose');
+const { diagnose, checkResource, checkAccepts, checkOpenApi, checkWellKnown, checkBazaarListing, checkPaywall, checkMerchant, checkBuilderCode, checkEvmPayTo } = require('../lib/diagnose');
 const { createBazaarIndex } = require('../lib/bazaar-index');
 const { createSafeFetch, guardedLookup } = require('../lib/safe-fetch');
 const { createApp } = require('../server');
@@ -1958,4 +1958,22 @@ test('Base: AllUnity EURAU, CHFAU and SEKAU are known, priced in their currency,
   assert.match(get('accepts[2]-amount').message, /SEK 1 SEKAU/);
   assert.equal(get('accepts[3]-extra').status, 'fail');
   assert.match(get('accepts[3]-extra').message, /EURAU on Base signs as "AllUnity EUR" v1/);
+});
+
+test('the payout wallets of a long list are read once each, and not past the time limit', async () => {
+  let asked = 0;
+  const rpc = await listen(async (req, res) => {
+    asked += 1;
+    const { id } = JSON.parse(await readBody(req));
+    setTimeout(() => res.end(JSON.stringify({ jsonrpc: '2.0', id, result: '0x' })), 20);
+  });
+  const wallet = (i) => ({ scheme: 'exact', network: BASE, amount: '10000', asset: USDC_BASE, payTo: `0x${String(i + 1).padStart(40, 'a')}` });
+  const accepts = Array.from({ length: 40 }, (_, i) => wallet(i));
+  const checks = [];
+  await checkEvmPayTo([...accepts.slice(0, 2), ...accepts.slice(0, 2)], checks, { evmRpcUrls: { [BASE]: rpc } });
+  assert.deepEqual([asked, checks.map((c) => [c.id, c.option])], [2, [['evm-payto-eoa', 0], ['evm-payto-eoa', 1]]]);
+  const late = [];
+  await checkEvmPayTo(accepts.slice(5), late, { evmRpcUrls: { [BASE]: rpc }, until: Date.now() + 100 });
+  assert.ok(asked < 20, `asked ${asked}`);
+  assert.equal(late.filter((c) => c.id === 'accepts-count' && c.unread).length, 1);
 });
