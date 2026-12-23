@@ -33,7 +33,7 @@ const shared = () => {
     del: async (k) => { kept.delete(k); },
   };
 };
-async function boot({ settleOk = () => true, onSettle = async () => {}, rail = chain(), store = null, service = "", hook = true, onLanded = null, onUnpaid = null, reason = "insufficient_funds", onServe = async () => {} } = {}) {
+async function boot({ settleOk = () => true, onSettle = async () => {}, rail = chain(), store = null, service = "", hook = true, onLanded = null, onUnpaid = null, reason = "insufficient_funds", onServe = async () => {}, shareAgainMs } = {}) {
   let settled = 0, served = 0;
   const facilitator = {
     getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: "exact", network: BASE }], extensions: [], signers: {} }),
@@ -41,7 +41,7 @@ async function boot({ settleOk = () => true, onSettle = async () => {}, rail = c
     settle: async (payload) => (await onSettle(payload), settleOk(payload) ? (settled++, { success: true, transaction: `0x${String(settled).padStart(64, "0")}`, network: BASE, payer: payload.payload.authorization.from }) : { success: false, errorReason: reason, transaction: "", network: BASE }),
   };
   const server = new x402ResourceServer(facilitator).register(BASE, new ExactEvmScheme());
-  const retry = createPaymentRetry({ rail, store, service, onLanded, onUnpaid, log: { warn() {}, error() {} } });
+  const retry = createPaymentRetry({ rail, store, service, onLanded, onUnpaid, shareAgainMs, log: { warn() {}, error() {} } });
   if (hook) retry.attach(server);
   const app = express();
   app.use(retry.middleware);
@@ -483,6 +483,21 @@ test("a payment sent for something else while this one is being written down: al
     assert.equal((await get(url, header)).status, 402);
     assert.match((await (await get(url, header)).json()).error, /may also have been sent for something else/);
   } finally { s.close(); }
+});
+
+test("two processes, and the second can't write down that it sends the same payment too: it does so later, and there is one answer", async () => {
+  const store = shared();
+  const s = await boot({ store, onSettle: async () => { throw new Error("timed out"); }, rail: chain({ state: "landed", tx: "0xabc" }) });
+  let down = 2;
+  const t = await boot({ store: { ...store, put: async (k, v) => { if (k.startsWith("sent-payment") && down-- > 0) throw new Error("down"); return store.put(k, v); } }, shareAgainMs: [5, 10] });
+  try {
+    const header = await pay(`${s.base}/signal/BTC-USDT`, privateKeyToAccount(generatePrivateKey()), "pay_0123456789abcdef");
+    assert.equal((await get(`${s.base}/signal/BTC-USDT`, header)).status, 402);
+    const { payload, accepted, x402Version } = JSON.parse(Buffer.from(header, "base64").toString());
+    assert.equal((await t.server.settlePayment({ x402Version, payload, accepted }, accepted)).success, true, "a paid MCP tool there");
+    while (down > -1) await new Promise((r) => setTimeout(r, 2));
+    assert.match((await (await get(`${s.base}/signal/BTC-USDT`, header)).json()).error, /may also have been sent for something else/);
+  } finally { s.close(); t.close(); }
 });
 
 test("an id that another process used meanwhile: this one hears it from the store, and sends nothing for it", async () => {
