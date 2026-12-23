@@ -10,33 +10,62 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
-<style>
-  :root { --bg:#020708; --panel:#041212; --line:rgba(97,245,195,.16); --text:#f4f8f7; --text-soft:#a8b5b2; --go:#3fb950; --nogo:#f85149; --accent:#61f5c3; }
-  @media (prefers-color-scheme: light) { :root { --bg:#f6f8fa; --panel:#fff; --line:#d0d7de; --text:#1f2328; --text-soft:#57606a; --go:#1a7f37; --nogo:#cf222e; --accent:#0a7a5c; } }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font-family:'IBM Plex Sans',system-ui,sans-serif; line-height:1.55; }
-  .wrap { max-width:760px; margin:0 auto; padding:48px 16px 80px; }
-  h1 { font-family:'IBM Plex Sans Condensed','IBM Plex Sans',sans-serif; font-size:1.6rem; margin:0 0 8px; }
-  h2 { font-size:.8rem; letter-spacing:.06em; text-transform:uppercase; color:var(--text-soft); margin:32px 0 10px; }
-  .sub { color:var(--text-soft); margin:0 0 24px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:10px 0; }
-  .row { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
-  .mono { font-family:'IBM Plex Mono',monospace; font-size:13px; overflow-wrap:anywhere; }
-  .rate { font-weight:700; font-variant-numeric:tabular-nums; }
-  .ok { color:var(--go); } .no { color:var(--nogo); }
-  ul { padding-left:18px; margin:8px 0 0; } li { margin:4px 0; }
-  a { color:var(--accent); }
-  .note { color:var(--text-soft); font-size:14px; }
-</style>
+<meta name="theme-color" content="#020708">
+<link rel="stylesheet" href="/pages.css?v=1">
 </head>
-<body><div class="wrap">
-<h1>Seller reputation, read from Solana</h1>
-<p class="sub">Every x402 purchase that Fizzl checks is written to Solana as an attestation (Solana Attestation Service): the payment as read back from the chain, and whether the seller delivered. This page lists those records per seller, straight from the chain. Anyone can read the same records without us.</p>
-<p class="note" id="src">Loading…</p>
-<h2>Sellers</h2>
-<div id="list"><p class="note">Loading…</p></div>
-<h2>Check it yourself</h2>
-<p class="note">One RPC call: <span class="mono">getProgramAccounts</span> on the SAS program with two filters, the credential at byte 33 and the schema at byte 65. The data is borsh in this order: payment_tx, network, agent_wallet, seller, mint, amount (u64), resource, delivered (bool), http_status (u16), response_sha256, checked_at (i64). JSON: <a href="/api/v1/reputation">/api/v1/reputation</a>, one seller: <span class="mono">/api/v1/reputation?seller=&lt;address&gt;</span>.</p>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><rect x="1.5" y="1.5" width="125" height="125" rx="29" fill="#020708" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><path d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><path d="M36 68 H72" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><g fill="#61f5c3"><circle cx="92" cy="72" r="8"/><circle cx="100" cy="52" r="5"/><circle cx="104" cy="38" r="3"/></g></svg><span><b>x402 Doctor</b><small>by fizzl</small></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/trust">Trust Index</a>
+      <a href="/trust/city">Trust City</a>
+      <a href="/payer-check">Payer check</a>
+      <a href="/sellers">For sellers</a>
+      <a href="/status">Status</a>
+      <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
+    </nav>
+    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+  </header>
+
+  <main>
+  <div class="hero">
+    <div>
+      <h1>Seller reputation, read from Solana</h1>
+      <p class="sub">Every x402 purchase that Fizzl checks is written to Solana as an attestation (Solana Attestation Service): the payment as read back from the chain, and whether the seller delivered. This page lists those records per seller, straight from the chain. Anyone can read the same records without me.</p>
+      <p class="note" id="src">Loading…</p>
+    </div>
+    <img class="pic" src="/media/reputation-stars.webp" width="800" height="800" alt="" decoding="async">
+  </div>
+
+  <section class="row">
+    <div class="side">
+      <h2>Sellers</h2>
+    </div>
+    <div class="main">
+      <div id="list"><p class="note">Loading…</p></div>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>Check it yourself</h2>
+    </div>
+    <div class="main">
+      <p>One RPC call: <span class="mono">getProgramAccounts</span> on the SAS program with two filters, the credential at byte 33 and the schema at byte 65. The data is borsh in this order: payment_tx, network, agent_wallet, seller, mint, amount (u64), resource, delivered (bool), http_status (u16), response_sha256, checked_at (i64). JSON: <a href="/api/v1/reputation">/api/v1/reputation</a>, one seller: <span class="mono">/api/v1/reputation?seller=&lt;address&gt;</span>.</p>
+    </div>
+  </section>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a></div>
+      <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a><a href="https://github.com/Fizzl13/x402-doctor">GitHub</a><a href="/status">Status</a></div>
+      <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
+      <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>
+    </div>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
+  </footer>
 </div>
 <script>
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
@@ -46,7 +75,7 @@ fetch('/api/v1/reputation').then((r) => r.json()).then((d) => {
   const ex = (kind, id) => `https://explorer.solana.com/${kind}/${id}${cl(d.cluster)}`;
   document.getElementById('src').innerHTML = `Solana ${esc(d.cluster)}${d.cluster === 'devnet' ? ' (test network, no real money)' : ''} · ${d.purchases ?? d.attestations} purchase(s) on record (${d.attestations} attestation account(s), a post-quantum copy counts as one purchase) · schema <a class="mono" href="${ex('address', d.source.schema)}">${esc(d.source.schema.slice(0, 8))}…</a> · read ${esc(d.read_at.slice(0, 16).replace('T', ' '))} UTC`;
   document.getElementById('list').innerHTML = d.sellers.length ? d.sellers.map((s) => `<div class="card">
-    <div class="row"><a class="mono" href="${ex('address', s.seller)}">${esc(s.seller)}</a><span class="rate ${s.delivered === s.purchases ? 'ok' : 'no'}">${s.delivered}/${s.purchases} delivered</span></div>
+    <div class="top"><a class="mono" href="${ex('address', s.seller)}">${esc(s.seller)}</a><span class="rate ${s.delivered === s.purchases ? 'ok' : 'no'}">${s.delivered}/${s.purchases} delivered</span></div>
     <ul>${s.latest.map((p) => `<li class="mono"><span class="${p.delivered ? 'ok' : 'no'}">${p.delivered ? '✓' : '✗'} ${p.http_status}</span> ${esc(p.resource)} · <a href="${ex('tx', p.payment_tx)}">payment</a> · <a href="${ex('address', p.attestation)}">attestation</a> · ${new Date(p.checked_at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC</li>`).join('')}</ul>
   </div>`).join('') : '<p class="note">No attestations yet.</p>';
 }).catch(() => { document.getElementById('src').textContent = 'Could not read the chain right now.'; });
