@@ -12,13 +12,13 @@ const agent = privateKeyToAccount('0x59c6995e998f97a5a0044966f0945389dc9e86dae88
 const quiet = { warn() {} };
 
 // A paid route behind MPP and a stand-in for the x402 paywall, with a fake facilitator.
-function serve({ verify = { isValid: true }, settle = { success: true, transaction: '0xabc', payer: agent.address }, status = 200 } = {}) {
+function serve({ verify = { isValid: true }, settle = { success: true, transaction: '0xabc', payer: agent.address }, status = 200, noteSent } = {}) {
   const calls = { verify: 0, settle: 0, x402: 0 };
   const facilitator = {
     async verify(payload, req) { calls.verify++; calls.payload = payload; calls.requirements = req; return verify; },
     async settle() { calls.settle++; return settle; },
   };
-  const mpp = createMppPay({ secret: 'test-secret', realm: 'doctor.test', recipient: PAY_TO, routes: { 'GET /paid': '$0.01' }, facilitator, log: quiet });
+  const mpp = createMppPay({ secret: 'test-secret', realm: 'doctor.test', recipient: PAY_TO, routes: { 'GET /paid': '$0.01' }, facilitator, noteSent, log: quiet });
   const app = express();
   app.use(mpp.middleware);
   app.use(unlessMppPaid((req, res, next) => {
@@ -130,6 +130,23 @@ test('refuses when the facilitator says no or settlement fails', async (t) => {
   res = await fetch(`${s2.base}/paid`, { headers: { authorization: await credentialFor(await challengeFrom(s2.base)) } });
   assert.equal(res.status, 402);
   assert.match((await res.json()).detail, /nonce_used/);
+});
+
+test('noteSent says that a payment already gave its answer: it is not sent; a settlement nobody confirms is not called free', async (t) => {
+  let may = false;
+  const s = await serve({ noteSent: async () => may }); t.after(s.close);
+  const send = async (x) => { const res = await fetch(`${x.base}/paid`, { headers: { authorization: await credentialFor(await challengeFrom(x.base)) } }); return { status: res.status, ...(await res.json()) }; };
+  const no = await send(s);
+  assert.equal(no.status, 402);
+  assert.match(no.detail, /already paid for an answer/);
+  assert.equal(s.calls.settle, 0);
+  may = undefined;
+  assert.equal((await send(s)).status, 200);
+  const s2 = await serve({ settle: { then: (_, no) => no(new Error('timed out')) } }); t.after(s2.close);
+  const lost = await send(s2);
+  assert.equal(lost.status, 402);
+  assert.match(lost.detail, /did not confirm this payment/);
+  assert.doesNotMatch(lost.detail, /Nothing was charged/);
 });
 
 test('Doctor\'s own MPP check reads the challenge without errors', async (t) => {

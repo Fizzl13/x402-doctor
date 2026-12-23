@@ -499,6 +499,9 @@ test('the store writes a payment id only once, and keeps ids apart from the byte
   await store.del('id');
   assert.equal(await store.get('id'), null);
   await assert.rejects(async () => { for (let i = 0; i < 9; i++) await store.claim(`id${i}`, entry('y')); }, /payment ids are used up/);
+  await assert.rejects(store.put('id', entry('x'), { kind: 'small' }), /payment ids are used up/);
+  await store.put('id', entry('shared'), { kind: 'small', always: true });
+  assert.equal((await store.get('id')).body.toString(), 'shared', 'a few words about a payment that was made are never refused');
 });
 
 test('the same id with another request: a payment still to be settled is refused, a CCD transfer already on chain is a new purchase', async () => {
