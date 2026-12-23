@@ -224,7 +224,7 @@ test('a call paid from the vault that fails after the caller hung up gives the c
       await assert.rejects(call(how, caller.signal));
       assert.equal(await taken, 20_000);
       arrived = () => {};
-      for (let i = 0; i < 100 && await store.balance([W]) !== 30_000; i++) await new Promise((r) => setTimeout(r, 20));
+      for (let i = 0; i < 750 && await store.balance([W]) !== 30_000; i++) await new Promise((r) => setTimeout(r, 20)); // at most 15 s, for a busy machine
       assert.equal(await store.balance([W]), 30_000, `${how}: given back though the caller is gone`);
       assert.ok((await call(how)).status >= 500);
       assert.equal(await store.balance([W]), 30_000, 'once when the caller stays');

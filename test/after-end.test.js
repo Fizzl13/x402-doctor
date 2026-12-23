@@ -21,7 +21,8 @@ const PAY_TO = '0x6B0F4651eD42893ab58139938175E4a69f175F25';
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const TARGET = 'https://seller.test/x';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (f) => { for (let i = 0; i < 400 && !f(); i++) await wait(5); assert.ok(f(), 'timed out'); };
+// Goes on as soon as f() holds; 15 s is only for a busy machine, where the first wait alone took 0.9 s.
+const until = async (f, ms = 15_000) => { const end = Date.now() + ms; while (!f() && Date.now() < end) await wait(5); assert.ok(f(), 'timed out'); };
 const listen = (h) => new Promise((ok) => { const s = http.createServer(h).listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${s.address().port}`, close: () => { s.closeAllConnections(); s.close(); } })); });
 const json = (res, v) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(v)); };
 const body = async (q) => { let r = ''; for await (const c of q) r += c; return r ? JSON.parse(r) : {}; };

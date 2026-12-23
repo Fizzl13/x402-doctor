@@ -484,7 +484,7 @@ test('purchase: a seller whose 402 names a refusal url hears why it was not paid
   assert.equal(out.delivered, true);
   assert.equal(paid.length, 1, 'only the good seller is paid');
   assert.equal(out.attempts[0].refusal_sent, true);
-  for (let i = 0; i < 50 && !got.length; i++) await new Promise((r) => setTimeout(r, 20));
+  for (let i = 0; i < 750 && !got.length; i++) await new Promise((r) => setTimeout(r, 20)); // at most 15 s, for a busy machine
   assert.equal(got.length, 1);
   assert.equal(got[0].reason, 'price_above_limit');
   assert.equal(got[0].by, 'fizzl-buy/test');
