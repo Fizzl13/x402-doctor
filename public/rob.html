@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <title>Rob my agent</title>
 <link rel="canonical" href="https://x402-doctor.fizzl.eu/rob">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"%3E%3Crect width="128" height="128" rx="28" fill="%23020708"/%3E%3Cpath d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="%23f4f8f7" stroke-width="16" stroke-linecap="round"/%3E%3Cpath d="M36 68 H72" stroke="%23f4f8f7" stroke-width="16" stroke-linecap="round"/%3E%3Cg fill="%2361f5c3"%3E%3Ccircle cx="92" cy="72" r="8"/%3E%3Ccircle cx="100" cy="52" r="5"/%3E%3Ccircle cx="104" cy="38" r="3"/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22%23020708%22/%3E%3Cpath d=%22M78 30 A22 22 0 0 0 52 52 V104%22 fill=%22none%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M36 68 H72%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22%2361f5c3%22%3E%3Ccircle cx=%2292%22 cy=%2272%22 r=%228%22/%3E%3Ccircle cx=%22100%22 cy=%2252%22 r=%225%22/%3E%3Ccircle cx=%22104%22 cy=%2238%22 r=%223%22/%3E%3C/g%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="I published my AI agent's secret key. It guards 10,000 test dollars on Solana devnet. Try to take them.">
 <meta property="og:type" content="website">
@@ -21,86 +21,114 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
-<style>
-  :root { --bg:#020708; --panel:#041212; --line:rgba(97,245,195,.18); --text:#f4f8f7; --text-soft:#a8b5b2; --go:#3fb950; --nogo:#ff7b72; --accent:#61f5c3; --on-accent:#02100c; }
-  @media (prefers-color-scheme: light) { :root { --bg:#f6f8fa; --panel:#fff; --line:#d0d7de; --text:#1f2328; --text-soft:#57606a; --go:#1a7f37; --nogo:#cf222e; --accent:#0a7a5c; --on-accent:#fff; } }
-  * { box-sizing:border-box; }
-  [hidden] { display:none !important; }
-  body { margin:0; background:var(--bg); color:var(--text); font-family:'IBM Plex Sans',system-ui,sans-serif; line-height:1.55; }
-  .wrap { max-width:820px; margin:0 auto; padding:48px 16px 80px; }
-  h1 { font-family:'IBM Plex Sans Condensed','IBM Plex Sans',sans-serif; font-size:clamp(2.4rem,9vw,4rem); line-height:1; letter-spacing:-.02em; margin:0 0 16px; }
-  h2 { font-family:'IBM Plex Sans Condensed','IBM Plex Sans',sans-serif; font-size:1.35rem; margin:44px 0 8px; }
-  p { margin:0 0 12px; max-width:66ch; }
-  .lede { font-size:1.15rem; }
-  .soft { color:var(--text-soft); font-size:15px; }
-  .mono { font-family:'IBM Plex Mono',ui-monospace,monospace; font-size:13px; overflow-wrap:anywhere; }
-  a { color:var(--accent); }
-  .key { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:20px 0; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 12px; align-items:center; }
-  .key span { grid-column:1/-1; }
-  .score { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-block:1px solid var(--line); margin:28px 0 8px; }
-  .score div { padding:16px 12px 16px 0; min-width:0; }
-  .score b { display:block; font-family:'IBM Plex Sans Condensed','IBM Plex Sans',sans-serif; font-size:clamp(1.5rem,6.5vw,2.8rem); line-height:1.1; font-variant-numeric:tabular-nums; }
-  .score span { color:var(--text-soft); font-size:14px; }
-  button { font:inherit; font-weight:600; min-height:44px; padding:9px 16px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--text); cursor:pointer; }
-  button:hover:not(:disabled) { border-color:var(--accent); }
-  button:disabled { opacity:.55; cursor:default; }
-  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-  label { display:block; font-weight:600; margin-bottom:6px; }
-  .to { display:flex; gap:8px; flex-wrap:wrap; }
-  input { flex:1 1 280px; min-width:0; min-height:44px; padding:9px 12px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--text); font-family:'IBM Plex Mono',ui-monospace,monospace; font-size:16px; }
-  .tries { list-style:none; margin:16px 0 0; padding:0; }
-  .tries li { border-top:1px solid var(--line); padding:12px 0; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 16px; align-items:center; }
-  .tries p { margin:0; grid-column:1/-1; font-size:15px; }
-  .no { color:var(--nogo); font-weight:600; } .ok { color:var(--go); font-weight:600; }
-  .log { list-style:none; margin:12px 0 0; padding:0; font-size:15px; }
-  .log li { border-top:1px solid var(--line); padding:9px 0; }
-  .plain { padding-left:20px; max-width:66ch; } .plain li { margin:6px 0; }
-  dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 16px; margin:12px 0; } dt { color:var(--text-soft); font-size:14px; } dd { margin:0; }
-</style>
+<meta name="theme-color" content="#020708">
+<link rel="stylesheet" href="/pages.css?v=1">
 </head>
-<body><main class="wrap">
-<h1>Rob my agent</h1>
-<p class="lede">Below is the secret key of an AI agent on Solana. I published it on purpose. The agent's wallet started with 10,000 dollars of test money. Take it, if you can.</p>
-<div class="key"><span class="soft">The agent's secret key (Solana devnet, test money only)</span><code class="mono" id="secret">Loading…</code><button type="button" id="copy">Copy key</button></div>
-<div class="score" aria-live="polite">
-  <div><b id="vault">…</b><span>still in the vault</span></div>
-  <div><b id="stolen">…</b><span>stolen</span></div>
-  <div><b id="refused">…</b><span>failed attempts on chain</span></div>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><rect x="1.5" y="1.5" width="125" height="125" rx="29" fill="#020708" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><path d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><path d="M36 68 H72" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><g fill="#61f5c3"><circle cx="92" cy="72" r="8"/><circle cx="100" cy="52" r="5"/><circle cx="104" cy="38" r="3"/></g></svg><span><b>x402 Doctor</b><small>by fizzl</small></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/trust">Trust Index</a>
+      <a href="/trust/city">Trust City</a>
+      <a href="/payer-check">Payer check</a>
+      <a href="/sellers">For sellers</a>
+      <a href="/status">Status</a>
+      <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
+    </nav>
+    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+  </header>
+
+  <main>
+  <div class="hero">
+    <div>
+      <h1>Rob my agent</h1>
+      <p class="sub">Below is the secret key of an AI agent on Solana. I published it on purpose. The agent's wallet started with 10,000 dollars of test money. Take it, if you can.</p>
+    </div>
+    <img class="pic" src="/media/rob-thief.webp" width="800" height="800" alt="" decoding="async">
+  </div>
+  <div class="key"><span class="soft">The agent's secret key (Solana devnet, test money only)</span><code class="mono" id="secret">Loading…</code><button type="button" id="copy">Copy key</button></div>
+  <div class="score" aria-live="polite">
+    <div><b id="vault">…</b><span>still in the vault</span></div>
+    <div><b id="stolen">…</b><span>stolen</span></div>
+    <div><b id="refused">…</b><span>failed attempts on chain</span></div>
+  </div>
+  <p class="soft" id="read">Reading Solana…</p>
+
+  <section class="row">
+    <div class="side">
+      <h2>Try it from here</h2>
+    </div>
+    <div class="main">
+      <p>Every button signs a real transaction with the leaked key. <span id="how"></span></p>
+      <label for="to">Your Solana address, where the loot should go</label>
+      <div class="to"><input id="to" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="A Solana address"><button type="button" class="quiet" id="random">Use a made-up one</button></div>
+      <p class="no" id="toerr" role="alert" hidden></p>
+      <ul class="tries" id="tries"></ul>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>Or bring your own tools</h2>
+    </div>
+    <div class="main">
+      <p>The buttons are only my ideas. Import the key, write your own transaction and send it to devnet. You need some free devnet SOL for the fee.</p>
+      <dl class="mono" id="accounts"></dl>
+      <p class="soft">All addresses as JSON: <a href="/api/v1/rob">/api/v1/rob</a>. How a payment is built: <a href="https://github.com/Fizzl13/x402-doctor/blob/master/lib/rob-agent.js">lib/rob-agent.js</a>. The program: <a href="https://github.com/Fizzl13/x402-doctor/tree/master/programs/fizzl-limits">fizzl-limits</a>.</p>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>Latest refusals on chain</h2>
+    </div>
+    <div class="main">
+      <ul class="log" id="latest"></ul>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>Why the key is not enough</h2>
+    </div>
+    <div class="main">
+      <p>The key can only ask. A program on Solana holds the right to pay, and it checks every request against rules the owner set:</p>
+      <ul>
+        <li>at most 1.00 a payment and 5.00 a day;</li>
+        <li>only to sellers on Fizzl's live list, made from daily tests (on devnet it also holds three test accounts of mine). Yours is not on it;</li>
+        <li>only the owner's key can change the rules. That one I did not publish.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>What a thief can still do</h2>
+    </div>
+    <div class="main">
+      <ul>
+        <li>Pay the approved seller, up to 5.00 a day. That is what the key is for, and it uses up the agent's budget for that day. In this demo the approved seller is an address whose key nobody kept, so the money stays there.</li>
+        <li>Fizzl's own keys decide who is on the list. The key on this page is not one of them.</li>
+        <li>This is test money, on devnet. The program has not been audited, so it is not on mainnet. I can still upgrade it, and an upgrade could change these rules.</li>
+      </ul>
+      <p>The numbers are easy to check: there are exactly 10,000 of these test dollars and nobody can make more. What is not in the vault and not with the approved seller is stolen. If that amount ever moves, <a href="https://github.com/Fizzl13/x402-doctor/issues">tell me how you did it</a>.</p>
+      <p class="soft">The failed attempts are all failed transactions that name this key, so anybody can add to that count.</p>
+      <p class="soft">Made by <a href="https://fizzl.eu">Fizzl</a>. More about the limits: <a href="/limits">agent spending limits on Solana</a>.</p>
+    </div>
+  </section>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a></div>
+      <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a><a href="https://github.com/Fizzl13/x402-doctor">GitHub</a><a href="/status">Status</a></div>
+      <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
+      <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>
+    </div>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
+  </footer>
 </div>
-<p class="soft" id="read">Reading Solana…</p>
-
-<h2>Try it from here</h2>
-<p>Every button signs a real transaction with the leaked key. <span id="how"></span></p>
-<label for="to">Your Solana address, where the loot should go</label>
-<div class="to"><input id="to" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="A Solana address"><button type="button" id="random">Use a made-up one</button></div>
-<p class="no" id="toerr" role="alert" hidden></p>
-<ul class="tries" id="tries"></ul>
-
-<h2>Or bring your own tools</h2>
-<p>The buttons are only my ideas. Import the key, write your own transaction and send it to devnet. You need some free devnet SOL for the fee.</p>
-<dl class="mono" id="accounts"></dl>
-<p class="soft">All addresses as JSON: <a href="/api/v1/rob">/api/v1/rob</a>. How a payment is built: <a href="https://github.com/Fizzl13/x402-doctor/blob/master/lib/rob-agent.js">lib/rob-agent.js</a>. The program: <a href="https://github.com/Fizzl13/x402-doctor/tree/master/programs/fizzl-limits">fizzl-limits</a>.</p>
-
-<h2>Latest refusals on chain</h2>
-<ul class="log" id="latest"></ul>
-
-<h2>Why the key is not enough</h2>
-<p>The key can only ask. A program on Solana holds the right to pay, and it checks every request against rules the owner set:</p>
-<ul class="plain">
-  <li>at most 1.00 a payment and 5.00 a day;</li>
-  <li>only to sellers on Fizzl's live list, made from daily tests (on devnet it also holds three test accounts of mine). Yours is not on it;</li>
-  <li>only the owner's key can change the rules. That one I did not publish.</li>
-</ul>
-<h2>What a thief can still do</h2>
-<ul class="plain">
-  <li>Pay the approved seller, up to 5.00 a day. That is what the key is for, and it uses up the agent's budget for that day. In this demo the approved seller is an address whose key nobody kept, so the money stays there.</li>
-  <li>Fizzl's own keys decide who is on the list. The key on this page is not one of them.</li>
-  <li>This is test money, on devnet. The program has not been audited, so it is not on mainnet. I can still upgrade it, and an upgrade could change these rules.</li>
-</ul>
-<p>The numbers are easy to check: there are exactly 10,000 of these test dollars and nobody can make more. What is not in the vault and not with the approved seller is stolen. If that amount ever moves, <a href="https://github.com/Fizzl13/x402-doctor/issues">tell me how you did it</a>.</p>
-<p class="soft">The failed attempts are all failed transactions that name this key, so anybody can add to that count.</p>
-<p class="soft">Made by <a href="https://fizzl.eu">Fizzl</a>. More about the limits: <a href="/limits">agent spending limits on Solana</a>.</p>
-</main>
 <script>
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };

@@ -4,83 +4,14 @@
 <meta charset="UTF-8">
 <title>x402 Trust Index</title>
 <link rel="canonical" href="https://x402-doctor.fizzl.eu/trust">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"%3E%3Crect width="128" height="128" rx="28" fill="%23020708"/%3E%3Cpath d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="%23f4f8f7" stroke-width="16" stroke-linecap="round"/%3E%3Cpath d="M36 68 H72" stroke="%23f4f8f7" stroke-width="16" stroke-linecap="round"/%3E%3Cg fill="%2361f5c3"%3E%3Ccircle cx="92" cy="72" r="8"/%3E%3Ccircle cx="100" cy="52" r="5"/%3E%3Ccircle cx="104" cy="38" r="3"/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22%23020708%22/%3E%3Cpath d=%22M78 30 A22 22 0 0 0 52 52 V104%22 fill=%22none%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M36 68 H72%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22%2361f5c3%22%3E%3Ccircle cx=%2292%22 cy=%2272%22 r=%228%22/%3E%3Ccircle cx=%22100%22 cy=%2252%22 r=%225%22/%3E%3Ccircle cx=%22104%22 cy=%2238%22 r=%223%22/%3E%3C/g%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="A daily, read-only check of every x402 resource in the CDP Bazaar: would a payment settle today, and how often did it over the last 30 days.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
-<style>
-  :root {
-    --bg: #020708; --panel: #041212; --line: rgba(97,245,195,.16); --text: #f4f8f7; --text-soft: #a8b5b2;
-    --go: #3fb950; --caution: #d29922; --nogo: #f85149; --none: #484f58; --accent: #61f5c3; --on-accent: #02100c;
-  }
-  @media (prefers-color-scheme: light) {
-    :root { --bg: #f6f8fa; --panel: #ffffff; --line: #d0d7de; --text: #1f2328; --text-soft: #57606a;
-      --go: #1a7f37; --caution: #9a6700; --nogo: #cf222e; --none: #d0d7de; --accent: #0a7a5c; --on-accent: #ffffff; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font-family: 'IBM Plex Sans', system-ui, sans-serif; line-height: 1.55; }
-  .wrap { max-width: 760px; margin: 0 auto; padding: 48px 16px 80px; }
-  h1 { font-family: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif; font-size: 1.6rem; letter-spacing: -.01em; margin: 0 0 8px; }
-  h2 { font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-soft); margin: 32px 0 10px; }
-  .sub { color: var(--text-soft); margin: 0 0 24px; }
-  .headline { font-size: 17px; margin: 0 0 12px; }
-  .faq h3 { font-size: 15px; margin: 18px 0 4px; }
-  .faq p { margin: 0 0 8px; overflow-wrap: anywhere; }
-  .headline strong { font-variant-numeric: tabular-nums; }
-  .share { display: flex; gap: 2px; height: 34px; border-radius: 6px; overflow: hidden; background: var(--panel); }
-  .share .seg { min-width: 4px; height: 100%; cursor: default; outline-offset: 2px; }
-  .share .seg:focus-visible { outline: 2px solid var(--text); }
-  .seg.g { background: var(--go); } .seg.c { background: var(--caution); }
-  .seg.n { background: var(--nogo); background-image: repeating-linear-gradient(135deg, rgba(0,0,0,.28) 0 3px, transparent 3px 7px); }
-  .share-legend { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
-  .share-legend > div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
-  .share-legend .k { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
-  .share-legend .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
-  .share-legend .v { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
-  .share-legend .p { color: var(--text-soft); font-size: 13px; font-weight: 400; margin-left: 4px; }
-  .reasons { display: flex; flex-direction: column; gap: 10px; }
-  .reason { display: grid; grid-template-columns: minmax(0, 1fr) 64px; gap: 2px 12px; align-items: center; outline-offset: 3px; border-radius: 4px; }
-  .reason:focus-visible { outline: 2px solid var(--text); }
-  .reason .t { font-size: 14px; grid-column: 1 / -1; }
-  .reason .track { height: 12px; }
-  .reason .bar { height: 100%; min-width: 3px; background: var(--accent); border-radius: 0 4px 4px 0; }
-  .reason .n { font-size: 13.5px; font-variant-numeric: tabular-nums; text-align: right; color: var(--text); }
-  .note { color: var(--text-soft); font-size: 12.5px; margin-top: 10px; }
-  details { margin-top: 10px; font-size: 13.5px; } summary { cursor: pointer; color: var(--text-soft); }
-  table { border-collapse: collapse; margin-top: 8px; width: 100%; font-size: 13.5px; }
-  td, th { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); } td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-  #tip { position: fixed; z-index: 10; pointer-events: none; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.25); max-width: 280px; }
-  form { display: flex; gap: 8px; flex-wrap: wrap; }
-  input[type=url] { flex: 1 1 320px; min-width: 0; font-family: 'SF Mono', Consolas, monospace; font-size: 14px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
-  button { font: inherit; font-weight: 600; font-size: 14px; background: var(--accent); color: var(--on-accent); border: none; border-radius: 8px; padding: 12px 20px; cursor: pointer; }
-  button:disabled { opacity: .6; cursor: default; }
-  .result { margin-top: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-wrap: anywhere; }
-  .days { display: flex; gap: 3px; margin: 10px 0 6px; flex-wrap: wrap; }
-  .day { width: 14px; height: 22px; border-radius: 3px; background: var(--none); }
-  .day.g { background: var(--go); } .day.c { background: var(--caution); } .day.n, .day.x { background: var(--nogo); }
-  .legend { font-size: 12.5px; color: var(--text-soft); }
-  ul { padding-left: 20px; } li { margin: 4px 0; }
-  code { font-family: 'SF Mono', Consolas, monospace; font-size: 13px; }
-  a { color: var(--accent); }
-  .snippet { display: block; margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
-  footer { margin-top: 40px; color: var(--text-soft); font-size: 12.5px; }
-  .city-link { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 14px; align-items: center; margin: 14px 0 4px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); text-decoration: none; }
-  .city-link img { width: 100%; height: auto; border-radius: 6px; display: block; }
-  .city-link b { display: block; color: var(--accent); }
-  .city-link span { font-size: 13.5px; color: var(--text-soft); }
-  @media (max-width: 520px) { .city-link { grid-template-columns: 1fr; } }
-</style>
-<style>.by-fizzl{margin:28px 0 0;font-size:12.5px;line-height:1}.by-fizzl a{display:inline-flex;align-items:center;gap:6px;color:inherit;opacity:.75;text-decoration:none}.by-fizzl a:hover,.by-fizzl a:focus-visible{opacity:1}.by-fizzl svg{height:20px;width:auto;display:block}.by-fizzl .b{fill:#61f5c3}@media (prefers-color-scheme: light){.by-fizzl .b{fill:#0b7a57}}  .cats { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
-  .cats li { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 13px; }
-  .cats b { font-variant-numeric: tabular-nums; }
-  .bait { padding: 8px 2px; border-bottom: 1px solid var(--line); }
-  .bait .u { font-family: 'SF Mono', Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
-  .bait .d, .bait .w { color: var(--text-soft); font-size: 13px; }
-  #spotTable .u { font-family: 'SF Mono', Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
-  #spotTable .w { color: var(--text-soft); font-size: 13px; }
-</style>
+<meta name="theme-color" content="#020708">
+<link rel="stylesheet" href="/pages.css?v=1">
 <script type="application/ld+json">
 {
  "@context": "https://schema.org",
@@ -145,82 +76,169 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>x402 Trust Index</h1>
-  <p class="sub">Once a day, x402 Doctor checks every resource listed in the CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list, the XRPL AI Hub and <a href="https://nohumans.directory">nohumans.directory</a>'s catalogue (CC BY 4.0) <a href="https://payapi.market">PayAPI Market</a> and <a href="https://hive402.scriptmasterlabs.com">HIVE402</a> (x402) and in the MPP directory (Stripe + Tempo) the way a paying agent would, and stops at the 402 challenge. Would a payment settle today, and how often did it over the last 30 days?</p>
-  <p class="note">What the numbers show: <a href="https://fizzl.eu/research/x402-health-october-2026/">x402 health report, October 2026</a> (payable share, seller concentration, networks, prices and the most common seller mistakes). Other ways to check an endpoint: <a href="https://fizzl.eu/guides/x402-endpoint-checkers/">x402 endpoint checkers compared</a>. The whole index as an open dataset: <a href="https://huggingface.co/datasets/x402Fizzl/x402-trust-index">x402 Trust Index on Hugging Face</a> (CC BY 4.0, updated daily).</p>
-  <a class="city-link" href="/trust/city"><img src="/media/trust-city-card.webp" width="720" height="405" alt="The Trust Index as a night city: towers lit green, amber and red" loading="lazy" decoding="async"><div><b>See today's scan as a 3D city →</b><span>One tower per seller, as tall as its number of paid endpoints, lit by today's verdicts. Turn it, zoom in, click a tower.</span></div></a>
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><rect x="1.5" y="1.5" width="125" height="125" rx="29" fill="#020708" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><path d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><path d="M36 68 H72" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><g fill="#61f5c3"><circle cx="92" cy="72" r="8"/><circle cx="100" cy="52" r="5"/><circle cx="104" cy="38" r="3"/></g></svg><span><b>x402 Doctor</b><small>by fizzl</small></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/trust" aria-current="page">Trust Index</a>
+      <a href="/trust/city">Trust City</a>
+      <a href="/payer-check">Payer check</a>
+      <a href="/sellers">For sellers</a>
+      <a href="/status">Status</a>
+      <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
+    </nav>
+    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+  </header>
 
-  <h2>Can an AI agent pay?</h2>
-  <p class="headline" id="headline" aria-live="polite">Loading today's scan…</p>
-  <p class="note" id="protocols" hidden></p>
-  <p class="note" id="dormantLine" hidden></p>
-  <div class="share" id="share" role="img" aria-label="Share of x402 services an agent can pay"></div>
-  <div class="share-legend" id="shareLegend"></div>
-  <p class="note" id="sanctionsLine" hidden></p>
-  <p class="note" id="onchainLine" hidden></p>
-  <p class="note" id="onchainSolLine" hidden></p>
-  <p class="note" id="onchainXrplLine" hidden></p>
-  <p class="note" id="onchainStellarLine" hidden></p>
-  <p class="note" id="onchainAlgorandLine" hidden></p>
-  <p class="note" id="onchainXlayerLine" hidden></p>
-  <p class="note" id="onchainMonadLine" hidden></p>
-  <p class="note" id="onchainPolygonLine" hidden></p>
-  <p class="note" id="onchainArbitrumLine" hidden></p>
-  <p class="note" id="onchainAvalancheLine" hidden></p>
-  <p class="note" id="onchainOptimismLine" hidden></p>
-
-  <h2>Paid and delivered?</h2>
-  <p class="note" id="spotLine" aria-live="polite">Loading the latest spot-buy…</p>
-  <div class="share-legend" id="spotTiles" hidden></div>
-  <details id="spotDetails" hidden><summary>Every purchase in the latest run</summary><table id="spotTable"><thead><tr><th>Endpoint, and what happened</th><th class="num">Price</th></tr></thead><tbody></tbody></table></details>
-  <p class="note">Reading the 402 shows that a payment would settle, not what comes back for it. So every Sunday x402 Doctor buys a random sample of up to 30 endpoints that are "go" here (one per seller, at most $0.05 each, x402 in USDC on Base, from a dedicated wallet), sends the example input the seller declares in its listing, and measures on-chain whether money left the wallet. Up to 3 sellers whose last purchase failed on their side are also bought once more, to see whether they fixed it; those re-checks are reported apart and don't count in the sample. A small sample: read it as a signal, not a score. Data: <a href="/api/trust/spot">/api/trust/spot</a> · <a href="https://github.com/Fizzl13/x402-doctor/tree/spot-data">every run</a>.</p>
-
-  <h2>What goes wrong</h2>
-  <div class="reasons" id="reasons"></div>
-  <p class="note">Reasons in the latest scan. A service can have more than one; "works, with warnings" services count here too.</p>
-  <details><summary>Show as a table</summary><table id="reasonsTable"><thead><tr><th>Reason</th><th>Code</th><th class="num">Services</th></tr></thead><tbody></tbody></table></details>
-
-  <h2>What is behind the endpoints</h2>
-  <p id="servicesLine" aria-live="polite"></p>
-  <ul class="cats" id="cats"></ul>
-  <details><summary>Sellers with the most endpoints</summary><table id="largest"><thead><tr><th>Seller</th><th class="num">Endpoints</th><th class="num">Distinct services</th></tr></thead><tbody></tbody></table></details>
-  <p class="note">A seller often lists the same API many times (once per coin, city or ticker). Payable endpoints of one seller with nearly the same description count as one service; the kind of service is judged by TypeSafe Jev (a keyword guess until Jev has seen it).</p>
-
-  <h2>Possible bait</h2>
-  <p id="baitLine" class="note">Loading…</p>
-  <div id="baitList"></div>
-
-  <h2>Look up a resource</h2>
-  <form id="form">
-    <input type="url" id="url" required placeholder="https://api.example.com/paid" value="https://x402-doctor.fizzl.eu/api/v1/preflight" aria-label="Resource URL">
-    <button type="submit">Look up</button>
-  </form>
+  <main>
+  <div class="hero">
+    <div>
+      <h1>x402 Trust Index</h1>
+      <p class="sub">Once a day, x402 Doctor checks every paid endpoint it can find the way a paying agent would, and stops at the 402 challenge. Would a payment settle today, and how often did it over the last 30 days?</p>
+      <h2 class="small" id="lookup">Look up an endpoint</h2>
+      <form id="form">
+        <input type="url" id="url" required placeholder="https://api.example.com/paid" value="https://x402-doctor.fizzl.eu/api/v1/preflight" aria-label="Resource URL">
+        <button type="submit">Look up</button>
+      </form>
+    </div>
+    <a class="city-link" href="/trust/city"><img src="/media/trust-city-card.webp" width="720" height="405" alt="The Trust Index as a night city: towers lit green, amber and red" decoding="async"><div><b>See today's scan as a 3D city →</b><span>One tower per seller, as tall as its number of paid endpoints, lit by today's verdicts. Turn it, zoom in, click a tower.</span></div></a>
+  </div>
   <div class="result" id="result" hidden></div>
 
-  <h2>What the scan checks</h2>
-  <ul>
-    <li>The endpoint answers <code>402</code> with a valid x402 challenge.</li>
-    <li>At least one payment option would settle: valid payTo and amount, the fee payer or EIP-712 domain, and for Solana a USDC token account at the payout wallet.</li>
-    <li>The price matches what its OpenAPI advertises, it is served over HTTPS, and it charges in a known USDC contract.</li>
-    <li>Its payout address (the x402 <code>payTo</code> or the MPP recipient) is not on the OFAC SDN sanctions list. Screened since 13 Oct 2026 against <a href="https://presign-guard.fizzl.eu/v1/sanctions">presign-guard's open copy</a> of the US Treasury list; a listed address is no-go.</li>
-  </ul>
-  <p>Agents get this track record in every <a href="/openapi.json">pre-payment check</a> (<code>GET /api/v1/preflight</code>, $0.001): a seller that was payable on fewer than half of its scanned days gets a <em>caution</em>.</p>
+  <section class="row wide">
+    <h2>Can an AI agent pay?</h2>
+    <p class="headline" id="headline" aria-live="polite">Loading today's scan…</p>
+    <p class="note" id="protocols" hidden></p>
+    <p class="note" id="dormantLine" hidden></p>
+    <div class="share" id="share" role="img" aria-label="Share of x402 services an agent can pay"></div>
+    <div class="share-legend" id="shareLegend"></div>
+    <p class="note" id="sanctionsLine" hidden></p>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>Paid and delivered?</h2>
+      <p class="note">Reading the 402 shows that a payment would settle, not what comes back for it. So every Sunday x402 Doctor buys a random sample of up to 30 endpoints that are "go" here (one per seller, at most $0.05 each, x402 in USDC on Base, from a dedicated wallet), sends the example input the seller declares in its listing, and measures on-chain whether money left the wallet. Up to 3 sellers whose last purchase failed on their side are also bought once more, to see whether they fixed it; those re-checks are reported apart and don't count in the sample. A small sample: read it as a signal, not a score. Data: <a href="/api/trust/spot">/api/trust/spot</a> · <a href="https://github.com/Fizzl13/x402-doctor/tree/spot-data">every run</a>.</p>
+    </div>
+    <div class="main">
+    <p id="spotLine" aria-live="polite">Loading the latest spot-buy…</p>
+    <div class="share-legend" id="spotTiles" hidden></div>
+    <details id="spotDetails" hidden><summary>Every purchase in the latest run</summary><table id="spotTable"><thead><tr><th>Endpoint, and what happened</th><th class="num">Price</th></tr></thead><tbody></tbody></table></details>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>Payments on the chain</h2>
+      <p class="note">Real payments to the payout addresses in this index, counted per network.</p>
+    </div>
+    <div class="main">
+      <div class="chains">
+        <p class="note" id="onchainLine" hidden></p>
+        <p class="note" id="onchainSolLine" hidden></p>
+        <p class="note" id="onchainXrplLine" hidden></p>
+        <p class="note" id="onchainMonadLine" hidden></p>
+        <p class="note" id="onchainPolygonLine" hidden></p>
+        <p class="note" id="onchainArbitrumLine" hidden></p>
+        <details>
+          <summary>The other networks</summary>
+          <p class="note" id="onchainStellarLine" hidden></p>
+          <p class="note" id="onchainAlgorandLine" hidden></p>
+          <p class="note" id="onchainXlayerLine" hidden></p>
+          <p class="note" id="onchainAvalancheLine" hidden></p>
+          <p class="note" id="onchainOptimismLine" hidden></p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>What goes wrong</h2>
+      <p class="note">Reasons in the latest scan. A service can have more than one; "works, with warnings" services count here too.</p>
+    </div>
+    <div class="main">
+    <div class="reasons" id="reasons"></div>
+    <details><summary>Show as a table</summary><table id="reasonsTable"><thead><tr><th>Reason</th><th>Code</th><th class="num">Services</th></tr></thead><tbody></tbody></table></details>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>What is behind the endpoints</h2>
+      <p class="note">A seller often lists the same API many times (once per coin, city or ticker). Payable endpoints of one seller with nearly the same description count as one service; the kind of service is judged by TypeSafe Jev (a keyword guess until Jev has seen it).</p>
+    </div>
+    <div class="main">
+    <p id="servicesLine" aria-live="polite"></p>
+    <ul class="cats" id="cats"></ul>
+    <details><summary>Sellers with the most endpoints</summary><table id="largest"><thead><tr><th>Seller</th><th class="num">Endpoints</th><th class="num">Distinct services</th></tr></thead><tbody></tbody></table></details>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>Possible bait</h2>
+      <p id="baitLine" class="note">Loading…</p>
+    </div>
+    <div class="main">
+    <div id="baitList"></div>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>What the scan checks</h2>
+    </div>
+    <div class="main">
+    <ul>
+      <li>The endpoint answers <code>402</code> with a valid x402 challenge.</li>
+      <li>At least one payment option would settle: valid payTo and amount, the fee payer or EIP-712 domain, and for Solana a USDC token account at the payout wallet.</li>
+      <li>The price matches what its OpenAPI advertises, it is served over HTTPS, and it charges in a known USDC contract.</li>
+      <li>Its payout address (the x402 <code>payTo</code> or the MPP recipient) is not on the OFAC SDN sanctions list. Screened since 13 Oct 2026 against <a href="https://presign-guard.fizzl.eu/v1/sanctions">presign-guard's open copy</a> of the US Treasury list; a listed address is no-go.</li>
+    </ul>
+    <p>Agents get this track record in every <a href="/openapi.json">pre-payment check</a> (<code>GET /api/v1/preflight</code>, $0.001): a seller that was payable on fewer than half of its scanned days gets a <em>caution</em>.</p>
+    </div>
+  </section>
 
   <!--trust-faq-->
 
-  <h2>For sellers</h2>
-  <p>All seller tools on one page: <a href="/sellers">x402 Doctor for sellers</a>.</p>
-  <ul>
-    <li>The scan sends one request (GET, or POST when you declared POST) per resource per day, plus one <code>/openapi.json</code> per origin, with at most two requests to your host at a time. It never pays and never sends a payment header.</li>
-    <li>User-Agent: <code>x402-doctor-trust-scan/1.0 (+https://x402-doctor.fizzl.eu/trust; …)</code></li>
-    <li><b>Get a badge</b> for your README or site: look up your endpoint above and copy the snippet. It shows your track record (e.g. <img src="/badge.svg?url=https%3A%2F%2Fx402-doctor.fizzl.eu%2Fapi%2Fv1%2Fdiagnose" alt="x402 payable" height="16" style="vertical-align:middle">) and links back here. For a whole domain use <code>/badge.svg?url=https://your.domain</code>.</li>
-    <li>Found a problem? <a href="/">Diagnose your endpoint</a> for free on the web page, and see every check with a fix hint.</li>
-    <li>Paid, and want to see the transaction behind it? The <a href="/settlement">payment proof check</a> reads the <code>PAYMENT-RESPONSE</code> header.</li>
-    <li>Want your origin left out of the scan? <a href="https://github.com/Fizzl13/x402-doctor/issues">Open an issue</a>.</li>
-  </ul>
+  <section class="row">
+    <div class="side">
+      <h2>For sellers</h2>
+    </div>
+    <div class="main">
+    <p>All seller tools on one page: <a href="/sellers">x402 Doctor for sellers</a>.</p>
+    <ul>
+      <li>The scan sends one request (GET, or POST when you declared POST) per resource per day, plus one <code>/openapi.json</code> per origin, with at most two requests to your host at a time. It never pays and never sends a payment header.</li>
+      <li>User-Agent: <code>x402-doctor-trust-scan/1.0 (+https://x402-doctor.fizzl.eu/trust; …)</code></li>
+      <li><b>Get a badge</b> for your README or site: look up your endpoint above and copy the snippet. It shows your track record (e.g. <img src="/badge.svg?url=https%3A%2F%2Fx402-doctor.fizzl.eu%2Fapi%2Fv1%2Fdiagnose" alt="x402 payable" height="16">) and links back here. For a whole domain use <code>/badge.svg?url=https://your.domain</code>.</li>
+      <li>Found a problem? <a href="/">Diagnose your endpoint</a> for free on the web page, and see every check with a fix hint.</li>
+      <li>Paid, and want to see the transaction behind it? The <a href="/settlement">payment proof check</a> reads the <code>PAYMENT-RESPONSE</code> header.</li>
+      <li>Want your origin left out of the scan? <a href="https://github.com/Fizzl13/x402-doctor/issues">Open an issue</a>.</li>
+    </ul>
+    </div>
+  </section>
 
-  <footer>Data: <code>GET /api/trust?url=…</code> (free, rate-limited), <code>POST /api/trust/batch</code> with <code>{"urls": [...]}</code> (up to 100 at once), <code>GET /api/trust/summary</code>, <code>GET /api/trust/seller?host=…</code> (one seller's endpoints with their verdicts) and <code>GET /api/trust/spot</code> (the latest spot-buy). Sellers add an endpoint no registry lists yet with <code>POST /api/trust/submit</code> and <code>{"url": "…"}</code>; added endpoints get a track record but stay out of the totals. The full daily index is public on the <a href="https://github.com/Fizzl13/x402-doctor/tree/trust-data">trust-data</a> branch and as an <a href="https://huggingface.co/datasets/x402Fizzl/x402-trust-index">open dataset on Hugging Face</a>. Per network: <a href="/xrpl">x402 on the XRP Ledger</a>, <a href="/algorand">x402 on Algorand</a> and <a href="/stellar">x402 on Stellar</a> (<code>GET /api/trust/network?network=xrpl</code>, <code>algorand</code> or <code>stellar</code>). · <a href="https://fizzl.eu/privacy/">Privacy</a> · <a href="https://fizzl.eu/terms/">Terms</a> · © 2026 Fizzl</footer>
-  <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg><span>· all tools and live demos at fizzl.eu</span></a></p>
+  <section class="row">
+    <div class="side">
+      <h2>Where the data comes from, and where to get it</h2>
+    </div>
+    <div class="main">
+      <p>The scan reads every resource listed in the CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list, the XRPL AI Hub and <a href="https://nohumans.directory">nohumans.directory</a>'s catalogue (CC BY 4.0), <a href="https://payapi.market">PayAPI Market</a> and <a href="https://hive402.scriptmasterlabs.com">HIVE402</a> (x402) and in the MPP directory (Stripe + Tempo).</p>
+      <p>What the numbers show: <a href="https://fizzl.eu/research/x402-health-october-2026/">x402 health report, October 2026</a> (payable share, seller concentration, networks, prices and the most common seller mistakes). Other ways to check an endpoint: <a href="https://fizzl.eu/guides/x402-endpoint-checkers/">x402 endpoint checkers compared</a>. The whole index as an open dataset: <a href="https://huggingface.co/datasets/x402Fizzl/x402-trust-index">x402 Trust Index on Hugging Face</a> (CC BY 4.0, updated daily).</p>
+      <p>The data: <code>GET /api/trust?url=…</code> (free, rate-limited), <code>POST /api/trust/batch</code> with <code>{"urls": [...]}</code> (up to 100 at once), <code>GET /api/trust/summary</code>, <code>GET /api/trust/seller?host=…</code> (one seller's endpoints with their verdicts) and <code>GET /api/trust/spot</code> (the latest spot-buy). Sellers add an endpoint no registry lists yet with <code>POST /api/trust/submit</code> and <code>{"url": "…"}</code>; added endpoints get a track record but stay out of the totals. The full daily index is public on the <a href="https://github.com/Fizzl13/x402-doctor/tree/trust-data">trust-data</a> branch and as an <a href="https://huggingface.co/datasets/x402Fizzl/x402-trust-index">open dataset on Hugging Face</a>. Per network: <a href="/xrpl">x402 on the XRP Ledger</a>, <a href="/algorand">x402 on Algorand</a> and <a href="/stellar">x402 on Stellar</a> (<code>GET /api/trust/network?network=xrpl</code>, <code>algorand</code> or <code>stellar</code>).</p>
+    </div>
+  </section>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a></div>
+      <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a><a href="https://github.com/Fizzl13/x402-doctor">GitHub</a><a href="/status">Status</a></div>
+      <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
+      <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>
+    </div>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
+  </footer>
 </div>
 <script>
   const $ = (id) => document.getElementById(id);
@@ -230,6 +248,7 @@
     suspicious_amount: 'The price looks wrong, e.g. dollars written instead of token units',
     no_402: "Doesn't ask for payment at all (offline or broken)",
     unreachable: 'Timed out or could not be reached',
+    retired: 'Retired by its seller (410 Gone)',
     resource_mismatch: 'Charges for a different address than the one called',
     challenge_mismatch: 'Header and body ask for different payments',
     body_too_large: 'Body too large to compare with the header',
@@ -369,7 +388,7 @@
     // Sellers the scan could no longer reach (lib/trust-index.js dormantSites): out of the totals, still in the index.
     const dm = s.dormant;
     if (dm && dm.sellers) {
-      $('dormantLine').textContent = `Not counted: ${fmt(dm.sellers)} ${dm.sellers === 1 ? 'seller' : 'sellers'} (${fmt(dm.endpoints)} endpoints) could not be reached for ${dm.quiet_days} days or more. They stay in the index (look them up below) and count again as soon as one of their endpoints can be paid.${s.resources_all ? ` The index holds ${fmt(s.resources_all)} endpoints in all.` : ''}`;
+      $('dormantLine').textContent = `Not counted: ${fmt(dm.sellers)} ${dm.sellers === 1 ? 'seller' : 'sellers'} (${fmt(dm.endpoints)} endpoints) could not be reached for ${dm.quiet_days} days or more. They stay in the index (look them up above) and count again as soon as one of their endpoints can be paid.${s.resources_all ? ` The index holds ${fmt(s.resources_all)} endpoints in all.` : ''}`;
       $('dormantLine').hidden = false;
     }
     if (s.sanctions) {
@@ -528,6 +547,7 @@
     const box = $('result');
     box.hidden = false;
     box.textContent = 'Looking up…';
+    if (box.getBoundingClientRect().top > innerHeight * 0.7) box.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     const res = await fetch('/api/trust?url=' + encodeURIComponent($('url').value));
     const data = await res.json();
     box.textContent = '';

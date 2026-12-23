@@ -4,199 +4,207 @@
 <meta charset="UTF-8">
 <title>x402 Doctor for sellers</title>
 <link rel="canonical" href="https://x402-doctor.fizzl.eu/sellers">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"%3E%3Crect width="128" height="128" rx="28" fill="%23020708"/%3E%3Cpath d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="%23f4f8f7" stroke-width="16" stroke-linecap="round"/%3E%3Cpath d="M36 68 H72" stroke="%23f4f8f7" stroke-width="16" stroke-linecap="round"/%3E%3Cg fill="%2361f5c3"%3E%3Ccircle cx="92" cy="72" r="8"/%3E%3Ccircle cx="100" cy="52" r="5"/%3E%3Ccircle cx="104" cy="38" r="3"/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22%23020708%22/%3E%3Cpath d=%22M78 30 A22 22 0 0 0 52 52 V104%22 fill=%22none%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M36 68 H72%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22%2361f5c3%22%3E%3Ccircle cx=%2292%22 cy=%2272%22 r=%228%22/%3E%3Ccircle cx=%22100%22 cy=%2252%22 r=%225%22/%3E%3Ccircle cx=%22104%22 cy=%2238%22 r=%223%22/%3E%3C/g%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="Free tools for x402 sellers: check your endpoint the way a paying agent does, show your track record with a badge, prove payments on-chain, and get an alert on your phone, Telegram, Discord or Slack when your endpoint breaks. With checklists for Cloudflare Monetization Gateway and Stripe x402 sellers.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
-<style>
-  :root {
-    --bg: #020708; --panel: #041212; --line: rgba(97,245,195,.16); --text: #f4f8f7; --text-soft: #a8b5b2;
-    --go: #3fb950; --caution: #d29922; --nogo: #f85149; --none: #484f58; --accent: #61f5c3; --on-accent: #02100c;
-  }
-  @media (prefers-color-scheme: light) {
-    :root { --bg: #f6f8fa; --panel: #ffffff; --line: #d0d7de; --text: #1f2328; --text-soft: #57606a;
-      --go: #1a7f37; --caution: #9a6700; --nogo: #cf222e; --none: #d0d7de; --accent: #0a7a5c; --on-accent: #ffffff; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font-family: 'IBM Plex Sans', system-ui, sans-serif; line-height: 1.55; }
-  .wrap { max-width: 760px; margin: 0 auto; padding: 48px 16px 80px; }
-  h1 { font-family: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif; font-size: 1.6rem; letter-spacing: -.01em; margin: 0 0 8px; }
-  h2 { font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-soft); margin: 32px 0 10px; }
-  .sub { color: var(--text-soft); margin: 0 0 24px; }
-  .headline { font-size: 17px; margin: 0 0 12px; }
-  .headline strong { font-variant-numeric: tabular-nums; }
-  .share { display: flex; gap: 2px; height: 34px; border-radius: 6px; overflow: hidden; background: var(--panel); }
-  .share .seg { min-width: 4px; height: 100%; cursor: default; outline-offset: 2px; }
-  .share .seg:focus-visible { outline: 2px solid var(--text); }
-  .seg.g { background: var(--go); } .seg.c { background: var(--caution); }
-  .seg.n { background: var(--nogo); background-image: repeating-linear-gradient(135deg, rgba(0,0,0,.28) 0 3px, transparent 3px 7px); }
-  .share-legend { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
-  .share-legend > div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
-  .share-legend .k { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
-  .share-legend .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
-  .share-legend .v { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
-  .share-legend .p { color: var(--text-soft); font-size: 13px; font-weight: 400; margin-left: 4px; }
-  .reasons { display: flex; flex-direction: column; gap: 10px; }
-  .reason { display: grid; grid-template-columns: minmax(0, 1fr) 64px; gap: 2px 12px; align-items: center; outline-offset: 3px; border-radius: 4px; }
-  .reason:focus-visible { outline: 2px solid var(--text); }
-  .reason .t { font-size: 14px; grid-column: 1 / -1; }
-  .reason .track { height: 12px; }
-  .reason .bar { height: 100%; min-width: 3px; background: var(--accent); border-radius: 0 4px 4px 0; }
-  .reason .n { font-size: 13.5px; font-variant-numeric: tabular-nums; text-align: right; color: var(--text); }
-  .note { color: var(--text-soft); font-size: 12.5px; margin-top: 10px; }
-  details { margin-top: 10px; font-size: 13.5px; } summary { cursor: pointer; color: var(--text-soft); }
-  table { border-collapse: collapse; margin-top: 8px; width: 100%; font-size: 13.5px; }
-  td, th { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); } td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-  #tip { position: fixed; z-index: 10; pointer-events: none; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.25); max-width: 280px; }
-  form { display: flex; gap: 8px; flex-wrap: wrap; }
-  input[type=url] { flex: 1 1 320px; min-width: 0; font-family: 'SF Mono', Consolas, monospace; font-size: 14px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
-  button { font: inherit; font-weight: 600; font-size: 14px; background: var(--accent); color: var(--on-accent); border: none; border-radius: 8px; padding: 12px 20px; cursor: pointer; }
-  .result { margin-top: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-wrap: anywhere; }
-  .days { display: flex; gap: 3px; margin: 10px 0 6px; flex-wrap: wrap; }
-  .day { width: 14px; height: 22px; border-radius: 3px; background: var(--none); }
-  .day.g { background: var(--go); } .day.c { background: var(--caution); } .day.n, .day.x { background: var(--nogo); }
-  .legend { font-size: 12.5px; color: var(--text-soft); }
-  ul { padding-left: 20px; } li { margin: 4px 0; }
-  code { font-family: 'SF Mono', Consolas, monospace; font-size: 13px; }
-  a { color: var(--accent); }
-  .snippet { display: block; margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
-  footer { margin-top: 40px; color: var(--text-soft); font-size: 12.5px; }
-  .tool { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-top: 12px; }
-  .tool h3 { margin: 0 0 4px; font-size: 16px; } .tool p { margin: 4px 0 10px; color: var(--text-soft); font-size: 14px; }
-  .tool form { display: flex; gap: 8px; flex-wrap: wrap; }
-  .tool input { flex: 1 1 280px; min-width: 0; font-family: 'SF Mono', Consolas, monospace; font-size: 14px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 11px 13px; }
-  .tool .free { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--go); margin-left: 6px; }
-  .steps { counter-reset: s; list-style: none; padding: 0; } .steps li { counter-increment: s; margin: 10px 0; padding-left: 34px; position: relative; }
-  .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 13px; display: grid; place-items: center; }
-</style>
-<style>.by-fizzl{margin:28px 0 0;font-size:12.5px;line-height:1}.by-fizzl a{display:inline-flex;align-items:center;gap:6px;color:inherit;opacity:.75;text-decoration:none}.by-fizzl a:hover,.by-fizzl a:focus-visible{opacity:1}.by-fizzl svg{height:20px;width:auto;display:block}.by-fizzl .b{fill:#61f5c3}@media (prefers-color-scheme: light){.by-fizzl .b{fill:#0b7a57}}</style>
+<meta name="theme-color" content="#020708">
+<link rel="stylesheet" href="/pages.css?v=1">
 </head>
 <body>
 <div class="wrap">
-  <h1>For x402 sellers</h1>
-  <p class="sub">AI agents decide in milliseconds whether to pay you. These free tools show you what they see, and let you prove you're worth paying.</p>
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><rect x="1.5" y="1.5" width="125" height="125" rx="29" fill="#020708" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><path d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><path d="M36 68 H72" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><g fill="#61f5c3"><circle cx="92" cy="72" r="8"/><circle cx="100" cy="52" r="5"/><circle cx="104" cy="38" r="3"/></g></svg><span><b>x402 Doctor</b><small>by fizzl</small></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/trust">Trust Index</a>
+      <a href="/trust/city">Trust City</a>
+      <a href="/payer-check">Payer check</a>
+      <a href="/sellers" aria-current="page">For sellers</a>
+      <a href="/status">Status</a>
+      <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
+    </nav>
+    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+  </header>
 
-  <div class="tool">
-    <h3>1. Check your endpoint <span class="free">free</span></h3>
-    <p>Every check a paying agent would run, without paying: the 402 challenge, every payment option, Solana readiness, which wallets can pay, Bazaar and OpenAPI discovery. Each problem comes with a fix.</p>
-    <form action="/" method="get"><input type="url" name="url" required placeholder="https://api.example.com/paid" aria-label="Your x402 endpoint"><button type="submit">Check</button></form>
+  <main>
+  <div class="hero">
+    <div>
+      <h1>For x402 sellers</h1>
+      <p class="sub">AI agents decide in milliseconds whether to pay you. These free tools show you what they see, and let you prove you're worth paying.</p>
+    </div>
+    <img class="pic" src="/media/sellers-stall.webp" width="800" height="800" alt="" decoding="async">
   </div>
 
-  <div class="tool">
-    <h3>2. Your track record and badge <span class="free">free</span></h3>
-    <p>x402 Doctor scans every resource in the CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list and the MPP directory once a day. Agents get this record before they pay you. Look yours up, then put the badge in your README or on your site: it updates daily and links to your record. Not listed anywhere yet? Look it up anyway and add it there: Doctor checks that it answers 402, and the next scan starts its record.</p>
-    <p><img src="/badge.svg?url=https%3A%2F%2Fx402-doctor.fizzl.eu%2Fapi%2Fv1%2Fdiagnose" alt="x402 payable badge, example" height="20"></p>
-    <form action="/trust" method="get"><input type="url" name="url" required placeholder="https://api.example.com/paid" aria-label="Your x402 resource"><button type="submit">Get my badge</button></form>
+  <div class="tools board">
+    <div class="tool">
+      <h3>1. Check your endpoint <span class="free">free</span></h3>
+      <p>Every check a paying agent would run, without paying: the 402 challenge, every payment option, Solana readiness, which wallets can pay, Bazaar and OpenAPI discovery. Each problem comes with a fix.</p>
+      <form action="/" method="get"><input type="url" name="url" required placeholder="https://api.example.com/paid" aria-label="Your x402 endpoint"><button type="submit">Check</button></form>
+    </div>
+    <div class="tool">
+      <h3>2. Your track record and badge <span class="free">free</span></h3>
+      <p>x402 Doctor scans every resource in the CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list and the MPP directory once a day. Agents get this record before they pay you. Look yours up, then put the badge in your README or on your site: it updates daily and links to your record. Not listed anywhere yet? Look it up anyway and add it there: Doctor checks that it answers 402, and the next scan starts its record.</p>
+      <p><img src="/badge.svg?url=https%3A%2F%2Fx402-doctor.fizzl.eu%2Fapi%2Fv1%2Fdiagnose" alt="x402 payable badge, example" height="20"></p>
+      <form action="/trust" method="get"><input type="url" name="url" required placeholder="https://api.example.com/paid" aria-label="Your x402 resource"><button type="submit">Get my badge</button></form>
+    </div>
+    <div class="tool">
+      <h3>3. Prove a payment <span class="free">free</span></h3>
+      <p>A buyer says they paid? Paste the <code>PAYMENT-RESPONSE</code> header (or a transaction and network) and see whether it's on-chain, succeeded, and how much USDC went from whom to whom.</p>
+      <p class="end"><a href="/settlement">Open the payment proof check →</a></p>
+    </div>
+    <div class="tool">
+      <h3>4. Get told the moment it breaks <span class="free">1 free · up to unlimited</span></h3>
+      <p>The Fizzl endpoint monitor calls your endpoint every hour the way a paying agent does, without paying. If it stops asking for payment correctly (a 5xx, a 200 without payment, a broken challenge), you get a notification in the Fizzl wallet app on your phone, or a message on Telegram, Discord, Slack or your own webhook, and another when it works again. One endpoint is free. Pro watches 10 for $5 per 30 days, Pro 20 watches 20 for $9, and Pro Unlimited as many as you need for $20, all in USDC.</p>
+      <p class="end"><a href="https://wallet.fizzl.eu/#/account">Watch my endpoint →</a> <span class="legend">(sign in with your wallet, no e-mail)</span></p>
+    </div>
   </div>
 
-  <div class="tool">
-    <h3>3. Prove a payment <span class="free">free</span></h3>
-    <p>A buyer says they paid? Paste the <code>PAYMENT-RESPONSE</code> header (or a transaction and network) and see whether it's on-chain, succeeded, and how much USDC went from whom to whom.</p>
-    <p style="margin:0"><a href="/settlement">Open the payment proof check →</a></p>
-  </div>
+  <section class="row" id="facilitator">
+    <div class="side">
+      <h2>A facilitator for Solana that takes Phantom, and for NEAR</h2>
+    </div>
+    <div class="main">
+      <div class="tool" id="solana-facilitator">
+        <p>Sell on Solana? Phantom adds Lighthouse safety instructions to every payment it signs, and some facilitators refuse that layout, so those buyers can't pay you. Doctor's facilitator settles them: it simulates the transaction and checks the USDC really reaches your payTo. Before every settle it also screens the payer and your payTo against the OFAC SDN list, so no sanctioned money reaches you through it.</p>
+        <ul>
+          <li><b>Use it:</b> <code>new HTTPFacilitatorClient({ url: "https://x402-doctor.fizzl.eu/facilitator" })</code> in your x402 resource server. Your Solana option then names my fee payer; the buyer's USDC goes straight to you.</li>
+          <li><b>Price:</b> verify is free; settle is free for 20 payments a day per payTo, then $0.001 each from prepaid credits (<a href="/api/v1/credits">1000 for $0.80</a>), sent as <code>x-credit-key</code>. A failed settle costs nothing.</li>
+          <li><b>Details</b> and the fee payer's address: <a href="/facilitator">/facilitator</a>.</li>
+        </ul>
+      </div>
+      <div class="tool" id="near-facilitator">
+        <p>Sell for USDC on NEAR? The same URL settles <code>near:mainnet</code> payments. The buyer signs one USDC transfer to your account with the official <code>@x402/near</code> client, and my relayer sends it and pays the NEAR gas, so neither of you needs NEAR. Same OFAC screen before every settle, and each signed payment settles once.</p>
+        <ul>
+          <li><b>Use it:</b> register <code>ExactNearScheme</code> from <code>@x402/near/exact/server</code> for <code>near:mainnet</code> and point <code>HTTPFacilitatorClient</code> at <code>https://x402-doctor.fizzl.eu/facilitator</code>. Your account must be registered on the USDC contract once (<code>storage_deposit</code>, about 0.00125 NEAR).</li>
+          <li><b>Price:</b> settle is free for 5 payments a day per payTo, then $0.002 each (2 credits) from the same prepaid credits. A failed settle costs nothing.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
 
-  <div class="tool">
-    <h3>4. Get told the moment it breaks <span class="free" style="color:var(--accent);white-space:nowrap">1 free · up to unlimited</span></h3>
-    <p>The Fizzl endpoint monitor calls your endpoint every hour the way a paying agent does, without paying. If it stops asking for payment correctly (a 5xx, a 200 without payment, a broken challenge), you get a notification in the Fizzl wallet app on your phone, or a message on Telegram, Discord, Slack or your own webhook, and another when it works again. One endpoint is free. Pro watches 10 for $5 per 30 days, Pro 20 watches 20 for $9, and Pro Unlimited as many as you need for $20, all in USDC.</p>
-    <p style="margin:0"><a href="https://wallet.fizzl.eu/#/account">Watch my endpoint →</a> <span style="color:var(--text-soft);font-size:13px">(sign in with your wallet, no e-mail)</span></p>
-  </div>
+  <section class="row" id="platforms">
+    <div class="side">
+      <h2>Selling through AWS, Cloudflare or Stripe</h2>
+      <p class="note">Cloudflare's <a href="https://developers.cloudflare.com/monetization-gateway/">Monetization Gateway</a> (closed beta, US sellers and buyers) and <a href="https://docs.stripe.com/payments/machine/x402">Stripe's x402 machine payments</a> (US businesses; elsewhere on request) both send a standard x402 v2 challenge and settle through the Coinbase CDP facilitator, so the free check above works on them as is. <a href="https://docs.aws.amazon.com/waf/latest/developerguide/waf-ai-traffic-monetization-pricing.html">AWS WAF's Monetize action</a> on CloudFront answers in the x402 format too, and settles through the same Coinbase facilitator. What to watch:</p>
+    </div>
+    <div class="main">
+      <div class="tool" id="aws">
+        <h3>AWS WAF on CloudFront</h3>
+        <ul>
+          <li><b>No 402?</b> The Monetize action only works in a web ACL on a CloudFront distribution, with Bot Control at Common or Targeted and a monetization config. A rule limited to Bot Control's bot label charges only callers WAF labels as bots: other agents get the resource without paying.</li>
+          <li><b>Price</b>: a base price per request (at least $0.001, up to 3 decimals) times the price multiplier of the rule that matched. Each verification tier gets its own action: charge agents, allow or block crawlers.</li>
+          <li><b>Test first, then Real.</b> Currency mode Test charges on Base Sepolia and Solana Devnet; the check above notes a CloudFront route that offers only testnets. Switch to Real once it works.</li>
+          <li><b>Keep your origin behind CloudFront</b> (Origin Access Control for S3, or a secret header your origin checks), or anyone who reaches the origin directly gets the content for free.</li>
+          <li><b>Paid requests take a few seconds longer</b> (verification and settlement), and fail without content when the facilitator does; agents retry. MPP and Stripe support are announced, not live yet.</li>
+        </ul>
+      </div>
+      <div class="tool" id="cloudflare">
+        <h3>Cloudflare Monetization Gateway</h3>
+        <ul>
+          <li><b>No 402?</b> A rule charges GET only until you select other methods, and its URL has to match the path you check. With the audience <i>Verified Bots</i>, only bots Cloudflare identifies are charged: other agents, and the check above, get the resource without paying. Choose <i>Everyone</i> to charge every caller.</li>
+          <li><b>Price</b> between $0.001 and $100 per request. For a variable price (<code>upto</code>), your origin reports the actual amount in <code>PAYMENT-SETTLEMENT</code> on a successful response, and sets nothing on an error.</li>
+          <li><b>Verify <code>PAYMENT-CONTEXT</code> at your origin</b> (an Ed25519 JWT, keys at <code>https://payments.cloudflare.com/certs</code>) and refuse requests without it, or anyone who reaches your origin directly gets the content for free.</li>
+          <li><b>Before a big buyer relies on you</b>, order a paid delivery check ($0.25, on the <a href="/">home page</a>): x402 Doctor buys your endpoint once and publishes whether it was charged and delivered.</li>
+        </ul>
+      </div>
+      <div class="tool" id="stripe">
+        <h3>Stripe x402</h3>
+        <ul>
+          <li><b>payTo is your Stripe crypto deposit address</b> for that network, created once with the deposit addresses API: from live mode for Base mainnet, from a sandbox for Base Sepolia.</li>
+          <li><b>Mainnet settles through the CDP facilitator</b> (your CDP API keys). Record each settled payment as a PaymentIntent in <code>transaction_verification</code> mode with the transaction hash.</li>
+          <li><b>Stripe records USDC on Base, Solana and Tempo</b>: offer those networks in <code>accepts</code>.</li>
+          <li><b>To take cards from agents too</b>, add MPP. The check above reads MPP challenges as well, Stripe's card method included.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
 
-  <h2 id="facilitator">A facilitator for Solana that takes Phantom, and for NEAR</h2>
-  <div class="tool" id="solana-facilitator">
-    <p>Sell on Solana? Phantom adds Lighthouse safety instructions to every payment it signs, and some facilitators refuse that layout, so those buyers can't pay you. Doctor's facilitator settles them: it simulates the transaction and checks the USDC really reaches your payTo. Before every settle it also screens the payer and your payTo against the OFAC SDN list, so no sanctioned money reaches you through it.</p>
+  <section class="row" id="circle-gateway">
+    <div class="side">
+      <h2>Selling through Circle Gateway</h2>
+      <p class="note">Built with <code>@circle-fin/x402-batching</code>, for example with Circle's accept-agent-payments skill for Claude Code? The check above knows Gateway's options on every network it serves, testnets included. What to watch:</p>
+    </div>
+    <div class="main">
+      <div class="tool" id="circle">
+        <ul>
+          <li><b>Who can pay you:</b> only buyers with USDC deposited in Circle's Gateway Wallet, using Circle's client. Standard x402 clients and Coinbase's agent wallets can't. Without one, the preflight that buyers' agents run says caution (<code>gateway_only</code>). Add a plain <code>exact</code> option next to Gateway if every x402 agent should be able to pay.</li>
+          <li><b>Testnet first, then mainnet.</b> The preflight that buyers' agents run says caution (<code>testnet_only</code>) until your mainnet options are live.</li>
+          <li><b><code>resource.url</code></b>: the middleware sends a path (<code>/summarize</code>); registries and some clients expect the full URL.</li>
+          <li><b>In Claude Code</b>, add the check next to Circle's skills: <code>/plugin marketplace add Fizzl13/x402-doctor</code>, then <code>/plugin install x402-doctor@fizzl</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>What agents check before paying you</h2>
+    </div>
+    <div class="main">
+    <p>Agents using x402 Doctor's pre-payment check (<code>GET /api/v1/preflight</code>, also in <code>x402-safe-fetch</code>) get <b>go</b>, <b>caution</b> or <b>no_go</b>. You get <i>caution</i> or <i>no_go</i> when:</p>
     <ul>
-      <li><b>Use it:</b> <code>new HTTPFacilitatorClient({ url: "https://x402-doctor.fizzl.eu/facilitator" })</code> in your x402 resource server. Your Solana option then names our fee payer; the buyer's USDC goes straight to you.</li>
-      <li><b>Price:</b> verify is free; settle is free for 20 payments a day per payTo, then $0.001 each from prepaid credits (<a href="/api/v1/credits">1000 for $0.80</a>), sent as <code>x-credit-key</code>. A failed settle costs nothing.</li>
-      <li><b>Details</b> and the fee payer's address: <a href="/facilitator">/facilitator</a>.</li>
+      <li>a payment would fail: wrong amount units, an unknown token, a missing Solana token account, a bad EIP-712 domain;</li>
+      <li>the price is higher than your OpenAPI says, or the page isn't HTTPS;</li>
+      <li>you were payable on fewer than half of your scanned days;</li>
+      <li>several buyers reported failed payments after paying you.</li>
     </ul>
-  </div>
-  <div class="tool" id="near-facilitator">
-    <p>Sell for USDC on NEAR? The same URL settles <code>near:mainnet</code> payments. The buyer signs one USDC transfer to your account with the official <code>@x402/near</code> client, and our relayer sends it and pays the NEAR gas, so neither of you needs NEAR. Same OFAC screen before every settle, and each signed payment settles once.</p>
+    </div>
+  </section>
+
+  <section class="row" id="attacks">
+    <div class="side">
+      <h2>The five x402 attacks: what Doctor checks</h2>
+    </div>
+    <div class="main">
+    <p>The paper <a href="https://arxiv.org/abs/2605.11781">Five Attacks on x402</a> (May 2026) found five ways a paid endpoint can answer without being paid, or take a payment without answering. What x402 Doctor checks from outside, and what you fix in your own server:</p>
     <ul>
-      <li><b>Use it:</b> register <code>ExactNearScheme</code> from <code>@x402/near/exact/server</code> for <code>near:mainnet</code> and point <code>HTTPFacilitatorClient</code> at <code>https://x402-doctor.fizzl.eu/facilitator</code>. Your account must be registered on the USDC contract once (<code>storage_deposit</code>, about 0.00125 NEAR).</li>
-      <li><b>Price:</b> settle is free for 5 payments a day per payTo, then $0.002 each (2 credits) from the same prepaid credits. A failed settle costs nothing.</li>
+      <li><b>Answering before the payment is final.</b> An answer sent before settlement can lose its payment to a chain reorganisation. The paid delivery check measures the charge on chain next to the answer. Fix: settle before you answer (the x402 middleware does by default).</li>
+      <li><b>Someone else settles the payment first.</b> An observer copies the payment header and submits it before your facilitator does: the buyer pays and gets nothing. This happens between your server and the facilitator, out of sight: settle over HTTPS through a facilitator you trust, and keep payment headers out of your logs.</li>
+      <li><b>One payment, many answers.</b> The same payment header sent again must get a 402. x402 Doctor tests this on every Fizzl route each time it pays one. Fix: answer only after the facilitator has settled, so a used payment is refused.</li>
+      <li><b>A cache hands the paid answer out for free.</b> The paid delivery check and the weekly <a href="/trust">spot-buy sample</a> report the <code>Cache-Control</code> of the paid answer. Fix: send <code>Cache-Control: no-store, private</code> on every paid answer, so CDNs and proxies don't keep it.</li>
+      <li><b>Fake listings that steer agents.</b> The <a href="/trust">Trust Index</a> groups template farms into distinct services, flags lure listings and screens every payout address against the OFAC sanctions list; the pre-payment check turns that into go, caution or no_go.</li>
     </ul>
-  </div>
+    <p><b>Also checked: HEAD for free.</b> Up to <code>@x402/core</code> 2.28.0 the payment middleware let a HEAD request on a paid GET route through, and Express, Hono and Next then run your handler for it unpaid: no answer goes back, but the work and its costs do. The web check sends one HEAD request and warns when it gets a 2xx. Fix: update the <code>@x402</code> packages once the fix (<a href="https://github.com/x402-foundation/x402/pull/3796">x402#3796</a>) is released; until then key the route without a method, or refuse HEAD before the payment middleware.</p>
+    </div>
+  </section>
 
-  <h2 id="platforms">Selling through AWS, Cloudflare or Stripe</h2>
-  <p>Cloudflare's <a href="https://developers.cloudflare.com/monetization-gateway/">Monetization Gateway</a> (closed beta, US sellers and buyers) and <a href="https://docs.stripe.com/payments/machine/x402">Stripe's x402 machine payments</a> (US businesses; elsewhere on request) both send a standard x402 v2 challenge and settle through the Coinbase CDP facilitator, so the free check above works on them as is. <a href="https://docs.aws.amazon.com/waf/latest/developerguide/waf-ai-traffic-monetization-pricing.html">AWS WAF's Monetize action</a> on CloudFront answers in the x402 format too, and settles through the same Coinbase facilitator. What to watch:</p>
+  <section class="row">
+    <div class="side">
+      <h2>Get found in the Bazaar</h2>
+    </div>
+    <div class="main">
+    <ol class="steps">
+      <li><b>Settle through the CDP facilitator</b> (set your CDP API keys): resources that settle there (and declare discovery metadata) can be listed in the CDP Bazaar.</li>
+      <li><b>Describe your resource</b>: a clear description, input and output schema, <code>serviceName</code>, <code>tags</code> and an icon in your route config, and a <code>/.well-known/x402</code>.</li>
+      <li><b>Stay payable</b>: check yourself with step 1 after every deploy (or in CI: <code>npx github:Fizzl13/x402-doctor &lt;url&gt;</code> exits 1 on failures).</li>
+      <li><b>Get attributed on Base</b>: declare your Base Builder Code (minted at base.dev) with <code>declareBuilderCodeExtension</code> from <code>@x402/extensions/builder-code</code>. Step 1 tells you whether the facilitator will find it.</li>
+      <li><b>Show it</b>: the badge from step 2 on your README and site.</li>
+      <li><b>Watch it</b>: let the endpoint monitor (step 4) tell you on your phone, Telegram, Discord or Slack when it breaks, before your buyers notice.</li>
+    </ol>
+    </div>
+  </section>
 
-  <div class="tool" id="aws">
-    <h3>AWS WAF on CloudFront</h3>
-    <ul>
-      <li><b>No 402?</b> The Monetize action only works in a web ACL on a CloudFront distribution, with Bot Control at Common or Targeted and a monetization config. A rule limited to Bot Control's bot label charges only callers WAF labels as bots: other agents get the resource without paying.</li>
-      <li><b>Price</b>: a base price per request (at least $0.001, up to 3 decimals) times the price multiplier of the rule that matched. Each verification tier gets its own action: charge agents, allow or block crawlers.</li>
-      <li><b>Test first, then Real.</b> Currency mode Test charges on Base Sepolia and Solana Devnet; the check above notes a CloudFront route that offers only testnets. Switch to Real once it works.</li>
-      <li><b>Keep your origin behind CloudFront</b> (Origin Access Control for S3, or a secret header your origin checks), or anyone who reaches the origin directly gets the content for free.</li>
-      <li><b>Paid requests take a few seconds longer</b> (verification and settlement), and fail without content when the facilitator does; agents retry. MPP and Stripe support are announced, not live yet.</li>
-    </ul>
-  </div>
+  <section class="row">
+    <div class="side">
+      <h2>For agents and code</h2>
+    </div>
+    <div class="main">
+      <p><code>GET /api/v1/diagnose</code> ($0.01), <code>/api/v1/fix</code> ($0.05, code changes for your stack), <code>/api/v1/preflight</code> ($0.001), all via x402 · MCP: <code>https://x402-doctor.fizzl.eu/mcp</code> · <a href="/trust">Trust Index</a> · <a href="/openapi.json">OpenAPI</a></p>
+    </div>
+  </section>
+  </main>
 
-  <div class="tool" id="cloudflare">
-    <h3>Cloudflare Monetization Gateway</h3>
-    <ul>
-      <li><b>No 402?</b> A rule charges GET only until you select other methods, and its URL has to match the path you check. With the audience <i>Verified Bots</i>, only bots Cloudflare identifies are charged: other agents, and the check above, get the resource without paying. Choose <i>Everyone</i> to charge every caller.</li>
-      <li><b>Price</b> between $0.001 and $100 per request. For a variable price (<code>upto</code>), your origin reports the actual amount in <code>PAYMENT-SETTLEMENT</code> on a successful response, and sets nothing on an error.</li>
-      <li><b>Verify <code>PAYMENT-CONTEXT</code> at your origin</b> (an Ed25519 JWT, keys at <code>https://payments.cloudflare.com/certs</code>) and refuse requests without it, or anyone who reaches your origin directly gets the content for free.</li>
-      <li><b>Before a big buyer relies on you</b>, order a paid delivery check ($0.25, on the <a href="/">home page</a>): x402 Doctor buys your endpoint once and publishes whether it was charged and delivered.</li>
-    </ul>
-  </div>
-
-  <div class="tool" id="stripe">
-    <h3>Stripe x402</h3>
-    <ul>
-      <li><b>payTo is your Stripe crypto deposit address</b> for that network, created once with the deposit addresses API: from live mode for Base mainnet, from a sandbox for Base Sepolia.</li>
-      <li><b>Mainnet settles through the CDP facilitator</b> (your CDP API keys). Record each settled payment as a PaymentIntent in <code>transaction_verification</code> mode with the transaction hash.</li>
-      <li><b>Stripe records USDC on Base, Solana and Tempo</b>: offer those networks in <code>accepts</code>.</li>
-      <li><b>To take cards from agents too</b>, add MPP. The check above reads MPP challenges as well, Stripe's card method included.</li>
-    </ul>
-  </div>
-
-  <h2 id="circle-gateway">Selling through Circle Gateway</h2>
-  <p>Built with <code>@circle-fin/x402-batching</code>, for example with Circle's accept-agent-payments skill for Claude Code? The check above knows Gateway's options on every network it serves, testnets included. What to watch:</p>
-  <div class="tool" id="circle">
-    <ul>
-      <li><b>Who can pay you:</b> only buyers with USDC deposited in Circle's Gateway Wallet, using Circle's client. Standard x402 clients and Coinbase's agent wallets can't. Without one, the preflight that buyers' agents run says caution (<code>gateway_only</code>). Add a plain <code>exact</code> option next to Gateway if every x402 agent should be able to pay.</li>
-      <li><b>Testnet first, then mainnet.</b> The preflight that buyers' agents run says caution (<code>testnet_only</code>) until your mainnet options are live.</li>
-      <li><b><code>resource.url</code></b>: the middleware sends a path (<code>/summarize</code>); registries and some clients expect the full URL.</li>
-      <li><b>In Claude Code</b>, add the check next to Circle's skills: <code>/plugin marketplace add Fizzl13/x402-doctor</code>, then <code>/plugin install x402-doctor@fizzl</code>.</li>
-    </ul>
-  </div>
-
-  <h2>What agents check before paying you</h2>
-  <p>Agents using x402 Doctor's pre-payment check (<code>GET /api/v1/preflight</code>, also in <code>x402-safe-fetch</code>) get <b>go</b>, <b>caution</b> or <b>no_go</b>. You get <i>caution</i> or <i>no_go</i> when:</p>
-  <ul>
-    <li>a payment would fail: wrong amount units, an unknown token, a missing Solana token account, a bad EIP-712 domain;</li>
-    <li>the price is higher than your OpenAPI says, or the page isn't HTTPS;</li>
-    <li>you were payable on fewer than half of your scanned days;</li>
-    <li>several buyers reported failed payments after paying you.</li>
-  </ul>
-
-  <h2 id="attacks">The five x402 attacks: what Doctor checks</h2>
-  <p>The paper <a href="https://arxiv.org/abs/2605.11781">Five Attacks on x402</a> (May 2026) found five ways a paid endpoint can answer without being paid, or take a payment without answering. What x402 Doctor checks from outside, and what you fix in your own server:</p>
-  <ul>
-    <li><b>Answering before the payment is final.</b> An answer sent before settlement can lose its payment to a chain reorganisation. The paid delivery check measures the charge on chain next to the answer. Fix: settle before you answer (the x402 middleware does by default).</li>
-    <li><b>Someone else settles the payment first.</b> An observer copies the payment header and submits it before your facilitator does: the buyer pays and gets nothing. This happens between your server and the facilitator, out of sight: settle over HTTPS through a facilitator you trust, and keep payment headers out of your logs.</li>
-    <li><b>One payment, many answers.</b> The same payment header sent again must get a 402. x402 Doctor tests this on every Fizzl route each time it pays one. Fix: answer only after the facilitator has settled, so a used payment is refused.</li>
-    <li><b>A cache hands the paid answer out for free.</b> The paid delivery check and the weekly <a href="/trust">spot-buy sample</a> report the <code>Cache-Control</code> of the paid answer. Fix: send <code>Cache-Control: no-store, private</code> on every paid answer, so CDNs and proxies don't keep it.</li>
-    <li><b>Fake listings that steer agents.</b> The <a href="/trust">Trust Index</a> groups template farms into distinct services, flags lure listings and screens every payout address against the OFAC sanctions list; the pre-payment check turns that into go, caution or no_go.</li>
-  </ul>
-  <p><b>Also checked: HEAD for free.</b> Up to <code>@x402/core</code> 2.28.0 the payment middleware let a HEAD request on a paid GET route through, and Express, Hono and Next then run your handler for it unpaid: no answer goes back, but the work and its costs do. The web check sends one HEAD request and warns when it gets a 2xx. Fix: update the <code>@x402</code> packages once the fix (<a href="https://github.com/x402-foundation/x402/pull/3796">x402#3796</a>) is released; until then key the route without a method, or refuse HEAD before the payment middleware.</p>
-
-  <h2>Get found in the Bazaar</h2>
-  <ol class="steps">
-    <li><b>Settle through the CDP facilitator</b> (set your CDP API keys): resources that settle there (and declare discovery metadata) can be listed in the CDP Bazaar.</li>
-    <li><b>Describe your resource</b>: a clear description, input and output schema, <code>serviceName</code>, <code>tags</code> and an icon in your route config, and a <code>/.well-known/x402</code>.</li>
-    <li><b>Stay payable</b>: check yourself with step 1 after every deploy (or in CI: <code>npx github:Fizzl13/x402-doctor &lt;url&gt;</code> exits 1 on failures).</li>
-    <li><b>Get attributed on Base</b>: declare your Base Builder Code (minted at base.dev) with <code>declareBuilderCodeExtension</code> from <code>@x402/extensions/builder-code</code>. Step 1 tells you whether the facilitator will find it.</li>
-    <li><b>Show it</b>: the badge from step 2 on your README and site.</li>
-    <li><b>Watch it</b>: let the endpoint monitor (step 4) tell you on your phone, Telegram, Discord or Slack when it breaks, before your buyers notice.</li>
-  </ol>
-
-  <footer>For agents and code: <code>GET /api/v1/diagnose</code> ($0.01), <code>/api/v1/fix</code> ($0.05, code changes for your stack), <code>/api/v1/preflight</code> ($0.001), all via x402 · MCP: <code>https://x402-doctor.fizzl.eu/mcp</code> · <a href="/trust">Trust Index</a> · <a href="/openapi.json">OpenAPI</a> · <a href="https://fizzl.eu/privacy/">Privacy</a> · <a href="https://fizzl.eu/terms/">Terms</a> · © 2026 Fizzl</footer>
-  <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg><span>· all tools and live demos at fizzl.eu</span></a></p>
+  <footer>
+    <div class="foot">
+      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a></div>
+      <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a><a href="https://github.com/Fizzl13/x402-doctor">GitHub</a><a href="/status">Status</a></div>
+      <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
+      <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>
+    </div>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
+  </footer>
 </div>
 </body>
 </html>
