@@ -903,6 +903,7 @@ looks on chain (`lib/payment-rail.js`, read-only, free public nodes: the EIP-300
 
 An answer that rests on what the chain said about an earlier payment says how it was read, in the header
 `X-Payment-Id-Check`, and a refusal also in its JSON as `check`. On a new purchase it says on what the id was freed.
+`payment_unknown` has neither: there is no verdict to show.
 
 ```
 X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8453, block=45000000, block-time=1800000000, margin-seconds=60, observed-seconds=15
@@ -912,7 +913,8 @@ X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8
   `free`, `paid` or `paid_provisional`.
 - `observed-seconds`: the time between what the verdict rests on (`validBefore`, or the block that used or cancelled the
   authorization) and the block it was read at. Both are the chain's own times. `free` needs more than `margin-seconds`.
-  This service's own clock only decides which nodes are believed: not one whose last block is more than five minutes off.
+  This service's own clock only decides which nodes are believed (not one whose last block is more than five minutes off)
+  and from when on it looks for a used authorization.
 - The margin is the same on every network. It is a margin, not proof of finality.
 - A payment that landed gets its answer at once, also inside the margin; that is `paid_provisional`. If the chain takes that
   payment back afterwards, the buyer keeps the answer and is not charged.
