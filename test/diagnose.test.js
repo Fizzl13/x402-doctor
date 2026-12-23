@@ -1212,11 +1212,13 @@ test('onchain payments: an info line with the real payments to the Base payout a
   assert.match(l.message, /^Real payments on Base in the last 7 days: 5 different wallets paid this payout address \(0x2096…287C\) 42 times, \$1\.23 in USDC in total\. 2 of these wallets paid 10 or more different sellers/);
   assert.match(l.hint, /EIP-3009/);
   assert.equal(asked[0], PAY_TO);
+  const back = await line(payments({ ...window, returning: { payers: 1, of: 3, min_days: 3 } }));
+  assert.match(back.message, /Of the 3 wallets that are not checkers, 1 paid on 3 or more separate days\./);
   assert.equal(paid.overall, plain.overall);
 
   // Only checkers and scanners, a day with gaps, and "at least" when a day had too many payers to keep.
   const probes = await line(payments({ ...window, days: 1, payments: 1, payers: 1, payers_wide: 1, coverage: 0.84, payers_at_least: true }));
-  assert.match(probes.message, /^Real payments on Base yesterday: at least 1 wallet paid this payout address \(0x2096…287C\) 1 time, \$1\.23 in USDC in total\. That wallet paid 10 or more different sellers in the same days, as checkers and scanners do: no ordinary buyer seen yet\. The count covers 84% of the blocks in those days\.$/);
+  assert.match(probes.message, /^Real payments on Base yesterday: at least 1 wallet paid this payout address \(0x2096…287C\) 1 time, \$1\.23 in USDC in total\. That wallet paid 10 or more different sellers in the same week, as checkers and scanners do: no ordinary buyer seen yet\. The count covers 84% of the blocks in those days\.$/);
 
   // Paid back by the payout address: a closed loop.
   const loop = await line(payments({ ...window, payers: 1, payers_wide: 0, payers_paid_back: 1, usd_paid_back: 1.2, closed_loop: true }));

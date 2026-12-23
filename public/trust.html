@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <meta name="theme-color" content="#020708">
-<link rel="stylesheet" href="/pages.css?v=2">
+<link rel="stylesheet" href="/pages.css?v=3">
 <script type="application/ld+json">
 {
  "@context": "https://schema.org",
@@ -289,6 +289,8 @@
   };
   const spotDate = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const fmt = (n) => n.toLocaleString('en-US');
+  // Buyers that came back: payment totals carry `returning` once three complete days are counted (lib/onchain-payments.js).
+  const cameBack = (o) => (o.returning ? ` Leaving out checkers, closed loops and sellers watched for fewer than ${o.returning.min_days} days, ${o.returning.at_least ? 'at least ' : ''}${fmt(o.returning.payers)} of ${fmt(o.returning.of)} wallets paid the same seller on ${o.returning.min_days} or more days.` : '');
   const pct = (n, total) => `${total ? Math.round((n / total) * 100) : 0}%`;
 
   // Hover and keyboard-focus tooltip for the chart marks.
@@ -400,14 +402,14 @@
     const oc = s.onchain_payments;
     if (oc && oc.payments) {
       const period = oc.days === 1 ? 'yesterday' : `in the last ${oc.days} days`;
-      $('onchainLine').textContent = `Real payments: ${period}, ${fmt(oc.payers)} different wallets made ${fmt(oc.payments)} signed USDC payments ($${fmt(Math.round(oc.usd))}) on Base to ${fmt(oc.pay_tos_paid)} of the ${fmt(oc.watched)} payout addresses in this index (EIP-3009, the way x402 settles; x402 Doctor's own test purchases left out).${oc.pay_tos_paid_only_wide ? ` ${fmt(oc.pay_tos_paid_only_wide)} of those ${fmt(oc.pay_tos_paid)} were paid only by wallets that pay ${oc.wide_sellers} or more of them, as checkers and scanners do, not by ordinary buyers.` : ''}${oc.pay_tos_closed_loop ? ` ${fmt(oc.pay_tos_closed_loop)} ${oc.pay_tos_closed_loop === 1 ? 'looks' : 'look'} like a closed loop: every ordinary payer received the money back from the payout address, as when a seller pays its own endpoint.` : ''}${oc.coverage < 0.95 ? ` Based on ${Math.round(oc.coverage * 100)}% of the blocks in that period.` : ''}`;
+      $('onchainLine').textContent = `Real payments: ${period}, ${fmt(oc.payers)} different wallets made ${fmt(oc.payments)} signed USDC payments ($${fmt(Math.round(oc.usd))}) on Base to ${fmt(oc.pay_tos_paid)} of the ${fmt(oc.watched)} payout addresses in this index (EIP-3009, the way x402 settles; x402 Doctor's own test purchases left out).${oc.pay_tos_paid_only_wide ? ` ${fmt(oc.pay_tos_paid_only_wide)} of those ${fmt(oc.pay_tos_paid)} were paid only by wallets that pay ${oc.wide_sellers} or more of them, as checkers and scanners do, not by ordinary buyers.` : ''}${oc.pay_tos_closed_loop ? ` ${fmt(oc.pay_tos_closed_loop)} ${oc.pay_tos_closed_loop === 1 ? 'looks' : 'look'} like a closed loop: every ordinary payer received the money back from the payout address, as when a seller pays its own endpoint.` : ''}${oc.coverage < 0.95 ? ` Based on ${Math.round(oc.coverage * 100)}% of the blocks in that period.` : ''}${cameBack(oc)}`;
       $('onchainLine').hidden = false;
     }
     // The same on Solana: USDC payments whose network fee an x402 facilitator paid (lib/onchain-payments-solana.js).
     const os = s.onchain_payments_solana;
     if (os && os.payments) {
       const periodSol = os.days === 1 ? 'yesterday' : `in the last ${os.days} days`;
-      $('onchainSolLine').textContent = `On Solana: ${periodSol}, ${fmt(os.payers)} different wallets made ${fmt(os.payments)} USDC payments ($${fmt(Math.round(os.usd))}) to ${fmt(os.pay_tos_paid)} of the ${fmt(os.watched)} Solana payout addresses here, each with its network fee paid by an x402 facilitator (the way x402 settles on Solana).${os.pay_tos_paid_only_wide ? ` ${fmt(os.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${os.wide_sellers} or more of them, as checkers and scanners do.` : ''}`;
+      $('onchainSolLine').textContent = `On Solana: ${periodSol}, ${fmt(os.payers)} different wallets made ${fmt(os.payments)} USDC payments ($${fmt(Math.round(os.usd))}) to ${fmt(os.pay_tos_paid)} of the ${fmt(os.watched)} Solana payout addresses here, each with its network fee paid by an x402 facilitator (the way x402 settles on Solana).${os.pay_tos_paid_only_wide ? ` ${fmt(os.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${os.wide_sellers} or more of them, as checkers and scanners do.` : ''}${cameBack(os)}`;
       $('onchainSolLine').hidden = false;
     }
     // And on the XRP Ledger: RLUSD and USDC payments an x402 client marked (lib/onchain-payments-xrpl.js).
@@ -415,7 +417,7 @@
     if (ox && ox.payments) {
       const periodX = ox.days === 1 ? 'yesterday' : `in the last ${ox.days} days`;
       const usdX = ox.usd < 10 ? ox.usd.toFixed(2) : fmt(Math.round(ox.usd));
-      $('onchainXrplLine').textContent = `On the XRP Ledger: ${periodX}, ${fmt(ox.payers)} different wallets made ${fmt(ox.payments)} x402 payments in RLUSD or USDC ($${usdX}) to ${fmt(ox.pay_tos_paid)} of the ${fmt(ox.watched)} XRPL payout addresses here, each marked by the x402 client that signed it (SourceTag 804681468 or an InvoiceID).${ox.pay_tos_paid_only_wide ? ` ${fmt(ox.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${ox.wide_sellers} or more of them, as checkers and scanners do.` : ''}${ox.pay_tos_closed_loop ? ` ${fmt(ox.pay_tos_closed_loop)} ${ox.pay_tos_closed_loop === 1 ? 'looks' : 'look'} like a closed loop: every ordinary payer received the money back from the payout address.` : ''}`;
+      $('onchainXrplLine').textContent = `On the XRP Ledger: ${periodX}, ${fmt(ox.payers)} different wallets made ${fmt(ox.payments)} x402 payments in RLUSD or USDC ($${usdX}) to ${fmt(ox.pay_tos_paid)} of the ${fmt(ox.watched)} XRPL payout addresses here, each marked by the x402 client that signed it (SourceTag 804681468 or an InvoiceID).${ox.pay_tos_paid_only_wide ? ` ${fmt(ox.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${ox.wide_sellers} or more of them, as checkers and scanners do.` : ''}${ox.pay_tos_closed_loop ? ` ${fmt(ox.pay_tos_closed_loop)} ${ox.pay_tos_closed_loop === 1 ? 'looks' : 'look'} like a closed loop: every ordinary payer received the money back from the payout address.` : ''}${cameBack(ox)}`;
       $('onchainXrplLine').hidden = false;
     }
     // And on Stellar: USDC transfers the payer authorized and a facilitator sent (lib/onchain-payments-stellar.js).
@@ -423,7 +425,7 @@
     if (ot && ot.payments) {
       const periodT = ot.days === 1 ? 'yesterday' : `in the last ${ot.days} days`;
       const usdT = ot.usd < 10 ? ot.usd.toFixed(2) : fmt(Math.round(ot.usd));
-      $('onchainStellarLine').textContent = `On Stellar: ${periodT}, ${fmt(ot.payers)} different wallets made ${fmt(ot.payments)} USDC payments ($${usdT}) to ${fmt(ot.pay_tos_paid)} of the ${fmt(ot.watched)} Stellar payout accounts here, each a transfer the payer authorized and an x402 facilitator sent.${ot.pay_tos_paid_only_wide ? ` ${fmt(ot.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${ot.wide_sellers} or more of them, as checkers and scanners do.` : ''}${ot.pay_tos_closed_loop ? ` ${fmt(ot.pay_tos_closed_loop)} ${ot.pay_tos_closed_loop === 1 ? 'looks' : 'look'} like a closed loop: every ordinary payer received the money back from the payout account.` : ''}`;
+      $('onchainStellarLine').textContent = `On Stellar: ${periodT}, ${fmt(ot.payers)} different wallets made ${fmt(ot.payments)} USDC payments ($${usdT}) to ${fmt(ot.pay_tos_paid)} of the ${fmt(ot.watched)} Stellar payout accounts here, each a transfer the payer authorized and an x402 facilitator sent.${ot.pay_tos_paid_only_wide ? ` ${fmt(ot.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${ot.wide_sellers} or more of them, as checkers and scanners do.` : ''}${ot.pay_tos_closed_loop ? ` ${fmt(ot.pay_tos_closed_loop)} ${ot.pay_tos_closed_loop === 1 ? 'looks' : 'look'} like a closed loop: every ordinary payer received the money back from the payout account.` : ''}${cameBack(ot)}`;
       $('onchainStellarLine').hidden = false;
     }
     // And on Algorand: grouped USDC transfers whose fee the facilitator paid (lib/onchain-payments-algorand.js).
@@ -431,7 +433,7 @@
     if (oa && oa.payments) {
       const periodA = oa.days === 1 ? 'yesterday' : `in the last ${oa.days} days`;
       const usdA = oa.usd < 10 ? oa.usd.toFixed(2) : fmt(Math.round(oa.usd));
-      $('onchainAlgorandLine').textContent = `On Algorand: ${periodA}, ${fmt(oa.payers)} different wallets made ${fmt(oa.payments)} USDC payments ($${usdA}) to ${fmt(oa.pay_tos_paid)} of the ${fmt(oa.watched)} Algorand payout addresses watched, each a transfer whose fee an x402 facilitator paid in the same group.${oa.pay_tos_paid_only_wide ? ` ${fmt(oa.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${oa.wide_sellers} or more of them, as checkers and scanners do.` : ''}${oa.pay_tos_closed_loop ? ` ${fmt(oa.pay_tos_closed_loop)} ${oa.pay_tos_closed_loop === 1 ? 'looks' : 'look'} like a closed loop: every ordinary payer received the money back from the payout address.` : ''}`;
+      $('onchainAlgorandLine').textContent = `On Algorand: ${periodA}, ${fmt(oa.payers)} different wallets made ${fmt(oa.payments)} USDC payments ($${usdA}) to ${fmt(oa.pay_tos_paid)} of the ${fmt(oa.watched)} Algorand payout addresses watched, each a transfer whose fee an x402 facilitator paid in the same group.${oa.pay_tos_paid_only_wide ? ` ${fmt(oa.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${oa.wide_sellers} or more of them, as checkers and scanners do.` : ''}${oa.pay_tos_closed_loop ? ` ${fmt(oa.pay_tos_closed_loop)} ${oa.pay_tos_closed_loop === 1 ? 'looks' : 'look'} like a closed loop: every ordinary payer received the money back from the payout address.` : ''}${cameBack(oa)}`;
       $('onchainAlgorandLine').hidden = false;
     }
     // And on X Layer: USD₮0 and USDC payments the payer signed with EIP-3009, as on Base (lib/onchain-payments-xlayer.js).
@@ -439,7 +441,7 @@
     if (ol && ol.payments) {
       const periodL = ol.days === 1 ? 'yesterday' : `in the last ${ol.days} days`;
       const usdL = ol.usd < 10 ? ol.usd.toFixed(2) : fmt(Math.round(ol.usd));
-      $('onchainXlayerLine').textContent = `On X Layer: ${periodL}, ${fmt(ol.payers)} different wallets made ${fmt(ol.payments)} signed USD₮0 or USDC payments ($${usdL}) to ${fmt(ol.pay_tos_paid)} of the ${fmt(ol.watched)} X Layer payout addresses here.${ol.pay_tos_paid_only_wide ? ` ${fmt(ol.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${ol.wide_sellers} or more of them, as checkers and scanners do.` : ''}${ol.pay_tos_closed_loop ? ` ${fmt(ol.pay_tos_closed_loop)} ${ol.pay_tos_closed_loop === 1 ? 'looks' : 'look'} like a closed loop: every ordinary payer received the money back from the payout address.` : ''}`;
+      $('onchainXlayerLine').textContent = `On X Layer: ${periodL}, ${fmt(ol.payers)} different wallets made ${fmt(ol.payments)} signed USD₮0 or USDC payments ($${usdL}) to ${fmt(ol.pay_tos_paid)} of the ${fmt(ol.watched)} X Layer payout addresses here.${ol.pay_tos_paid_only_wide ? ` ${fmt(ol.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${ol.wide_sellers} or more of them, as checkers and scanners do.` : ''}${ol.pay_tos_closed_loop ? ` ${fmt(ol.pay_tos_closed_loop)} ${ol.pay_tos_closed_loop === 1 ? 'looks' : 'look'} like a closed loop: every ordinary payer received the money back from the payout address.` : ''}${cameBack(ol)}`;
       $('onchainXlayerLine').hidden = false;
     }
     // And on Monad: USDC payments the payer signed with EIP-3009, as on Base (lib/onchain-payments-monad.js).
@@ -447,7 +449,7 @@
     if (om && om.payments) {
       const periodM = om.days === 1 ? 'yesterday' : `in the last ${om.days} days`;
       const usdM = om.usd < 10 ? om.usd.toFixed(2) : fmt(Math.round(om.usd));
-      $('onchainMonadLine').textContent = `On Monad: ${periodM}, ${fmt(om.payers)} different wallets made ${fmt(om.payments)} signed USDC payments ($${usdM}) to ${fmt(om.pay_tos_paid)} of the ${fmt(om.watched)} Monad payout addresses here.${om.pay_tos_paid_only_wide ? ` ${fmt(om.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${om.wide_sellers} or more of them, as checkers and scanners do.` : ''}${om.pay_tos_closed_loop ? ` ${fmt(om.pay_tos_closed_loop)} ${om.pay_tos_closed_loop === 1 ? 'looks' : 'look'} like a closed loop: every ordinary payer received the money back from the payout address.` : ''}`;
+      $('onchainMonadLine').textContent = `On Monad: ${periodM}, ${fmt(om.payers)} different wallets made ${fmt(om.payments)} signed USDC payments ($${usdM}) to ${fmt(om.pay_tos_paid)} of the ${fmt(om.watched)} Monad payout addresses here.${om.pay_tos_paid_only_wide ? ` ${fmt(om.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${om.wide_sellers} or more of them, as checkers and scanners do.` : ''}${om.pay_tos_closed_loop ? ` ${fmt(om.pay_tos_closed_loop)} ${om.pay_tos_closed_loop === 1 ? 'looks' : 'look'} like a closed loop: every ordinary payer received the money back from the payout address.` : ''}${cameBack(om)}`;
       $('onchainMonadLine').hidden = false;
     }
     // And on Polygon, Arbitrum, Avalanche and Optimism: USDC payments the payer signed with EIP-3009, as on Base
@@ -458,7 +460,7 @@
       const periodE = oe.days === 1 ? 'yesterday' : `in the last ${oe.days} days`;
       const usdE = oe.usd < 10 ? oe.usd.toFixed(2) : fmt(Math.round(oe.usd));
       const lineE = $(`onchain${name}Line`);
-      lineE.textContent = `On ${name}: ${periodE}, ${fmt(oe.payers)} different wallets made ${fmt(oe.payments)} signed USDC payments ($${usdE}) to ${fmt(oe.pay_tos_paid)} of the ${fmt(oe.watched)} ${name} payout addresses here.${oe.pay_tos_paid_only_wide ? ` ${fmt(oe.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${oe.wide_sellers} or more of them, as checkers and scanners do.` : ''}`;
+      lineE.textContent = `On ${name}: ${periodE}, ${fmt(oe.payers)} different wallets made ${fmt(oe.payments)} signed USDC payments ($${usdE}) to ${fmt(oe.pay_tos_paid)} of the ${fmt(oe.watched)} ${name} payout addresses here.${oe.pay_tos_paid_only_wide ? ` ${fmt(oe.pay_tos_paid_only_wide)} of those were paid only by wallets that pay ${oe.wide_sellers} or more of them, as checkers and scanners do.` : ''}${cameBack(oe)}`;
       lineE.hidden = false;
     }
     renderReasons(s);

@@ -1273,7 +1273,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       const w = typeof onchainPayments.byFingerprint === 'function' ? await onchainPayments.byFingerprint(network, fp, { waitMs: 1500 }).catch(() => null) : null;
       if (!w?.payments) continue;
       const judged = w.demand && onchainPayments.judgeDemand ? await onchainPayments.judgeDemand(w).catch(() => null) : null;
-      onchain.push({ network: w.network, days: w.days, payments: w.payments, payers: w.payers, usd: w.usd, ...(w.payers_wide ? { payers_wide: w.payers_wide } : {}), ...(w.closed_loop ? { closed_loop: true } : {}), ...(w.demand ? { demand: { ...w.demand, ...(judged ? { judged } : {}) } } : {}) });
+      onchain.push({ network: w.network, days: w.days, payments: w.payments, payers: w.payers, usd: w.usd, ...(w.payers_wide ? { payers_wide: w.payers_wide } : {}), ...(w.closed_loop ? { closed_loop: true } : {}), ...(w.demand ? { demand: { ...w.demand, ...(judged ? { judged } : {}) } } : {}), ...(w.returning ? { returning: w.returning } : {}) });
     }
     res.json({ ...data, ...(onchain.length ? { onchain_payments: onchain } : {}), check: `${publicUrl}/?url=` });
   });

@@ -187,7 +187,7 @@ test('GET /api/trust/seller: on-chain payments and the demand label from the end
     refresh: () => Promise.resolve(), summary: () => null, lookup: async () => null,
   };
   const asked = [];
-  const window = { network: 'eip155:8453', pay_to: '0xabc', days: 7, payments: 480000, payers: 5629, usd: 9595.63, demand: { paid_days: 7, payers_one_day_pct: 87, payers_every_day: 10, payments_per_payer_day: 68.6 }, as_of: 'x' };
+  const window = { network: 'eip155:8453', pay_to: '0xabc', days: 7, payments: 480000, payers: 5629, usd: 9595.63, demand: { paid_days: 7, payers_one_day_pct: 87, payers_every_day: 10, payments_per_payer_day: 68.6 }, returning: { payers: 40, of: 5600, min_days: 3 }, as_of: 'x' };
   const onchainPayments = {
     byFingerprint: async (network, fp) => { asked.push([network, fp]); return window; },
     judgeDemand: async () => ({ operators: 0.72, label: 'few_operators' }),
@@ -202,6 +202,7 @@ test('GET /api/trust/seller: on-chain payments and the demand label from the end
   assert.equal(body.onchain_payments[0].payers, 5629);
   assert.equal(body.onchain_payments[0].pay_to, undefined, 'no payout address in the card');
   assert.deepEqual(body.onchain_payments[0].demand.judged, { operators: 0.72, label: 'few_operators' });
+  assert.deepEqual(body.onchain_payments[0].returning, { payers: 40, of: 5600, min_days: 3 });
 });
 
 test('bazaar site: whether the Bazaar lists any route of a seller site, by the seller-site rule; GET /api/bazaar/site', async () => {
