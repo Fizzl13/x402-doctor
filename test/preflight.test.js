@@ -322,9 +322,9 @@ test('on-chain payments: how many wallets paid the Base payout address shows as 
   assert.equal(r.signals.onchain_payments.payers, 47);
   assert.doesNotMatch(line.message, /checkers and scanners/, 'no wide payers: nothing about them');
   r = await run(url, { payments: { lookup: async () => ({ ...stats, payers_wide: 5 }) } });
-  assert.match(r.reasons.find((x) => x.code === 'onchain_payments').message, /\$3\.12 in total .*\)\. 5 of these wallets paid 10 or more different sellers in the same days, as checkers and scanners do\.$/);
+  assert.match(r.reasons.find((x) => x.code === 'onchain_payments').message, /\$3\.12 in total .*\)\. 5 of these wallets paid 10 or more different sellers in the same week, as checkers and scanners do\.$/);
   r = await run(url, { payments: { lookup: async () => ({ ...stats, payers: 2, payers_wide: 2 }) } });
-  assert.match(r.reasons.find((x) => x.code === 'onchain_payments').message, /All of them paid 10 or more different sellers in the same days, as checkers and scanners do: no ordinary buyer seen yet\.$/);
+  assert.match(r.reasons.find((x) => x.code === 'onchain_payments').message, /All of them paid 10 or more different sellers in the same week, as checkers and scanners do: no ordinary buyer seen yet\.$/);
   assert.equal(r.verdict, 'go', 'a signal only');
   // Wallets that came back on three or more days (never the checkers), after the checkers' line.
   r = await run(url, { payments: { lookup: async () => ({ ...stats, payers_wide: 5, returning: { payers: 11, of: 42, min_days: 3 } }) } });

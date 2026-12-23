@@ -293,6 +293,8 @@ test('returning buyers: wallets that paid the same address on 3 or more separate
   assert.equal(note(2, 2), ' Of the 2 wallets, both paid on 3 or more separate days.');
   assert.equal(note(9, 9), ' Of the 9 wallets, all paid on 3 or more separate days.');
   assert.equal(note(7800, 9000, { at_least: true }, { payers_wide: 3 }), ' Of the at least 9000 wallets that are not checkers, at least 7800 paid on 3 or more separate days.');
+  assert.equal(note(9000, 9000, { at_least: true }), ' Of the at least 9000 wallets, at least 9000 paid on 3 or more separate days.');
+  assert.equal(note(0, 9000, { at_least: true }), '', 'a capped count cannot say none');
   assert.equal(returningNote({}), '');
   assert.equal(returningNote(null), '');
 });
