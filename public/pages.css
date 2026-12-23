@@ -81,7 +81,7 @@ footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 28px; border-top: 1px
 @media (max-width: 900px) { .row { grid-template-columns: minmax(0, 1fr); } }
 .note { color: var(--soft); font-size: 15px; line-height: 1.55; margin: 12px 0 0; }
 .note + .note { margin-top: 10px; }
-.side .note { margin-top: 0; }
+.side .note { margin-top: 0; } .side .note + .note { margin-top: 10px; }
 .listed { color: var(--soft); font-size: 15px; }
 .legend { color: var(--soft); font-size: 15px; line-height: 1.5; }
 .ok { color: var(--go); } .no { color: var(--bad-text); }
@@ -294,8 +294,9 @@ select:focus-visible { outline-offset: 0; border-color: var(--mint-line); }
 .ghost { background: none; color: var(--mint); border: 1px solid var(--mint-line); padding: 13px 22px; } .ghost:hover { background: var(--mint-soft); }
 a.ghost { font: 600 16px/1.3 var(--body); border-radius: 999px; min-height: 44px; text-decoration: none; display: inline-block; }
 #log, #log2 { color: var(--soft); font-size: 16px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; } .do #log:not(:empty), .do #log2:not(:empty) { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
-#log .ok, #log2 .ok, .hint.ok { color: var(--go); } #log .bad, #log2 .bad, .do td.bad, .hint.bad { color: var(--bad-text); } #log .warn, #log2 .warn, .do td.warn { color: var(--caution); } .do td.ok { color: var(--go); }
-.dock { position: sticky; bottom: 12px; z-index: 5; max-height: 32vh; overflow: auto; margin-top: 28px; padding: 14px 18px; background: var(--ink-3); border: 1px solid var(--mint-line); border-radius: 16px; box-shadow: 0 12px 32px rgba(0,0,0,.5); } .dock:empty { display: none; }
+#log .ok, #log2 .ok, .hint.ok { color: var(--go); } #log .bad, #log2 .bad, .do .bad, .hint.bad { color: var(--bad-text); } #log .warn, #log2 .warn, .do .warn { color: var(--caution); } .do .ok { color: var(--go); }
+.dock { position: sticky; bottom: 12px; z-index: 5; max-height: 32vh; overflow: auto; margin-top: 28px; padding: 14px 18px; background: var(--ink-3); border: 1px solid var(--mint-line); border-radius: 16px; box-shadow: 0 12px 32px rgba(0,0,0,.5); } .dock:empty { margin: 0; padding: 0; border: 0; box-shadow: none; }
+html:has(.dock:not(:empty)) { scroll-padding-bottom: calc(32vh + 28px); }
 .next { color: var(--soft); margin: clamp(36px, 4.4vw, 56px) 0 0; padding-top: 24px; border-top: 1px solid var(--line); max-width: none; overflow-wrap: anywhere; }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; } .pair label { margin-top: 0; }
 .do .qr { display: none; margin-top: 18px; border-radius: 16px; background: #fff; } @media (min-width: 700px) and (hover: hover) { .do .qr { display: block; } }

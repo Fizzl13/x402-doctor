@@ -113,8 +113,10 @@
     </div>
     <div class="main">
       <div class="panel do">
-        <button id="download">Download <span id="file-name">concordium-proof.json</span></button>
-        <button id="copy">Copy</button>
+        <div class="acts">
+          <button id="download">Download <span id="file-name">concordium-proof.json</span></button>
+          <button id="copy">Copy</button>
+        </div>
       </div>
     </div>
   </section>
@@ -235,7 +237,7 @@ const loadScript = (src, name) => (window[name] ? Promise.resolve(window[name]) 
 function phoneWallet(network, projectId) {
   const chainId = `ccd:${network}`;
   let client = null, session = null, requestId = null;
-  const show = (html) => { $('wc').innerHTML = html; };
+  const show = (html) => { $('wc').innerHTML = html; if (html) setTimeout(() => $('wc').scrollIntoView({ block: 'nearest' }), 0); };
   return {
     where: 'the Concordium app',
     async connect() {
