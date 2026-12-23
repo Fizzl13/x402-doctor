@@ -360,11 +360,21 @@ test('pay: one balance buys one answer at a time, however many payments it signs
   let balance = 1;
   const s = await boot({ settles: () => balance-- > 0 });
   const got = [];
-  honest('w.test', 1_000_000, got);
+  // The seller answers once the other four are refused, so a slow machine can't let one in after the first is done.
+  let answer;
+  const refused = new Promise((r) => { answer = r; setTimeout(r, 5_000).unref(); });
+  sellers.set('w.test', async (req) => {
+    const usd = isCheck(req) ? null : paidUsd(req);
+    if (usd === null) return ask(req.url, 1_000_000);
+    got.push(usd);
+    await refused;
+    return Response.json({ ok: true });
+  });
   const url = at(s.api, 'https://w.test/w');
   const b = buyer();
   const headers = await Promise.all(Array.from({ length: 5 }, () => headerFor(b, url)));
-  const all = await Promise.all(headers.map((h) => send(url, h)));
+  let left = 4;
+  const all = await Promise.all(headers.map((h) => send(url, h).then((r) => { if (r.status !== 200 && --left === 0) answer(); return r; })));
   assert.deepEqual(all.map((r) => r.status).sort(), [200, 409, 409, 409, 409]);
   assert.equal(got.length, 1);
   // One that was refused was not used: it can be sent again, and a paying wallet keeps buying.

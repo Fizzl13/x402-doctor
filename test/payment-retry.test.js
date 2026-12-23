@@ -6,6 +6,7 @@ const { paymentMiddleware, x402ResourceServer } = require("@x402/express");
 const { ExactEvmScheme } = require("@x402/evm/exact/server");
 const { ExactEvmScheme: ExactEvmClient } = require("@x402/evm/exact/client");
 const { x402Client } = require("@x402/core/client");
+const { FacilitatorResponseError } = require("@x402/core/server");
 const { appendPaymentIdentifierToExtensions } = require("@x402/extensions/payment-identifier");
 const { privateKeyToAccount, generatePrivateKey } = require("viem/accounts");
 const { createPaymentRetry, createUsedIds, paymentIdentifierExtension } = require("../lib/payment-retry");
@@ -149,14 +150,15 @@ test("the same id and payer with another request: 409, nothing served or settled
 });
 
 test("a settlement that failed, or whose outcome nobody knows, keeps the id for its own request", async () => {
-  for (const fails of [() => false, () => { throw new Error("facilitator timed out"); }]) {
+  // The last one: a facilitator whose answer can't be read. The paywall then says 502, without PAYMENT-RESPONSE.
+  for (const [status, fails] of [[402, () => false], [402, () => { throw new Error("facilitator timed out"); }], [502, () => { throw new FacilitatorResponseError("not JSON"); }]]) {
     let ok = fails;
     const s = await boot({ settleOk: () => ok() });
     try {
       const btc = `${s.base}/signal/BTC-USDT`, eth = `${s.base}/signal/ETH-USDT`;
       const buyer = privateKeyToAccount(generatePrivateKey());
       const id = "pay_0123456789abcdef";
-      assert.equal((await get(btc, await pay(btc, buyer, id))).status, 402);
+      assert.equal((await get(btc, await pay(btc, buyer, id))).status, status);
       ok = () => true;
       assert.equal((await get(eth, await pay(eth, buyer, id))).status, 409, "the money may have moved");
       assert.equal(s.counts().settled, 0);
@@ -258,4 +260,52 @@ test("an answer of its own in the store always goes before a refusal", async () 
     assert.equal((await mistake).status, 409);
     assert.deepEqual(later.seen, []);
   } finally { later.close(); }
+});
+
+test("the Express example given to sellers does what it says, behind the real paywall", async () => {
+  const recipe = require("../lib/recipes").RECIPES.find((r) => r.key === "payment-identifier");
+  const { snippet: code } = recipe.fix({ message: "" }, { family: "node" }).code[0];
+  const example = code.slice(code.indexOf("const answers"), code.indexOf("app.use(paymentMiddleware"));
+  let settle = () => true, settled = 0, slow = 0, hang = false, clock = Date.now();
+  const facilitator = {
+    getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: "exact", network: BASE }], extensions: [], signers: {} }),
+    verify: async (p) => ({ isValid: true, payer: p.payload.authorization.from }),
+    settle: async (p) => (settle() ? (settled++, { success: true, transaction: `0x${String(settled).padStart(64, "0")}`, network: BASE, payer: p.payload.authorization.from }) : { success: false, errorReason: "timeout", transaction: "", network: BASE }),
+  };
+  const app = express();
+  app.use(express.json());
+  new Function("app", "createHash", "extractPaymentIdentifier", "Date", example)(app, require("node:crypto").createHash, require("@x402/extensions/payment-identifier").extractPaymentIdentifier, { now: () => clock });
+  app.use(paymentMiddleware({ "GET /signal/:pair": { accepts: [{ scheme: "exact", price: "$0.01", network: BASE, payTo: PAY_TO }], description: "test", mimeType: "application/json", extensions: { ...paymentIdentifierExtension } } }, new x402ResourceServer(facilitator).register(BASE, new ExactEvmScheme())));
+  app.get("/signal/:pair", async (req, res) => { if (hang) return; await new Promise((r) => setTimeout(r, slow)); res.json({ pair: req.params.pair, settled }); });
+  const http = await new Promise((resolve) => { const h = app.listen(0, "127.0.0.1", () => resolve(h)); });
+  const buyer = privateKeyToAccount(generatePrivateKey());
+  const url = (pair) => `http://127.0.0.1:${http.address().port}/signal/${pair}`;
+  const buy = async (pair, n) => get(url(pair), await pay(url(pair), buyer, `pay_${String(n).padStart(16, "0")}`));
+  try {
+    assert.deepEqual(await (await buy("a", 1)).json(), { pair: "a", settled: 0 });
+    assert.deepEqual(await (await buy("a", 1)).json(), { pair: "a", settled: 0 }, "the stored answer");
+    assert.equal((await buy("b", 1)).status, 409);
+    assert.equal(settled, 1);
+    slow = 80;
+    assert.deepEqual((await Promise.all([buy("a", 2), buy("b", 2)])).map((r) => r.status).sort(), [200, 409], "two at once");
+    assert.equal(settled, 2);
+    slow = 0;
+    for (const [n, fails] of [[3, () => false], [4, () => { throw new Error("no answer"); }], [5, () => { throw new FacilitatorResponseError("not JSON"); }]]) {
+      settle = fails;
+      assert.ok((await buy("a", n)).status >= 400);
+      settle = () => true;
+      assert.equal((await buy("b", n)).status, 409, "the money may have moved");
+      assert.equal((await buy("a", n)).status, 200, "the same request may try again");
+    }
+    assert.equal(settled, 5);
+    hang = true;
+    const header = await pay(url("a"), buyer, "pay_0000000000000006");
+    await assert.rejects(fetch(url("a"), { headers: { "payment-signature": header }, signal: AbortSignal.timeout(100) }));
+    hang = false;
+    const still = await buy("a", 6);
+    assert.equal(still.status, 409);
+    assert.ok(still.headers.get("retry-after"));
+    clock += 16 * 60_000;
+    assert.equal((await buy("a", 6)).status, 200, "a request that never ended lets go");
+  } finally { http.closeAllConnections(); http.close(); }
 });
