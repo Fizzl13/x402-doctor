@@ -494,6 +494,8 @@ test('the store takes a limited number of bytes a day; past it nothing is writte
   await store.put('b', answer);
   await assert.rejects(store.put('c', answer), /used up/);
   assert.equal(redis.data.size, 2);
+  await store.put('small', { ...answer, body: Buffer.from('x') }); // what was refused doesn't count
+  redis.data.delete(nameOf('small'));
   assert.deepEqual((await store.get('a')).body, answer.body);
   assert.deepEqual([...redis.counts.keys()], ['fizzl-answers:bytes:2026-12-22']);
   assert.equal(redis.ttl.get('fizzl-answers:bytes:2026-12-22'), 172_800);

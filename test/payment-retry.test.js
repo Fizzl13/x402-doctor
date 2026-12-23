@@ -148,19 +148,22 @@ test("the same id and payer with another request: 409, nothing served or settled
   } finally { s.close(); }
 });
 
-test("an id is free again when its request failed without a charge", async () => {
-  let ok = false;
-  const s = await boot({ settleOk: () => ok });
-  try {
-    const btc = `${s.base}/signal/BTC-USDT`, eth = `${s.base}/signal/ETH-USDT`;
-    const buyer = privateKeyToAccount(generatePrivateKey());
-    const id = "pay_0123456789abcdef";
-    assert.equal((await get(btc, await pay(btc, buyer, id))).status, 402);
-    ok = true;
-    assert.equal((await get(eth, await pay(eth, buyer, id))).status, 200);
-    assert.equal((await get(btc, await pay(btc, buyer, id))).status, 409, "now it belongs to the other request");
-    assert.equal(s.counts().settled, 1);
-  } finally { s.close(); }
+test("a settlement that failed, or whose outcome nobody knows, keeps the id for its own request", async () => {
+  for (const fails of [() => false, () => { throw new Error("facilitator timed out"); }]) {
+    let ok = fails;
+    const s = await boot({ settleOk: () => ok() });
+    try {
+      const btc = `${s.base}/signal/BTC-USDT`, eth = `${s.base}/signal/ETH-USDT`;
+      const buyer = privateKeyToAccount(generatePrivateKey());
+      const id = "pay_0123456789abcdef";
+      assert.equal((await get(btc, await pay(btc, buyer, id))).status, 402);
+      ok = () => true;
+      assert.equal((await get(eth, await pay(eth, buyer, id))).status, 409, "the money may have moved");
+      assert.equal(s.counts().settled, 0);
+      assert.equal((await get(btc, await pay(btc, buyer, id))).status, 200, "the same request may try again");
+      assert.equal(s.counts().settled, 1);
+    } finally { s.close(); }
+  }
 });
 
 // The middleware alone, with a stub behind it that "settles": bodies, two at once, the store, time and memory.
@@ -218,7 +221,41 @@ test("what an id was used for survives a restart with a store, ends with the ans
 
 test("the ids kept in memory have a limit: the oldest go first", async () => {
   const used = createUsedIds({ max: 2 });
-  for (const buyer of ["a", "b", "c"]) used.settled(buyer, "one");
+  for (const buyer of ["a", "b", "c"]) used.bind(buyer, "one");
   assert.equal(used.size(), 2);
   assert.deepEqual(["a", "b", "c"].map((buyer) => used.other(buyer, "two")), [false, true, true]);
+});
+
+test("an answer of its own in the store always goes before a refusal", async () => {
+  const kept = new Map();
+  let slow = 0;
+  const store = { get: async (k) => { if (slow) await new Promise((r) => setTimeout(r, slow)); return kept.get(k) ?? null; }, put: async (k, v) => { kept.set(k, v); } };
+  const answersOnly = { get: store.get, put: async (k, v) => { if (!k.startsWith("used-id ")) kept.set(k, v); } };
+  const quiet = { warn() {} };
+  // Before ids were remembered, one id could buy two things. After the restart both answers are still there.
+  for (const q of ["a", "b"]) {
+    const old = await stub({ store: answersOnly, log: quiet });
+    try { assert.equal((await old.buy({ q })).status, 200); } finally { old.close(); }
+  }
+  const s = await stub({ store, log: quiet });
+  try {
+    for (const q of ["a", "b", "a"]) assert.deepEqual(await (await s.buy({ q })).json(), { q });
+    assert.deepEqual(s.seen, [], "nothing bought again");
+    assert.equal((await s.buy({ q: "c" })).status, 200, "nothing says what the id was for");
+    assert.deepEqual(await (await s.buy({ q: "a" })).json(), { q: "a" }, "still its own answer");
+    assert.equal((await s.buy({ q: "d" })).status, 409);
+  } finally { s.close(); }
+  // The other request is still asking the store when the real retry comes in.
+  const id = "pay_fedcba9876543210";
+  const first = await stub({ store, log: quiet });
+  try { assert.equal((await first.buy({ q: "a" }, { id })).status, 200); } finally { first.close(); }
+  slow = 60;
+  const later = await stub({ store, log: quiet });
+  try {
+    const mistake = later.buy({ q: "b" }, { id });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(await (await later.buy({ q: "a" }, { id })).json(), { q: "a" });
+    assert.equal((await mistake).status, 409);
+    assert.deepEqual(later.seen, []);
+  } finally { later.close(); }
 });
