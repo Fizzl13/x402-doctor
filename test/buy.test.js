@@ -201,7 +201,9 @@ test('server: free pick with its limit, the purchase, bad input, no wallet, disc
   const spec = await (await fetch(`${base}/openapi.json`)).json();
   assert.equal(spec.paths['/v1/buy'].post['x-payment-info'].price.amount, '0.02');
   assert.equal(spec.info.termsOfService, 'https://fizzl.eu/terms/');
-  assert.equal((await (await fetch(`${base}/.well-known/x402`)).json()).resources[0].url, 'https://buy.test/v1/buy');
+  const wellKnown = await (await fetch(`${base}/.well-known/x402`)).json();
+  assert.equal(wellKnown.resources[0].url, 'https://buy.test/v1/buy');
+  assert.deepEqual(await (await fetch(`${base}/.well-known/x402.json`)).json(), wellKnown, 'the same list under the .json name');
   assert.match(await (await fetch(`${base}/llms.txt`)).text(), /POST https:\/\/buy\.test\/v1\/buy/);
   const skill = await fetch(`${base}/skill.md`);
   assert.match(skill.headers.get('content-type'), /text\/markdown/);

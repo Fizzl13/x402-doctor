@@ -485,6 +485,10 @@ test('discovery: OpenAPI with x-payment-info and /.well-known/x402 listing the r
   assert.ok(op.responses['402']);
   const wellKnown = await (await fetch(`${api}/.well-known/x402`)).json();
   assert.equal(wellKnown.version, 1);
+  assert.equal(wellKnown.x402Version, 2);
+  const asJson = await fetch(`${api}/.well-known/x402.json`);
+  assert.equal(asJson.status, 200);
+  assert.deepEqual(await asJson.json(), wellKnown, 'the same list under the .json name');
   const ROUTES = ['/api/v1/diagnose', '/api/v1/preflight', '/api/v1/preflight/batch', '/api/v1/preflight/deep', '/api/v1/fix', '/api/v1/payer-cluster', '/api/v1/delivery-check'];
   assert.deepEqual(wellKnown.resources.map((r) => r.url), ROUTES.map((r) => `${api}${r}`));
   // The XRPL AI Hub lists each resource by its name and description, and the service by the top-level name.
