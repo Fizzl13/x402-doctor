@@ -190,7 +190,7 @@ test('the largest answer a seller may give is kept too, in memory and in the sto
     Object.assign(one.seller, { body: () => text, type: 'text/plain' });
     for (let i = 0; i < 2; i++) assert.equal((await (await one.send(header)).json()).answer, text);
     assert.equal(one.seen.bought, 1);
-    await until(() => redis.data.size === 1);
+    await until(() => redis.data.size === 2);
   } finally { one.close(); }
   const two = await shop({ store: redis.store() });
   try { assert.equal((await (await two.send(header)).json()).answer, text); } finally { two.close(); }
@@ -393,21 +393,51 @@ test('the answer survives a restart; Redis holds neither the answer nor the id i
   try {
     header = await one.ccd();
     assert.equal((await one.send(header)).status, 200);
-    await until(() => redis.data.size === 1);
+    await until(() => redis.data.size === 2); // the answer, and what its id was used for
   } finally { one.close(); }
-  const [[name, value]] = redis.data;
-  assert.match(name, /^fizzl-answers:[0-9a-f]{64}$/);
-  const raw = Buffer.from(value, 'base64').toString('latin1') + value + name;
-  for (const secret of [ID, '"answer"', 'seller.test', 'ab'.repeat(8)]) assert.ok(!raw.includes(secret), secret);
-  assert.ok(redis.ttl.get(name) > 86_000 && redis.ttl.get(name) <= 86_400);
+  for (const [name, value] of redis.data) {
+    assert.match(name, /^fizzl-answers:[0-9a-f]{64}$/);
+    const raw = Buffer.from(value, 'base64').toString('latin1') + value + name;
+    for (const secret of [ID, '"answer"', 'seller.test', 'ab'.repeat(8)]) assert.ok(!raw.includes(secret), secret);
+    assert.ok(redis.ttl.get(name) > 86_000 && redis.ttl.get(name) <= 86_400);
+  }
   const two = await shop({ store: redis.store() });
   try {
     const again = await two.send(header);
     assert.equal(again.status, 200);
     assert.deepEqual((await again.json()).answer, { n: 1 });
     assert.equal(un(again.headers.get('payment-response')).transaction, 'ab'.repeat(32));
+    // Another request under that id, with the same transaction: also after the restart it buys nothing.
+    assert.equal((await two.send(header, `${two.url}%3Fday%3D2`)).status, 409);
     assert.deepEqual([two.seen.bought, two.seen.settled], [0, 0]);
   } finally { two.close(); }
+});
+
+test('the same id with another request: a payment still to be settled is refused, a CCD transfer already on chain is a new purchase', async () => {
+  const s = await shop();
+  try {
+    const account = privateKeyToAccount(generatePrivateKey());
+    const first = await s.usdc(account);
+    assert.equal((await s.send(first)).status, 200);
+    const elsewhere = `${s.url}&method=POST`;
+    for (const target of [elsewhere, s.url.replace('/v1/pay', '/v1/buy')]) {
+      const refused = await s.send(await s.usdc(account), target);
+      assert.equal(refused.status, 409, target);
+      assert.equal((await refused.json()).code, 'request_mismatch');
+    }
+    assert.deepEqual([s.seen.bought, s.seen.settled], [1, 1]);
+    // The money of this transfer has moved: refusing it would leave the buyer with nothing.
+    const hash = 'cd'.repeat(32);
+    const ccd = await s.ccd(hash);
+    const bought = await s.send(ccd);
+    assert.equal(bought.status, 200);
+    assert.equal(un(bought.headers.get('payment-response')).transaction, hash, 'its receipt names its own transaction');
+    assert.deepEqual((await bought.json()).answer, { n: 2 });
+    // The first purchase under the id still has its own answer, and the transfer can't buy a third thing.
+    assert.deepEqual((await (await s.send(first)).json()).answer, { n: 1 });
+    assert.equal((await s.send(ccd, elsewhere)).status, 409);
+    assert.deepEqual([s.seen.bought, s.seen.settled, s.seen.refunds], [2, 2, 0]);
+  } finally { s.close(); }
 });
 
 test('a store that is down, slow to fail or holds rubbish never stops a purchase; the answer is then kept in memory', async () => {
@@ -464,6 +494,8 @@ test('the store takes a limited number of bytes a day; past it nothing is writte
   await store.put('b', answer);
   await assert.rejects(store.put('c', answer), /used up/);
   assert.equal(redis.data.size, 2);
+  await store.put('small', { ...answer, body: Buffer.from('x') }); // what was refused doesn't count
+  redis.data.delete(nameOf('small'));
   assert.deepEqual((await store.get('a')).body, answer.body);
   assert.deepEqual([...redis.counts.keys()], ['fizzl-answers:bytes:2026-12-22']);
   assert.equal(redis.ttl.get('fizzl-answers:bytes:2026-12-22'), 172_800);

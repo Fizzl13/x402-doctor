@@ -126,7 +126,7 @@ Buyer: `ss = X-Wing.Decapsulate(enc, sk)`, the same `key`, then `AES-256-GCM.Ope
 
 ## Retries
 
-A seller that replays stored answers for retried payments (x402's `payment-identifier`) must treat the sealing key as part of the request: a retry with another key, or none, does not get the answer sealed to the first key. x402 Doctor does this.
+A seller that replays stored answers for retried payments (x402's `payment-identifier`) must treat the sealing key as part of the request: a retry with another key, or none, does not get the answer sealed to the first key. x402 Doctor and Fizzl Pay refuse such a retry with a 409 before anything is charged.
 
 ## Test vector
 

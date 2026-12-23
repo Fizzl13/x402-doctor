@@ -282,7 +282,7 @@
   <section aria-labelledby="safeTitle">
     <h2 id="safeTitle">Safe to call</h2>
     <div class="cols" style="margin-top:24px">
-      <div><h3>Paid once, never twice</h3><p>One payment buys one answer. A retry after a lost answer, with the same payment id, gets that answer back without paying again (x402's payment-identifier).</p></div>
+      <div><h3>Paid once, never twice</h3><p>One payment buys one answer. A retry after a lost answer, with the same payment id, gets that answer back without paying again (x402's payment-identifier). The same id with another request is refused, not charged.</p></div>
       <div><h3>Some things it won't buy</h3><p>A private person's personal data, or a way to break in: stolen credentials, card data, bypassing a login. Those needs get a 422 and nothing is charged.</p></div>
       <div><h3>You can check who gets paid</h3><p>Fizzl Buy is ERC-8004 agent #988891. Its agent wallet signed a payee delegation (ERC-8478) for every payout address. <a href="https://x402-doctor.fizzl.eu/?url=https%3A%2F%2Fbuy.fizzl.eu%2Fv1%2Fbuy&amp;method=POST">Check it in x402 Doctor</a>.</p></div>
     </div>
