@@ -204,7 +204,7 @@
       who.append(link);
       if (s.found_via) who.append(el('span', 'addr', `in no registry; found through ${s.found_via}'s facilitator`));
       if (s.closed_loop) who.append(el('span', 'addr', 'its payers were paid back: the seller paying itself?'));
-      tr.append(who, el('td', 'num', fmt(s.payments)), el('td', 'num', usd(s.usd)), el('td', 'num', `${s.payers_at_least ? '≥' : ''}${fmt(s.payers)}`), el('td', 'num', s.returning ? fmt(s.returning.payers) : '–'), el('td', 'num', fmt(s.payers_wide)));
+      tr.append(who, el('td', 'num', fmt(s.payments)), el('td', 'num', usd(s.usd)), el('td', 'num', `${s.payers_at_least ? '≥' : ''}${fmt(s.payers)}`), el('td', 'num', s.returning ? `${s.returning.at_least ? '≥' : ''}${fmt(s.returning.payers)}` : '–'), el('td', 'num', fmt(s.payers_wide)));
       tb.append(tr);
     }
     const total = p.sellers.reduce((n, s) => n + s.usd, 0);

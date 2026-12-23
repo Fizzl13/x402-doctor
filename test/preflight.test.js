@@ -328,7 +328,7 @@ test('on-chain payments: how many wallets paid the Base payout address shows as 
   assert.equal(r.verdict, 'go', 'a signal only');
   // Wallets that came back on three or more days (never the checkers), after the checkers' line.
   r = await run(url, { payments: { lookup: async () => ({ ...stats, payers_wide: 5, returning: { payers: 11, of: 42, min_days: 3 } }) } });
-  assert.match(r.reasons.find((x) => x.code === 'onchain_payments').message, /as checkers and scanners do\. 11 of the 42 other wallets paid on 3 or more separate days\.$/);
+  assert.match(r.reasons.find((x) => x.code === 'onchain_payments').message, /as checkers and scanners do\. Of the 42 wallets that are not checkers, 11 paid on 3 or more separate days\.$/);
   assert.deepEqual(r.signals.onchain_payments.returning, { payers: 11, of: 42, min_days: 3 });
   assert.equal(r.verdict, 'go', 'a signal only');
   // Payers the payout address sent USDC back to: a closed loop says so; a refund is mentioned plainly.

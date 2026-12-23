@@ -290,7 +290,7 @@
   const spotDate = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const fmt = (n) => n.toLocaleString('en-US');
   // Buyers that came back: payment totals carry `returning` once three complete days are counted (lib/onchain-payments.js).
-  const cameBack = (o) => (o.returning ? ` ${fmt(o.returning.payers)} of ${fmt(o.returning.of)} ordinary wallets paid the same seller on ${o.returning.min_days} or more days.` : '');
+  const cameBack = (o) => (o.returning ? ` Leaving out checkers and closed loops, ${o.returning.at_least ? 'at least ' : ''}${fmt(o.returning.payers)} of ${fmt(o.returning.of)} wallets paid the same seller on ${o.returning.min_days} or more days.` : '');
   const pct = (n, total) => `${total ? Math.round((n / total) * 100) : 0}%`;
 
   // Hover and keyboard-focus tooltip for the chart marks.

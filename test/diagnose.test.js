@@ -1213,7 +1213,7 @@ test('onchain payments: an info line with the real payments to the Base payout a
   assert.match(l.hint, /EIP-3009/);
   assert.equal(asked[0], PAY_TO);
   const back = await line(payments({ ...window, returning: { payers: 1, of: 3, min_days: 3 } }));
-  assert.match(back.message, /1 of the 3 other wallets paid on 3 or more separate days\./);
+  assert.match(back.message, /Of the 3 wallets that are not checkers, 1 paid on 3 or more separate days\./);
   assert.equal(paid.overall, plain.overall);
 
   // Only checkers and scanners, a day with gaps, and "at least" when a day had too many payers to keep.
