@@ -26,7 +26,8 @@ const ID = 'pay_0123456789abcdef0123';
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
 const un = (s) => JSON.parse(Buffer.from(s, 'base64').toString());
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (f) => { for (let i = 0; i < 200 && !f(); i++) await wait(5); assert.ok(f(), 'timed out'); };
+// Goes on as soon as f() holds; 15 s is only for a busy machine, where the first wait alone took 0.9 s.
+const until = async (f, ms = 15_000) => { const end = Date.now() + ms; while (!f() && Date.now() < end) await wait(5); assert.ok(f(), 'timed out'); };
 const listen = (h) => new Promise((r) => { const s = http.createServer(h).listen(0, '127.0.0.1', () => r({ url: `http://127.0.0.1:${s.address().port}`, close: () => { s.closeAllConnections(); s.close(); } })); });
 const quiet = { warn() {}, log() {} };
 
