@@ -167,7 +167,7 @@ test('ccd: a refund that failed is not kept: the same request tries it again', a
 });
 
 test('ccd: the buyer hung up while the store was still being asked: bought all the same, and there for the retry', async () => {
-  const store = { get: async () => { await wait(120); return null; }, put: async () => {} };
+  const store = { get: async () => { await wait(120); return null; }, put: async () => {}, claim: async () => null, del: async () => {} };
   const s = await shop({ store });
   try {
     const header = await s.ccd();
@@ -358,7 +358,7 @@ test('a waiting retry whose buyer hung up starts nothing, and leaves its place t
 });
 
 test('two at once while the store is slow: one purchase', async () => {
-  const s = await shop({ store: { get: async () => { await wait(60); return null; }, put: async () => {} } });
+  const s = await shop({ store: { get: async () => { await wait(60); return null; }, put: async () => {}, claim: async () => null, del: async () => {} } });
   try {
     const header = await s.ccd();
     const all = await Promise.all([s.send(header), s.send(header), s.send(header)]);
@@ -562,7 +562,7 @@ test('the store: no URL is no store; a Redis that does not answer is given up on
   assert.equal(redisAnswerStore(''), null);
   const hangs = redisAnswerStore('redis://127.0.0.1:6379', { log: quiet, timeoutMs: 20, connect: () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: () => new Promise(() => {}), incrBy: () => new Promise(() => {}) }; } });
   await until(() => hangs.ready);
-  await assert.rejects(hangs.get('k'), /did not answer/);
+  await assert.rejects(hangs.get('k'), /did not answer$/);
   await assert.rejects(hangs.put('k', { status: 200, headers: {}, body: Buffer.from('x'), until: Date.now() + 1000 }), /did not answer/);
   const answer = { status: 200, headers: { 'content-type': 'text/plain' }, body: Buffer.from([0, 255, 10]), until: 5 };
   const sealed = seal('key-a', answer);
@@ -570,6 +570,23 @@ test('the store: no URL is no store; a Redis that does not answer is given up on
   assert.throws(() => open('key-b', sealed));
   assert.notEqual(nameOf('key-a'), nameOf('key-b'));
   assert.notEqual(sealed, seal('key-a', answer), 'a new nonce each time');
+});
+
+test('a store that answered late is left alone for a few seconds, so a purchase waits for it once; a new connection is used at once', async () => {
+  let t = 0, asked = 0, hang = true, on = {};
+  const store = redisAnswerStore('redis://127.0.0.1:6379', { log: quiet, now: () => t, timeoutMs: 20, connect: () => ({ on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: () => { asked++; return hang ? new Promise(() => {}) : null; } }) });
+  await until(() => store.ready);
+  await assert.rejects(store.get('k'), /did not answer$/);
+  for (let i = 0; i < 3; i++) await assert.rejects(store.get('k'), /a moment ago/);
+  assert.equal(asked, 1);
+  hang = false;
+  t = 5000;
+  assert.equal(await store.get('k'), null);
+  hang = true;
+  await assert.rejects(store.get('k'), /did not answer$/);
+  hang = false;
+  on.ready();
+  assert.equal(await store.get('k'), null, 'connected again');
 });
 
 test('the store counts answers that wait for their payment apart, and counts what is removed or written over no longer', async () => {

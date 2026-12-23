@@ -893,15 +893,19 @@ looks on chain (`lib/payment-rail.js`, read-only, free public nodes: the EIP-300
 
 | On chain | The next request with that id |
 | --- | --- |
-| the payment landed | the same request gets the answer that was made for it, not charged again; if that answer is gone, or the same payment was also sent for something else, a 409 `payment_landed` with the transaction |
+| the payment landed | the same request gets the answer that was made for it, not charged again; if that answer is gone, or the same payment may also have been sent for something else, a 409 `payment_landed` with the transaction |
 | it didn't, and no longer can (a minute past `validBefore`, cancelled, or the nonce spent on another transfer) | the id is free: an ordinary purchase |
-| it still can | a 409 `payment_open` with `Retry-After`. At x402 Doctor the same payment may be sent again, a chain takes it only once; at Fizzl Buy and Fizzl Pay, where that would pay the seller again, not while its answer is waiting |
-| not readable: every network but the EVM ones, or no node that answers | a 409 `payment_unknown`: look in your wallet, and use a new id if it did not go through |
+| it still can | a 409 `payment_open` with `Retry-After`, also for the same payment: it isn't sent, and nothing is bought for it, a second time |
+| no node answers | a 409 `payment_unknown` with `Retry-After`: ask again in a minute |
+| not readable: every network but the EVM ones | the same payment may be sent again (a chain takes it only once); any other gets a 409 `payment_unknown`: look in your wallet, and use a new id if the first did not go through |
 
 An id stays with its purchase for a week. Its answer is kept for a day; after that, or when it was too large to keep, the
-same request gets a 409 `already_paid`. One payment pays one answer: an authorization that was also sent for another
-request, over MPP, or to another Fizzl service on the same store gets none from the chain's word alone, and neither does
-one the facilitator had refused in so many words. x402 Doctor's own paid routes work the same way, with the same store.
+same request gets a 409 `already_paid`. One payment pays one answer: every request that works for an id has a number of
+its own, and the id, the payment and the answer are written down under that number, so an answer is given only for the
+payment it was made for. Two processes next to each other (a new version going live) send one payment for an id: the other
+one's is stopped. An authorization that was also sent for another request, over MPP, or to another Fizzl service on the same
+store gets no answer from the chain's word alone, and neither does one the facilitator had refused in so many words. x402
+Doctor's own paid routes work the same way, with the same store.
 
 The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
 with the same transaction, and its hash alone, which is public on chain, gets no answer. Without an id there is no way

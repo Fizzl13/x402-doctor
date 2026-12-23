@@ -910,8 +910,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // given free only when the chain says the money didn't move and no longer can (lib/payment-rail.js).
   const used = createUsedIds({ store: answerStore, rail: deps.rail ?? createRail() });
   if (resourceServer) used.attach(resourceServer);
-  app.use(BUY_ROUTE, express.json({ limit: '16kb' }), (deps.paymentRetry ?? createPaymentRetry({ store: answerStore, used, resend: false })).middleware);
-  app.use(PAY_ROUTE, express.json({ limit: '64kb' }), (deps.payRetry ?? createPaymentRetry({ store: answerStore, maxBytes: PAY_ANSWER_BYTES, used, resend: false })).middleware);
+  app.use(BUY_ROUTE, express.json({ limit: '16kb' }), (deps.paymentRetry ?? createPaymentRetry({ store: answerStore, used })).middleware);
+  app.use(PAY_ROUTE, express.json({ limit: '64kb' }), (deps.payRetry ?? createPaymentRetry({ store: answerStore, maxBytes: PAY_ANSWER_BYTES, used })).middleware);
   app.use(deps.oncePerPayment ?? createOncePerPayment({ paths: [BUY_ROUTE, PAY_ROUTE], locks }));
   // Fizzl Pay, before its 402: the endpoint named, checked and quoted (a preflight that must say go, a USDC price on
   // Base within the cap). The 402 asks that quote; nothing is asked for an endpoint Fizzl won't pay.
