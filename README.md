@@ -894,12 +894,29 @@ looks on chain (`lib/payment-rail.js`, read-only, free public nodes: the EIP-300
 | On chain | The next request with that id |
 | --- | --- |
 | the payment landed | the same request gets the answer that was made for it, not charged again; if that answer is gone, or the same payment may also have been sent for something else, a 409 `payment_landed` with the transaction |
-| it didn't, and no longer can (a minute past `validBefore`, cancelled, or the nonce spent on another transfer) | the id is free: an ordinary purchase |
-| it still can | a 409 `payment_open` with `Retry-After`, also for the same payment: it isn't sent, and nothing is bought for it, a second time |
-| no node answers, or this service's own store doesn't | a 409 `payment_unknown` with `Retry-After`: send the same request again a little later |
-| not readable: every network but the EVM ones | once that request is over, the same payment may be sent again (a chain takes it only once); any other gets a 409 `payment_unknown`: look in your wallet, and use a new id if the first did not go through |
+| it didn't, and no longer can: `validBefore` passed unused, cancelled, or the nonce spent on another transfer, each more than 60 seconds ago | the id is free: an ordinary purchase |
+| the same, but 60 seconds ago or less | a 409 `payment_open` (`reason: pending_finality`): the chain can still take its last blocks back |
+| it still can | a 409 `payment_open` (`reason: still_valid`) with `Retry-After`, also for the same payment: it isn't sent, and nothing is bought for it, a second time |
+| no node answers, or this service's own store doesn't | a 409 `payment_unknown` (`reason: chain_not_read` or `no_store`) with `Retry-After`: send the same request again a little later |
+| not readable: every network but the EVM ones | once that request is over, the same payment may be sent again (a chain takes it only once); any other gets a 409 `payment_unknown` (`reason: not_readable`): look in your wallet, and use a new id if the first did not go through |
 
-An id stays with its purchase for a week. Its answer is kept for a day; after that, or when it was too large to keep, the
+Every answer that depended on the chain says how it was read, in the header `X-Payment-Id-Check`, and a refusal also in its
+JSON as `check`:
+
+```
+X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8453, block=45000000, block-time=1800000000, margin-seconds=60, observed-seconds=15
+```
+
+- `branch`: `unused`, `expired`, `cancelled`, `other_transfer` or `this_payment`; `verdict`: `held`, `pending_finality`,
+  `free`, `paid` or `paid_provisional`.
+- `observed-seconds`: the time between what the verdict rests on (`validBefore`, or the block that used or cancelled the
+  authorization) and the block it was read at. Both are the chain's own times. `free` needs more than `margin-seconds`.
+- The margin is the same on every network. It is a margin, not proof of finality.
+- A payment that landed gets its answer at once, also inside the margin; that is `paid_provisional`. If the chain takes that
+  payment back afterwards, the buyer keeps the answer and is not charged.
+
+An id stays with its purchase for a week. For a payment on a network this can't read, that week is this service's own limit,
+not proof that the payment failed: the refusal gives its end as `held_until`, and after it the id is forgotten. An answer is kept for a day; after that, or when it was too large to keep, the
 same request gets a 409 `already_paid`. One payment pays one answer: every request that works for an id has a number of
 its own, and the id, the payment and the answer are written down under that number, so an answer is given only for the
 payment it was made for. Two processes next to each other (a new version going live) send one payment for an id: the other
