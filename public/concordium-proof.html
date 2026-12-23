@@ -180,7 +180,7 @@ function showRole() {
 }
 $('role').onchange = showRole;
 showRole();
-const log = (m, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = m; $('log').appendChild(d); d.scrollIntoView({ block: 'nearest' }); };
+const log = (m, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = m; $('log').appendChild(d); d.scrollIntoView({ block: 'nearest', behavior: 'instant' }); };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let file = null;
 
@@ -237,7 +237,7 @@ const loadScript = (src, name) => (window[name] ? Promise.resolve(window[name]) 
 function phoneWallet(network, projectId) {
   const chainId = `ccd:${network}`;
   let client = null, session = null, requestId = null;
-  const show = (html) => { $('wc').innerHTML = html; if (html) setTimeout(() => $('wc').scrollIntoView({ block: 'nearest' }), 0); };
+  const show = (html) => { $('wc').innerHTML = html; if (html) setTimeout(() => $('wc').scrollIntoView({ block: 'nearest', behavior: 'instant' }), 0); };
   return {
     where: 'the Concordium app',
     async connect() {
