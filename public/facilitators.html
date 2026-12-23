@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <title>x402 facilitator status</title>
 <link rel="canonical" href="https://x402-doctor.fizzl.eu/facilitators">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"%3E%3Crect width="128" height="128" rx="28" fill="%23020708"/%3E%3Cpath d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="%23f4f8f7" stroke-width="16" stroke-linecap="round"/%3E%3Cpath d="M36 68 H72" stroke="%23f4f8f7" stroke-width="16" stroke-linecap="round"/%3E%3Cg fill="%2361f5c3"%3E%3Ccircle cx="92" cy="72" r="8"/%3E%3Ccircle cx="100" cy="52" r="5"/%3E%3Ccircle cx="104" cy="38" r="3"/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22%23020708%22/%3E%3Cpath d=%22M78 30 A22 22 0 0 0 52 52 V104%22 fill=%22none%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M36 68 H72%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22%2361f5c3%22%3E%3Ccircle cx=%2292%22 cy=%2272%22 r=%228%22/%3E%3Ccircle cx=%22100%22 cy=%2252%22 r=%225%22/%3E%3Ccircle cx=%22104%22 cy=%2238%22 r=%223%22/%3E%3C/g%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="Which x402 facilitators answer right now, and which networks and schemes each one settles: PayAI, GoPlausible, x402.rs, Dexter, Daydreams, Semantic Pay and more. Free, live, with a JSON API.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -89,15 +89,17 @@
       $('hit').innerHTML = `<div class="hit"><strong>${esc(n.name || n.id)}</strong> (<code>${esc(n.id)}</code>): ${n.facilitators_up.length ? `settled by ${esc(names(n.facilitators_up).join(', '))} right now.` : 'no checked facilitator settles it right now.'}</div>`;
     } else $('hit').innerHTML = '';
   }
-  function load(network) {
+  // On a phone the answer comes below the screen: bring it into view after a question (not when the page just opens).
+  function see(el) { if (el.getBoundingClientRect().bottom > innerHeight) el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  function load(network, asked) {
     const q = network ? `?network=${encodeURIComponent(network)}` : '';
-    return fetch(`/api/v1/facilitators${q}`).then((r) => r.json()).then((s) => { if (s.error) throw new Error(s.error); render(s); })
-      .catch((err) => { $('overall').innerHTML = `<span class="dot down"></span><span>Could not load the status: ${esc(err.message)}</span>`; });
+    return fetch(`/api/v1/facilitators${q}`).then((r) => r.json()).then((s) => { if (s.error) throw new Error(s.error); render(s); if (asked) see($('hit')); })
+      .catch((err) => { $('overall').innerHTML = `<span class="dot down"></span><span>Could not load the status: ${esc(err.message)}</span>`; if (asked) see($('overall')); });
   }
-  $('find').addEventListener('submit', (e) => { e.preventDefault(); load($('net').value.trim()); });
+  $('find').addEventListener('submit', (e) => { e.preventDefault(); load($('net').value.trim(), true); });
   const start = new URLSearchParams(location.search).get('network');
   if (start) $('net').value = start;
-  load(start);
+  load(start, Boolean(start));
 </script>
 </body>
 </html>
