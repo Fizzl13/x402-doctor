@@ -1,5 +1,5 @@
 /* The inner pages of x402 Doctor (trust, the network pages, sellers, settlement, status, facilitators, limits, rob,
-   reputation) in fizzl brand v3: the home page's look (index.html), one file for all of them. The pages' scripts build
+   reputation, and the wallet tools) in fizzl brand v3: the home page's look (index.html), one file for all of them. The pages' scripts build
    their lists with the classes below, so a class here is only renamed together with them. */
 :root {
   color-scheme: dark;
@@ -81,7 +81,7 @@ footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 28px; border-top: 1px
 @media (max-width: 900px) { .row { grid-template-columns: minmax(0, 1fr); } }
 .note { color: var(--soft); font-size: 15px; line-height: 1.55; margin: 12px 0 0; }
 .note + .note { margin-top: 10px; }
-.side .note { margin-top: 0; }
+.side .note { margin-top: 0; } .side .note + .note { margin-top: 10px; }
 .listed { color: var(--soft); font-size: 15px; }
 .legend { color: var(--soft); font-size: 15px; line-height: 1.5; }
 .ok { color: var(--go); } .no { color: var(--bad-text); }
@@ -275,6 +275,54 @@ dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 
 .log li:first-child { padding-top: 0; }
 
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } }
-.result, #list, #facilitator { scroll-margin-top: 20px; }
+.result, #list, #facilitator, #hit, #overall { scroll-margin-top: 20px; } #log > div { scroll-margin-bottom: 20px; }
 .snippet + .legend, .snippet + p { margin-top: 14px; }
 .board .overall + .note { margin: 14px 0 20px; }
+
+/* The wallet tools (agent-wallet, concordium-agent, -payto, -proof, -kit): a step's explanation on the left, its
+   fields and buttons in a panel on the right. */
+select { font: 400 16px/1.4 var(--body); color: var(--text); background: var(--ink-3); border: 1px solid var(--line); border-radius: 14px; padding: 14px 40px 14px 16px; min-width: 0; appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 8%22%3E%3Cpath d=%22M1.5 1.5 6 6l4.5-4.5%22 fill=%22none%22 stroke=%22%2361f5c3%22 stroke-width=%221.8%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 16px center; background-size: 12px 8px; }
+select:focus-visible { outline-offset: 0; border-color: var(--mint-line); }
+.do input:not([type=checkbox]), .do select, .do textarea { display: block; width: 100%; }
+.do label { font-size: 16px; line-height: 1.45; margin: 18px 0 8px; } .do > label:first-child, .do > :first-child > label:first-child { margin-top: 0; }
+.do label.check { display: flex; gap: 12px; align-items: flex-start; font-weight: 400; margin: 0; padding: 10px 0; cursor: pointer; } .do label.check input { margin-top: 2px; }
+.do button, .do .btn { margin: 18px 8px 0 0; } .do > button:first-child { margin-top: 0; } .do > button:first-child + button { margin-top: 0; }
+.do p { color: var(--soft); font-size: 16px; line-height: 1.55; margin: 12px 0 0; } .do > :first-child > p:first-child, .do > p:first-child { margin-top: 0; } .do p b { color: var(--text); } .do p:empty { display: none; }
+.do table { margin-top: 20px; } .do tbody th { width: 34%; vertical-align: top; }
+.do textarea { font-size: 14px; } .do pre { font: 400 14px/1.6 var(--mono); background: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ghost { background: none; color: var(--mint); border: 1px solid var(--mint-line); padding: 13px 22px; } .ghost:hover { background: var(--mint-soft); }
+a.ghost { font: 600 16px/1.3 var(--body); border-radius: 999px; min-height: 44px; text-decoration: none; display: inline-block; }
+#log, #log2 { color: var(--soft); font-size: 16px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; } .do #log:not(:empty), .do #log2:not(:empty) { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+#log .ok, #log2 .ok, .hint.ok { color: var(--go); } #log .bad, #log2 .bad, .do .bad, .hint.bad { color: var(--bad-text); } #log .warn, #log2 .warn, .do .warn { color: var(--caution); } .do .ok { color: var(--go); }
+.dock { position: sticky; bottom: 12px; z-index: 5; max-height: 32vh; overflow: auto; margin-top: 28px; padding: 14px 18px; background: var(--ink-3); border: 1px solid var(--mint-line); border-radius: 16px; box-shadow: 0 12px 32px rgba(0,0,0,.5); } .dock:empty { margin: 0; padding: 0; border: 0; box-shadow: none; }
+html:has(.dock:not(:empty)) { scroll-padding-bottom: calc(32vh + 28px); }
+.next { color: var(--soft); margin: clamp(36px, 4.4vw, 56px) 0 0; padding-top: 24px; border-top: 1px solid var(--line); max-width: none; overflow-wrap: anywhere; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; } .pair label { margin-top: 0; }
+.do .qr { display: none; margin-top: 18px; border-radius: 16px; background: #fff; } @media (min-width: 700px) and (hover: hover) { .do .qr { display: block; } }
+#phone-way { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--line); }
+
+/* concordium-kit: one payment on its way through the guard, the form, and the commands its script writes */
+.path { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; margin: 24px 0 20px; }
+.node { position: relative; background: var(--ink-2); border: 1px solid var(--line); border-radius: 20px; padding: 18px 20px; transition: opacity .2s, border-color .2s; }
+.node b { display: block; font: 600 21px/1.25 var(--head); } .node span { display: block; color: var(--soft); font-size: 15px; line-height: 1.45; margin-top: 4px; }
+.node.on { border-color: var(--mint-line); } .node.stop { border-color: var(--caution); } .node.off { opacity: .45; }
+.node:not(:last-child)::after { content: '→'; position: absolute; right: -23px; top: 50%; transform: translateY(-50%); color: var(--mint); font-size: 18px; line-height: 1; }
+.kit-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 20px; }
+.pill { font-weight: 600; font-size: 15px; line-height: 1.4; border-radius: 999px; padding: 4px 14px; border: 1px solid currentColor; } .pill.go { color: var(--go); } .pill.ask { color: var(--caution); }
+.try, .grid { display: grid; gap: 18px 20px; } .try { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.try label, .grid label { margin-top: 0; } .do .try label.check { padding: 14px 0; } .full { grid-column: 1 / -1; }
+.hint { color: var(--soft); font-size: 15px; line-height: 1.5; margin-top: 8px; overflow-wrap: anywhere; }
+.acts { display: flex; flex-wrap: wrap; gap: 10px; } .do .acts > * { margin: 0; } .acts + .hint { margin-top: 14px; }
+.split { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; margin-bottom: 24px; } .split h2 { margin: 0; }
+.kit-steps { list-style: none; counter-reset: k; margin: 0; padding: 0; display: grid; gap: 20px; }
+.kit-steps > li { counter-increment: k; margin: 0; background: var(--ink-2); border: 1px solid var(--line); border-radius: 20px; padding: clamp(18px, 2.4vw, 26px); min-width: 0; }
+.kit-steps h3 { display: flex; align-items: baseline; gap: 12px; } .kit-steps h3::before { content: counter(k); color: var(--mint); font: 700 26px/1 var(--head); }
+.kit-steps p { color: var(--soft); font-size: 16px; line-height: 1.55; margin: 0; max-width: 86ch; }
+.code { position: relative; margin-top: 14px; } .code pre { font: 400 14px/1.6 var(--mono); background: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 16px 104px 16px 16px; margin: 0; overflow-x: auto; white-space: pre; }
+.copy { position: absolute; top: 9px; right: 9px; min-height: 36px; padding: 7px 16px; font-size: 15px; background: var(--ink-3); color: var(--mint); border: 1px solid var(--mint-line); } .copy:hover { background: #10302b; }
+@media (max-width: 760px) {
+  .path { grid-template-columns: minmax(0, 1fr); } .node:not(:last-child)::after { content: '↓'; right: auto; left: 50%; top: auto; bottom: -23px; transform: translateX(-50%); }
+  .try, .grid { grid-template-columns: minmax(0, 1fr); } .do .try label.check { padding: 0; }
+  .code pre { padding: 60px 16px 16px; }
+}

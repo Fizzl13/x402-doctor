@@ -6,7 +6,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
-const PAGES = ['trust', 'algorand', 'xrpl', 'stellar', 'xlayer', 'sellers', 'settlement', 'status', 'facilitators', 'limits', 'reputation', 'rob'];
+const PAGES = ['trust', 'algorand', 'xrpl', 'stellar', 'xlayer', 'sellers', 'settlement', 'status', 'facilitators', 'limits', 'reputation', 'rob',
+  'agent-wallet', 'concordium-agent', 'concordium-payto', 'concordium-proof', 'concordium-kit'];
+// The page without its own script (the last one in the body).
+const markup = (html) => html.slice(0, html.search(/<script(?: type="module")?>(?![\s\S]*<script)/));
 const between = (html, a, b) => html.slice(html.indexOf(a), html.indexOf(b, html.indexOf(a)) + b.length);
 // status.html is also the home page of status.fizzl.eu, so its links are absolute.
 const plain = (html) => html.replace(/ aria-current="page"/g, '').replaceAll('href="https://x402-doctor.fizzl.eu/', 'href="/').replace(/\s+/g, ' ');
@@ -23,19 +26,18 @@ test('the inner pages have the shared stylesheet and the home page\'s top bar an
     assert.equal(plain(html.slice(html.lastIndexOf('<footer>'), html.lastIndexOf('</footer>') + 9)), foot, `${p}: footer`);
     assert.equal((html.match(/<main>/g) || []).length, 1, p);
     assert.equal((html.match(/<h1/g) || []).length, 1, p);
-    for (const t of ['div', 'section', 'details', 'p', 'ul', 'table']) assert.equal((html.split('<script>')[0].match(new RegExp(`<${t}[ >]`, 'g')) || []).length, (html.split('<script>')[0].match(new RegExp(`</${t}>`, 'g')) || []).length, `${p}: every <${t}> is closed`);
+    for (const t of ['div', 'section', 'details', 'p', 'ul', 'table']) assert.equal((markup(html).match(new RegExp(`<${t}[ >]`, 'g')) || []).length, (markup(html).match(new RegExp(`</${t}>`, 'g')) || []).length, `${p}: every <${t}> is closed`);
   }
 });
 
 test('every id a page\'s script asks for is on the page, and every picture exists', () => {
   for (const p of PAGES) {
     const html = read(`${p}.html`);
-    const i = html.indexOf('<script>');
-    const [markup, script] = [html.slice(0, i), html.slice(i)];
-    const ids = new Set([...markup.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
-    assert.equal(ids.size, [...markup.matchAll(/\sid="([^"]+)"/g)].length, `${p}: an id is used twice`);
-    for (const [, a, b] of script.matchAll(/\$\('([\w-]+)'\)|getElementById\('([\w-]+)'\)/g)) assert.ok(ids.has(a || b) || script.includes(`id="${a || b}"`) || script.includes(`.id = '${a || b}'`), `${p}: #${a || b}`);
-    for (const [, src] of markup.matchAll(/src="(\/media\/[^"?]+)/g)) assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', src)), `${p}: ${src}`);
+    const [body, script] = [markup(html), html.slice(markup(html).length)];
+    const ids = new Set([...body.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+    assert.equal(ids.size, [...body.matchAll(/\sid="([^"]+)"/g)].length, `${p}: an id is used twice`);
+    for (const [, a, b] of script.matchAll(/\$\(['"]([\w-]+)['"]\)|getElementById\('([\w-]+)'\)/g)) assert.ok(ids.has(a || b) || script.includes(`id="${a || b}"`) || script.includes(`.id = '${a || b}'`), `${p}: #${a || b}`);
+    for (const [, src] of body.matchAll(/src="(\/media\/[^"?]+)/g)) assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', src)), `${p}: ${src}`);
   }
 });
 

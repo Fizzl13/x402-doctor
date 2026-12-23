@@ -4,70 +4,95 @@
 <meta charset="UTF-8">
 <title>Pin your Agent Card</title>
 <link rel="canonical" href="https://x402-doctor.fizzl.eu/concordium-agent.html">
-<link rel="icon" href="/favicon.ico">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22%23020708%22/%3E%3Cpath d=%22M78 30 A22 22 0 0 0 52 52 V104%22 fill=%22none%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M36 68 H72%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22%2361f5c3%22%3E%3Ccircle cx=%2292%22 cy=%2272%22 r=%228%22/%3E%3Ccircle cx=%22100%22 cy=%2252%22 r=%225%22/%3E%3Ccircle cx=%22104%22 cy=%2238%22 r=%223%22/%3E%3C/g%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="Pin your Agent Card to your agent in Concordium's Agent Registry: hash the card as served and set agent_uri and metadata_hash on chain, signed in your own Concordium wallet.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
-<style>
-  :root { --bg: #020708; --panel: #041212; --line: rgba(97,245,195,.16); --text: #f4f8f7; --text-soft: #a8b5b2; --go: #3fb950; --nogo: #f85149; --caution: #d29922; --accent: #61f5c3; --on-accent: #021010; }
-  @media (prefers-color-scheme: light) {
-    :root { --bg: #f6f8fa; --panel: #ffffff; --line: #d0d7de; --text: #1f2328; --text-soft: #57606a; --go: #1a7f37; --nogo: #cf222e; --caution: #9a6700; --accent: #0a7a5c; --on-accent: #ffffff; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font-family: 'IBM Plex Sans', system-ui, sans-serif; line-height: 1.55; }
-  .wrap { max-width: 680px; margin: 0 auto; padding: 40px 16px 80px; }
-  h1 { font-family: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif; font-size: 1.45rem; margin: 0 0 8px; }
-  .sub { color: var(--text-soft); margin: 0 0 24px; }
-  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 0 0 14px; }
-  .step h2 { font-size: 1rem; margin: 0 0 6px; }
-  .step p { margin: 0 0 10px; color: var(--text-soft); font-size: .93rem; }
-  label { display: block; font-size: .85rem; color: var(--text-soft); margin: 8px 0 4px; }
-  input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: .9rem; }
-  button { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 8px; padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer; margin: 6px 6px 0 0; }
-  button:disabled { opacity: .45; cursor: default; }
-  table { width: 100%; border-collapse: collapse; font-size: .85rem; margin-top: 8px; }
-  td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); word-break: break-all; vertical-align: top; }
-  th { width: 34%; color: var(--text-soft); font-weight: 500; }
-  .ok { color: var(--go); } .bad { color: var(--nogo); } .warn { color: var(--caution); }
-  #log { font-size: .85rem; white-space: pre-wrap; color: var(--text-soft); margin-top: 8px; }
-  a { color: var(--accent); }
-</style>
+<meta name="theme-color" content="#020708">
+<link rel="stylesheet" href="/pages.css?v=2">
 </head>
 <body>
 <div class="wrap">
-  <h1>Pin your Agent Card</h1>
-  <p class="sub">A Concordium badge is valid when the card at your agent's <code>agent_uri</code> hashes (SHA-256) to the <code>metadata_hash</code> on chain. This page hashes your card as it is served and sets both on chain with <code>setAgentURI</code>, signed in your own Concordium wallet. x402 Doctor never sees a key.</p>
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><rect x="1.5" y="1.5" width="125" height="125" rx="29" fill="#020708" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><path d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><path d="M36 68 H72" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><g fill="#61f5c3"><circle cx="92" cy="72" r="8"/><circle cx="100" cy="52" r="5"/><circle cx="104" cy="38" r="3"/></g></svg><span><b>x402 Doctor</b><small>by fizzl</small></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/trust">Trust Index</a>
+      <a href="/trust/city">Trust City</a>
+      <a href="/payer-check">Payer check</a>
+      <a href="/sellers">For sellers</a>
+      <a href="/status">Status</a>
+      <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
+    </nav>
+    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+  </header>
 
-  <div class="step">
-    <h2>1. Your badge and card</h2>
-    <label for="badge">Badge (the CIS-2 token address of your agent, or the Agent ID the registry shows)</label>
-    <input id="badge" autocomplete="off" spellcheck="false">
-    <label for="uri">Agent Card URL</label>
-    <input id="uri" autocomplete="off" spellcheck="false">
-    <button id="check">Check</button>
-    <table id="table" hidden><tbody></tbody></table>
+  <main>
+  <div class="hero">
+    <div>
+      <h1>Pin your Agent Card</h1>
+      <p class="sub">A Concordium badge is valid when the card at your agent's <code>agent_uri</code> hashes (SHA-256) to the <code>metadata_hash</code> on chain. This page hashes your card as it is served and sets both on chain with <code>setAgentURI</code>, signed in your own Concordium wallet. x402 Doctor never sees a key.</p>
+    </div>
+    <img class="pic" src="/media/agent-card-pin.webp" width="800" height="800" alt="" decoding="async">
   </div>
 
-  <div class="step">
-    <h2>2. Sign with the owner's Concordium wallet</h2>
-    <p>Uses the Concordium Wallet for Web (Chrome or Brave), on the network of the badge, with the account that owns the agent.</p>
-    <button id="sign" disabled>Connect and sign</button>
-    <div id="log"></div>
-  </div>
+  <section class="row">
+    <div class="side">
+      <h2>1. Your badge and card</h2>
+    </div>
+    <div class="main">
+      <div class="panel do">
+        <label for="badge">Badge (the CIS-2 token address of your agent, or the Agent ID the registry shows)</label>
+        <input id="badge" autocomplete="off" spellcheck="false">
+        <label for="uri">Agent Card URL</label>
+        <input id="uri" autocomplete="off" spellcheck="false">
+        <button id="check">Check</button>
+        <table id="table" hidden><tbody></tbody></table>
+      </div>
+    </div>
+  </section>
 
-  <div class="step">
-    <h2>3. Bind your EVM payTo to the agent (optional)</h2>
-    <p>A payTo on Base or another EVM chain counts as the agent's when its key is bound with CIS-8 and the agent names that key (<code>setExternalReference</code>). First link the key to your Concordium account in <a href="https://agent-registry.concordium.com" target="_blank" rel="noopener">Concordium's Agent Registry</a>: Register Agent → Cross-Chain → your chain → Connect Wallet, Prove Ownership, Link Key, and stop there (no Sign &amp; Register). Then come back here: MetaMask signs one message to show your public key (no transaction), and your Concordium wallet signs <code>setExternalReference</code>.</p>
-    <p>An Algorand or Stellar payTo: <a href="/concordium-payto.html">bind it on its own page</a> (its address is its key, so no <code>setExternalReference</code> is needed).</p>
-    <button id="link" disabled>Find my key and bind it</button>
-    <div id="log2"></div>
-  </div>
+  <section class="row">
+    <div class="side">
+      <h2>2. Sign with the owner's Concordium wallet</h2>
+      <p class="note">Uses the Concordium Wallet for Web (Chrome or Brave), on the network of the badge, with the account that owns the agent.</p>
+    </div>
+    <div class="main">
+      <div class="panel do">
+        <button id="sign" disabled>Connect and sign</button>
+        <div id="log"></div>
+      </div>
+    </div>
+  </section>
 
-  <p class="sub">Next: <a href="/concordium-proof.html">prove who stands behind your seller</a> (an adult, an EU resident), as a zero-knowledge proof from your Concordium wallet.</p>
+  <section class="row">
+    <div class="side">
+      <h2>3. Bind your EVM payTo to the agent (optional)</h2>
+      <p class="note">A payTo on Base or another EVM chain counts as the agent's when its key is bound with CIS-8 and the agent names that key (<code>setExternalReference</code>). First link the key to your Concordium account in <a href="https://agent-registry.concordium.com" target="_blank" rel="noopener">Concordium's Agent Registry</a>: Register Agent → Cross-Chain → your chain → Connect Wallet, Prove Ownership, Link Key, and stop there (no Sign &amp; Register). Then come back here: MetaMask signs one message to show your public key (no transaction), and your Concordium wallet signs <code>setExternalReference</code>.</p>
+      <p class="note">An Algorand or Stellar payTo: <a href="/concordium-payto.html">bind it on its own page</a> (its address is its key, so no <code>setExternalReference</code> is needed).</p>
+    </div>
+    <div class="main">
+      <div class="panel do">
+        <button id="link" disabled>Find my key and bind it</button>
+        <div id="log2"></div>
+      </div>
+    </div>
+  </section>
+
+  <p class="next">Next: <a href="/concordium-proof.html">prove who stands behind your seller</a> (an adult, an EU resident), as a zero-knowledge proof from your Concordium wallet.</p>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a></div>
+      <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a><a href="https://github.com/Fizzl13/x402-doctor">GitHub</a><a href="/status">Status</a></div>
+      <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
+      <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>
+    </div>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
+  </footer>
 </div>
-
 <script type="module">
 import { normalizeBadge } from '/concordium/badge.mjs';
 const REGISTRY = 'https://agent-registry-mcp.concordium.com';

@@ -4,108 +4,134 @@
 <meta charset="UTF-8">
 <title>Prove who stands behind your seller</title>
 <link rel="canonical" href="https://x402-doctor.fizzl.eu/concordium-proof.html">
-<link rel="icon" href="/favicon.ico">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22%23020708%22/%3E%3Cpath d=%22M78 30 A22 22 0 0 0 52 52 V104%22 fill=%22none%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M36 68 H72%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22%2361f5c3%22%3E%3Ccircle cx=%2292%22 cy=%2272%22 r=%228%22/%3E%3Ccircle cx=%22100%22 cy=%2252%22 r=%225%22/%3E%3Ccircle cx=%22104%22 cy=%2238%22 r=%223%22/%3E%3C/g%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="Make a zero-knowledge proof with your Concordium wallet that a verified adult (or an EU resident) stands behind your x402 seller, tied to its payTo and its site, or behind your paying agent, tied to the account it pays from. Nothing else about you is revealed.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
-<style>
-  :root { --bg: #020708; --panel: #041212; --line: rgba(97,245,195,.16); --text: #f4f8f7; --text-soft: #a8b5b2; --go: #3fb950; --nogo: #f85149; --caution: #d29922; --accent: #61f5c3; --on-accent: #021010; }
-  @media (prefers-color-scheme: light) {
-    :root { --bg: #f6f8fa; --panel: #ffffff; --line: #d0d7de; --text: #1f2328; --text-soft: #57606a; --go: #1a7f37; --nogo: #cf222e; --caution: #9a6700; --accent: #0a7a5c; --on-accent: #ffffff; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font-family: 'IBM Plex Sans', system-ui, sans-serif; line-height: 1.55; }
-  .wrap { max-width: 680px; margin: 0 auto; padding: 40px 16px 80px; }
-  h1 { font-family: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif; font-size: 1.45rem; margin: 0 0 8px; }
-  .sub { color: var(--text-soft); margin: 0 0 24px; }
-  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 0 0 14px; }
-  .step h2 { font-size: 1rem; margin: 0 0 6px; }
-  .step p { margin: 0 0 10px; color: var(--text-soft); font-size: .93rem; }
-  label { display: block; font-size: .85rem; color: var(--text-soft); margin: 8px 0 4px; }
-  label.check { display: flex; gap: 10px; align-items: center; color: var(--text); font-size: .93rem; margin: 6px 0; }
-  label.check input { width: auto; }
-  input, select { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: .9rem; }
-  button { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 8px; padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer; margin: 6px 6px 0 0; }
-  button:disabled { opacity: .45; cursor: default; }
-  table { width: 100%; border-collapse: collapse; font-size: .85rem; margin-top: 8px; }
-  td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); word-break: break-all; vertical-align: top; }
-  th { width: 34%; color: var(--text-soft); font-weight: 500; }
-  .ok { color: var(--go); } .bad { color: var(--nogo); } .warn { color: var(--caution); }
-  #log { font-size: .85rem; white-space: pre-wrap; color: var(--text-soft); margin-top: 8px; }
-  code { font-size: .85em; }
-  a { color: var(--accent); }
-  button.alt { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
-  a.btn { display: inline-block; background: var(--accent); color: var(--on-accent); border-radius: 8px; padding: 10px 16px; font-weight: 600; text-decoration: none; margin: 6px 6px 0 0; }
-  .qr { display: none; margin-top: 12px; border-radius: 12px; background: #fff; }
-  @media (min-width: 700px) and (hover: hover) { .qr { display: block; } }
-</style>
+<meta name="theme-color" content="#020708">
+<link rel="stylesheet" href="/pages.css?v=2">
 </head>
 <body>
 <div class="wrap">
-  <h1 id="title">Prove who stands behind your seller</h1>
-  <p class="sub">Every Concordium account comes from an identity a regulated identity provider verified. With your Concordium wallet you can prove facts about that identity, such as "an adult" or "lives in the EU", as a zero-knowledge proof: the other side learns that the fact holds, and nothing else about you. x402 Doctor never sees your identity or a key.</p>
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><rect x="1.5" y="1.5" width="125" height="125" rx="29" fill="#020708" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><path d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><path d="M36 68 H72" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><g fill="#61f5c3"><circle cx="92" cy="72" r="8"/><circle cx="100" cy="52" r="5"/><circle cx="104" cy="38" r="3"/></g></svg><span><b>x402 Doctor</b><small>by fizzl</small></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/trust">Trust Index</a>
+      <a href="/trust/city">Trust City</a>
+      <a href="/payer-check">Payer check</a>
+      <a href="/sellers">For sellers</a>
+      <a href="/status">Status</a>
+      <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
+    </nav>
+    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+  </header>
 
-  <div class="step">
-    <h2>1. Who proves</h2>
-    <label for="role">Prove it for</label>
-    <select id="role"><option value="seller">My x402 seller (the account buyers pay)</option><option value="buyer">My paying agent (the account it pays from)</option><option value="other">My paying agent on another network (Base, Solana, …)</option></select>
-    <p id="role-note"></p>
-    <div id="seller-only">
-    <label for="url" id="url-label">The paid endpoint (its site is what the proof is tied to)</label>
-    <input id="url" autocomplete="off" spellcheck="false" placeholder="https://your-site.example/paid">
+  <main>
+  <div class="hero">
+    <div>
+      <h1 id="title">Prove who stands behind your seller</h1>
+      <p class="sub">Every Concordium account comes from an identity a regulated identity provider verified. With your Concordium wallet you can prove facts about that identity, such as "an adult" or "lives in the EU", as a zero-knowledge proof: the other side learns that the fact holds, and nothing else about you. x402 Doctor never sees your identity or a key.</p>
     </div>
-    <label for="payTo" id="account-label">payTo: the Concordium account buyers pay (the proof must come from this account)</label>
-    <input id="payTo" autocomplete="off" spellcheck="false">
-    <div id="other-only" hidden>
-    <label for="payerNetwork">The network your agent pays on</label>
-    <select id="payerNetwork"><option value="eip155:8453">Base</option><option value="eip155:84532">Base Sepolia (test)</option><option value="eip155:1">Ethereum</option><option value="eip155:137">Polygon</option><option value="eip155:42161">Arbitrum</option><option value="solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp">Solana</option><option value="solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1">Solana devnet (test)</option><option value="algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=">Algorand</option><option value="stellar:pubnet">Stellar</option></select>
-    <label class="check"><input type="checkbox" id="control"> Also show that I control this address: its key is bound to my Concordium account in the CIS-8 registry (on Base and other EVM chains, the paying wallet signs a message, which moves no funds)</label>
-    </div>
-    <label for="network" id="network-label">Network</label>
-    <select id="network"><option value="testnet">Concordium testnet</option><option value="mainnet">Concordium mainnet</option></select>
+    <img class="pic" src="/media/identity-proof.webp" width="800" height="800" alt="" decoding="async">
   </div>
 
-  <div class="step">
-    <h2>2. What to prove</h2>
-    <p>Pick facts your identity has. Nothing is revealed: the wallet proves each fact without showing your birth date, country or name.</p>
-    <label class="check"><input type="checkbox" id="p-age" checked> An adult stands behind it (18 or older)</label>
-    <label class="check"><input type="checkbox" id="p-eu-res"> Lives in the EU</label>
-    <label class="check"><input type="checkbox" id="p-eu-nat"> Is an EU national</label>
-    <label class="check"><input type="checkbox" id="p-doc"> Their identity document is still valid</label>
-    <label class="check"><input type="checkbox" id="p-embargo"> Not a national or resident of Cuba, Iran or North Korea (countries under a comprehensive US embargo)</label>
-  </div>
+  <section class="row">
+    <div class="side">
+      <h2>1. Who proves</h2>
+    </div>
+    <div class="main">
+      <div class="panel do">
+        <label for="role">Prove it for</label>
+        <select id="role"><option value="seller">My x402 seller (the account buyers pay)</option><option value="buyer">My paying agent (the account it pays from)</option><option value="other">My paying agent on another network (Base, Solana, …)</option></select>
+        <p id="role-note"></p>
+        <div id="seller-only">
+        <label for="url" id="url-label">The paid endpoint (its site is what the proof is tied to)</label>
+        <input id="url" autocomplete="off" spellcheck="false" placeholder="https://your-site.example/paid">
+        </div>
+        <label for="payTo" id="account-label">payTo: the Concordium account buyers pay (the proof must come from this account)</label>
+        <input id="payTo" autocomplete="off" spellcheck="false">
+        <div id="other-only" hidden>
+        <label for="payerNetwork">The network your agent pays on</label>
+        <select id="payerNetwork"><option value="eip155:8453">Base</option><option value="eip155:84532">Base Sepolia (test)</option><option value="eip155:1">Ethereum</option><option value="eip155:137">Polygon</option><option value="eip155:42161">Arbitrum</option><option value="solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp">Solana</option><option value="solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1">Solana devnet (test)</option><option value="algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=">Algorand</option><option value="stellar:pubnet">Stellar</option></select>
+        <label class="check"><input type="checkbox" id="control"> Also show that I control this address: its key is bound to my Concordium account in the CIS-8 registry (on Base and other EVM chains, the paying wallet signs a message, which moves no funds)</label>
+        </div>
+        <label for="network" id="network-label">Network</label>
+        <select id="network"><option value="testnet">Concordium testnet</option><option value="mainnet">Concordium mainnet</option></select>
+      </div>
+    </div>
+  </section>
 
-  <div class="step">
-    <h2>3. Prove it with your Concordium wallet</h2>
-    <div id="web-way">
-    <p><b>On a computer</b>: the <a href="https://chromewebstore.google.com/detail/concordium-wallet/mnnkpffndmickbiakofclnpoiajlegmg" target="_blank" rel="noopener">Concordium Wallet for Web</a> (Chrome or Brave), with an identity in it. Make <span id="which">the payTo account</span> the active account in the wallet first: the wallet proves with the active account.</p>
-    <button id="prove">Connect and prove</button>
+  <section class="row">
+    <div class="side">
+      <h2>2. What to prove</h2>
+      <p class="note">Pick facts your identity has. Nothing is revealed: the wallet proves each fact without showing your birth date, country or name.</p>
     </div>
-    <div id="phone-way" hidden>
-    <p style="margin-top:12px"><b>On your phone</b>: the Concordium wallet app (iPhone or Android). Scan the code with the app, or open this page on the phone itself; choose <span id="which-app">the payTo account</span> when the app asks which account to connect.</p>
-    <button id="prove-app" class="alt">Prove with the Concordium app</button>
-    <div id="wc"></div>
-    <div id="no-app">
-    <p style="margin-top:12px"><b>No Concordium app yet?</b> Install the Concordium Wallet (<a href="https://apps.apple.com/us/app/concordium-wallet/id1593386457" target="_blank" rel="noopener">App Store</a>, <a href="https://play.google.com/store/apps/details?id=com.pioneeringtechventures.wallet" target="_blank" rel="noopener">Google Play</a>) and create an identity in it: an identity provider checks your ID document and a selfie, usually within minutes. Then come back here. On a computer you can use the <a href="https://chromewebstore.google.com/detail/concordium-wallet/mnnkpffndmickbiakofclnpoiajlegmg" target="_blank" rel="noopener">Concordium Wallet for Web</a> instead.</p>
+    <div class="main">
+      <div class="panel do">
+        <label class="check"><input type="checkbox" id="p-age" checked> An adult stands behind it (18 or older)</label>
+        <label class="check"><input type="checkbox" id="p-eu-res"> Lives in the EU</label>
+        <label class="check"><input type="checkbox" id="p-eu-nat"> Is an EU national</label>
+        <label class="check"><input type="checkbox" id="p-doc"> Their identity document is still valid</label>
+        <label class="check"><input type="checkbox" id="p-embargo"> Not a national or resident of Cuba, Iran or North Korea (countries under a comprehensive US embargo)</label>
+      </div>
     </div>
-    </div>
-    <p style="margin-top:10px">The proof is then checked with Concordium's verifier.</p>
-    <div id="log"></div>
-    <table id="table" hidden><tbody></tbody></table>
-  </div>
+  </section>
 
-  <div class="step" id="out" hidden>
-    <h2 id="out-title">4. Publish it on your site</h2>
-    <p id="out-seller">Serve this file at <code id="where"></code>. Concordium x402 facilitators that check sellers (<a href="https://ccd-facilitator.fizzl.eu" target="_blank" rel="noopener">this one</a>) read it before they sponsor a payment to your payTo. It is public: it holds the proof and the facts proved, nothing else.</p>
-    <p id="out-other" hidden>Give this file to your agent. It sends it with its payments to this seller, as <code>extensions["concordium-buyer-proof"]</code> in the x402 payment payload; the seller checks it before it serves (in its own code, or with <a href="https://ccd-facilitator.fizzl.eu" target="_blank" rel="noopener">this facilitator</a>'s <code>POST /buyer-proof/check</code>). It is worthless to another seller and from another address. What it shows: that the holder of a Concordium identity with these facts vouched for this address, and, with the CIS-8 key binding, that they control it. It reveals the facts, not who you are, but sellers comparing files can tell two files come from the same person.</p>
-    <p id="out-buyer" hidden>Give this file to your agent. It sends it with a payment, as <code>extensions["concordium-buyer-proof"]</code> in the x402 payment payload, to sellers that ask for it (their 402 names the facts in <code>extra.buyerProof</code>). <a href="https://ccd-facilitator.fizzl.eu" target="_blank" rel="noopener">This facilitator</a> checks it before it sponsors the payment: it must come from the account that pays. It is not a secret: it holds the proof and the facts proved, nothing else, and is worthless from any other account.</p>
-    <button id="download">Download <span id="file-name">concordium-proof.json</span></button>
-    <button id="copy">Copy</button>
-  </div>
+  <section class="row">
+    <div class="side">
+      <h2>3. Prove it with your Concordium wallet</h2>
+    </div>
+    <div class="main">
+      <div class="panel do">
+        <div id="web-way">
+        <p><b>On a computer</b>: the <a href="https://chromewebstore.google.com/detail/concordium-wallet/mnnkpffndmickbiakofclnpoiajlegmg" target="_blank" rel="noopener">Concordium Wallet for Web</a> (Chrome or Brave), with an identity in it. Make <span id="which">the payTo account</span> the active account in the wallet first: the wallet proves with the active account.</p>
+        <button id="prove">Connect and prove</button>
+        </div>
+        <div id="phone-way" hidden>
+        <p><b>On your phone</b>: the Concordium wallet app (iPhone or Android). Scan the code with the app, or open this page on the phone itself; choose <span id="which-app">the payTo account</span> when the app asks which account to connect.</p>
+        <button id="prove-app" class="alt">Prove with the Concordium app</button>
+        <div id="wc"></div>
+        <div id="no-app">
+        <p><b>No Concordium app yet?</b> Install the Concordium Wallet (<a href="https://apps.apple.com/us/app/concordium-wallet/id1593386457" target="_blank" rel="noopener">App Store</a>, <a href="https://play.google.com/store/apps/details?id=com.pioneeringtechventures.wallet" target="_blank" rel="noopener">Google Play</a>) and create an identity in it: an identity provider checks your ID document and a selfie, usually within minutes. Then come back here. On a computer you can use the <a href="https://chromewebstore.google.com/detail/concordium-wallet/mnnkpffndmickbiakofclnpoiajlegmg" target="_blank" rel="noopener">Concordium Wallet for Web</a> instead.</p>
+        </div>
+        </div>
+        <p>The proof is then checked with Concordium's verifier.</p>
+        <div id="log"></div>
+        <table id="table" hidden><tbody></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="row" id="out" hidden>
+    <div class="side">
+      <h2 id="out-title">4. Publish it on your site</h2>
+      <p class="note" id="out-seller">Serve this file at <code id="where"></code>. Concordium x402 facilitators that check sellers (<a href="https://ccd-facilitator.fizzl.eu" target="_blank" rel="noopener">this one</a>) read it before they sponsor a payment to your payTo. It is public: it holds the proof and the facts proved, nothing else.</p>
+      <p class="note" id="out-other" hidden>Give this file to your agent. It sends it with its payments to this seller, as <code>extensions["concordium-buyer-proof"]</code> in the x402 payment payload; the seller checks it before it serves (in its own code, or with <a href="https://ccd-facilitator.fizzl.eu" target="_blank" rel="noopener">this facilitator</a>'s <code>POST /buyer-proof/check</code>). It is worthless to another seller and from another address. What it shows: that the holder of a Concordium identity with these facts vouched for this address, and, with the CIS-8 key binding, that they control it. It reveals the facts, not who you are, but sellers comparing files can tell two files come from the same person.</p>
+      <p class="note" id="out-buyer" hidden>Give this file to your agent. It sends it with a payment, as <code>extensions["concordium-buyer-proof"]</code> in the x402 payment payload, to sellers that ask for it (their 402 names the facts in <code>extra.buyerProof</code>). <a href="https://ccd-facilitator.fizzl.eu" target="_blank" rel="noopener">This facilitator</a> checks it before it sponsors the payment: it must come from the account that pays. It is not a secret: it holds the proof and the facts proved, nothing else, and is worthless from any other account.</p>
+    </div>
+    <div class="main">
+      <div class="panel do">
+        <div class="acts">
+          <button id="download">Download <span id="file-name">concordium-proof.json</span></button>
+          <button id="copy">Copy</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a></div>
+      <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a><a href="https://github.com/Fizzl13/x402-doctor">GitHub</a><a href="/status">Status</a></div>
+      <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
+      <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>
+    </div>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
+  </footer>
 </div>
-
 <script type="module">
 const GENESIS = { testnet: '4221332d34e1694168c2a0c0b3fd0f27', mainnet: '9dd9ca4d19e9393877d2c44b70f89acb' };
 const VERIFIER = { testnet: 'https://web3id-verifier.testnet.concordium.com/v0/verify', mainnet: 'https://web3id-verifier.mainnet.concordium.software/v0/verify' };
@@ -154,7 +180,7 @@ function showRole() {
 }
 $('role').onchange = showRole;
 showRole();
-const log = (m, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = m; $('log').appendChild(d); };
+const log = (m, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = m; $('log').appendChild(d); d.scrollIntoView({ block: 'nearest', behavior: 'instant' }); };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let file = null;
 
@@ -211,7 +237,7 @@ const loadScript = (src, name) => (window[name] ? Promise.resolve(window[name]) 
 function phoneWallet(network, projectId) {
   const chainId = `ccd:${network}`;
   let client = null, session = null, requestId = null;
-  const show = (html) => { $('wc').innerHTML = html; };
+  const show = (html) => { $('wc').innerHTML = html; if (html) setTimeout(() => $('wc').scrollIntoView({ block: 'nearest', behavior: 'instant' }), 0); };
   return {
     where: 'the Concordium app',
     async connect() {
