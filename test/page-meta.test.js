@@ -123,3 +123,44 @@ test('the home page, /trust and llms.txt carry the latest scan\'s count; the fil
   assert.match(await (await fetch(`${base}/llms.txt`)).text(), /~42,000 paid/);
   assert.match(await (await fetch(`${base}/index.html`)).text(), /about 42,000 paid/);
 });
+
+// The home page's "Today's rounds" card: only endpoints that can't be paid (no_go and unreachable), a bar per day, and
+// only the reasons that always mean that.
+test('homeFill: the day count, a bar per scanned day and the reasons that mean "can\'t be paid"', () => {
+  const { homeFill, withCount } = require('../lib/page-meta');
+  const day = (i, no_go) => ({ date: `2026-12-${String(i).padStart(2, '0')}`, go: 9000, caution: 500, no_go, unreachable: 100 });
+  const daily = Array.from({ length: 22 }, (_, i) => day(i + 1, 1000 + i * 10));
+  const reasons = [{ code: 'resource_mismatch', count: 5000 }, { code: 'no_402', count: 700 }, { code: 'unreachable', count: 100 }, { code: 'retired', count: 90 }, { code: 'server_error', count: 80 }, { code: 'toString', count: 99999 }];
+  const html = withCount('<div><!--home-scan--></div>', homeFill({ daily, reasons }));
+  assert.match(html, /<b>1,310<\/b> of 10,810 paid endpoints can't be paid/);
+  assert.match(html, /scan of 22 Dec 2026/);
+  assert.equal(html.match(/<i style="height:/g).length, 22);
+  assert.match(html, /<i style="height:100\.0%" data-day="22 Dec" data-dead="1,310" data-of="10,810"><\/i>/);
+  assert.deepEqual([...html.matchAll(/<li><b>([\d,]+)<\/b> ([^<]+)<\/li>/g)].map((m) => m[1]), ['700', '100', '90'], 'the three largest that always mean unpayable');
+  assert.doesNotMatch(html, /5,000|99,999|home-scan/);
+  // A day that isn't a date, or a half scan, is no bar; too few days, or no data: the page keeps its own picture.
+  assert.equal(homeFill({ daily: [...daily, { ...day(23, 5), date: '"><script>' }, { date: '2026-12-24', go: 3, caution: 0, no_go: 2, unreachable: 0 }], reasons: [] })[0][1].match(/<i style/g).length, 22);
+  const half = { date: '2026-12-23', go: 4000, caution: 100, no_go: 50, unreachable: 20 };
+  const [[, after]] = homeFill({ daily: [...daily, half], reasons });
+  assert.equal(after.match(/<i style/g).length, 22, 'a scan that stopped half way is no bar');
+  assert.match(after, /<b>1,310<\/b> of 10,810/);
+  assert.doesNotMatch(after, /<li>/, "and its reasons don't stand under another day's count");
+  const later = (k) => Array.from({ length: k }, (_, i) => ({ ...half, date: `2026-12-${23 + i}` }));
+  assert.equal(homeFill({ daily: [...daily, ...later(3)], reasons }).length, 1);
+  assert.deepEqual(homeFill({ daily: [...daily, ...later(4)], reasons }), [], 'no old day for weeks under "Today\'s rounds"');
+  for (const none of [null, {}, { daily: daily.slice(0, 6) }, { daily: daily.map((d) => ({ ...d, no_go: 0, unreachable: 0 })) }]) assert.deepEqual(homeFill(none), []);
+});
+
+test('GET / fills the card on the server; without a scan the placeholder stays and nothing breaks', async (t) => {
+  const daily = Array.from({ length: 10 }, (_, i) => ({ date: `2026-12-${String(i + 10)}`, go: 60000, caution: 1000, no_go: 2000, unreachable: 500 }));
+  const summary = { daily, reasons: [{ code: 'no_402', count: 1500 }], latest: daily[9], services: {} };
+  for (const [data, want] of [[summary, /<b>2,500<\/b> of 63,500 paid endpoints can't be paid/], [null, /<!--home-scan-->/]]) {
+    const trustIndex = { lookup: async () => null, seller: async () => ({ resources: 0 }), summary: () => data, refresh: async () => {} };
+    const server = createApp({ env: {}, trustIndex, status: { snapshot: async () => ({}) } }).listen(0);
+    t.after(() => server.close());
+    await new Promise((r) => server.once('listening', r));
+    const html = await (await fetch(`http://127.0.0.1:${server.address().port}/`)).text();
+    assert.match(html, want);
+    assert.match(html, /id="diagnoseBtn"/);
+  }
+});

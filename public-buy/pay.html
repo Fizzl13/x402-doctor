@@ -11,7 +11,7 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://buy.fizzl.eu/v1/pay">
 <meta property="og:title" content="Fizzl Pay: pay any x402 endpoint with the coin your agent holds">
-<meta property="og:description" content="CCD on Concordium, RLUSD or XRP, or USDC on 8 chains: one call pays an endpoint that only takes USDC on Base. The seller is checked first.">
+<meta property="og:description" content="CCD on Concordium, RLUSD or XRP, or USDC on 9 chains: one call pays an endpoint that only takes USDC on Base. The seller is checked first.">
 <meta property="og:image" content="https://buy.fizzl.eu/icon.png">
 <meta property="og:image:width" content="512">
 <meta property="og:image:height" content="512">
@@ -22,58 +22,233 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
-  h1, h2, h3 { font-family: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif; }
-  :root { --bg: #0b0f14; --card: #121821; --text: #e6edf3; --muted: #9aa7b4; --accent: #5eead4; --line: #223041; --ccd: #7fb2ff; }
-  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg: #f7f9fb; --card: #ffffff; --text: #111827; --muted: #4b5563; --accent: #0f766e; --line: #e5e7eb; --ccd: #1d4ed8; } }
+  /* fizzl brand v3: the fizzl.eu look. Ink + mint, IBM Plex Sans Condensed headings, IBM Plex Sans text, three dots as
+     the motif. Keep this block identical in x402-doctor (public and public-buy), presign-guard and ichimoku-signal. */
+  :root {
+    color-scheme: dark;
+    --ink: #020708; --ink-2: #061413; --ink-3: #0a1c1b; --line: rgba(97,245,195,.15);
+    --mint: #61f5c3; --mint-soft: rgba(97,245,195,.1); --mint-line: rgba(97,245,195,.38); --coral: #ff7261;
+    --text: #f4f8f7; --soft: #a9b8b4;
+    --green: #6ee7b7; --green-bg: rgba(110,231,183,.13); --orange: #fdba74; --orange-bg: rgba(253,186,116,.13); --red: #fca5a5; --red-bg: rgba(252,165,165,.13);
+    --head: 'IBM Plex Sans Condensed', 'Arial Narrow', system-ui, sans-serif; --body: 'IBM Plex Sans', system-ui, sans-serif;
+    --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+    --gut-l: max(20px, env(safe-area-inset-left, 0px)); --gut-r: max(20px, env(safe-area-inset-right, 0px));
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 "IBM Plex Sans", system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 56px; }
-  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 12px; text-wrap: balance; }
-  h2 { font-size: 19px; margin: 32px 0 10px; }
-  p, li { color: var(--muted); }
-  b, strong { color: var(--text); }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin: 14px 0; }
-  .ccd { border-color: var(--ccd); }
-  .ccd b.c { color: var(--ccd); }
-  code, pre { font: 14px/1.5 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
-  pre { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; color: var(--text); }
-  ol li { margin: 6px 0; }
-  a { color: var(--accent); overflow-wrap: anywhere; }
-  .toplink { margin: 0 0 14px; text-align: right; font-size: 14px; }
-  .coins { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; margin: 10px 0; }
-  .coins li { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; color: var(--text); background: var(--card); }
-  .coins li.c { border-color: var(--ccd); color: var(--ccd); }
-  .receipt { background: var(--card); border: 1px dashed var(--line); border-radius: 12px; padding: 16px 18px; margin: 14px 0; display: grid; gap: 10px; font-size: 15px; }
-  .r-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font: 600 13px/1.4 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-  .r-row { display: grid; grid-template-columns: minmax(7.5em, 34%) 1fr; gap: 12px; }
-  .r-row > span:first-child { color: var(--muted); }
-  .r-row > span:last-child { color: var(--text); min-width: 0; overflow-wrap: anywhere; }
-  .r-row small { color: var(--muted); font-size: 13px; }
-  .r-ccd { color: var(--ccd) !important; }
-  .r-sep { border-top: 1px dashed var(--line); }
-  .r-total { border-top: 1px solid var(--line); padding-top: 10px; font-weight: 600; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--ink); color: var(--text); font: 17px/1.6 var(--body); }
+  .wrap { position: relative; max-width: 1160px; margin: 0 auto; padding: 0 var(--gut-r) 56px var(--gut-l); }
+  a { color: var(--mint); text-underline-offset: .18em; text-decoration-thickness: 1px; }
+  h1, h2, h3 { font-family: var(--head); letter-spacing: -.015em; text-wrap: balance; }
+  h1 { font-size: clamp(40px, 5.6vw, 68px); line-height: 1; margin: 0 0 20px; font-weight: 700; }
+  h1 em { font-style: normal; color: var(--mint); }
+  h2 { font-size: clamp(28px, 3.4vw, 40px); line-height: 1.08; margin: 0 0 10px; font-weight: 700; }
+  h3 { font-size: 21px; line-height: 1.2; margin: 0 0 6px; font-weight: 600; }
+  section { margin-top: clamp(60px, 9vw, 112px); }
+  .intro { color: var(--soft); max-width: 62ch; margin: 0 0 28px; }
+  .lead { color: var(--soft); font-size: clamp(17px, 1.6vw, 20px); line-height: 1.5; margin: 0 0 28px; max-width: 46ch; text-wrap: pretty; }
+  code, pre { font-family: var(--mono); }
+  code { font-size: .88em; }
+  pre { margin: 0; background: var(--ink-2); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; font-size: 13.5px; line-height: 1.55; }
+  select, input, textarea, button { font-family: inherit; color: var(--text); }
+  :focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+  ::selection { background: var(--mint); color: var(--ink); }
+  [hidden] { display: none !important; }
+
+  .topbar { display: flex; align-items: center; gap: 4px 20px; padding: 18px 0; }
+  .brand { display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; margin-right: auto; }
+  .brand .mark { width: 40px; height: 40px; display: block; flex: none; }
+  .brand b { font-family: var(--head); font-size: 20px; letter-spacing: -.01em; display: block; line-height: 1.1; }
+  .brand small { color: var(--soft); font-size: 13px; line-height: 1.3; display: block; }
+  .nav { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { flex: none; padding: 10px 12px; border-radius: 10px; color: var(--soft); font-size: 15px; line-height: 1.4; text-decoration: none; white-space: nowrap; }
+  .nav a:hover { color: var(--text); background: var(--mint-soft); }
+  .nav-cta { flex: none; padding: 9px 16px; border: 1px solid var(--mint-line); border-radius: 999px; color: var(--mint); font-size: 15px; line-height: 1.4; font-weight: 500; text-decoration: none; white-space: nowrap; }
+  .nav-cta:hover { background: var(--mint); color: var(--ink); }
+  @media (max-width: 900px) {
+    .topbar { flex-wrap: wrap; padding-bottom: 6px; }
+    .nav { order: 3; flex: 1 1 100%; margin: 0 calc(-1 * var(--gut-r)) 0 calc(-1 * var(--gut-l)); padding: 0 var(--gut-r) 0 calc(var(--gut-l) - 12px); }
+  }
+
+  .hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 32px 64px; align-items: center; padding: clamp(28px, 5vw, 72px) 0 0; margin: 0; }
+  .hero > * { min-width: 0; }
+  @media (max-width: 900px) { .hero { grid-template-columns: minmax(0, 1fr); padding-top: 24px; } }
+
+  .btn, button { font: 600 16px/1.3 var(--body); background: var(--mint); color: var(--ink); border: 0; border-radius: 999px; padding: 14px 24px; cursor: pointer; text-decoration: none; display: inline-block; }
+  .btn:hover, button:hover { background: #8bf9d5; }
+  button:disabled { opacity: .5; cursor: default; }
+  .btn.ghost, button.ghost { background: none; color: var(--mint); border: 1px solid var(--mint-line); padding: 13px 23px; }
+  .btn.ghost:hover, button.ghost:hover { background: var(--mint-soft); }
+  .go { font-weight: 500; text-decoration: none; }
+  .go::after { content: " →"; }
+  .go:hover { text-decoration: underline; }
+
+  .panel { background: var(--ink-2); border: 1px solid var(--line); border-radius: 20px; padding: clamp(20px, 2.6vw, 30px); min-width: 0; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 28px 40px; }
+  .cols > * { min-width: 0; }
+  .cols p { margin: 0; color: var(--soft); font-size: 16px; }
+  .cols h3 + p { margin-top: 0; }
+
+  /* One row per question: what an agent asks, what comes back, the price, the call. */
+  .asks { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  .asks li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) 88px; gap: 4px 32px; padding: 20px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+  .asks h3 { margin: 0; }
+  .asks p { margin: 0; color: var(--soft); font-size: 16px; }
+  .asks code { display: block; margin-top: 6px; color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
+  .asks .price { text-align: right; font: 600 21px/1.2 var(--head); color: var(--mint); font-variant-numeric: tabular-nums; }
+  .asks .price small { display: block; font: 400 13px/1.35 var(--body); color: var(--soft); }
+  @media (max-width: 760px) {
+    .asks li { grid-template-columns: minmax(0, 1fr) auto; }
+    .asks p { grid-column: 1 / -1; grid-row: 2; }
+  }
+  .fine { color: var(--soft); font-size: 15px; margin: 18px 0 0; max-width: 78ch; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 20px; }
+  .tile { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--ink-2); color: var(--text); text-decoration: none; transition: border-color .2s, transform .2s; }
+  .tile:hover { border-color: var(--mint-line); transform: translateY(-3px); }
+  .tile .pic { aspect-ratio: 16/9; width: 100%; height: auto; object-fit: cover; display: block; background: var(--ink); }
+  .tile .txt { padding: 18px 20px 22px; }
+  .tile p { margin: 0; color: var(--soft); font-size: 16px; line-height: 1.5; }
+  .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0 40px; margin-top: 28px; }
+  .links a { display: block; padding: 16px 0; border-top: 1px solid var(--line); color: var(--soft); text-decoration: none; font-size: 16px; line-height: 1.5; }
+  .links b { display: block; color: var(--text); font: 600 19px/1.3 var(--head); }
+  .links a:hover b { color: var(--mint); }
+  @media (max-width: 640px) {
+    .tiles { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 20px; margin: 0 calc(-1 * var(--gut-r)) 0 calc(-1 * var(--gut-l)); padding: 0 var(--gut-r) 0 var(--gut-l); scrollbar-width: none; }
+    .tiles::-webkit-scrollbar { display: none; }
+    .tile { flex: 0 0 82%; scroll-snap-align: start; }
+    .links { grid-template-columns: 1fr 1fr; gap: 0 20px; }
+    .links a { padding: 14px 0; font-size: 0; line-height: 0; }
+  }
+
+  .video { display: block; width: 100%; height: auto; aspect-ratio: 16/9; border-radius: 20px; border: 1px solid var(--line); background: var(--ink-2); }
+
+  .cmds { display: grid; gap: 14px; }
+  .cmd { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; gap: 8px 20px; align-items: center; padding: 14px 14px 14px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--ink-2); }
+  .cmd code { overflow-x: auto; white-space: nowrap; font-size: 14px; scrollbar-width: none; }
+  .cmd button { padding: 8px 16px; font-size: 14px; background: none; border: 1px solid var(--mint-line); color: var(--mint); }
+  .cmd button:hover { background: var(--mint-soft); }
+  @media (max-width: 760px) { .cmd { grid-template-columns: minmax(0, 1fr) auto; } .cmd code { grid-column: 1 / -1; grid-row: 2; } }
+
+  .faq { border-top: 1px solid var(--line); }
+  .faq details { margin: 0; border-bottom: 1px solid var(--line); }
+  .faq summary { cursor: pointer; color: var(--text); font: 600 19px/1.35 var(--head); padding: 18px 36px 18px 0; list-style: none; position: relative; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: ""; position: absolute; right: 8px; top: 50%; width: 9px; height: 9px; margin-top: -7px; border: solid var(--mint); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; }
+  .faq details[open] summary::after { transform: rotate(225deg); margin-top: -2px; }
+  .faq p { color: var(--soft); font-size: 16px; line-height: 1.6; margin: 0; padding: 0 0 22px; max-width: 78ch; overflow-wrap: anywhere; }
+
+  .family { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px 20px; }
+  .family a { display: flex; align-items: center; gap: 14px; color: var(--text); text-decoration: none; padding: 10px 12px 10px 0; border-radius: 16px; }
+  .family img { width: 84px; height: 84px; flex: none; transition: transform .25s; }
+  .family a:hover img { transform: translateY(-4px); }
+  @media (max-width: 640px) { .family { grid-template-columns: 1fr 1fr; gap: 20px; } .family a { flex-direction: column; align-items: flex-start; gap: 4px; padding: 0; } .family img { width: 108px; height: 108px; margin-left: -10px; } }
+  .family b { display: block; font: 600 19px/1.2 var(--head); }
+  .family span span { color: var(--soft); font-size: 15px; line-height: 1.4; display: block; }
+
+  footer { margin-top: clamp(64px, 9vw, 112px); padding-top: 28px; border-top: 1px solid var(--line); color: var(--soft); font-size: 15px; }
+  .foot { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 28px 32px; }
+  .foot b { display: block; color: var(--text); font: 600 17px/1.3 var(--head); margin-bottom: 8px; }
+  .foot a { display: block; width: fit-content; color: var(--soft); text-decoration: none; padding: 4px 0; }
+  .foot a:hover { color: var(--mint); }
+  .by-fizzl { margin: 36px 0 0; font-size: 14px; line-height: 1.4; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+  .by-fizzl a { display: inline-flex; align-items: center; gap: 8px; color: var(--soft); text-decoration: none; }
+  .by-fizzl a:hover { color: var(--text); }
+  .by-fizzl svg { height: 24px; width: auto; display: block; } .by-fizzl .b { fill: var(--mint); }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+<style>
+  /* The till receipt: light paper, a torn edge, a monospace column of lines. */
+  .receipt { --paper: #eef6f2; --print: #10211d; --faint: #52665f; background: var(--paper); color: var(--print); padding: 26px 26px 24px; margin-bottom: 9px; font: 14.5px/1.45 var(--mono); border-radius: 6px 6px 0 0; min-width: 0; position: relative; }
+  .receipt::after { content: ""; position: absolute; inset: calc(100% - 1px) 0 auto; height: 10px; background: conic-gradient(from -45deg at 50% 9px, transparent, var(--paper) 1deg 89deg, transparent 90deg) 50% 0 / 18px 100% repeat-x; }
+  .receipt a { color: #0a6b4f; overflow-wrap: anywhere; }
+  .r-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1.5px dashed #a9bdb5; }
+  .r-head b { font: 700 24px/1.1 var(--head); letter-spacing: -.01em; }
+  .r-head span { color: var(--faint); }
+  .r-row { display: grid; grid-template-columns: 8.4em minmax(0, 1fr); gap: 4px 14px; padding: 6px 0; }
+  .r-row > span:first-child { color: var(--faint); }
+  .r-row > span:last-child { overflow-wrap: anywhere; }
+  .r-row small { display: block; color: var(--faint); font-size: 13px; }
+  .r-sep { border-top: 1.5px dashed #a9bdb5; margin: 10px 0; }
+  .r-total { border-top: 1.5px dashed #a9bdb5; margin-top: 10px; padding-top: 16px; align-items: baseline; }
+  .r-total > span:last-child { font: 700 30px/1 var(--head); text-align: right; }
+  .r-total > span:last-child small { font: 400 13px/1.4 var(--mono); margin-top: 6px; }
+  @media (max-width: 480px) { .receipt { padding-inline: 20px; } .r-row { grid-template-columns: 6.6em minmax(0, 1fr); } }
+  .steps { list-style: none; counter-reset: s; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 28px 32px; }
+  .steps li { counter-increment: s; border-top: 2px solid var(--mint-line); padding-top: 16px; }
+  .steps h3::before { content: counter(s) ". "; color: var(--mint); }
+  .steps p { margin: 0; color: var(--soft); font-size: 16px; }
+  .nav a[aria-current] { color: var(--text); }
+
+  body::before { content: ""; position: absolute; inset: 0 0 auto; height: 900px; pointer-events: none; background: radial-gradient(46% 60% at 78% 34%, rgba(97,245,195,.13), transparent 70%); }
+  .hero { align-items: start; }
+  @media (max-width: 900px) { body::before { display: none; } }
+  .coins { display: flex; flex-wrap: wrap; gap: 10px; padding: 0; list-style: none; margin: 0; }
+  .coins li { border: 1px solid var(--line); border-radius: 999px; padding: 9px 18px; font-size: 16px; background: var(--ink-2); }
+  .coins li.c { border-color: var(--mint); color: var(--mint); }
+  .acts { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 28px; }
+  .note { color: var(--soft); font-size: 16px; margin: 0; max-width: 58ch; }
+  .receipt-note { color: var(--soft); font-size: 15px; margin: 14px 4px 0; }
 </style>
 </head>
 <body>
-<main>
-  <p class="toplink"><a href="/">Fizzl Buy ↗</a></p>
-  <h1>Fizzl Pay: pay any x402 endpoint with the coin your agent holds</h1>
-  <p>Your agent holds CCD on Concordium. The API it needs answers <code>402 Payment Required</code>: pay in USDC, on Base. Different coin, different chain. Bridging, swapping, gas on Base and a second wallet, all for a one-cent call: most agents give up there.</p>
-  <p><b>Fizzl Pay is one call.</b> Your agent names the endpoint and pays in the coin it already holds. Fizzl checks the seller, pays it in USDC on Base and hands the answer back.</p>
+<div class="wrap">
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><rect x="1.5" y="1.5" width="125" height="125" rx="29" fill="#020708" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><path d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><path d="M36 68 H72" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><g fill="#61f5c3"><circle cx="92" cy="72" r="8"/><circle cx="100" cy="52" r="5"/><circle cx="104" cy="38" r="3"/></g></svg><span><b>Fizzl Buy</b><small>by fizzl</small></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/">Buy</a>
+      <a href="/v1/pay" aria-current="page">Pay with another coin</a>
+      <a href="https://fizzl.eu/guides/agent-buys-paid-api/">Guide</a>
+      <a href="/openapi.json">OpenAPI</a>
+      <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
+    </nav>
+    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+  </header>
 
-  <div class="card ccd"><b class="c">With CCD on Concordium:</b> a $0.01 signal was quoted at 20 CCD (about $0.05, on 30 Nov 2026; CCD follows its own rate). On Concordium a payment is at least $0.05, because Fizzl also pays the network fee: your agent pays no fee at all. With CCD the wallet sends the transfer itself, so the CCD moves before the endpoint answers: that is why the endpoint is checked first.
-    <p style="margin:12px 0 0"><a href="https://checkout.fizzl.eu/checkout/fizzl-pay"><b class="c">Try it yourself with the Concordium app →</b></a></p></div>
+  <main>
+  <div class="hero">
+    <div>
+      <h1>Pay any x402 endpoint with <em>the coin your agent holds.</em></h1>
+      <p class="lead">Your agent has CCD, RLUSD or USDC on another chain. The API wants USDC on Base. Fizzl Pay checks the seller, pays it and hands the answer back, in one call.</p>
+      <div class="acts"><a class="btn" href="https://checkout.fizzl.eu/checkout/fizzl-pay">Try it with the Concordium app</a><a class="btn ghost" href="#use">Use it in code</a></div>
+      <p class="note">With CCD, a $0.01 signal was quoted at 20 CCD (about $0.05, on 30 Nov 2026; CCD follows its own rate). A payment on Concordium is at least $0.05, because Fizzl also pays the network fee: your agent pays no fee at all.</p>
+    </div>
+    <div>
+  <div class="receipt" aria-label="Receipt of a Fizzl Pay purchase">
+    <div class="r-head"><b>Fizzl Pay</b><span>29 Nov 2026, 08:58 UTC</span></div>
+    <div class="r-row"><span>Bought</span><span>Ichimoku signal BTC-USDT (1h)<small>ichimoku-signal.fizzl.eu · USDC on Base only</small></span></div>
+    <div class="r-row"><span>Answer</span><span>bearish, price below the cloud<small>HTTP 200 in 3.9 s, passed on unchanged</small></span></div>
+    <div class="r-sep"></div>
+    <div class="r-row"><span>Agent paid</span><span>20 CCD<small>Concordium · 4qqr…eoVoq → Fizzl Pay 45R4…nFP7J</small><small><a href="https://ccdexplorer.io/mainnet/transaction/ff8b3ca22ac98e2b5b248447205941bf95e65e958d3045ce0f61c22223cb371c">ff8b3ca2…cb371c on CCDExplorer</a></small></span></div>
+    <div class="r-row"><span>Network fee</span><span>6.27 CCD, paid by Fizzl<small>sponsored transaction: the agent paid no fee</small></span></div>
+    <div class="r-sep"></div>
+    <div class="r-row"><span>Fizzl paid the seller</span><span>$0.010 USDC<small>Base · Fizzl Pay 0x4998…e08c → Ichimoku</small><small><a href="https://basescan.org/tx/0x60710c7c37b6e5f5480cce01b885f4fd094b8da863de6690e552cf42300e81f4">0x60710c7c…0e81f4 on Basescan</a></small></span></div>
+    <div class="r-row"><span>Fizzl's fee</span><span>$0.002 (2%, at least $0.002)</span></div>
+    <div class="r-row r-total"><span>Total</span><span>20 CCD ≈ $0.05<small>the $0.05 minimum on Concordium also covers the network fee</small></span></div>
+  </div>
+      <p class="receipt-note">A real purchase on mainnet: an agent with CCD bought Ichimoku's BTC-USDT signal, which only takes USDC on Base. Both payments are on chain; the links open them.</p>
+    </div>
+  </div>
 
-  <h2>How it works</h2>
-  <ol>
-    <li><b>Ask:</b> <code>POST /v1/pay?url=&lt;the endpoint&gt;</code>. The answer is a 402 with the price in every coin below.</li>
-    <li><b>Check:</b> before any payment, x402 Doctor checks the seller: sanctions (OFAC), its track record and known bait.</li>
-    <li><b>Quote:</b> the seller's price plus 2% (at least $0.002), up to $1 a call.</li>
-    <li><b>Pay:</b> your agent pays on its own chain. Fizzl pays the seller in USDC on Base and returns the seller's answer, with a signed receipt. With a signed x402 payment (USDC, RLUSD, XRP) nothing is charged when the endpoint doesn't deliver: the payment only settles after a real answer.</li>
-    <li><b>Lost the answer?</b> Send the same request again with the same payment and payment id (x402's <code>payment-identifier</code>; use a random one, it is what proves the answer is yours): within 24 hours you get the answer already bought, without paying again. Without a payment id that is not possible.</li>
-  </ol>
+  <section aria-labelledby="howTitle">
+    <h2 id="howTitle">How it works</h2>
+    <p class="intro">No bridge, no swap, no gas on Base and no second wallet for a one-cent call.</p>
+    <ol class="steps">
+      <li><h3>Ask</h3><p><code>POST /v1/pay?url=&lt;the endpoint&gt;</code> answers with a 402: the price in every coin below. Asking costs nothing.</p></li>
+      <li><h3>Check</h3><p>Before any payment, x402 Doctor checks the seller: sanctions (OFAC), its track record and known bait.</p></li>
+      <li><h3>Quote</h3><p>The seller's price plus 2% (at least $0.002), up to $1 a call.</p></li>
+      <li><h3>Pay</h3><p>Your agent pays on its own chain. Fizzl pays the seller in USDC on Base and returns its answer, with a signed receipt.</p></li>
+    </ol>
+    <div class="cols" style="margin-top:44px">
+      <div><h3>If the endpoint doesn't deliver</h3><p>With a signed x402 payment (USDC, RLUSD, XRP) nothing is charged: it only settles after a real answer. With CCD the wallet sends the transfer itself, before the endpoint answers. If it then doesn't deliver, the CCD is sent back in full, larger amounts by hand.</p></div>
+      <div><h3>If the answer gets lost</h3><p>Send the same request with the same payment and payment id (x402's <code>payment-identifier</code>; use a random one, it proves the answer is yours). Within 24 hours you get the answer already bought, without paying again. Without a payment id that is not possible.</p></div>
+    </div>
+  </section>
 
-  <h2>Coins your agent can pay with</h2>
+  <section aria-labelledby="coinsTitle">
+    <h2 id="coinsTitle">Coins your agent can pay with</h2>
+    <div style="margin-top:24px">
   <ul class="coins">
     <li class="c">CCD · Concordium</li>
     <li>RLUSD · XRP Ledger</li>
@@ -84,30 +259,49 @@
     <li>USDC · Polygon</li>
     <li>USDC · Arbitrum</li>
     <li>USDC · Avalanche</li>
+    <li>USDC · Celo</li>
     <li>USDC · Monad</li>
     <li>USDC · Base</li>
   </ul>
+    </div>
+  </section>
 
-  <h2>Done on mainnet: the receipt</h2>
-  <p>A real purchase on 29 November 2026: an agent with CCD bought Ichimoku's BTC-USDT signal, which only takes USDC on Base. Both payments are on chain; click them.</p>
-  <div class="receipt" aria-label="Receipt of a Fizzl Pay purchase">
-    <div class="r-head"><span>Fizzl Pay · receipt</span><span>29 Nov 2026, 08:58 UTC</span></div>
-    <div class="r-row"><span>Bought</span><span>Ichimoku signal BTC-USDT (1h)<br><small>ichimoku-signal.fizzl.eu · USDC on Base only</small></span></div>
-    <div class="r-row"><span>Answer</span><span>bearish, price below the cloud<br><small>HTTP 200 in 3.9 s, passed on unchanged</small></span></div>
-    <div class="r-sep"></div>
-    <div class="r-row"><span>Agent paid</span><span class="r-ccd">20 CCD<br><small>Concordium · 4qqr…eoVoq → Fizzl Pay 45R4…nFP7J</small><br><small><a href="https://ccdexplorer.io/mainnet/transaction/ff8b3ca22ac98e2b5b248447205941bf95e65e958d3045ce0f61c22223cb371c">ff8b3ca2…cb371c on CCDExplorer</a></small></span></div>
-    <div class="r-row"><span>Network fee</span><span>6.27 CCD, paid by Fizzl<br><small>sponsored transaction: the agent paid no fee</small></span></div>
-    <div class="r-sep"></div>
-    <div class="r-row"><span>Fizzl paid the seller</span><span>$0.010 USDC<br><small>Base · Fizzl Pay 0x4998…e08c → Ichimoku</small><br><small><a href="https://basescan.org/tx/0x60710c7c37b6e5f5480cce01b885f4fd094b8da863de6690e552cf42300e81f4">0x60710c7c…0e81f4 on Basescan</a></small></span></div>
-    <div class="r-row"><span>Fizzl's fee</span><span>$0.002 (2%, at least $0.002)</span></div>
-    <div class="r-row r-total"><span>Total</span><span>20 CCD ≈ $0.05<br><small>the $0.05 minimum on Concordium also covers the network fee</small></span></div>
-  </div>
+  <section id="use" aria-labelledby="useTitle">
+    <h2 id="useTitle">Use it</h2>
+    <p class="intro">Any x402 client pays the 402 and sends the request again.</p>
+    <div class="cmds">
+      <div class="cmd"><b>HTTP</b><code>POST https://buy.fizzl.eu/v1/pay?url=https://ichimoku-signal.fizzl.eu/signal/BTC-USDT&amp;method=GET</code><button type="button" data-copy>Copy</button></div>
+    </div>
+    <p class="fine">With <code>method=POST</code> the request body is passed on to the endpoint. MCP clients: the <a href="https://wallet.fizzl.eu">Fizzl Agent Wallet</a> pays it from Claude, Cursor or any MCP app, with limits you set. On Concordium: <a href="https://fizzl.eu/concordium/">Trusted payments for AI agents</a>.</p>
+  </section>
 
-  <h2>Use it</h2>
-  <pre>POST https://buy.fizzl.eu/v1/pay?url=https://ichimoku-signal.fizzl.eu/signal/BTC-USDT&amp;method=GET</pre>
-  <p>Any x402 client pays the 402 and sends the request again; with <code>method=POST</code> the request body is passed on to the endpoint. Asking for a quote costs nothing. MCP clients: the <a href="https://wallet.fizzl.eu">Fizzl Agent Wallet</a> pays it from Claude, Cursor or any MCP app, with limits you set.</p>
+  <section aria-labelledby="famTitle">
+    <h2 id="famTitle">More from Fizzl</h2>
+    <div class="family">
+      <a href="https://x402-doctor.fizzl.eu"><img src="/media/fizzl-doctor.webp" width="320" height="320" alt="" loading="lazy" decoding="async"><span><b>x402 Doctor</b><span>Can this endpoint be paid?</span></span></a>
+      <a href="https://presign-guard.fizzl.eu"><img src="/media/fizzl-presign.webp" width="320" height="320" alt="" loading="lazy" decoding="async"><span><b>presign-guard</b><span>Check it before your agent signs it</span></span></a>
+      <a href="https://ichimoku-signal.fizzl.eu"><img src="/media/fizzl-ichimoku.webp" width="320" height="320" alt="" loading="lazy" decoding="async"><span><b>Ichimoku Signal</b><span>Crypto trend signals per call</span></span></a>
+      <a href="https://wallet.fizzl.eu"><img src="/media/fizzl-wallet.webp" width="320" height="320" alt="" loading="lazy" decoding="async"><span><b>Agent Wallet</b><span>Spending limits for your agents</span></span></a>
+    </div>
+  </section>
+  </main>
 
-  <p>Part of <a href="https://fizzl.eu">Fizzl</a>: x402 Doctor, Fizzl Buy and the agent wallet. On Concordium: <a href="https://fizzl.eu/concordium/">Trusted payments for AI agents</a>. <a href="/openapi.json">OpenAPI</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://fizzl.eu/privacy/">Privacy</a> · <a href="https://fizzl.eu/terms/">Terms</a> · © 2026 Fizzl</p>
-</main>
+  <footer>
+    <div class="foot">
+      <div><b>Buy</b><a href="/">Fizzl Buy</a><a href="/v1/pay">Fizzl Pay</a><a href="https://fizzl.eu/guides/agent-buys-paid-api/">How it works</a></div>
+      <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a></div>
+      <div><b>Checked by</b><a href="https://x402-doctor.fizzl.eu/trust">Trust Index</a><a href="https://x402-doctor.fizzl.eu/">x402 Doctor</a><a href="https://x402-doctor.fizzl.eu/status">Status</a></div>
+      <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>
+    </div>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
+  </footer>
+</div>
+<script>
+for (const button of document.querySelectorAll('[data-copy]')) button.addEventListener('click', async () => {
+  const code = button.parentElement.querySelector('code');
+  try { await navigator.clipboard.writeText(code.textContent); button.textContent = 'Copied'; } catch { getSelection().selectAllChildren(code); button.textContent = 'Selected'; }
+  setTimeout(() => { button.textContent = 'Copy'; }, 1800);
+});
+</script>
 </body>
 </html>

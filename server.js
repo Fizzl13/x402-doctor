@@ -88,7 +88,7 @@ const { createFacilitatorStatus } = require('./lib/facilitators');
 const { renderBadge, badgeFor } = require('./lib/badge');
 const { addMppOffers } = require('./lib/mpp-pay');
 const { createOutreachHook, recheckFindings } = require('./lib/outreach-hook');
-const { createPageMeta, trustDescription, trustFill, networkFill, countFill, withCount } = require('./lib/page-meta');
+const { createPageMeta, trustDescription, trustFill, networkFill, countFill, homeFill, withCount } = require('./lib/page-meta');
 const { createTriage } = require('./lib/jev-triage');
 const { createDescribe } = require('./lib/jev-describe');
 const { createPriceCheck } = require('./lib/jev-price');
@@ -1032,7 +1032,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   app.get(['/trust/city', '/city'], page('trust-city.html', '/trust/city'));
   const llmsFile = path.join(__dirname, 'public', 'llms.txt');
   let llmsText = null;
-  pagesWithCount.home = page('index.html', '/', undefined, scanCount);
+  pagesWithCount.home = page('index.html', '/', undefined, onceper('home', () => { const summary = trustIndex.summary(); return [...homeFill(summary), ...countFill(summary)]; }));
   pagesWithCount.llms = (_req, res, next) => Promise.resolve().then(scanCount).catch(() => [])
     .then((fill) => { llmsText ??= fs.readFileSync(llmsFile, 'utf8'); res.type('text/plain; charset=utf-8').send(withCount(llmsText, fill)); })
     .catch(next);
