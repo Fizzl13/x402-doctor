@@ -879,7 +879,10 @@ the same id gets the answer already bought, for a day, without a second purchase
 retry that comes while it runs waits up to a minute for it, then gets a 409 with `Retry-After`. The same holds for Fizzl
 Pay's "your CCD was sent back". With `CREDITS_REDIS_URL` the answers also survive a restart; they are stored encrypted
 with a key made from the payment id, which itself is not stored (`lib/answer-store.js`), and take at most 10 MB a day
-there. The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
+there. The same id with another request (another endpoint, query, body or sealing key) gets a 409 `request_mismatch`
+before anything is charged, as x402's specification asks. The one exception is a CCD transfer already on chain: it is a
+new purchase, known by its own transaction, because a refusal would leave the buyer with neither the money nor an answer.
+The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
 with the same transaction, and its hash alone, which is public on chain, gets no answer. Without an id there is no way
 to tell a retry from someone else, so it stays refused.
 

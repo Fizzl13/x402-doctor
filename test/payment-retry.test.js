@@ -8,7 +8,7 @@ const { ExactEvmScheme: ExactEvmClient } = require("@x402/evm/exact/client");
 const { x402Client } = require("@x402/core/client");
 const { appendPaymentIdentifierToExtensions } = require("@x402/extensions/payment-identifier");
 const { privateKeyToAccount, generatePrivateKey } = require("viem/accounts");
-const { createPaymentRetry, paymentIdentifierExtension } = require("../lib/payment-retry");
+const { createPaymentRetry, createUsedIds, paymentIdentifierExtension } = require("../lib/payment-retry");
 
 const BASE = "eip155:8453";
 const PAY_TO = "0x6B0F4651eD42893ab58139938175E4a69f175F25";
@@ -114,9 +114,111 @@ test("a retry with another X-Sealed-Delivery key (or none) is not handed the sto
     assert.deepEqual(await first.json(), { pair: "BTC-USDT", n: 1 });
     const again = await fetch(url, { headers: { "payment-signature": header, "x-sealed-delivery": "key-one" } });
     assert.deepEqual(await again.json(), { pair: "BTC-USDT", n: 1 }, "same key: the stored answer");
-    // Another key, or no key: not the stored answer; the payment is then settled again (and fails on chain for real).
-    await fetch(url, { headers: { "payment-signature": header, "x-sealed-delivery": "key-two" } });
-    await fetch(url, { headers: { "payment-signature": header } });
-    assert.equal(s.counts().served, 3);
+    // Another key, or no key: not the stored answer, and not a second purchase either.
+    for (const headers of [{ "x-sealed-delivery": "key-two" }, {}]) {
+      const other = await fetch(url, { headers: { "payment-signature": header, ...headers } });
+      assert.equal(other.status, 409);
+      assert.equal((await other.json()).code, "request_mismatch");
+    }
+    assert.deepEqual(s.counts(), { settled: 1, served: 1 });
   } finally { s.close(); }
+});
+
+test("the same id and payer with another request: 409, nothing served or settled; the first answer stays", async () => {
+  const s = await boot();
+  try {
+    const url = `${s.base}/signal/BTC-USDT`;
+    const buyer = privateKeyToAccount(generatePrivateKey());
+    const id = "pay_0123456789abcdef";
+    const header = await pay(url, buyer, id);
+    assert.equal((await get(url, header)).status, 200);
+    for (const other of [`${s.base}/signal/ETH-USDT`, `${url}?tf=4h`]) {
+      const refused = await get(other, await pay(other, buyer, id));
+      assert.equal(refused.status, 409, other);
+      assert.equal(refused.headers.get("cache-control"), "no-store");
+      assert.equal(refused.headers.get("payment-response"), null);
+      const body = await refused.json();
+      assert.equal(body.code, "request_mismatch");
+      assert.match(body.error, /Nothing was charged.*new payment id/);
+    }
+    assert.deepEqual(s.counts(), { settled: 1, served: 1 });
+    assert.deepEqual(await (await get(url, header)).json(), { pair: "BTC-USDT", n: 1 });
+    const eth = `${s.base}/signal/ETH-USDT`;
+    assert.deepEqual(await (await get(eth, await pay(eth, buyer, "pay_fedcba9876543210"))).json(), { pair: "ETH-USDT", n: 2 }, "a new id buys it");
+  } finally { s.close(); }
+});
+
+test("an id is free again when its request failed without a charge", async () => {
+  let ok = false;
+  const s = await boot({ settleOk: () => ok });
+  try {
+    const btc = `${s.base}/signal/BTC-USDT`, eth = `${s.base}/signal/ETH-USDT`;
+    const buyer = privateKeyToAccount(generatePrivateKey());
+    const id = "pay_0123456789abcdef";
+    assert.equal((await get(btc, await pay(btc, buyer, id))).status, 402);
+    ok = true;
+    assert.equal((await get(eth, await pay(eth, buyer, id))).status, 200);
+    assert.equal((await get(btc, await pay(btc, buyer, id))).status, 409, "now it belongs to the other request");
+    assert.equal(s.counts().settled, 1);
+  } finally { s.close(); }
+});
+
+// The middleware alone, with a stub behind it that "settles": bodies, two at once, the store, time and memory.
+async function stub(options = {}, hold = null) {
+  const seen = [];
+  const retry = createPaymentRetry(options);
+  const app = express();
+  app.use(express.json(), retry.middleware);
+  app.post("/buy", async (req, res) => { seen.push(req.body.q); if (hold) await hold; if (req.body.fail) return res.status(502).json({ error: "no" }); res.set("payment-response", "x"); res.json({ q: req.body.q }); });
+  const http = await new Promise((resolve) => { const h = app.listen(0, "127.0.0.1", () => resolve(h)); });
+  const payment = (from, id) => Buffer.from(JSON.stringify({ x402Version: 2, payload: { authorization: { from } }, extensions: { "payment-identifier": { info: { required: false, id } } } })).toString("base64");
+  return { seen, close: () => http.close(), buy: (body, { from = "0xA", id = "pay_0123456789abcdef" } = {}) => fetch(`http://127.0.0.1:${http.address().port}/buy`, { method: "POST", headers: { "content-type": "application/json", "payment-signature": payment(from, id) }, body: JSON.stringify(body) }) };
+}
+
+test("another body is another request; while the first still runs it is refused too, and a failed one frees the id", async () => {
+  let go;
+  const s = await stub({}, new Promise((r) => { go = r; }));
+  try {
+    const first = s.buy({ q: "a" });
+    while (!s.seen.length) await new Promise((r) => setTimeout(r, 5));
+    assert.equal((await s.buy({ q: "b" })).status, 409);
+    go();
+    assert.deepEqual(await (await first).json(), { q: "a" });
+    assert.equal((await s.buy({ q: "b" })).status, 409);
+    assert.deepEqual(await (await s.buy({ q: "a" })).json(), { q: "a" });
+    assert.deepEqual(s.seen, ["a"]);
+    const id = "pay_fedcba9876543210";
+    assert.equal((await s.buy({ q: "c", fail: true }, { id })).status, 502);
+    assert.equal((await s.buy({ q: "d" }, { id })).status, 200);
+  } finally { s.close(); }
+});
+
+test("what an id was used for survives a restart with a store, ends with the answers' day, and a store that is down stops nothing", async () => {
+  const kept = new Map();
+  const store = { get: async (k) => kept.get(k) ?? null, put: async (k, v) => { kept.set(k, v); } };
+  let clock = 1000;
+  const options = { store, ttlMs: 5000, now: () => clock, log: { warn() {} } };
+  const one = await stub(options);
+  try { assert.equal((await one.buy({ q: "a" })).status, 200); } finally { one.close(); }
+  assert.equal(kept.size, 2, "the answer, and what its id was used for");
+  const two = await stub(options);
+  try {
+    assert.equal((await two.buy({ q: "b" })).status, 409);
+    assert.deepEqual(await (await two.buy({ q: "a" })).json(), { q: "a" });
+    assert.deepEqual(two.seen, []);
+    clock = 6001;
+    assert.equal((await two.buy({ q: "b" })).status, 200, "a day later the id is free");
+  } finally { two.close(); }
+  const down = await stub({ store: { get: async () => { throw new Error("down"); }, put: async () => { throw new Error("down"); } }, log: { warn() {} } });
+  try {
+    assert.equal((await down.buy({ q: "a" })).status, 200);
+    assert.equal((await down.buy({ q: "b" })).status, 409, "this process still knows");
+  } finally { down.close(); }
+});
+
+test("the ids kept in memory have a limit: the oldest go first", async () => {
+  const used = createUsedIds({ max: 2 });
+  for (const buyer of ["a", "b", "c"]) used.settled(buyer, "one");
+  assert.equal(used.size(), 2);
+  assert.deepEqual(["a", "b", "c"].map((buyer) => used.other(buyer, "two")), [false, true, true]);
 });
