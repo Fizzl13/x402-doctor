@@ -4,85 +4,118 @@
 <meta charset="UTF-8">
 <title>Agent wallet and payees</title>
 <link rel="canonical" href="https://x402-doctor.fizzl.eu/agent-wallet.html">
-<link rel="icon" href="/favicon.ico">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22%23020708%22/%3E%3Cpath d=%22M78 30 A22 22 0 0 0 52 52 V104%22 fill=%22none%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M36 68 H72%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22%2361f5c3%22%3E%3Ccircle cx=%2292%22 cy=%2272%22 r=%228%22/%3E%3Ccircle cx=%22100%22 cy=%2252%22 r=%225%22/%3E%3Ccircle cx=%22104%22 cy=%2238%22 r=%223%22/%3E%3C/g%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="Make your x402 payTo the agent wallet of your ERC-8004 agent on Base, so agents that verify payees can see the payment goes to you. Signed and sent from your own wallet.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
-<style>
-  :root { --bg: #020708; --panel: #041212; --line: rgba(97,245,195,.16); --text: #f4f8f7; --text-soft: #a8b5b2; --go: #3fb950; --nogo: #f85149; --caution: #d29922; --accent: #61f5c3; --on-accent: #02100c; }
-  @media (prefers-color-scheme: light) {
-    :root { --bg: #f6f8fa; --panel: #ffffff; --line: #d0d7de; --text: #1f2328; --text-soft: #57606a; --go: #1a7f37; --nogo: #cf222e; --caution: #9a6700; --accent: #0a7a5c; --on-accent: #ffffff; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font-family: 'IBM Plex Sans', system-ui, sans-serif; line-height: 1.55; }
-  .wrap { max-width: 680px; margin: 0 auto; padding: 40px 16px 80px; }
-  h1 { font-family: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif; font-size: 1.45rem; margin: 0 0 8px; }
-  .sub { color: var(--text-soft); margin: 0 0 24px; }
-  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 0 0 14px; }
-  .step h2 { font-size: 1rem; margin: 0 0 6px; }
-  .step p { margin: 0 0 10px; color: var(--text-soft); font-size: .93rem; }
-  label { display: block; font-size: .85rem; color: var(--text-soft); margin: 8px 0 4px; }
-  input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: .9rem; }
-  button { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 8px; padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer; margin: 6px 6px 0 0; }
-  button:disabled { opacity: .45; cursor: default; }
-  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
-  table { width: 100%; border-collapse: collapse; font-size: .85rem; margin-top: 8px; }
-  td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); word-break: break-all; }
-  .ok { color: var(--go); } .bad { color: var(--nogo); } .warn { color: var(--caution); }
-  #log { font-size: .85rem; white-space: pre-wrap; color: var(--text-soft); margin-top: 8px; }
-  code { font-size: .85em; }
-  a { color: var(--accent); }
-</style>
+<meta name="theme-color" content="#020708">
+<link rel="stylesheet" href="/pages.css?v=2">
 </head>
 <body>
 <div class="wrap">
-  <h1>Set your agent wallet</h1>
-  <p class="sub">ERC-8004 keeps one <em>agent wallet</em> per agent: the address it is paid at. Agents that verify payees compare it with the payTo in your 402. This page makes your payTo that wallet, in the Identity Registry on Base. Your wallet signs and sends everything; nothing goes through Fizzl.</p>
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><rect x="1.5" y="1.5" width="125" height="125" rx="29" fill="#020708" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><path d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><path d="M36 68 H72" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><g fill="#61f5c3"><circle cx="92" cy="72" r="8"/><circle cx="100" cy="52" r="5"/><circle cx="104" cy="38" r="3"/></g></svg><span><b>x402 Doctor</b><small>by fizzl</small></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/trust">Trust Index</a>
+      <a href="/trust/city">Trust City</a>
+      <a href="/payer-check">Payer check</a>
+      <a href="/sellers">For sellers</a>
+      <a href="/status">Status</a>
+      <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
+    </nav>
+    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+  </header>
 
-  <div class="step">
-    <h2>1. Your agents and payTo</h2>
-    <label for="agents">Agent ids (comma separated)</label>
-    <input id="agents" placeholder="97519, 97522" autocomplete="off">
-    <label for="wallet">New agent wallet (your payTo on Base)</label>
-    <input id="wallet" placeholder="0x…" autocomplete="off">
-    <button id="connect">Connect wallet</button>
-    <table id="table" hidden><thead><tr><th>Agent</th><th>Owner</th><th>Agent wallet now</th></tr></thead><tbody></tbody></table>
+  <main>
+  <div class="hero">
+    <div>
+      <h1>Set your agent wallet</h1>
+      <p class="sub">ERC-8004 keeps one <em>agent wallet</em> per agent: the address it is paid at. Agents that verify payees compare it with the payTo in your 402. This page makes your payTo that wallet, in the Identity Registry on Base. Your wallet signs and sends everything; nothing goes through Fizzl.</p>
+    </div>
+    <img class="pic" src="/media/agent-wallet.webp" width="800" height="800" alt="" decoding="async">
   </div>
 
-  <div class="step">
-    <h2>2. Sign with the payTo wallet</h2>
-    <p>Switch your wallet to the payTo account, then sign one message per agent. It proves you control that address. The signatures are valid for 4 minutes.</p>
-    <button class="ghost" id="pickSigner">Choose account</button>
-    <button id="sign" disabled>Sign</button>
-  </div>
+  <section class="row">
+    <div class="side">
+      <h2>1. Your agents and payTo</h2>
+    </div>
+    <div class="main">
+      <div class="panel do">
+        <label for="agents">Agent ids (comma separated)</label>
+        <input id="agents" placeholder="97519, 97522" autocomplete="off">
+        <label for="wallet">New agent wallet (your payTo on Base)</label>
+        <input id="wallet" placeholder="0x…" autocomplete="off">
+        <button id="connect">Connect wallet</button>
+        <table id="table" hidden><thead><tr><th>Agent</th><th>Owner</th><th>Agent wallet now</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </section>
 
-  <div class="step">
-    <h2>3. Send as the owner</h2>
-    <p>Switch to the account that owns the agents and send one transaction per agent (a small Base gas fee). <span id="timer"></span></p>
-    <button class="ghost" id="pickOwner">Choose account</button>
-    <button id="send" disabled>Send</button>
-  </div>
+  <section class="row">
+    <div class="side">
+      <h2>2. Sign with the payTo wallet</h2>
+      <p class="note">Switch your wallet to the payTo account, then sign one message per agent. It proves you control that address. The signatures are valid for 4 minutes.</p>
+    </div>
+    <div class="main">
+      <div class="panel do">
+        <button class="ghost" id="pickSigner">Choose account</button>
+        <button id="sign" disabled>Sign</button>
+      </div>
+    </div>
+  </section>
 
-  <div class="step">
-    <h2>4. Payee delegations (other networks)</h2>
-    <p>A payTo that isn't the agent wallet (Solana, the XRP Ledger, Algorand, Stellar, a treasury) is bound by a payee delegation the agent wallet signs (ERC-8478, EIP-712, version 2: it names the block the agent wallet was set, <code>walletSetAt</code>, and is valid for at most 90 days, so sign again before it runs out). List each delegated network and payTo under <code>payees</code> in your registration file too: a delegation binds only a listed payee. Paste one of your paid routes; the check lists its payees that are not bound yet, or whose delegation is invalid or version 1.</p>
-    <label for="route">A paid route</label>
-    <input id="route" placeholder="https://your-api.example/paid" autocomplete="off">
-    <label for="days">Valid for (days, at most 90)</label>
-    <input id="days" type="number" min="1" max="90" value="80">
-    <button class="ghost" id="findPayees">Find payees</button>
-    <button class="ghost" id="pickAgentWallet">Choose account</button>
-    <button id="signDelegations" disabled>Sign delegations</button>
-    <table id="payeeTable" hidden><thead><tr><th>Network</th><th>payTo</th><th>Now</th></tr></thead><tbody></tbody></table>
-    <label for="out" hidden id="outLabel">Signed delegations (copy and publish)</label>
-    <textarea id="out" rows="8" readonly hidden style="width:100%;font-size:.75rem;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)"></textarea>
-    <button class="ghost" id="copyOut" hidden>Copy</button>
-  </div>
+  <section class="row">
+    <div class="side">
+      <h2>3. Send as the owner</h2>
+      <p class="note">Switch to the account that owns the agents and send one transaction per agent (a small Base gas fee). <span id="timer"></span></p>
+    </div>
+    <div class="main">
+      <div class="panel do">
+        <button class="ghost" id="pickOwner">Choose account</button>
+        <button id="send" disabled>Send</button>
+      </div>
+    </div>
+  </section>
 
-  <div id="log" role="status"></div>
-  <p class="sub" style="margin-top:24px">Then run the <a href="/">web check</a> on one of your paid routes: payee-identity should pass. Registry: <code>0x8004A169FB4a3325136EB29fA0ceB6D2e539a432</code> (ERC-8004 Identity Registry, Base).</p>
+  <section class="row">
+    <div class="side">
+      <h2>4. Payee delegations (other networks)</h2>
+      <p class="note">A payTo that isn't the agent wallet (Solana, the XRP Ledger, Algorand, Stellar, a treasury) is bound by a payee delegation the agent wallet signs (ERC-8478, EIP-712, version 2: it names the block the agent wallet was set, <code>walletSetAt</code>, and is valid for at most 90 days, so sign again before it runs out). List each delegated network and payTo under <code>payees</code> in your registration file too: a delegation binds only a listed payee. Paste one of your paid routes; the check lists its payees that are not bound yet, or whose delegation is invalid or version 1.</p>
+    </div>
+    <div class="main">
+      <div class="panel do">
+        <label for="route">A paid route</label>
+        <input id="route" placeholder="https://your-api.example/paid" autocomplete="off">
+        <label for="days">Valid for (days, at most 90)</label>
+        <input id="days" type="number" min="1" max="90" value="80">
+        <button class="ghost" id="findPayees">Find payees</button>
+        <button class="ghost" id="pickAgentWallet">Choose account</button>
+        <button id="signDelegations" disabled>Sign delegations</button>
+        <table id="payeeTable" hidden><thead><tr><th>Network</th><th>payTo</th><th>Now</th></tr></thead><tbody></tbody></table>
+        <label for="out" hidden id="outLabel">Signed delegations (copy and publish)</label>
+        <textarea id="out" rows="8" readonly hidden></textarea>
+        <button class="ghost" id="copyOut" hidden>Copy</button>
+      </div>
+    </div>
+  </section>
+
+  
+  <p class="next">Then run the <a href="/">web check</a> on one of your paid routes: payee-identity should pass. Registry: <code>0x8004A169FB4a3325136EB29fA0ceB6D2e539a432</code> (ERC-8004 Identity Registry, Base).</p>
+
+  <div id="log" class="dock" role="status"></div>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a></div>
+      <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a><a href="https://github.com/Fizzl13/x402-doctor">GitHub</a><a href="/status">Status</a></div>
+      <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
+      <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>
+    </div>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
+  </footer>
 </div>
 <script>
 (() => {

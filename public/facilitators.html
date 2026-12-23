@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <meta name="theme-color" content="#020708">
-<link rel="stylesheet" href="/pages.css?v=1">
+<link rel="stylesheet" href="/pages.css?v=2">
 </head>
 <body>
 <div class="wrap">
@@ -94,7 +94,7 @@
   function load(network, asked) {
     const q = network ? `?network=${encodeURIComponent(network)}` : '';
     return fetch(`/api/v1/facilitators${q}`).then((r) => r.json()).then((s) => { if (s.error) throw new Error(s.error); render(s); if (asked) see($('hit')); })
-      .catch((err) => { $('overall').innerHTML = `<span class="dot down"></span><span>Could not load the status: ${esc(err.message)}</span>`; if (asked) see($('overall')); });
+      .catch((err) => { $('hit').innerHTML = ''; $('overall').innerHTML = `<span class="dot down"></span><span>Could not load the status: ${esc(err.message)}</span>`; if (asked) see($('overall')); });
   }
   $('find').addEventListener('submit', (e) => { e.preventDefault(); load($('net').value.trim(), true); });
   const start = new URLSearchParams(location.search).get('network');
