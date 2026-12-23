@@ -39,6 +39,13 @@ test('per day and in total: paid calls, outside calls, dollars per network, sell
   assert.deepEqual(out.total.by_network, { 'ccd:9dd9ca4d19e9393877d2c44b70f89acb': 0.1025, 'xrpl:0': 0.012 });
 });
 
+test("Fizzl's own buying agents are not outside use", () => {
+  const { isOwn } = createPayStats({ env: { USAGE_LOG_TOKEN: 't' } });
+  assert.equal(isOwn('3h7BKArA3F2ywwqaPTjifcbjNB7KijVyBJpQtLdMTLrqE1yq1G'), true, 'the Concordium procurement agent');
+  assert.equal(isOwn('FPhKw8XE4qk6RcCYfydqGGyb1Qj7xdD13xRxFZ5ZAn7W'), true, 'the Metaplex agent');
+  assert.equal(isOwn('34Uio9iqyCsCVXeHwwQxnfx8cnZBwtL4qynm5mH7cypUn8xz86'), false);
+});
+
 test('GET /v1/pay-stats: open to any page; 503 without the usage log', async () => {
   const noLog = { middleware: () => (_q, _s, n) => n() };
   const base = { sanctions: null, trustIndex: null, lure: null, wallet: null, usageLog: noLog, signer: null };
