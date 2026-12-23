@@ -46,7 +46,7 @@ async function boot({ settleOk = () => true, onSettle = async () => {}, rail = c
   app.use(paymentMiddleware({ "GET /signal/:pair": { accepts: [{ scheme: "exact", price: "$0.01", network: BASE, payTo: PAY_TO }], description: "test", mimeType: "application/json", extensions: { ...paymentIdentifierExtension } } }, server));
   app.get("/signal/:pair", (req, res) => { if (req.params.pair === "FAIL") return res.status(502).json({ error: "no" }); served++; if (req.params.pair === "WORK") res.locals.afterPaid = { order: served }; res.json({ pair: req.params.pair, n: served }); });
   const http = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
-  return { base: `http://127.0.0.1:${http.address().port}`, close: () => http.close(), counts: () => ({ settled, served }), retry, rail };
+  return { base: `http://127.0.0.1:${http.address().port}`, close: () => http.close(), counts: () => ({ settled, served }), retry, rail, server };
 }
 
 // A signed payment for the 402 at url, with the given payment id (or none).
@@ -322,6 +322,34 @@ test("one payment sent for two requests pays one of them: the other gets no answ
   }
 });
 
+test("one payment sent twice at the same moment, with one id, over HTTP and for something else (a paid MCP tool): one answer", async () => {
+  for (const httpFirst of [true, false]) {
+    const store = shared();
+    const spent = new Set();
+    const s = await boot({ store, reason: "invalid_exact_evm_nonce_already_used", settleOk: (p) => { const { nonce } = p.payload.authorization; return !spent.has(nonce) && Boolean(spent.add(nonce)); } });
+    try {
+      const url = `${s.base}/signal/BTC-USDT`;
+      const header = await pay(url, privateKeyToAccount(generatePrivateKey()), "pay_0123456789abcdef");
+      const payment = JSON.parse(Buffer.from(header, "base64").toString());
+      // The other one comes in while the first one's hook waits for the store.
+      const { claim } = store;
+      let tool = null;
+      const settleTool = () => { tool = true; tool = s.server.settlePayment(payment, payment.accepted); };
+      if (httpFirst) store.claim = async (...a) => { if (!tool) { settleTool(); await new Promise((r) => setTimeout(r, 20)); } return claim(...a); };
+      else store.get = async (k) => { if (k.includes("GET ") && !tool) settleTool(); return store.kept.get(k) ?? null; };
+      const http = await get(url, header);
+      const paid = await tool;
+      assert.notEqual(http.status === 200, paid.success, "the chain takes it once");
+      s.rail.says = { state: "landed", tx: "0xabc" };
+      s.retry.forgetLooks();
+      const again = await get(url, header);
+      assert.equal(again.status, paid.success ? 409 : 200, `http first: ${httpFirst}`);
+      if (paid.success) assert.equal((await again.json()).code, "payment_landed");
+      else assert.equal((await again.json()).n, 1);
+    } finally { s.close(); }
+  }
+});
+
 test("a payment that went out next to this service, or that the facilitator calls spent, gives no second answer either", async () => {
   const tx = `0x${"ef".repeat(32)}`;
   // Over MPP: lib/mpp-pay.js settles by itself and says so.
@@ -344,21 +372,39 @@ test("a payment that went out next to this service, or that the facilitator call
   }
 });
 
-test("a retry with the same payment, sent again before the first one landed: spent means that it was paid, and the answer is there", async () => {
-  let round = 0;
-  const options = { reason: "invalid_exact_evm_nonce_already_used", settleOk: () => false, onSettle: async () => { if (++round === 1) throw new Error("timed out"); } };
-  const s = await boot(options);
+test("the same payment sent again before the first one landed: whatever is said of the second, the answer is there", async () => {
+  for (const reason of ["invalid_exact_evm_nonce_already_used", "invalid_exact_evm_transaction_failed", null]) {
+    let round = 0;
+    const s = await boot({ reason, settleOk: () => false, onSettle: async () => { if (++round === 1) throw new Error("timed out"); } });
+    try {
+      const url = `${s.base}/signal/BTC-USDT`;
+      const header = await pay(url, privateKeyToAccount(generatePrivateKey()), "pay_0123456789abcdef");
+      assert.equal((await get(url, header)).status, 402);
+      assert.equal((await get(url, header)).status, 402);
+      s.rail.says = { state: "landed", tx: "0xabc" };
+      s.retry.forgetLooks();
+      const again = await get(url, header);
+      assert.equal(again.status, 200, reason);
+      assert.equal((await again.json()).pair, "BTC-USDT");
+      assert.deepEqual(s.counts(), { settled: 0, served: 2 });
+    } finally { s.close(); }
+  }
+});
+
+test("a facilitator that says no without a reason leaves it to the chain; a store that is down just then: try again", async () => {
+  const store = shared();
+  const s = await boot({ store, reason: null, settleOk: () => false, rail: chain({ state: "landed", tx: "0xabc" }) });
   try {
     const url = `${s.base}/signal/BTC-USDT`;
     const header = await pay(url, privateKeyToAccount(generatePrivateKey()), "pay_0123456789abcdef");
     assert.equal((await get(url, header)).status, 402);
-    assert.equal((await get(url, header)).status, 402);
-    s.rail.says = { state: "landed", tx: "0xabc" };
-    s.retry.forgetLooks();
-    const again = await get(url, header);
-    assert.equal(again.status, 200);
-    assert.equal((await again.json()).pair, "BTC-USDT");
-    assert.deepEqual(s.counts(), { settled: 0, served: 2 });
+    const { get: read } = store;
+    store.get = async () => { throw new Error("down"); };
+    const no = await get(url, header);
+    assert.equal(no.status, 409);
+    assert.match((await no.json()).error, /can't be looked up just now; send the same request again/);
+    store.get = read;
+    assert.equal((await get(url, header)).status, 200);
   } finally { s.close(); }
 });
 

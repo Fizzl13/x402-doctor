@@ -870,7 +870,7 @@ sent several times at once would otherwise run several purchases with the inkope
 refused with a 409 (`lib/buy/once.js`). The day budget (`BUY_DAILY_USD`) survives a deploy: each purchase writes what
 it paid sellers into the usage log, and a new instance counts what the others spent today (`lib/buy/spent-log.js`).
 What Fizzl Pay paid sellers for purchases still open, or whose buyer's payment then did not settle or was stopped
-(another process was already being paid for the same payment id), stays under
+just before it was sent (another process was already being paid for the same payment id), stays under
 `PAY_UNSETTLED_USD` a day over all buyers together (default 2); above it, purchases get a 503 until payments settle or
 the next UTC day (`lib/buy/payer-gate.js`).
 
@@ -895,7 +895,7 @@ looks on chain (`lib/payment-rail.js`, read-only, free public nodes: the EIP-300
 | --- | --- |
 | the payment landed | the same request gets the answer that was made for it, not charged again; if that answer is gone, or the same payment was also sent for something else, a 409 `payment_landed` with the transaction |
 | it didn't, and no longer can (a minute past `validBefore`, cancelled, or the nonce spent on another transfer) | the id is free: an ordinary purchase |
-| it still can | a 409 `payment_open` with `Retry-After`; the same payment may be sent again, a chain takes it only once |
+| it still can | a 409 `payment_open` with `Retry-After`. At x402 Doctor the same payment may be sent again, a chain takes it only once; at Fizzl Buy and Fizzl Pay, where that would pay the seller again, not while its answer is waiting |
 | not readable: every network but the EVM ones, or no node that answers | a 409 `payment_unknown`: look in your wallet, and use a new id if it did not go through |
 
 An id stays with its purchase for a week. Its answer is kept for a day; after that, or when it was too large to keep, the

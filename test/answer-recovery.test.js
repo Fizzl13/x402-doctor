@@ -450,6 +450,39 @@ test('Fizzl Pay stops right after it sent the buyer\'s payment: after the restar
   } finally { two.close(); three.close(); }
 });
 
+test('Fizzl Pay: a payment that can still land is not sent again while its answer waits, so the seller is paid once; then the answer', async () => {
+  let says = { state: 'open', until: Math.floor(Date.now() / 1000) + 300 };
+  const redis = fakeRedis();
+  const rail = { describe: createRail().describe, outcome: async () => says };
+  const settle = () => { throw new Error('timed out'); };
+  const one = await shop({ store: redis.store(), rail, settle });
+  const two = await shop({ store: redis.store(), rail, settle });
+  try {
+    const header = await one.usdc();
+    assert.equal((await one.send(header)).status, 402);
+    for (const s of [one, two]) {
+      const early = await s.send(header);
+      assert.deepEqual([early.status, (await early.json()).code, early.headers.get('retry-after')], [409, 'payment_open', '30']);
+    }
+    says = { state: 'landed', tx: `0x${'9a'.repeat(32)}` };
+    await wait(5100); // the chain is asked again 5 s after its last answer
+    const again = await two.send(header);
+    assert.equal(again.status, 200);
+    assert.deepEqual((await again.json()).answer, { n: 1 });
+    assert.deepEqual([one.seen.bought, two.seen.bought], [1, 0]);
+  } finally { one.close(); two.close(); }
+});
+
+test('Fizzl Pay: a field a buyer adds next to a payment that has no authorization changes nothing; it is charged as before', async () => {
+  const s = await shop();
+  try {
+    const p = un(await s.ccd());
+    p.payload.authorization = {};
+    assert.equal((await s.send(b64(p))).status, 200);
+    assert.deepEqual([s.seen.bought, s.seen.settled], [1, 1]);
+  } finally { s.close(); }
+});
+
 test('the store writes a payment id only once, and keeps ids apart from the bytes for answers', async () => {
   const redis = fakeRedis();
   const day = Date.UTC(2026, 11, 24, 12);

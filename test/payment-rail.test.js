@@ -119,6 +119,8 @@ test("the name of an authorization: the same however it is written, null without
   assert.equal(name({ from: BUYER.toUpperCase(), nonce: NONCE.slice(2).toUpperCase() }), one);
   for (const none of [{ payload: { transaction: "AA==" } }, { payload: null }, {}, null, 5]) assert.equal(authorizationOf(none, option), null);
   assert.equal(authorizationOf({ payload: { authorization: { from: BUYER, nonce: NONCE } } }, undefined), null);
+  // Something a buyer added on a network that knows no authorizations.
+  for (const network of ["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "xrpl:0", undefined]) for (const authorization of [{}, { from: BUYER, nonce: NONCE }]) assert.equal(authorizationOf({ payload: { transaction: "AA==", authorization } }, { ...option, network }), null);
   for (const odd of [{}, 5, "x", { from: BUYER }, { from: BUYER, nonce: [NONCE] }, { from: BUYER, nonce: "0x7" }, { from: { toString: 1 }, nonce: NONCE }, { from: BUYER, nonce: 7 }]) assert.equal(name(odd), "unreadable", JSON.stringify(odd));
 });
 
