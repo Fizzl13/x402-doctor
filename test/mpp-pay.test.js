@@ -138,7 +138,7 @@ test('noteSent says that a payment already gave its answer: it is not sent; a se
   const send = async (x) => { const res = await fetch(`${x.base}/paid`, { headers: { authorization: await credentialFor(await challengeFrom(x.base)) } }); return { status: res.status, ...(await res.json()) }; };
   const no = await send(s);
   assert.equal(no.status, 402);
-  assert.match(no.detail, /already paid for an answer/);
+  assert.match(no.detail, /already went through for another request/);
   assert.equal(s.calls.settle, 0);
   may = undefined;
   assert.equal((await send(s)).status, 200);
@@ -147,6 +147,8 @@ test('noteSent says that a payment already gave its answer: it is not sent; a se
   assert.equal(lost.status, 402);
   assert.match(lost.detail, /did not confirm this payment/);
   assert.doesNotMatch(lost.detail, /Nothing was charged/);
+  const s3 = await serve({ settle: { success: false, errorReason: 'settlement_pending', transaction: '0x1' } }); t.after(s3.close);
+  assert.match((await send(s3)).detail, /did not confirm this payment/, 'sent, and not yet in a block');
 });
 
 test('Doctor\'s own MPP check reads the challenge without errors', async (t) => {

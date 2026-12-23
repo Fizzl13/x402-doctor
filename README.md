@@ -896,8 +896,8 @@ looks on chain (`lib/payment-rail.js`, read-only, free public nodes: the EIP-300
 | the payment landed | the same request gets the answer that was made for it, not charged again; if that answer is gone, or the same payment may also have been sent for something else, a 409 `payment_landed` with the transaction |
 | it didn't, and no longer can (a minute past `validBefore`, cancelled, or the nonce spent on another transfer) | the id is free: an ordinary purchase |
 | it still can | a 409 `payment_open` with `Retry-After`, also for the same payment: it isn't sent, and nothing is bought for it, a second time |
-| no node answers | a 409 `payment_unknown` with `Retry-After`: ask again in a minute |
-| not readable: every network but the EVM ones | the same payment may be sent again (a chain takes it only once); any other gets a 409 `payment_unknown`: look in your wallet, and use a new id if the first did not go through |
+| no node answers, or this service's own store doesn't | a 409 `payment_unknown` with `Retry-After`: send the same request again a little later |
+| not readable: every network but the EVM ones | once that request is over, the same payment may be sent again (a chain takes it only once); any other gets a 409 `payment_unknown`: look in your wallet, and use a new id if the first did not go through |
 
 An id stays with its purchase for a week. Its answer is kept for a day; after that, or when it was too large to keep, the
 same request gets a 409 `already_paid`. One payment pays one answer: every request that works for an id has a number of

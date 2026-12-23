@@ -502,6 +502,8 @@ test('the store writes a payment id only once, and keeps ids apart from the byte
   await assert.rejects(store.put('id', entry('x'), { kind: 'small' }), /payment ids are used up/);
   await store.put('id', entry('shared'), { kind: 'small', always: true });
   assert.equal((await store.get('id')).body.toString(), 'shared', 'a few words about a payment that was made are never refused');
+  assert.equal(await store.claim('sent', entry('mine'), { always: true }), null);
+  assert.equal((await store.claim('sent', entry('yours'), { always: true })).body.toString(), 'mine');
 });
 
 test('the same id with another request: a payment still to be settled is refused, a CCD transfer already on chain is a new purchase', async () => {
@@ -537,7 +539,7 @@ test('a store that is down, slow to fail or holds rubbish never stops a purchase
     redisAnswerStore('redis://127.0.0.1:6379', { connect: () => ({ on() {}, connect: async () => { throw new Error('no'); } }), log: quiet }),
     redisAnswerStore('redis://127.0.0.1:6379', { log: quiet, connect: () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: async () => 'bm90IGFuIGFuc3dlciBhdCBhbGwsIHJlYWxseQ==', set: async () => {} }; } }),
   ]) {
-    const s = await shop({ retry: createPaymentRetry({ store, log: quiet }) });
+    const s = await shop({ retry: createPaymentRetry({ store, awayMs: 0, log: quiet }) });
     try {
       const header = await s.usdc();
       assert.equal((await s.send(header)).status, 200);
@@ -605,6 +607,13 @@ test('the store counts answers that wait for their payment apart, and counts wha
     await store.del(`waits ${i}`);
   }
   assert.equal(redis.counts.get('fizzl-answers:waiting-bytes:2026-12-22'), 0);
+  // Removed after the count of its day is gone: that count is made again, and must end too.
+  await store.put('late', answer, { kind: 'waiting' });
+  redis.counts.clear();
+  redis.ttl.clear();
+  await store.del('late');
+  assert.equal(redis.ttl.get('fizzl-answers:waiting-bytes:2026-12-22'), 172_800);
+  redis.counts.clear();
   for (const kind of ['waiting', 'waiting']) await store.put('w', answer, { kind });
   await store.put('w2', answer, { kind: 'waiting' });
   await assert.rejects(store.put('w3', answer, { kind: 'waiting' }), /wait for their payment are used up/);
