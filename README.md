@@ -898,10 +898,11 @@ looks on chain (`lib/payment-rail.js`, read-only, free public nodes: the EIP-300
 | the same, but 60 seconds ago or less | a 409 `payment_open` (`reason: pending_finality`): the chain can still take its last blocks back |
 | it still can | a 409 `payment_open` (`reason: still_valid`) with `Retry-After`, also for the same payment: it isn't sent, and nothing is bought for it, a second time |
 | no node answers, or this service's own store doesn't | a 409 `payment_unknown` (`reason: chain_not_read` or `no_store`) with `Retry-After`: send the same request again a little later |
+| a node answers, but what it shows leaves doubt | a 409 `payment_unknown` (`reason: chain_unclear`) with `Retry-After`: send it again; if this stays, look in your wallet, and use a new id if the first did not go through |
 | not readable: every network but the EVM ones | once that request is over, the same payment may be sent again (a chain takes it only once); any other gets a 409 `payment_unknown` (`reason: not_readable`): look in your wallet, and use a new id if the first did not go through |
 
-Every answer that depended on the chain says how it was read, in the header `X-Payment-Id-Check`, and a refusal also in its
-JSON as `check`:
+An answer that rests on what the chain said about an earlier payment says how it was read, in the header
+`X-Payment-Id-Check`, and a refusal also in its JSON as `check`. On a new purchase it says on what the id was freed.
 
 ```
 X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8453, block=45000000, block-time=1800000000, margin-seconds=60, observed-seconds=15
@@ -911,12 +912,14 @@ X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8
   `free`, `paid` or `paid_provisional`.
 - `observed-seconds`: the time between what the verdict rests on (`validBefore`, or the block that used or cancelled the
   authorization) and the block it was read at. Both are the chain's own times. `free` needs more than `margin-seconds`.
+  This service's own clock only decides which nodes are believed: not one whose last block is more than five minutes off.
 - The margin is the same on every network. It is a margin, not proof of finality.
 - A payment that landed gets its answer at once, also inside the margin; that is `paid_provisional`. If the chain takes that
   payment back afterwards, the buyer keeps the answer and is not charged.
 
-An id stays with its purchase for a week. For a payment on a network this can't read, that week is this service's own limit,
-not proof that the payment failed: the refusal gives its end as `held_until`, and after it the id is forgotten. An answer is kept for a day; after that, or when it was too large to keep, the
+An id stays with its purchase for a week. For a payment this can't read (`not_readable`, `chain_unclear`), that week is this
+service's own limit, not proof that the payment failed: the refusal gives its end as `held_until`, and after it the id is
+forgotten. An answer is kept for a day; after that, or when it was too large to keep, the
 same request gets a 409 `already_paid`. One payment pays one answer: every request that works for an id has a number of
 its own, and the id, the payment and the answer are written down under that number, so an answer is given only for the
 payment it was made for. Two processes next to each other (a new version going live) send one payment for an id: the other
