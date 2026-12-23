@@ -74,11 +74,11 @@
   .v-go { background: var(--go); } .v-caution { background: var(--caution); } .v-no_go { background: var(--nogo); } .v-unreachable, .v-not_scanned { background: var(--none); }
   .card .note { font-size: 14px; line-height: 1.5; margin: 10px 0 0; } .card .note:empty { display: none; }
   .stage + .wrap > .row:first-child { border-top: 0; margin-top: 0; }
-  @media (max-width: 1000px) { .help { display: none; } }
+  @media (max-width: 1000px) { .help { right: auto; left: max(var(--gut-l), calc((100% - 1160px) / 2 + 20px)); bottom: 64px; } } /* above the legend */
   @media (max-width: 640px), (pointer: coarse) { .help .wide { display: none; } .help .phone { display: inline; } }
   @media (max-height: 480px) and (min-width: 641px) and (pointer: coarse) { /* a phone on its side */
     .stage { height: 100vh; height: 100svh; min-height: 0; }
-    .intro { max-width: 46%; padding: 8px 12px; border-radius: 14px; } .intro h1 { display: none; } .intro .stats { font-size: 13px; line-height: 1.4; } form.find input { width: 190px; } .help { display: none; }
+    .intro { max-width: 46%; padding: 8px 12px; border-radius: 14px; } .intro h1 { display: none; } .intro .stats { font-size: 13px; line-height: 1.4; } form.find input { width: 190px; }
     .stage .card { top: 8px; max-height: calc(100% - 16px); } .card .x { right: 2px; top: 2px; width: 44px; height: 44px; }
   }
   @media (max-width: 640px) {
@@ -185,6 +185,6 @@
 <script src="/vendor/three.min.js" defer></script>
 <script src="/vendor/OrbitControls.js" defer></script>
 <script src="/finger-turn.js?v=1" defer></script>
-<script src="/trust-city.js?v=5" defer></script>
+<script src="/trust-city.js?v=6" defer></script>
 </body>
 </html>

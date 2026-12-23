@@ -31,7 +31,7 @@
   #swarm:active { cursor: grabbing; }
   #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   .tag { position: absolute; left: 0; top: 0; transform: translate(-400px, -400px); font: 600 13px/1.35 var(--mono); color: var(--text); background: rgba(2, 7, 8, .8);
-    border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; white-space: nowrap; opacity: 0; transition: opacity .5s; }
+    border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; white-space: nowrap; width: max-content; max-width: calc(100% - 12px); opacity: 0; transition: opacity .5s; }
   .tag.on { opacity: 1; }
   .tag.funder { border-color: currentColor; }
 
@@ -85,11 +85,12 @@
     .stage { min-height: 0; padding: 0; border-bottom: 0; background: none; }
     #swarm, #labels, .nogl { height: clamp(270px, 46vh, 430px); }
     #swarm { position: relative; } #labels, .nogl { inset: 0 0 auto; }
-    .stage .panel { width: auto; margin: -22px 12px 0; padding: 22px 18px 20px; }
+    .stage .panel { width: auto; margin: -22px max(12px, env(safe-area-inset-right, 0px)) 0 max(12px, env(safe-area-inset-left, 0px)); padding: 22px 18px 20px; }
     .stage .legend { position: static; background: none; padding: 0; margin: 16px var(--gut-r) 0 var(--gut-l); }
-    .sound { top: 12px; right: 12px; }
+    .sound { top: 12px; right: max(12px, env(safe-area-inset-right, 0px)); }
   }
   @media (max-width: 720px) {
+    .tag { max-width: min(290px, calc(100% - 12px)); white-space: normal; text-wrap: balance; text-align: center; border-radius: 15px; } /* a long label takes two lines instead of running off the screen */
     .codes td { display: block; width: auto !important; } .codes td:first-child { border: 0; padding-bottom: 2px; } .codes td:last-child { padding-top: 0; }
     .codes thead { display: none; }
   }
@@ -186,6 +187,7 @@
       <pre>curl "https://x402-doctor.fizzl.eu/api/v1/payer-cluster?address=0x…&amp;network=base"
 # 402 Payment Required → pay with any x402 client → the signed answer</pre>
       <p>Answers are signed: keep the receipt to show later which verdict you got. Details in the <a href="/openapi.json">OpenAPI</a> and <a href="/skill.md">skill.md</a>.</p>
+      <p>The other side of the same question: <a href="/limits">what may an agent spend?</a> The limits an owner set on Solana, read from the chain.</p>
     </div>
   </section>
 

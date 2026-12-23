@@ -7,7 +7,7 @@
 // ?quality=high or ?quality=low in the address fixes the sharpness; without it a slow device gets a less sharp picture.
 (() => {
   const $ = (id) => document.getElementById(id);
-  const stage = $("stage"), canvas = $("city"), msg = $("msg");
+  const stage = $("stage"), canvas = $("city"), msg = $("msg"); const intro = document.querySelector(".intro");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const fmt = (n) => Number(n).toLocaleString("en-GB");
   const KIDX = { g: 0, c: 1, n: 2, x: 3 };
@@ -906,14 +906,17 @@
       const w = stage.clientWidth, h = stage.clientHeight;
       // Labels nearest the camera first; one that would overlap a label already placed stays hidden.
       const placed = [];
+      // The box with the name and the numbers lies over the city on wide screens: no label half under it.
+      const at = stage.getBoundingClientRect(), box = intro && intro.getBoundingClientRect();
       for (const l of labels) {
         v.copy(l.p).project(camera);
-        if (!l.el.hidden) l.w = l.el.offsetWidth; // a hidden label has no width: it would jump, and blink at the edge
+        if (!l.el.hidden) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; } // a hidden label has no width: it would jump, and blink at the edge
         const half = (l.w || 120) / 2 + 4, x = Math.min(w - half, Math.max(half, ((v.x + 1) / 2) * w)), y = ((1 - v.y) / 2) * h;
         let on = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && y > 20; // a label hangs above its point: not half off the top
-        if (on) for (const [px, py] of placed) if (Math.abs(px - x) < 150 && Math.abs(py - y) < 22) { on = false; break; }
+        if (on && box && at.left + x - half < box.right && at.left + x + half > box.left && at.top + y - (l.h || 30) < box.bottom && at.top + y > box.top) on = false;
+        if (on) for (const [px, py, ph] of placed) if (Math.abs(px - x) < Math.max(150, half + ph) && Math.abs(py - y) < (l.h || 30) + 2) { on = false; break; }
         l.el.hidden = !on;
-        if (on) { placed.push([x, y]); l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`; }
+        if (on) { placed.push([x, y, half]); l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`; }
       }
     }
     msg.hidden = true;

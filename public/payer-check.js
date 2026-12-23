@@ -388,7 +388,8 @@
     let modeAt = 0;
 
     function clearFocus() {
-      focus.traverse((o) => { if (o.geometry && o.geometry !== orb) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+      // Only the shapes are thrown away: three.js drops a shader with its last material, and the next check would build all of them again.
+      focus.traverse((o) => { if (o.geometry && o.geometry !== orb) o.geometry.dispose(); });
       while (focus.children.length) focus.remove(focus.children[0]);
       orbiters.length = 0;
       flows.length = 0;
@@ -408,11 +409,11 @@
       requestAnimationFrame(() => el.classList.add('on'));
     }
 
-    const move = (to) => { if (!reduced) dolly = to; };
+    const move = (to) => { if (reduced) camera.position.setLength(to); else dolly = to; }; // reduced motion: there at once
 
     function scan(on) {
       if (!on) {
-        if (mode === 'scan') { mode = 'idle'; clearFocus(); move(FAR); setWater('idle'); }
+        if (mode === 'scan') { mode = 'idle'; clearFocus(); move(FAR); setWater('idle'); retint(null); }
         return;
       }
       clearFocus();
@@ -421,7 +422,8 @@
       verdict = 'idle';
       focusK = Math.floor(Math.random() * K);
       setWater('scan');
-      move(NEAR + 10);
+      retint(null); // the colours of the last answer go
+      if (!reduced) move(NEAR + 10);
       const ring = (r, opacity) => {
         const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.09, 8, 160), new THREE.MeshBasicMaterial({ color: COLORS.scan, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
         m.rotation.x = Math.PI / 2;
@@ -469,7 +471,7 @@
         core.material.fragmentShader = 'varying vec3 vC; varying float vPx; varying float vFade; void main() { float d = length(gl_PointCoord * 2. - 1.); if (d > 1.) discard; gl_FragColor = vec4(vC * pow(1. - d, 2.6) * vFade, 0.); }';
         focus.add(core);
         focus.add(group);
-        funder = { group, cage, core };
+        funder = { group, cage: kind === 'contract' ? null : cage, core }; // the edges of the block stay on the block
         const label = kind === 'mint' ? 'USDC minted in' : `funder ${short(r.funder.address)}${typeof r.funder.sent_txs === 'number' ? ` · ${fmt(r.funder.sent_txs)} tx` : ''}`;
         tag(label, css, group, { cls: 'funder', r: 6 });
 
@@ -558,6 +560,8 @@
       pointerActive = true;
     });
     canvas.addEventListener('pointerleave', () => { pointerActive = false; });
+    // A lost drawing context shows as a white box: hide it until the browser gives it back.
+    for (const [ev, v] of [['webglcontextlost', 'hidden'], ['webglcontextrestored', '']]) canvas.addEventListener(ev, () => { canvas.style.visibility = labels.style.visibility = v; });
 
     // On wide screens the panel covers the left part: shift the picture so its middle sits in the free space.
     let viewShift = 0;
@@ -604,7 +608,7 @@
       const took = now - last;
       const dt = Math.min(0.05, took / 1000) * (reduced ? 0.25 : 1);
       // Too much for this machine: fewer pixels, once.
-      if (took < 400) slow += (took - slow) * 0.03;
+      if (took < 400) slow += (Math.min(took, 80) - slow) * 0.03; // one hitch is not a slow machine
       if (slow > 34 && sharp > 1) { sharp = 1; renderer.setPixelRatio(1); resize(); }
       last = now;
       mt += dt;
