@@ -882,6 +882,23 @@ with a key made from the payment id, which itself is not stored (`lib/answer-sto
 there. The same id with another request (another endpoint, query, body or sealing key) gets a 409 `request_mismatch`
 before anything is charged, as x402's specification asks. The one exception is a CCD transfer already on chain: it is a
 new purchase, known by its own transaction, because a refusal would leave the buyer with neither the money nor an answer.
+
+An id becomes free again only when the money can't have moved. A request that failed before its payment was sent frees it
+at once.
+Just before a payment is sent to settle, the id and the answer are written down, so a crash, a restart or a facilitator
+that never answers doesn't make the service forget. If nobody said how that payment ended, the next request with the id
+looks on chain (`lib/payment-rail.js`, read-only, free public nodes: the EIP-3009 nonce by payer and nonce, never by amount):
+
+| On chain | The next request with that id |
+| --- | --- |
+| the payment landed | the same request gets the answer that was made for it, not charged again; if that answer is gone, a 409 `payment_landed` with the transaction |
+| it didn't, and no longer can (a minute past `validBefore`, cancelled, or the nonce spent on another transfer) | the id is free: an ordinary purchase |
+| it still can | a 409 `payment_open` with `Retry-After`; the same payment may be sent again, a chain takes it only once |
+| not readable: every network but the EVM ones, or no node that answers | a 409 `payment_unknown`: look in your wallet, and use a new id if it did not go through |
+
+An id stays with its purchase for a week. Its answer is kept for a day; after that, or when it was too large to keep, the
+same request gets a 409 `already_paid`. x402 Doctor's own paid routes work the same way, with the same store.
+
 The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
 with the same transaction, and its hash alone, which is public on chain, gets no answer. Without an id there is no way
 to tell a retry from someone else, so it stays refused.

@@ -15,6 +15,7 @@ const { createBudget } = require('../lib/buy/purchase');
 const { createPaymentRetry } = require('../lib/payment-retry');
 const { createOncePerPayment, createPaymentLocks } = require('../lib/buy/once');
 const { redisAnswerStore, seal, open, nameOf } = require('../lib/answer-store');
+const { createRail } = require('../lib/payment-rail');
 const { CONCORDIUM_MAINNET, ExactConcordiumScheme } = require('../lib/concordium-pay');
 const { notePayment } = require('../lib/spot-wallet');
 
@@ -32,7 +33,7 @@ const listen = (h) => new Promise((r) => { const s = http.createServer(h).listen
 const quiet = { warn() {}, log() {} };
 
 // The buy server. seller: { hold } a promise the seller waits for before it answers, { status } what it answers.
-async function shop({ store = null, retry, refunded = true } = {}) {
+async function shop({ store = null, retry, refunded = true, rail = { describe: createRail().describe, outcome: async () => ({ state: 'unknown' }) }, settle = null } = {}) {
   const seen = { bought: 0, settled: 0, refunds: 0, hashes: new Set() };
   const seller = { hold: null, status: 200, refunded, body: (n) => JSON.stringify({ n }), type: 'application/json' };
   const rate = await listen((_q, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ microGTUPerEuro: { denominator: 35769558433, numerator: 12608753779068010496 } })); });
@@ -40,7 +41,7 @@ async function shop({ store = null, retry, refunded = true } = {}) {
     getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: 'exact', network: BASE }, { x402Version: 2, scheme: 'exact', network: CONCORDIUM_MAINNET, extra: { feePayer: OWNER } }], extensions: [], signers: {} }),
     // As ours does: a submitted transaction pays for one request.
     verify: async (p) => { const h = p.payload.submittedTransaction?.hash; return h && seen.hashes.has(h) ? { isValid: false, invalidReason: 'invalid_payload' } : { isValid: true, payer: h ? OWNER : p.payload.authorization.from }; },
-    settle: async (p, r) => { const h = p.payload.submittedTransaction?.hash; if (h) seen.hashes.add(h); seen.settled++; return { success: true, transaction: h ?? `0x${String(seen.settled).padStart(64, '0')}`, network: r.network, payer: h ? OWNER : p.payload.authorization.from }; },
+    settle: async (p, r) => { if (settle) await settle(p, seen); const h = p.payload.submittedTransaction?.hash; if (h) seen.hashes.add(h); seen.settled++; return { success: true, transaction: h ?? `0x${String(seen.settled).padStart(64, '0')}`, network: r.network, payer: h ? OWNER : p.payload.authorization.from }; },
   };
   const env = { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO, XRPL_XRP: 'off', CONCORDIUM_PAY_TO: OWNER, CONCORDIUM_FACILITATOR_URL: 'https://ccd.test', CONCORDIUM_WALLET_PROXY: rate.url, CONCORDIUM_CCD: 'on', CONCORDIUM_TOKEN: 'off', DELIVERY_RECORDS: 'off' };
   const quotes = createQuotes();
@@ -56,7 +57,7 @@ async function shop({ store = null, retry, refunded = true } = {}) {
     safeFetch: async () => new Response(JSON.stringify(terms), { status: 402, headers: { 'content-type': 'application/json', 'PAYMENT-REQUIRED': b64(terms) } }),
     payWallet: { address: '0xBuy', balance: async () => 5_000_000, payFetch: async () => { notePayment({ name: 'payment-signature', value: 'signed' }); seen.bought++; const n = seen.bought; await seller.hold; return new Response(seller.body(n), { status: seller.status, headers: { 'content-type': seller.type } }); } },
     ccdRefund: { refund: async (req) => { if (!un(req.headers['payment-signature']).payload.submittedTransaction) return null; seen.refunds++; return seller.refunded ? { refunded: true, ...(seller.already ? { already: true } : {}), payment_tx: 'x', refund_tx: 'cd'.repeat(32), explorer: 'https://e.test', note: 'Your CCD were sent back.' } : { refunded: false, payment_tx: 'x', note: 'Fizzl refunds it by hand.' }; } },
-    answerStore: store, ...(retry ? { payRetry: retry } : {}),
+    answerStore: store, rail, ...(retry ? { payRetry: retry } : {}),
   } });
   const s = await listen(app);
   const url = `${s.url}/v1/pay?url=${encodeURIComponent(TARGET)}`;
@@ -383,7 +384,7 @@ test('ccd: "sent back earlier" is asked again each time, not kept anew for every
 // A Redis of our own: what is set, by name.
 const fakeRedis = () => {
   const data = new Map(); const ttl = new Map(); const counts = new Map();
-  const connect = () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: async (k) => data.get(k) ?? null, set: async (k, v, { EX }) => { data.set(k, v); ttl.set(k, EX); }, incrBy: async (k, n) => { counts.set(k, (counts.get(k) ?? 0) + n); return counts.get(k); }, expire: async (k, s) => { ttl.set(k, s); } }; };
+  const connect = () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: async (k) => data.get(k) ?? null, set: async (k, v, { EX, NX }) => { if (NX && data.has(k)) return null; data.set(k, v); ttl.set(k, EX); return 'OK'; }, del: async (k) => { data.delete(k); ttl.delete(k); }, incrBy: async (k, n) => { counts.set(k, (counts.get(k) ?? 0) + n); return counts.get(k); }, expire: async (k, s) => { ttl.set(k, s); } }; };
   return { data, ttl, counts, store: (o) => redisAnswerStore('redis://127.0.0.1:6379', { connect, log: quiet, ...o }) };
 };
 
@@ -400,8 +401,9 @@ test('the answer survives a restart; Redis holds neither the answer nor the id i
     assert.match(name, /^fizzl-answers:[0-9a-f]{64}$/);
     const raw = Buffer.from(value, 'base64').toString('latin1') + value + name;
     for (const secret of [ID, '"answer"', 'seller.test', 'ab'.repeat(8)]) assert.ok(!raw.includes(secret), secret);
-    assert.ok(redis.ttl.get(name) > 86_000 && redis.ttl.get(name) <= 86_400);
   }
+  const days = [...redis.data.keys()].map((name) => redis.ttl.get(name) / 86_400).sort((a, b) => a - b);
+  assert.ok(days[0] > 0.99 && days[0] <= 1 && days[1] > 6.99 && days[1] <= 7, `the answer a day, the id a week: ${days}`);
   const two = await shop({ store: redis.store() });
   try {
     const again = await two.send(header);
@@ -412,6 +414,58 @@ test('the answer survives a restart; Redis holds neither the answer nor the id i
     assert.equal((await two.send(header, `${two.url}%3Fday%3D2`)).status, 409);
     assert.deepEqual([two.seen.bought, two.seen.settled], [0, 0]);
   } finally { two.close(); }
+});
+
+test('Fizzl Pay stops right after it sent the buyer\'s payment: after the restart the retry gets that answer, bought and paid once', async () => {
+  const redis = fakeRedis();
+  let sent;
+  const inSettle = new Promise((r) => { sent = r; });
+  const one = await shop({ store: redis.store(), settle: () => { sent(); return new Promise(() => {}); } }); // the answer never comes
+  const account = privateKeyToAccount(generatePrivateKey());
+  try {
+    one.send(await one.usdc(account)).catch(() => {});
+    await inSettle;
+  } finally { one.close(); }
+  assert.equal(one.seen.bought, 1);
+  for (const [name, value] of redis.data) {
+    const raw = Buffer.from(value, 'base64').toString('latin1') + value + name;
+    for (const secret of [ID, account.address.slice(2), account.address.slice(2).toLowerCase(), 'seller.test']) assert.ok(!raw.includes(secret), secret);
+  }
+  let says = { state: 'open', until: Math.floor(Date.now() / 1000) + 90 };
+  const asked = [];
+  const rail = { describe: createRail().describe, outcome: async (t) => { asked.push(t); return says; } };
+  const two = await shop({ store: redis.store(), rail });
+  const three = await shop({ store: redis.store(), rail });
+  try {
+    const early = await two.send(await two.usdc(account));
+    assert.equal(early.status, 409);
+    assert.equal((await early.json()).code, 'payment_open');
+    says = { state: 'landed', tx: `0x${'9a'.repeat(32)}` };
+    const again = await three.send(await three.usdc(account));
+    assert.equal(again.status, 200);
+    assert.deepEqual((await again.json()).answer, { n: 1 });
+    assert.equal(un(again.headers.get('payment-response')).transaction, `0x${'9a'.repeat(32)}`);
+    assert.deepEqual([asked[0].from, asked[0].to], [account.address.toLowerCase(), PAY_TO]);
+    assert.deepEqual([two.seen.bought, two.seen.settled, three.seen.bought, three.seen.settled], [0, 0, 0, 0], 'nothing bought, nothing charged');
+  } finally { two.close(); three.close(); }
+});
+
+test('the store writes a payment id only once, and keeps ids apart from the bytes for answers', async () => {
+  const redis = fakeRedis();
+  const day = Date.UTC(2026, 11, 24, 12);
+  const store = redis.store({ maxDayBytes: 10, maxDaySmallBytes: 600, now: () => day });
+  await until(() => store.ready);
+  const entry = (text) => ({ status: 0, headers: {}, body: Buffer.from(text), until: day + 60_000 });
+  await assert.rejects(store.put('answer', entry('x')), /answers are used up/);
+  assert.equal(await store.claim('id', entry('first')), null);
+  const before = new Map(redis.counts);
+  assert.equal((await store.claim('id', entry('second'))).body.toString(), 'first');
+  assert.deepEqual(redis.counts, before, 'what was not written does not count');
+  await store.put('id', entry('paid'), { small: true });
+  assert.equal((await store.get('id')).body.toString(), 'paid');
+  await store.del('id');
+  assert.equal(await store.get('id'), null);
+  await store.claim('id', entry('y')).then(() => store.claim('id2', entry('y'))).then(() => store.claim('id3', entry('y'))).then(() => store.claim('id4', entry('y'))).then(() => assert.fail('no limit'), (err) => assert.match(err.message, /payment ids are used up/));
 });
 
 test('the same id with another request: a payment still to be settled is refused, a CCD transfer already on chain is a new purchase', async () => {

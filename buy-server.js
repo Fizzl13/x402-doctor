@@ -67,6 +67,7 @@ const { mirrorChallengeIntoBody, onlyNetworks, xrplPayTo, algorandPayTo, stellar
 const { merchantExtension, builderCodeExtension } = require('./lib/merchant');
 const { createPaymentRetry, createUsedIds, paymentIdentifierExtension } = require('./lib/payment-retry');
 const { redisAnswerStore } = require('./lib/answer-store');
+const { createRail } = require('./lib/payment-rail');
 const { createSigner, signPaidResponses, paymentOf } = require('./lib/receipt');
 const { createUsageLog, mcpPayment, agentOf, setTokenPrice } = require('./lib/usage-log');
 const { createAttester } = require('./lib/sas-attester');
@@ -905,7 +906,10 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // again. The body is read first: the same id with another need, or on the other route, is refused (409) before it settles.
   // The answers are also kept (encrypted, for a day) in the vault's Redis, so they survive a restart (lib/answer-store.js).
   const answerStore = deps.answerStore !== undefined ? deps.answerStore : (env.CREDITS_REDIS_URL ? redisAnswerStore(env.CREDITS_REDIS_URL) : null);
-  const used = createUsedIds({ store: answerStore });
+  // What an id was used for is written down before a payment goes out to settle; if nobody says how that ended, the id is
+  // given free only when the chain says the money didn't move and no longer can (lib/payment-rail.js).
+  const used = createUsedIds({ store: answerStore, rail: deps.rail ?? createRail() });
+  if (resourceServer) used.attach(resourceServer);
   app.use(BUY_ROUTE, express.json({ limit: '16kb' }), (deps.paymentRetry ?? createPaymentRetry({ store: answerStore, used })).middleware);
   app.use(PAY_ROUTE, express.json({ limit: '64kb' }), (deps.payRetry ?? createPaymentRetry({ store: answerStore, maxBytes: PAY_ANSWER_BYTES, used })).middleware);
   app.use(deps.oncePerPayment ?? createOncePerPayment({ paths: [BUY_ROUTE, PAY_ROUTE], locks }));
