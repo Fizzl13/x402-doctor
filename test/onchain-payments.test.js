@@ -252,3 +252,60 @@ test('payTosOf: the Base payout addresses of a check, lowercase, once each', () 
   ]), { pay_tos: ['0xabcdefabcdefabcdefabcdefabcdefabcdefabcd'] });
   assert.deepEqual(payTosOf([]), {});
 });
+
+test('returning buyers: wallets that paid the same address on 3 or more separate days, checkers left out', () => {
+  const { returningNote } = require('../lib/onchain-payments');
+  const days = ['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19'];
+  const addr = (i) => `0x${String(i).padStart(40, 'a')}`;
+  const on = (...lists) => Object.fromEntries(lists.map((l, i) => [days[i], l.length ? [l.length * 50, 1000 * l.length, l] : null]).filter(([, v]) => v));
+  const pay_tos = {
+    // r1 comes back on three days, r2 on four; b makes many payments on one day, t pays on two days.
+    [addr(1)]: { since: '2026-12-01', d: on(['r1', 'r2', 'b', 'wide'], ['r1', 'r2', 't', 'wide'], ['r2', 't', 'wide'], ['r1', 'r2', 'wide']) },
+    // Paid by the checker only, on every day: no ordinary wallet, so nothing to say.
+    [addr(2)]: { since: '2026-12-01', d: on(['wide'], ['wide'], ['wide'], ['wide']) },
+    // r2 came back here too: one wallet, two sellers. b came once.
+    [addr(3)]: { since: '2026-12-01', d: on(['r2', 'b'], ['r2'], ['r2'], []) },
+    // Watched for two complete days: too short to come back three times.
+    [addr(4)]: { since: '2026-12-18', d: { [days[2]]: [1, 1000, ['n']], [days[3]]: [1, 1000, ['n']] } },
+  };
+  for (let i = 5; i <= 14; i++) pay_tos[addr(i)] = { since: '2026-12-01', d: on(['wide']) };
+  const state = { version: 1, updated: '2026-12-20T08:00:00.000Z', days: Object.fromEntries(days.map((d) => [d, { covered: 43200 }])), pay_tos };
+  assert.deepEqual(windowOf(state, addr(1)).returning, { payers: 2, of: 4, min_days: 3 });
+  assert.equal(windowOf(state, addr(2)).returning, undefined, 'only a checker paid it');
+  assert.deepEqual(windowOf(state, addr(3)).returning, { payers: 1, of: 2, min_days: 3 });
+  assert.equal(windowOf(state, addr(4)).returning, undefined, 'two days watched');
+  assert.equal(windowOf(state, addr(5)).returning, undefined);
+
+  const t = totalsOf(state).returning;
+  assert.deepEqual(t, { payers: 2, of: 4, pay_tos: 2, pairs: 3, min_days: 3 }, 'r2 counts once as a wallet, twice as a pair; n is not counted');
+  const { sellersOf } = require('../lib/onchain-payments');
+  const list = sellersOf(state, null, { limit: 1 });
+  assert.deepEqual(list.total.returning, t);
+  assert.equal(list.sellers.length, 1);
+  assert.deepEqual(list.most_returning.map((x) => [x.pay_to, x.returning.payers]), [[addr(1), 2], [addr(3), 1]], 'also the ones past the limit');
+
+  assert.equal(returningNote(windowOf(state, addr(1))), ' 2 of the 4 other wallets paid on 3 or more separate days.');
+  assert.equal(returningNote(windowOf(state, addr(3))), ' 1 of the 2 wallets paid on 3 or more separate days.');
+  assert.equal(returningNote({ returning: { payers: 0, of: 1, min_days: 3 } }), ' It did not pay on 3 or more separate days.');
+  assert.equal(returningNote({ payers_wide: 1, returning: { payers: 1, of: 1, min_days: 3 } }), ' The other wallet paid on 3 or more separate days.');
+  assert.equal(returningNote({ returning: { payers: 0, of: 9, min_days: 3 } }), ' None of the 9 wallets paid on 3 or more separate days.');
+  assert.equal(returningNote({ returning: { payers: 2, of: 2, min_days: 3 } }), ' All 2 wallets paid on 3 or more separate days.');
+  assert.equal(returningNote({}), '');
+  assert.equal(returningNote(null), '');
+});
+
+test('returning buyers: a closed loop keeps its count beside the warning, but is not named as a seller buyers return to', () => {
+  const { sellersOf } = require('../lib/onchain-payments');
+  const days = ['2026-12-16', '2026-12-17', '2026-12-18'];
+  const loop = `0x${'1'.repeat(40)}`, real = `0x${'2'.repeat(40)}`;
+  const state = {
+    version: 1, updated: '2026-12-19T08:00:00.000Z', days: Object.fromEntries(days.map((d) => [d, { covered: 43200 }])),
+    pay_tos: {
+      [loop]: { since: '2026-12-01', d: Object.fromEntries(days.map((d) => [d, [5, 50000, ['own'], { own: 50000 }]])) },
+      [real]: { since: '2026-12-01', d: Object.fromEntries(days.map((d) => [d, [1, 1000, ['buyer']]])) },
+    },
+  };
+  const w = windowOf(state, loop);
+  assert.deepEqual([w.closed_loop, w.returning], [true, { payers: 1, of: 1, min_days: 3 }]);
+  assert.deepEqual(sellersOf(state).most_returning.map((x) => x.pay_to), [real]);
+});

@@ -1212,6 +1212,8 @@ test('onchain payments: an info line with the real payments to the Base payout a
   assert.match(l.message, /^Real payments on Base in the last 7 days: 5 different wallets paid this payout address \(0x2096…287C\) 42 times, \$1\.23 in USDC in total\. 2 of these wallets paid 10 or more different sellers/);
   assert.match(l.hint, /EIP-3009/);
   assert.equal(asked[0], PAY_TO);
+  const back = await line(payments({ ...window, returning: { payers: 1, of: 3, min_days: 3 } }));
+  assert.match(back.message, /1 of the 3 other wallets paid on 3 or more separate days\./);
   assert.equal(paid.overall, plain.overall);
 
   // Only checkers and scanners, a day with gaps, and "at least" when a day had too many payers to keep.

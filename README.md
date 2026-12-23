@@ -701,7 +701,13 @@ Space waits in `hf-mcp/`. Doctor's own MCP server is `https://x402-doctor.fizzl.
   (`onchain_payments`), e.g. "47 different wallets paid this seller's payout address on Base in the last 7 days". It
   never changes the verdict: new sellers start at zero. A wallet that paid 10 or more different payout addresses in the
   window is a checker or scanner, not an ordinary buyer: `payers_wide` counts those, and the info line says when some
-  or all of the payers are such wallets ("no ordinary buyer seen yet"). Over two or more days the window also has
+  or all of the payers are such wallets ("no ordinary buyer seen yet"). Over three or more days the window has
+  `returning`: `payers` of the `of` ordinary wallets paid this address on `min_days` (3) or more separate days, so they
+  came back; days count, not payments, because a script makes many payments in an hour. Wallets that paid 10 or more
+  addresses are left out; for an address whose payers all got their money back, `closed_loop` stands next to it.
+  `GET /api/trust/payments` has it per seller and for the network (`total.returning`, where `pay_tos` is the number of
+  sellers with at least one returning wallet and `pairs` counts a wallet once per seller), plus `most_returning`: the
+  twelve sellers with the most of them, closed loops left out. Over two or more days the window also has
   `demand`: the share of wallets that paid on one day only, how many paid every day, and payments per wallet per day.
   TypeSafe's Jev weighs that shape (`lib/jev-demand.js`, with at least 10 payers and 100 payments) and the info line
   says when it looks like a few operators running many wallets rather than many independent buyers (`demand.judged`:

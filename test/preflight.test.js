@@ -326,6 +326,11 @@ test('on-chain payments: how many wallets paid the Base payout address shows as 
   r = await run(url, { payments: { lookup: async () => ({ ...stats, payers: 2, payers_wide: 2 }) } });
   assert.match(r.reasons.find((x) => x.code === 'onchain_payments').message, /All of them paid 10 or more different sellers in the same days, as checkers and scanners do: no ordinary buyer seen yet\.$/);
   assert.equal(r.verdict, 'go', 'a signal only');
+  // Wallets that came back on three or more days (never the checkers), after the checkers' line.
+  r = await run(url, { payments: { lookup: async () => ({ ...stats, payers_wide: 5, returning: { payers: 11, of: 42, min_days: 3 } }) } });
+  assert.match(r.reasons.find((x) => x.code === 'onchain_payments').message, /as checkers and scanners do\. 11 of the 42 other wallets paid on 3 or more separate days\.$/);
+  assert.deepEqual(r.signals.onchain_payments.returning, { payers: 11, of: 42, min_days: 3 });
+  assert.equal(r.verdict, 'go', 'a signal only');
   // Payers the payout address sent USDC back to: a closed loop says so; a refund is mentioned plainly.
   r = await run(url, { payments: { lookup: async () => ({ ...stats, payers: 1, payers_paid_back: 1, usd_paid_back: 3.1, closed_loop: true }) } });
   assert.match(r.reasons.find((x) => x.code === 'onchain_payments').message, /Every ordinary payer also received USDC back from this payout address \(\$3\.1 of the \$3\.12 paid in\): this looks like the seller paying its own endpoint, not outside demand\.$/);
