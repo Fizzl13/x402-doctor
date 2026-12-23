@@ -144,9 +144,9 @@
 
   .family { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px 20px; }
   .family a { display: flex; align-items: center; gap: 14px; color: var(--text); text-decoration: none; padding: 10px 12px 10px 0; border-radius: 16px; }
-  .family img { width: 84px; height: 84px; flex: none; transition: transform .25s; }
+  .family img { width: 72px; height: 72px; flex: none; transition: transform .25s; }
   .family a:hover img { transform: translateY(-4px); }
-  @media (max-width: 640px) { .family { grid-template-columns: 1fr 1fr; gap: 20px; } .family a { flex-direction: column; align-items: flex-start; gap: 4px; padding: 0; } .family img { width: 108px; height: 108px; margin-left: -10px; } }
+  @media (max-width: 640px) { .family { grid-template-columns: 1fr 1fr; gap: 20px; } .family a { flex-direction: column; align-items: flex-start; gap: 4px; padding: 0; } .family img { width: 92px; height: 92px; margin: 0 0 6px -2px; } }
   .family b { display: block; font: 600 19px/1.2 var(--head); }
   .family span span { color: var(--soft); font-size: 15px; line-height: 1.4; display: block; }
 
@@ -187,7 +187,7 @@
   .rounds-top span { color: var(--soft); font-size: 15px; }
   .rounds-n { margin: 18px 0 20px !important; color: var(--soft); max-width: 34ch; line-height: 1.4; text-wrap: balance; }
   .rounds-n b { display: block; font: 700 clamp(56px, 6.4vw, 80px)/.95 var(--head); letter-spacing: -.03em; color: var(--text); margin-bottom: 6px; }
-  .rounds-icon { position: absolute; top: -34px; right: 6px; width: 150px; height: 150px; z-index: 1; filter: drop-shadow(0 18px 26px rgba(0,0,0,.6)); }
+  .rounds-icon { position: absolute; top: -40px; right: 14px; width: 132px; height: 132px; z-index: 1; filter: drop-shadow(0 18px 26px rgba(0,0,0,.6)); }
   .bars { display: flex; align-items: flex-end; gap: 2px; height: 108px; border-bottom: 1px solid rgba(244,248,247,.22); }
   .bars i { flex: 1 1 0; min-width: 0; background: var(--coral); opacity: .42; border-radius: 3px 3px 0 0; position: relative; }
   .bars i::before { content: ""; position: absolute; left: -1px; right: -1px; bottom: 0; height: 108px; }
@@ -415,7 +415,7 @@
       <p class="reads">Reads x402 over HTTP and MCP, MPP from Stripe and Tempo, and L402 on Lightning.</p>
     </div>
     <div class="rounds-box">
-      <img class="rounds-icon" src="/media/hero.webp" width="320" height="320" alt="" decoding="async">
+      <img class="rounds-icon" src="/media/hero.webp?v=2" width="320" height="320" alt="" decoding="async">
       <!--home-scan-->
     </div>
   </div>
@@ -545,10 +545,10 @@
   <section aria-labelledby="famTitle">
     <h2 id="famTitle">More from Fizzl</h2>
     <div class="family">
-      <a href="https://presign-guard.fizzl.eu"><img src="/media/fizzl-presign.webp" width="320" height="320" alt="" loading="lazy" decoding="async"><span><b>presign-guard</b><span>Check it before your agent signs it</span></span></a>
-      <a href="https://buy.fizzl.eu"><img src="/media/fizzl-buy.webp" width="320" height="320" alt="" loading="lazy" decoding="async"><span><b>Fizzl Buy</b><span>One call buys the right paid API</span></span></a>
-      <a href="https://ichimoku-signal.fizzl.eu"><img src="/media/fizzl-ichimoku.webp" width="320" height="320" alt="" loading="lazy" decoding="async"><span><b>Ichimoku Signal</b><span>Crypto trend signals per call</span></span></a>
-      <a href="https://wallet.fizzl.eu"><img src="/media/fizzl-wallet.webp" width="320" height="320" alt="" loading="lazy" decoding="async"><span><b>Agent Wallet</b><span>Spending limits for your agents</span></span></a>
+      <a href="https://presign-guard.fizzl.eu"><img src="/media/fizzl-presign.webp?v=2" width="320" height="320" alt="" loading="lazy" decoding="async"><span><b>presign-guard</b><span>Check it before your agent signs it</span></span></a>
+      <a href="https://buy.fizzl.eu"><img src="/media/fizzl-buy.webp?v=2" width="320" height="320" alt="" loading="lazy" decoding="async"><span><b>Fizzl Buy</b><span>One call buys the right paid API</span></span></a>
+      <a href="https://ichimoku-signal.fizzl.eu"><img src="/media/fizzl-ichimoku.webp?v=2" width="320" height="320" alt="" loading="lazy" decoding="async"><span><b>Ichimoku Signal</b><span>Crypto trend signals per call</span></span></a>
+      <a href="https://wallet.fizzl.eu"><img src="/media/fizzl-wallet.webp?v=2" width="320" height="320" alt="" loading="lazy" decoding="async"><span><b>Agent Wallet</b><span>Spending limits for your agents</span></span></a>
     </div>
   </section>
   </main>
