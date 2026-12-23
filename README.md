@@ -122,7 +122,7 @@ Solana via x402, with no rate limit. It is meant for agents and CI pipelines; th
 - Invalid input (bad URL, non-http(s), unknown method) gets a 400 **before** payment. The bare route without `url`
   answers 402, so indexers such as x402scan can register it. Paying without a `url` returns a 400.
 - The x402 middleware settles only after a 2xx response, so a diagnosis that errors out is never charged.
-- Discovery: `/openapi.json` (with `x-payment-info`) and `/.well-known/x402`.
+- Discovery: `/openapi.json` (with `x-payment-info`) and `/.well-known/x402` (also as `/.well-known/x402.json`).
 - Browsers opening the route get a wallet paywall (Base first: MetaMask, Coinbase Wallet) instead of the bare 402.
 - Bazaar: a facilitator lists a route after the first payment it settles for it. With the CDP keys set, one paid
   call (e.g. from the browser paywall) puts the route in the CDP Bazaar that agents search.

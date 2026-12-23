@@ -837,10 +837,12 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   ];
   // Where to report a security problem (RFC 9116).
   for (const p of ['/.well-known/security.txt', '/security.txt']) app.get(p, securityTxtRoute(env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu'));
-  app.get('/.well-known/x402', (req, res) => {
+  // The same list under both names: many directories ask for x402.json.
+  app.get(['/.well-known/x402', '/.well-known/x402.json'], (req, res) => {
     const origin = onHostingAddress(req.hostname) ? publicUrl : `${req.protocol}://${req.get('host')}`;
     res.json({
-      version: 1,
+      version: 1, // of this file's format; the protocol's is x402Version
+      x402Version: 2,
       // Objects with a short name and description: the XRPL AI Hub lists each
       // resource by those (without them it shows the long 402 text).
       resources: paidApi.paymentInfo ? DISCOVERY_RESOURCES.map(([route, name, description]) => ({ url: `${origin}${route}`, method: 'GET', name, description })) : [],
