@@ -384,7 +384,7 @@ test('ccd: "sent back earlier" is asked again each time, not kept anew for every
 // A Redis of our own: what is set, by name.
 const fakeRedis = () => {
   const data = new Map(); const ttl = new Map(); const counts = new Map();
-  const connect = () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: async (k) => data.get(k) ?? null, set: async (k, v, { EX, NX }) => { if (NX && data.has(k)) return null; data.set(k, v); ttl.set(k, EX); return 'OK'; }, del: async (k) => { data.delete(k); ttl.delete(k); }, incrBy: async (k, n) => { counts.set(k, (counts.get(k) ?? 0) + n); return counts.get(k); }, expire: async (k, s) => { ttl.set(k, s); } }; };
+  const connect = () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: async (k) => data.get(k) ?? null, set: async (k, v, { EX, NX }) => { if (NX && data.has(k)) return null; data.set(k, v); ttl.set(k, EX); return 'OK'; }, del: async (k) => { ttl.delete(k); return Number(data.delete(k)); }, incrBy: async (k, n) => { counts.set(k, (counts.get(k) ?? 0) + n); return counts.get(k); }, expire: async (k, s) => { ttl.set(k, s); } }; };
   return { data, ttl, counts, store: (o) => redisAnswerStore('redis://127.0.0.1:6379', { connect, log: quiet, ...o }) };
 };
 
@@ -461,11 +461,11 @@ test('the store writes a payment id only once, and keeps ids apart from the byte
   const before = new Map(redis.counts);
   assert.equal((await store.claim('id', entry('second'))).body.toString(), 'first');
   assert.deepEqual(redis.counts, before, 'what was not written does not count');
-  await store.put('id', entry('paid'), { small: true });
+  await store.put('id', entry('paid'), { kind: 'small' });
   assert.equal((await store.get('id')).body.toString(), 'paid');
   await store.del('id');
   assert.equal(await store.get('id'), null);
-  await store.claim('id', entry('y')).then(() => store.claim('id2', entry('y'))).then(() => store.claim('id3', entry('y'))).then(() => store.claim('id4', entry('y'))).then(() => assert.fail('no limit'), (err) => assert.match(err.message, /payment ids are used up/));
+  await assert.rejects(async () => { for (let i = 0; i < 9; i++) await store.claim(`id${i}`, entry('y')); }, /payment ids are used up/);
 });
 
 test('the same id with another request: a payment still to be settled is refused, a CCD transfer already on chain is a new purchase', async () => {
@@ -537,6 +537,25 @@ test('the store: no URL is no store; a Redis that does not answer is given up on
   assert.throws(() => open('key-b', sealed));
   assert.notEqual(nameOf('key-a'), nameOf('key-b'));
   assert.notEqual(sealed, seal('key-a', answer), 'a new nonce each time');
+});
+
+test('the store counts answers that wait for their payment apart, and counts what is removed or written over no longer', async () => {
+  const redis = fakeRedis();
+  const day = Date.UTC(2026, 11, 22, 12);
+  const store = redis.store({ maxDayBytes: 2000, maxDayWaitingBytes: 2000, now: () => day });
+  await until(() => store.ready);
+  const answer = { status: 200, headers: {}, body: require('node:crypto').randomBytes(600), until: day + 86_400_000 };
+  for (let i = 0; i < 5; i++) { // each waits first, and is then paid
+    await store.put(`waits ${i}`, answer, { kind: 'waiting' });
+    if (i < 2) await store.put(`paid ${i}`, answer);
+    await store.del(`waits ${i}`);
+    await store.del(`waits ${i}`);
+  }
+  assert.equal(redis.counts.get('fizzl-answers:waiting-bytes:2026-12-22'), 0);
+  for (const kind of ['waiting', 'waiting']) await store.put('w', answer, { kind });
+  await store.put('w2', answer, { kind: 'waiting' });
+  await assert.rejects(store.put('w3', answer, { kind: 'waiting' }), /wait for their payment are used up/);
+  assert.equal((await store.get('paid 1')).status, 200);
 });
 
 test('the store takes a limited number of bytes a day; past it nothing is written', async () => {

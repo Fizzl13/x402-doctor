@@ -1,7 +1,7 @@
 // lib/payment-rail.js: what the chain says of one payment, against a node made of plain objects.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createRail, describePayment } = require("../lib/payment-rail");
+const { createRail, describePayment, authorizationOf } = require("../lib/payment-rail");
 
 const NET = "eip155:8453";
 const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
@@ -97,6 +97,29 @@ test("at most so many look-ups a minute", async () => {
   assert.deepEqual([await ask(), await ask(), await ask()], ["never", "never", "unknown"]);
   clock = 60_000;
   assert.equal(await ask(), "never");
+});
+
+test("one payer gets a part of that, and a look-up ends in time", async () => {
+  let clock = 0, hang = false;
+  const rail = createRail({ maxPerPayer: 2, maxMs: 40, now: () => clock, rpcs: { [NET]: ["https://one.test", "https://two.test"] }, log: { warn() {} }, fetchImpl: async (_u, { body }) => (hang ? new Promise(() => {}) : new Response(JSON.stringify({ result: JSON.parse(body).method === "eth_call" ? word("0x0") : { number: "0x64", timestamp: hex(SENT + 999) } }))) });
+  const ask = async (from) => (await rail.outcome({ ...terms, from }, SENT * 1000)).state;
+  assert.deepEqual([await ask(BUYER), await ask(BUYER), await ask(BUYER), await ask(OTHER)], ["never", "never", "unknown", "never"]);
+  clock = 60_000;
+  hang = true;
+  const from = Date.now();
+  assert.equal(await ask(BUYER), "unknown");
+  assert.ok(Date.now() - from < 2000);
+});
+
+test("the name of an authorization: the same however it is written, null without one, unreadable when it isn't two hex strings", () => {
+  const option = { network: NET, asset: USDC.toUpperCase().replace("0X", "0x") };
+  const name = (authorization) => authorizationOf({ payload: { authorization } }, option);
+  const one = name({ from: BUYER, nonce: NONCE });
+  assert.equal(one, `${NET} ${USDC} ${BUYER} ${NONCE}`);
+  assert.equal(name({ from: BUYER.toUpperCase(), nonce: NONCE.slice(2).toUpperCase() }), one);
+  for (const none of [{ payload: { transaction: "AA==" } }, { payload: null }, {}, null, 5]) assert.equal(authorizationOf(none, option), null);
+  assert.equal(authorizationOf({ payload: { authorization: { from: BUYER, nonce: NONCE } } }, undefined), null);
+  for (const odd of [{}, 5, "x", { from: BUYER }, { from: BUYER, nonce: [NONCE] }, { from: BUYER, nonce: "0x7" }, { from: { toString: 1 }, nonce: NONCE }, { from: BUYER, nonce: 7 }]) assert.equal(name(odd), "unreadable", JSON.stringify(odd));
 });
 
 test("described from the server's own option; anything else than an EIP-3009 payment is not readable", () => {

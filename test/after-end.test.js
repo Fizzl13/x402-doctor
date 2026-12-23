@@ -8,7 +8,10 @@ const express = require('express');
 const { generatePrivateKey, privateKeyToAccount } = require('viem/accounts');
 const { x402Client } = require('@x402/core/client');
 const { ExactEvmScheme } = require('@x402/evm/exact/client');
-const { appendPaymentIdentifierToExtensions } = require('@x402/extensions/payment-identifier');
+const { appendPaymentIdentifierToExtensions, declarePaymentIdentifierExtension } = require('@x402/extensions/payment-identifier');
+const { keccak256, stringToHex } = require('viem');
+const { parseChallenges } = require('../lib/mpp');
+const { createRail } = require('../lib/payment-rail');
 const { createPaidApi } = require('../lib/paid-api');
 const { createPassSale } = require('../lib/pass-sale');
 const { memoryStore } = require('../lib/delivery-checks');
@@ -27,7 +30,7 @@ const listen = (h) => new Promise((ok) => { const s = http.createServer(h).liste
 const json = (res, v) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(v)); };
 const body = async (q) => { let r = ''; for await (const c of q) r += c; return r ? JSON.parse(r) : {}; };
 
-async function doctor({ settles = true } = {}) {
+async function doctor({ settles = true, onSettle = null, rail, env: more = {} } = {}) {
   const target = { up: true };
   const seen = { settling: 0, settled: 0, handedIn: [] };
   let release;
@@ -38,6 +41,7 @@ async function doctor({ settles = true } = {}) {
     const payer = p.payload.authorization.from;
     if (q.url.endsWith('/verify')) return json(res, { isValid: true, payer });
     seen.settling++;
+    if (onSettle) return onSettle(p, res);
     await hold;
     seen.settled++;
     return json(res, settles ? { success: true, transaction: `0x${'1'.repeat(64)}`, network: BASE, payer } : { success: false, errorReason: 'insufficient_funds', transaction: '', network: BASE });
@@ -47,7 +51,7 @@ async function doctor({ settles = true } = {}) {
   const passSale = createPassSale({ key: 'a-long-pass-sale-test-value', walletUrl: 'https://wallet.test', retryMs: [], fetchImpl: async (_u, i) => { seen.handedIn.push(JSON.parse(i.body)); return new Response('{}'); } });
   const deliveryStore = memoryStore();
   const app = express();
-  app.use(createPaidApi({ safeFetch, env: { AGENT_PAYOUT_WALLET: PAY_TO, FACILITATOR_URL: facilitator.url, PASS_STATUS_URL: 'http://127.0.0.1:1/s' }, bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, trustIndex: { lookup: async () => null, refresh: () => Promise.resolve(), summary: () => null }, sanctions: null, creditStore: null, vaultStore: memoryVault(), passSale, deliveryStore, deliveryResults: { ids: async () => new Set(), forId: async () => null } }));
+  app.use(createPaidApi({ safeFetch, env: { AGENT_PAYOUT_WALLET: PAY_TO, FACILITATOR_URL: facilitator.url, PASS_STATUS_URL: 'http://127.0.0.1:1/s', ...more }, ...(rail && { rail }), bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, trustIndex: { lookup: async () => null, refresh: () => Promise.resolve(), summary: () => null }, sanctions: null, creditStore: null, vaultStore: memoryVault(), passSale, deliveryStore, deliveryResults: { ids: async () => new Set(), forId: async () => null } }));
   const api = await listen(app);
   return {
     seen, release, target, deliveryStore, api: api.url, jobs: () => deliveryStore.list(),
@@ -60,6 +64,7 @@ async function doctor({ settles = true } = {}) {
       client.setSpendControls?.(false);
       const p = await client.createPaymentPayload({ ...terms402, accepts: terms402.accepts.filter((a) => a.network === BASE) });
       p.extensions = { ...terms402.extensions };
+      if (id) p.extensions['payment-identifier'] ??= declarePaymentIdentifierExtension(); // the pass routes don't declare it
       if (id) appendPaymentIdentifierToExtensions(p.extensions, id);
       return Buffer.from(JSON.stringify(p)).toString('base64');
     },
@@ -119,6 +124,69 @@ test('a delivery check: the buyer hung up while the payment settled; the job run
     assert.equal((await fetch(url, { headers: { 'payment-signature': header.slice(0, -4) } })).status, 503, 'another request is still refused');
     assert.equal((await d.jobs()).length, 1);
     assert.equal(d.seen.settled, 1);
+  } finally { d.close(); }
+});
+
+// The facilitator's answer got lost, and the payment landed.
+const lost = (_p, res) => { res.statusCode = 504; res.end('gateway timeout'); };
+const landed = { describe: createRail().describe, outcome: async () => ({ state: 'landed', tx: `0x${'ab'.repeat(32)}` }) };
+
+test('a pass and a delivery check that only the chain knows are paid: the retry gets the answer, and the sale and the job go on', async () => {
+  const d = await doctor({ onSettle: lost, rail: landed });
+  try {
+    const pass = `${d.api}/api/v1/pass/gold`;
+    const header = await d.pay(pass, 'pay_0123456789abcdef0123');
+    assert.equal((await fetch(pass, { headers: { 'payment-signature': header } })).status, 402);
+    assert.equal(d.seen.handedIn.length, 0);
+    for (let i = 0; i < 2; i++) {
+      const r = await fetch(pass, { headers: { 'payment-signature': header } });
+      assert.equal(r.status, 200);
+      const { claim_url: claimUrl } = await r.json();
+      const [sale] = d.seen.handedIn;
+      assert.deepEqual([sale.tier, sale.tx, claimUrl.endsWith(`/${sale.claim}`)], ['gold', `0x${'ab'.repeat(32)}`, true]);
+      assert.equal(sale.wallet, JSON.parse(Buffer.from(header, 'base64')).payload.authorization.from.toLowerCase());
+    }
+    assert.equal(d.seen.handedIn.length, 1);
+
+    const check = `${d.api}/api/v1/delivery-check?url=${encodeURIComponent(TARGET)}`;
+    const order = await d.pay(check, 'pay_0123456789abcdef0124');
+    assert.equal((await fetch(check, { headers: { 'payment-signature': order } })).status, 402);
+    assert.deepEqual((await d.jobs()).map((j) => j.settled), [false]);
+    const r = await fetch(check, { headers: { 'payment-signature': order } });
+    assert.equal(r.status, 200);
+    const [job] = await d.jobs();
+    assert.deepEqual([(await r.json()).id, job.settled, job.payment_tx], [job.id, true, `0x${'ab'.repeat(32)}`]);
+  } finally { d.close(); }
+});
+
+test('one authorization sent over MPP and, with a payment id, over x402: one answer', async () => {
+  const spent = new Set();
+  const onSettle = async (p, res) => {
+    const { nonce, from } = p.payload.authorization;
+    const again = spent.has(nonce);
+    spent.add(nonce);
+    await wait(60);
+    json(res, again ? { success: false, errorReason: 'unexpected_settle_error', transaction: '', network: BASE } : { success: true, transaction: `0x${'1'.repeat(64)}`, network: BASE, payer: from });
+  };
+  const d = await doctor({ onSettle, rail: landed, env: { MPP_SECRET: 'a-test-secret' } });
+  try {
+    const url = `${d.api}/api/v1/preflight?url=${encodeURIComponent(TARGET)}`;
+    const probe = await fetch(url);
+    const terms = JSON.parse(Buffer.from(probe.headers.get('payment-required'), 'base64').toString());
+    const { params } = parseChallenges(probe.headers.get('www-authenticate')).find((c) => c.params.method === 'evm');
+    const accepted = terms.accepts.find((a) => a.network === BASE);
+    const buyer = privateKeyToAccount(generatePrivateKey());
+    const message = { from: buyer.address, to: accepted.payTo, value: accepted.amount, validAfter: '0', validBefore: String(Math.floor(Date.parse(params.expires) / 1000)), nonce: keccak256(stringToHex(JSON.stringify([params.id, params.realm]))) };
+    const signature = `0x${'11'.repeat(65)}`; // the facilitator here takes any
+    const mpp = `Payment ${Buffer.from(JSON.stringify({ challenge: params, payload: { type: 'authorization', ...message, signature } })).toString('base64url')}`;
+    const x402 = Buffer.from(JSON.stringify({ x402Version: 2, resource: terms.resource, accepted, payload: { authorization: message, signature }, extensions: appendPaymentIdentifierToExtensions({ 'payment-identifier': declarePaymentIdentifierExtension() }, 'pay_0123456789abcdef') })).toString('base64');
+    const one = fetch(url, { headers: { authorization: mpp } });
+    await until(() => d.seen.settling === 1);
+    const two = await fetch(url, { headers: { 'payment-signature': x402 } });
+    assert.deepEqual([(await one).status, two.status], [200, 402]);
+    const again = await fetch(url, { headers: { 'payment-signature': x402 } });
+    assert.equal(again.status, 409);
+    assert.equal((await again.json()).code, 'payment_landed');
   } finally { d.close(); }
 });
 

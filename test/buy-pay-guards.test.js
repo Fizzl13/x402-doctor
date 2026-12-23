@@ -447,6 +447,24 @@ test('gate: per wallet, on every network, let go when a purchase ends or hangs',
   assert.equal(g.enter(p(1, 'ccd:x')), null, 'a transfer that is already on chain');
 });
 
+test('payer gate: a payment stopped because its id is being paid elsewhere keeps the seller\'s price held; a second time counts against the wallet', async () => {
+  const hooks = {};
+  const server = Object.fromEntries(['onAfterVerify', 'onAfterSettle', 'onSettleFailure', 'onVerifiedPaymentCanceled'].map((h) => [h, (fn) => { hooks[h] = fn; }]));
+  const g = createPayerGate();
+  g.attach(server);
+  let held = 0;
+  const hold = () => { held++; return { release: () => { held--; } }; };
+  const buy = async (n, error) => {
+    const paymentPayload = { accepted: { network: 'xrpl:0' }, payload: { signedTxBlob: `AB${n}` } };
+    await hooks.onAfterVerify({ paymentPayload, result: { isValid: true, payer: 'rBuyer' } });
+    const no = g.enter(paymentPayload, { hold });
+    if (!no) await hooks.onVerifiedPaymentCanceled({ paymentPayload, error });
+    return [no, held];
+  };
+  const inUse = Object.assign(new Error('x'), { errorReason: 'payment_id_in_use' });
+  assert.deepEqual([await buy(1), await buy(2, inUse), await buy(3), await buy(4, inUse), await buy(5)], [[null, 0], [null, 1], [null, 1], [null, 2], ['unpaid', 2]]);
+});
+
 test('pay: a refusal report, sent where the seller says, goes through the guarded connection', async () => {
   const s = await boot({ deps: { refusals: undefined } });
   const got = [];

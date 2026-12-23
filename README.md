@@ -869,7 +869,8 @@ One payment buys one answer: x402 verifies a payment before the purchase and set
 sent several times at once would otherwise run several purchases with the inkoper's money; a payment already in use is
 refused with a 409 (`lib/buy/once.js`). The day budget (`BUY_DAILY_USD`) survives a deploy: each purchase writes what
 it paid sellers into the usage log, and a new instance counts what the others spent today (`lib/buy/spent-log.js`).
-What Fizzl Pay paid sellers for purchases still open, or whose buyer's payment then did not settle, stays under
+What Fizzl Pay paid sellers for purchases still open, or whose buyer's payment then did not settle or was stopped
+(another process was already being paid for the same payment id), stays under
 `PAY_UNSETTLED_USD` a day over all buyers together (default 2); above it, purchases get a 503 until payments settle or
 the next UTC day (`lib/buy/payer-gate.js`).
 
@@ -884,20 +885,23 @@ before anything is charged, as x402's specification asks. The one exception is a
 new purchase, known by its own transaction, because a refusal would leave the buyer with neither the money nor an answer.
 
 An id becomes free again only when the money can't have moved. A request that failed before its payment was sent frees it
-at once.
+at once; when the buyer then sends another payment, the chain is asked first whether the unsent one went through all the
+same (someone else can send a signed authorization), and if so the answer is a 409 `payment_landed`.
 Just before a payment is sent to settle, the id and the answer are written down, so a crash, a restart or a facilitator
 that never answers doesn't make the service forget. If nobody said how that payment ended, the next request with the id
 looks on chain (`lib/payment-rail.js`, read-only, free public nodes: the EIP-3009 nonce by payer and nonce, never by amount):
 
 | On chain | The next request with that id |
 | --- | --- |
-| the payment landed | the same request gets the answer that was made for it, not charged again; if that answer is gone, a 409 `payment_landed` with the transaction |
+| the payment landed | the same request gets the answer that was made for it, not charged again; if that answer is gone, or the same payment was also sent for something else, a 409 `payment_landed` with the transaction |
 | it didn't, and no longer can (a minute past `validBefore`, cancelled, or the nonce spent on another transfer) | the id is free: an ordinary purchase |
 | it still can | a 409 `payment_open` with `Retry-After`; the same payment may be sent again, a chain takes it only once |
 | not readable: every network but the EVM ones, or no node that answers | a 409 `payment_unknown`: look in your wallet, and use a new id if it did not go through |
 
 An id stays with its purchase for a week. Its answer is kept for a day; after that, or when it was too large to keep, the
-same request gets a 409 `already_paid`. x402 Doctor's own paid routes work the same way, with the same store.
+same request gets a 409 `already_paid`. One payment pays one answer: an authorization that was also sent for another
+request, over MPP, or to another Fizzl service on the same store gets none from the chain's word alone, and neither does
+one the facilitator had refused in so many words. x402 Doctor's own paid routes work the same way, with the same store.
 
 The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
 with the same transaction, and its hash alone, which is public on chain, gets no answer. Without an id there is no way
