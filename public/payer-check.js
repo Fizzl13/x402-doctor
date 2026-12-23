@@ -561,7 +561,8 @@
     });
     canvas.addEventListener('pointerleave', () => { pointerActive = false; });
     // A lost drawing context shows as a white box: hide it until the browser gives it back.
-    for (const [ev, v] of [['webglcontextlost', 'hidden'], ['webglcontextrestored', '']]) canvas.addEventListener(ev, () => { canvas.style.visibility = labels.style.visibility = v; });
+    // (The labels fade by opacity: the loop below sets each one's own visibility, which would win from the parent's.)
+    for (const [ev, gone] of [['webglcontextlost', true], ['webglcontextrestored', false]]) canvas.addEventListener(ev, () => { canvas.style.visibility = gone ? 'hidden' : ''; labels.style.opacity = gone ? '0' : ''; });
 
     // On wide screens the panel covers the left part: shift the picture so its middle sits in the free space.
     let viewShift = 0;
@@ -608,8 +609,8 @@
       const took = now - last;
       const dt = Math.min(0.05, took / 1000) * (reduced ? 0.25 : 1);
       // Too much for this machine: fewer pixels, once.
-      if (took < 400) slow += (Math.min(took, 80) - slow) * 0.03; // one hitch is not a slow machine
-      if (slow > 34 && sharp > 1) { sharp = 1; renderer.setPixelRatio(1); resize(); }
+      if (took < 400) slow += (Math.min(took, 80) - slow) * 0.03; // one hitch is not a slow machine, nor is a phone that saves power at 30 a second (33 ms)
+      if (slow > 40 && sharp > 1) { sharp = 1; renderer.setPixelRatio(1); resize(); }
       last = now;
       mt += dt;
       shared.uT.value = mt;

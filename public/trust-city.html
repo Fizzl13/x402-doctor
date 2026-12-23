@@ -75,6 +75,7 @@
   .card .note { font-size: 14px; line-height: 1.5; margin: 10px 0 0; } .card .note:empty { display: none; }
   .stage + .wrap > .row:first-child { border-top: 0; margin-top: 0; }
   @media (max-width: 1000px) { .help { right: auto; left: max(var(--gut-l), calc((100% - 1160px) / 2 + 20px)); bottom: 64px; } } /* above the legend */
+  @media (min-width: 641px) and (max-width: 820px) { .stage:has(.card:not([hidden])) .help { display: none; } } /* no room for both */
   @media (max-width: 640px), (pointer: coarse) { .help .wide { display: none; } .help .phone { display: inline; } }
   @media (max-height: 480px) and (min-width: 641px) and (pointer: coarse) { /* a phone on its side */
     .stage { height: 100vh; height: 100svh; min-height: 0; }
