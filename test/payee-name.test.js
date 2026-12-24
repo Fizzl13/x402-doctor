@@ -154,3 +154,20 @@ test('payee-name in the report: pass, warn with the record to set, and the MCP p
   const both = payeeSummary({ url: `${ORIGIN}/x`, challenge: {}, checks: [{ id: 'payee-identity', status: 'pass', message: 'ok', payees: [{ network: BASE, payTo: PAY, outcome: 'verified-wallet' }] }, ...checks] });
   assert.deepEqual([both.payees[0].outcome, both.ens.verdicts[0].reason], ['verified-wallet', 'payee-bound']);
 });
+
+test('a name that is not read within 12 seconds is inconclusive, however many gateways it names', async (t) => {
+  const turn = () => new Promise((ok) => setImmediate(ok));
+  const started = t.mock.method(globalThis, 'setTimeout'), stopped = t.mock.method(globalThis, 'clearTimeout');
+  assert.equal((await verifyPayeeName(challenge([base()]), ORIGIN, reader(bound)))[0].reason, 'payee-bound');
+  assert.deepEqual([started.mock.callCount(), stopped.mock.calls.map((c) => c.arguments[0])], [1, [started.mock.calls[0].result]], 'a name that is read leaves no timer');
+  t.mock.restoreAll();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // Every gateway takes 8 seconds and then fails; the resolver names four of them.
+  const gateways = ccipRequest(() => new Promise((_, no) => { setTimeout(() => no(new Error('timed out after 8s')), 8000); }));
+  const slow = { ...reader(bound), text: () => gateways({ data: '0x00', sender: PAY, urls: [1, 2, 3, 4].map((n) => `https://g${n}.example/{data}`) }) };
+  let answer;
+  verifyPayeeName(challenge([base()]), ORIGIN, slow).then((v) => { answer = v; }, (err) => { answer = err; });
+  for (let s = 0; s < 12; s++) { await turn(); assert.equal(answer, undefined, `after ${s} seconds`); t.mock.timers.tick(1000); }
+  await turn();
+  assert.deepEqual([answer[0].verdict, answer[0].reason, answer[0].detail.got], ['inconclusive', 'resolution-failed', 'no answer within 12 seconds']);
+});

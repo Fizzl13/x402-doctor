@@ -682,7 +682,9 @@ Space waits in `hf-mcp/`. Doctor's own MCP server is `https://x402-doctor.fizzl.
   US Treasury list (`lib/sanctions.js`, read again every hour). A listed address makes the pre-payment check `no_go`
   (`payto_sanctioned`, with the SDN entry), in the paid check and in the daily scan; `signals.sanctions` says what was
   screened and against which publication. `summary.json` counts the scanned resources that pay out to a listed address
-  (`payto_sanctioned`). Without the list nothing is judged (`signals.sanctions.unavailable`).
+  (`payto_sanctioned`). Without the list nothing is judged (`signals.sanctions.unavailable`). When the source of the list
+  hasn't been heard for three days the answer says so (`signals.sanctions.stale`, and `sanctions` in `not_checked`); after
+  ten days the list clears nobody any more, and only who is on it is still judged.
 - **Burn addresses.** A payout address nobody holds a key for, mostly a placeholder left in the config, makes that
   option unpayable: the zero address (USDC refuses the transfer), `0x000000000000000000000000000000000000dEaD`, and on
   Solana the System Program or the incinerator. The pre-payment check says `payto_burn`: `no_go` when no other option

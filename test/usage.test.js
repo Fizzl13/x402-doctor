@@ -332,6 +332,18 @@ test('admin pages: 10 wrong passwords from one IP lock it out, even with the rig
   server.close();
 });
 
+test('admin pages: many addresses that guess do not wipe the count of the others', () => {
+  const guard = require('../server').adminAuth({ ADMIN_PASSWORD: 'pw' });
+  const ask = (ip, p) => { let code = null; guard({ ip, get: () => `Basic ${Buffer.from(`me:${p}`).toString('base64')}` }, { set() {}, status(c) { code = c; return this; }, send() {} }, () => { code = 200; }); return code; };
+  ask('first', 'x');
+  for (let i = 0; i < 9; i++) ask('a', `guess${i}`);
+  for (let i = 0; i < 9_998; i++) ask(`b${i}`, 'x');
+  assert.equal(ask('a', 'x'), 401, 'the tenth');
+  ask('c', 'x'); // more than are kept: the one that guessed longest ago goes
+  assert.equal(ask('a', 'pw'), 429, 'still locked out');
+  assert.equal(ask('b5', 'pw'), 200);
+});
+
 test('admin lockout is per caller behind Render\'s three proxy hops, and a faked entry does not dodge it', async () => {
   const usageReader = { load: async ({ days }) => ({ configured: true, repo: 'r', days, events: [] }) };
   const { server, base } = await listen(createApp({ env: { ADMIN_PASSWORD: 'pw' }, trustIndex: trustStub, usageReader }));

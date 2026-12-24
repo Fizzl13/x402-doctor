@@ -50,14 +50,14 @@ const safeFetch = createSafeFetch({ allowPrivate: true });
 const run = (url, sanctions) => preflight(url, { safeFetch, rpcUrl: 'http://127.0.0.1:1', bazaarIndex: { lookup: async () => ({ resource: true, origin: true }) }, sanctions });
 
 test('the list: exact match, EVM and bech32 ignore case, base58 does not; off under node --test unless a list is given', async () => {
-  const s = createSanctions({ list: LIST });
+  const s = createSanctions({ list: LIST, now: () => 0 });
   assert.equal(s.check(LISTED).listed, true);
   assert.equal(s.check(LISTED.toLowerCase()).entries[0].name, 'TEST ENTITY');
   assert.equal(s.check(CLEAN).listed, false);
   assert.equal(s.check('TNiq9AXBp9EjUqhDhrwrfvAA8U3GUQZH81').listed, true);
   assert.equal(s.check('tniq9axbp9ejuqhdhrwrfvaa8u3gquzh81').listed, false);
   assert.equal(addressKey('BC1QXYZ'), 'bc1qxyz');
-  assert.deepEqual(s.status(), { enabled: true, addresses: 2, published: '2026-10-09' });
+  assert.deepEqual(s.status(), { enabled: true, addresses: 2, published: '2026-10-09', checked_at: '1970-01-01T00:00:00.000Z' });
   // The suite itself must never download the real list.
   assert.equal(createSanctions().enabled, false);
   assert.equal(createSanctions({ env: {} }).enabled, false);
@@ -131,6 +131,33 @@ test('the list is fetched again by itself, after a failure too, and a failure ke
   assert.ok(n >= 4);
   assert.equal(await canScreen(null), true, 'no screening asked for');
   assert.equal(await canScreen(createSanctions({ env: { SANCTIONS: 'off' } })), true);
+});
+
+test('a list that nobody could refresh for days says so, and after ten days it clears nobody', async () => {
+  const day = 86_400_000, start = Date.UTC(2026, 11, 1);
+  let t = start, up = true;
+  const s = createSanctions({ env: {}, now: () => t, fetchImpl: async () => (up ? Response.json({ ...LIST, checkedAt: new Date(t - day).toISOString() }) : new Response('', { status: 503 })) });
+  const url = await seller([option(CLEAN)]), listed = await seller([option(LISTED)]);
+  const sanctionsOf = (r) => r.not_checked.filter((n) => n.check === 'sanctions').map((n) => n.because);
+  let r = await run(url, s);
+  assert.deepEqual([r.signals.sanctions.stale, sanctionsOf(r), s.status().stale], [undefined, [], undefined]);
+  assert.equal(s.status().checked_at, new Date(start - day).toISOString(), "as old as the source's own check");
+  up = false;
+  t = start + 2 * day + 1;
+  r = await run(url, s);
+  assert.deepEqual([r.signals.sanctions.stale, r.signals.sanctions.checked_at, r.signals.sanctions.screened, sanctionsOf(r), r.checks_complete], [true, new Date(start - day).toISOString(), 1, ['unavailable'], false]);
+  assert.deepEqual([await canScreen(s), s.status().stale, s.check(CLEAN).listed], [true, true, false]);
+  t = start + 9 * day + 1;
+  assert.deepEqual([await canScreen(s), s.check(CLEAN), s.check(LISTED).listed], [false, null, true]);
+  assert.deepEqual((await run(url, s)).signals.sanctions, { list: 'OFAC SDN', unavailable: true });
+  r = await run(listed, s);
+  assert.deepEqual([r.verdict, r.signals.sanctions.unavailable, r.signals.sanctions.listed.length], ['no_go', true, 1]);
+  up = true;
+  t += 61_000;
+  assert.equal(await canScreen(s), true, 'the next list counts again');
+  assert.equal(s.check(CLEAN).listed, false);
+  // Without a time, or with one that is still to come, it counts from when it was read.
+  for (const checkedAt of [undefined, 'soon', new Date(t + 30 * day).toISOString()]) assert.equal(createSanctions({ list: { ...LIST, checkedAt }, now: () => t }).status().checked_at, new Date(t).toISOString());
 });
 
 test('one fetch at a time is planned, however often it was asked in between', async (t) => {
