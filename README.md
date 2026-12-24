@@ -666,7 +666,7 @@ Space waits in `hf-mcp/`. Doctor's own MCP server is `https://x402-doctor.fizzl.
   with a reason such as `no-delivery`), each tied to a settlement tx that ARP checked on chain. The record proves the
   payment, not the outcome, so the line says it is the payer's word and how many wallets said it, with a link to the
   transaction. Records are matched on origin and path only, so a query value from the payer's call is never used.
-  The same wallet makes one other kind of payment, started by hand: [`index-payment.yml`](.github/workflows/index-payment.yml)
+  The same wallet makes two other kinds of payment, both started by hand: [`index-payment.yml`](.github/workflows/index-payment.yml)
   pays our own fizzl.eu routes (`scripts/index-payment.js`), because the CDP Bazaar lists a route only after a payment
   for it settles and drops it after 30 days without one. `stale` (the default) pays each of our 16 routes whose last
   settled payment in the Bazaar is 21 days old or more (read from its public search), each at most its own price
@@ -674,9 +674,17 @@ Space waits in `hf-mcp/`. Doctor's own MCP server is `https://x402-doctor.fizzl.
   (forge.fizzl.eu/catalog.json, on Base, at most $0.01) the Bazaar does not list or is about to drop, at its price and
   with its own example input (Forge charges only on a 2xx answer), at most `max` (100) per run. The money goes to our
   own payout wallets. It publishes nothing, so the sample stays one of other sellers. Each run is also a self-audit of
-  those routes: the same payment header is sent once more and must get a 402 ("Five Attacks on x402", attack II; a route that serves it again fails the run),
+  those routes: the same payment header is sent once more and must be refused ("Five Attacks on x402", attack II; a route that serves it again fails the run),
   and the settlement transaction's ERC-8021 suffix shows whether our Base Builder Code was written into it. Other
   sellers' endpoints are never replayed.
+  And [`live-payments.yml`](.github/workflows/live-payments.yml) (`scripts/live-payments.js`, `lib/live-check.js`) buys at
+  x402 Doctor, Presign Guard, Ichimoku Signal and Fizzl Pay as a careful tester would: one payment sent twice at the same
+  moment and once more afterwards, a new signature with the same payment id, that id and that payment for another request,
+  a used payment at another of these services, and a buyer who hangs up and comes back. Then it waits until none of the
+  signed payments can land any more and reads on Base which ones were used and what left the wallet: five purchases, about
+  $0.034, and nothing else. It succeeds only when every step was seen to be right: what couldn't be tried or read is "not
+  known", never good. A dry run (the default) only reads the four prices. What it can't show is a payment that the chain
+  takes back or a facilitator that stops halfway: those rest on the tests.
 - **Sanctions screen.** Every payout address (x402 `payTo`, MPP `recipient`) is matched against the OFAC SDN list's
   digital currency addresses, from [presign-guard's free open copy](https://presign-guard.fizzl.eu/v1/sanctions) of the
   US Treasury list (`lib/sanctions.js`, read again every hour). A listed address makes the pre-payment check `no_go`

@@ -8,7 +8,7 @@ description: Check a change in x402 Doctor, Fizzl Buy or Fizzl Pay before it is 
 Two servers live here: `server.js` (x402 Doctor) and `buy-server.js` (Fizzl Buy and Fizzl Pay). What must stay true about
 money, answers and keys is in [docs/SECURITY.md](../../../docs/SECURITY.md); read it before changing or reviewing payment code.
 
-**Nothing here pays, and nothing may.** No wallet key, no `index-payment`, `spot-buy` or `buy-check` workflow, no payment
+**Nothing here pays, and nothing may.** No wallet key, no `index-payment`, `live-payments`, `spot-buy` or `buy-check` workflow, no payment
 header that could settle. The live checks use a payment nobody can settle, or none.
 
 Commands run from the root of the repository, with Node 24 (`node -v`), after `npm ci`. `S` stands for the scripts:

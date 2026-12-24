@@ -1,0 +1,58 @@
+name: Live payments
+
+# Real purchases at our own four services (x402 Doctor, Presign Guard, Ichimoku Signal, Fizzl Pay), to see on Base that a buyer
+# is charged once: the same payment twice at the same moment, once more afterwards, a new signature with the same payment id,
+# that id and that payment for another request, a used payment at another service, and a buyer who hangs up. What each step
+# must give is in lib/live-check.js.
+#
+# Started by hand, a dry run unless told otherwise: then it only reads what each service asks. Live it pays about $0.034, at
+# most $0.067, in USDC on Base, only to our own payout addresses, with the spot-buy wallet (the secret SPOT_BUY_KEY). It
+# publishes nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: "Which service"
+        type: choice
+        options: [all, x402 Doctor, Presign Guard, Ichimoku Signal, Fizzl Pay]
+        default: all
+      dry_run:
+        description: "Dry run: read the prices, sign and pay nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Live it uses the wallet of the spot-buy, so never both at once: what left the wallet is counted. GitHub lets one run wait for its
+# turn, and the newest one gets that place. So when this one is cancelled before it began (the delivery check starts every ten
+# minutes), nothing was paid: start it again. A dry run waits for nothing and takes nobody's place.
+concurrency:
+  group: ${{ github.event.inputs.dry_run == 'false' && 'spot-buy' || format('live-payments-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  pay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75 # about eight, and up to an hour when every service and every node hangs (maxMs in lib/live-check.js)
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Look at the prices
+        if: github.event.inputs.dry_run != 'false'
+        run: |
+          if [ "$SERVICE" = "all" ]; then node scripts/live-payments.js; else node scripts/live-payments.js --only "$SERVICE"; fi
+        env:
+          SERVICE: ${{ github.event.inputs.service }}
+      - name: Pay
+        if: github.event.inputs.dry_run == 'false'
+        run: |
+          if [ "$SERVICE" = "all" ]; then node scripts/live-payments.js --pay; else node scripts/live-payments.js --pay --only "$SERVICE"; fi
+        env:
+          SERVICE: ${{ github.event.inputs.service }}
+          SPOT_BUY_KEY: ${{ secrets.SPOT_BUY_KEY }}
+          BASE_RPC_URL: ${{ secrets.BASE_RPC_URL }}
