@@ -452,6 +452,7 @@ test('server: one payment buys one answer; the day budget counts the other insta
   const odd = await post(Buffer.from(JSON.stringify({ x402Version: 2, accepted: { network: 'solana:x' }, payload: { transaction: 'AAAA' } })).toString('base64'));
   assert.deepEqual([odd.status, (await odd.json()).code], [409, 'invalid_payload'], 'nobody can tell which payment it is');
   assert.equal(used.code, 'payment_already_used');
+  assert.deepEqual([busy.retention, used.retention], Array(2).fill({ used_payment_seconds: 604_800, payment_id_seconds: 604_800, answer_seconds: 86_400 }), 'how long that is remembered');
   assert.equal(calls, 1, 'one seller payment');
 
   const health = await (await fetch(`${base}/health`)).json();

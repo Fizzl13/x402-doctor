@@ -33,7 +33,7 @@ const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const PAY_TO = '0x1111111111111111111111111111111111111111';
 const SECRET = 'buy-mcp-test-secret-long-enough-0123456789';
 const servers = [];
-const state = { verify: 0, settle: 0 };
+const state = { verify: 0, settle: 0, fails: null };
 const listen = (handler) => new Promise((resolve) => { const s = http.createServer(handler).listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${s.address().port}`)); servers.push(s); });
 const json = (res, v) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(v)); };
 async function body(req) { let raw = ''; for await (const c of req) raw += c; return raw ? JSON.parse(raw) : {}; }
@@ -54,6 +54,7 @@ test.before(async () => {
     const ok = valid && authorization.to.toLowerCase() === reqs.payTo.toLowerCase() && BigInt(authorization.value) >= BigInt(reqs.amount);
     if (req.url.endsWith('/verify')) { state.verify++; return json(res, ok ? { isValid: true, payer: authorization.from } : { isValid: false, invalidReason: 'invalid_signature', payer: authorization.from }); }
     state.settle++;
+    if (state.fails !== null) return json(res, { success: false, errorReason: state.fails, transaction: '', network: BASE, payer: authorization.from });
     return json(res, { success: true, transaction: '0xsettled', network: BASE, payer: authorization.from });
   });
   // The seller the inkoper buys from: a 402 of $0.002 on Base for its preflight.
@@ -89,11 +90,11 @@ test.before(async () => {
   api = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${s.address().port}`)); servers.push(s); });
 });
 test.after(() => servers.forEach((s) => s.close()));
-test.beforeEach(() => { state.verify = 0; state.settle = 0; paid.length = 0; gate = null; answers = []; logged.length = 0; });
+test.beforeEach(() => { state.verify = 0; state.settle = 0; state.fails = null; paid.length = 0; gate = null; answers = []; logged.length = 0; });
 
 async function plainClient() { const c = new Client({ name: 'test', version: '1.0.0' }); await c.connect(new StreamableHTTPClientTransport(new URL(`${api}/mcp`))); return c; }
 const account = privateKeyToAccount(generatePrivateKey());
-const payments = () => new x402Client((_v, accepts) => accepts.find((a) => a.network === BASE)).register(BASE, new ExactEvmScheme(account));
+const payments = (from = account) => new x402Client((_v, accepts) => accepts.find((a) => a.network === BASE)).register(BASE, new ExactEvmScheme(from));
 
 test('x402_buy: listed next to the free pick; unpaid it asks $0.02 and buys nothing; bad input is refused before payment', async () => {
   const c = await plainClient();
@@ -174,15 +175,19 @@ test('x402_buy: one payment buys one answer, also sent twice at once', async () 
   const first = call();
   while (paid.length === 0) await new Promise((r) => setTimeout(r, 5));
   const second = await call();
-  assert.ok(second.isError);
+  const retention = { used_payment_seconds: 604_800, payment_id_seconds: 0, answer_seconds: 0 };
+  const says = ({ isError, content, structuredContent }) => { assert.equal(isError, true); assert.deepEqual(JSON.parse(content[0].text), structuredContent); const { error, ...rest } = structuredContent; return rest; };
+  assert.deepEqual(says(second), { code: 'payment_in_use', retry_after: 10, retention });
   assert.match(second.content[0].text, /already in use/);
   release();
   assert.ok(!(await first).isError);
   const third = await call();
+  assert.deepEqual(says(third), { code: 'payment_already_used', retention });
   assert.match(third.content[0].text, /already used/);
   assert.doesNotMatch(second.content[0].text + third.content[0].text, /payment id/, 'MCP has no retry by id, so it does not promise one');
   const http = await fetch(`${api}/v1/buy`, { method: 'POST', headers: { 'content-type': 'application/json', 'payment-signature': Buffer.from(JSON.stringify(payload)).toString('base64') }, body: JSON.stringify({ need }) });
-  assert.equal(http.status, 409, 'nor over HTTP');
+  const body = await http.json();
+  assert.deepEqual([http.status, body.code, body.retention, http.headers.get('x-payment-retention')], [409, 'payment_already_used', { used_payment_seconds: 604_800, payment_id_seconds: 604_800, answer_seconds: 86_400 }, 'used-payment=604800, payment-id=604800, answer=86400'], 'nor over HTTP');
   assert.deepEqual([paid.length, state.settle], [1, 1]);
   await c.close();
 });
@@ -199,6 +204,29 @@ test('x402_buy: a payment that was not accepted is let go: well signed, it buys'
   const good = await call(payload.payload.signature);
   assert.ok(!good.isError, good.content[0].text);
   assert.deepEqual([paid.length, state.settle], [1, 1]);
+  await c.close();
+});
+
+test('x402_buy: a settlement that failed offers a new payment, one that nobody knows the end of does not', async () => {
+  const c = await plainClient();
+  await c.listTools(); // from here on the client checks each answer against the tool's own schema
+  const need = 'current bitcoin price in usd';
+  const unpaid = await c.callTool({ name: 'x402_buy', arguments: { need } });
+  const call = async (validBefore) => {
+    const payment = await payments(privateKeyToAccount(generatePrivateKey())).createPaymentPayload(unpaid.structuredContent);
+    if (validBefore) payment.payload.authorization.validBefore = validBefore;
+    return c.callTool({ name: 'x402_buy', arguments: { need }, _meta: { 'x402/payment': payment } });
+  };
+  state.fails = 'insufficient_funds';
+  const failed = await call();
+  assert.deepEqual([failed.isError, failed.structuredContent.accepts, failed.structuredContent.error], [true, unpaid.structuredContent.accepts, 'Payment settlement failed: insufficient_funds']);
+  state.fails = 'unexpected_settle_error';
+  const unclear = (await call()).structuredContent;
+  assert.deepEqual([unclear.accepts, unclear.code, unclear.reason], [undefined, 'payment_unknown', 'settlement_unclear']);
+  const times = [paid.length, state.verify];
+  const old = (await call(String(Math.floor(Date.now() / 1000) - 8 * 86_400))).structuredContent;
+  assert.deepEqual([old.accepts, old.code, old.reason], [undefined, 'payment_unknown', 'retention_expired']);
+  assert.deepEqual([paid.length, state.verify], times, 'before a seller is paid, or the facilitator asked');
   await c.close();
 });
 
