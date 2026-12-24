@@ -133,6 +133,26 @@ test('the list is fetched again by itself, after a failure too, and a failure ke
   assert.equal(await canScreen(createSanctions({ env: { SANCTIONS: 'off' } })), true);
 });
 
+test('one fetch at a time is planned, however often it was asked in between', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let n = 0, clock = 0;
+  const s = createSanctions({ env: {}, now: () => clock, fetchImpl: async () => { n += 1; return Response.json(LIST); } });
+  const settled = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
+  const minutes = async (m) => { for (let i = 0; i < m; i++) { t.mock.timers.tick(60_000); await settled(); } };
+  for (let i = 0; i < 3; i++) { await minutes(20); clock += 61 * 60 * 1000; await s.ready(); await settled(); } // asked for, and old
+  assert.equal(n, 3);
+  await minutes(59);
+  assert.equal(n, 3, 'an hour after the last one, not after the first');
+  await minutes(1);
+  assert.equal(n, 4);
+});
+
+test('the next fetch keeps no script alive', async () => {
+  const code = `require(${JSON.stringify(require.resolve('../lib/sanctions'))}).createSanctions({ env: {}, fetchImpl: async () => Response.json({ addresses: [{ address: '0x1' }] }) }).ready().then((x) => console.log(x ? 'read' : 'none'))`;
+  const { stdout } = await require('node:util').promisify(require('node:child_process').execFile)(process.execPath, ['-e', code], { timeout: 20_000 });
+  assert.equal(stdout.trim(), 'read');
+});
+
 test('Trust Index scan: x402 and MPP payouts screened, summary counts them', async () => {
   const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const soon = new Date(Date.now() + 300_000).toISOString();

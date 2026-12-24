@@ -122,6 +122,13 @@ test('pay: without a sanctions list that was read nothing is quoted or paid; onc
   assert.equal(paid.length, 2);
 });
 
+test('the server reads the sanctions list when it starts, before anybody asks', () => {
+  let read = 0;
+  const sanctions = { enabled: true, ready: async () => { read += 1; return null; }, check: () => null, status: () => ({ enabled: true }) };
+  createBuyApp({ env: { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: '0x1111111111111111111111111111111111111111' }, deps: { sanctions, trustIndex: null, lure: null, signer: null, usageLog: { middleware: () => (_req, _res, next) => next(), record() {} } } });
+  assert.equal(read, 1);
+});
+
 test('pay: the seller\'s Base transaction (its PAYMENT-RESPONSE) goes into the answer, for the buyer\'s receipt', async () => {
   const state = { amount: 10000 };
   const tx = `0x${'ab'.repeat(32)}`;
