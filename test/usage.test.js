@@ -340,7 +340,7 @@ test('admin pages: 404 without ADMIN_PASSWORD, 401 without the password, data wi
   assert.equal(data.facilitator.fee_payer, null);
   assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="facilitatorPanel"/);
   assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="funnel"/);
-  assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="packages"[\s\S]*id="pkgOnly"|id="pkgOnly"[\s\S]*id="packages"/);
+  assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="pkgOnly"[\s\S]*id="packageTiles"/);
   assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="hideBots" checked/);
   open.server.close();
 });
@@ -768,6 +768,83 @@ test('usage reader: load and summarizeAll at the same time download each day fil
   assert.equal(log.events.length, 2);
   assert.deepEqual(sums.files.map((f) => f.summary), [1, 1]);
   assert.equal(gh.calls.filter((c) => c.includes('/git/blobs/')).length, 2, 'one download per file');
+});
+
+test('usage reader: summarizeEach makes every kind from one list of files and one download per file, however slow; a kind that fails is left out', async () => {
+  const blobs = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`s${i}`, `{"t":"2026-09-2${i}T09:00:00.000Z","service":"doctor"}\n`]));
+  let trees = 0, downloads = 0, turn = 0;
+  const fetchFn = async (url) => {
+    await new Promise((ok) => setTimeout(ok, [1, 12, 5, 20, 3][turn++ % 5])); // never in step
+    if (url.includes('/git/trees/')) { trees++; return Response.json({ tree: Object.keys(blobs).map((sha, i) => ({ type: 'blob', path: `events/doctor/2026-09-2${i}.jsonl`, sha })) }); }
+    downloads++;
+    return new Response(blobs[url.split('/').pop()]);
+  };
+  const reader = createUsageReader({ env: { USAGE_LOG_TOKEN: 't' }, fetchFn });
+  const kinds = { n: (events) => events.length, first: (events) => events[0].t.slice(0, 10), odd: (events, { date }) => { if (Number(date.slice(-1)) % 2) throw new Error('no'); return date; } };
+  const { configured, files } = await reader.summarizeEach(kinds, { from: '2026-09-22' });
+  const of = (key) => files[key].map((f) => f.summary).sort();
+  assert.deepEqual([configured, of('n').length, of('first')[0], of('odd')], [true, 7, '2026-09-22', ['2026-09-22', '2026-09-24', '2026-09-26', '2026-09-28']]);
+  assert.deepEqual([trees, downloads], [1, 7]);
+  assert.deepEqual((await reader.summarizeAll(kinds.n, { key: 'n' })).files.length, 9, 'the same summaries by their own name');
+  assert.equal(downloads, 9, 'only the two older files were new');
+  assert.deepEqual(await createUsageReader({ env: {}, fetchFn }).summarizeEach(kinds), { configured: false, files: { n: [], first: [], odd: [] }, unread: 0 });
+});
+
+test('usage reader: a range that starts halfway a day cuts that day\'s files for a summary without times, each time anew; a file it can\'t read is told', async () => {
+  const gh = fakeGitHub(), line = (t) => `${JSON.stringify({ t })}\n`;
+  gh.setFile('events/doctor/2026-09-22.jsonl', line('2026-09-22T09:00:00.000Z') + line('2026-09-22T15:00:00.000Z') + line('2026-09-22T21:00:00.000Z'));
+  gh.setFile('events/doctor/2026-09-23/02.jsonl', line('2026-09-23T02:00:00.000Z'));
+  gh.setFile('events/doctor/2026-09-21.jsonl', line('2026-09-21T23:00:00.000Z'));
+  let refuse = false;
+  const reader = createUsageReader({ env: { USAGE_LOG_TOKEN: 't' }, fetchFn: async (url, init) => (refuse && url.includes('/git/blobs/') ? new Response('busy', { status: 502 }) : gh.fetchFn(url, init)) });
+  const kinds = { cut: (events) => events.length, whole: (events) => events.length };
+  const sums = async (from) => { const r = await reader.summarizeEach(kinds, { from, exact: ['cut'] }); return [r.files.cut, r.files.whole].map((list) => list.map((f) => f.summary).sort()).concat(r.unread); };
+  assert.deepEqual(await sums('2026-09-22T12:00:00.000Z'), [[1, 2], [1, 3], 0]);
+  assert.deepEqual(await sums('2026-09-22T15:00:00.000Z'), [[1, 2], [1, 3], 0], 'from that moment on');
+  assert.deepEqual(await sums('2026-09-22T16:00:00.000Z'), [[1, 1], [1, 3], 0], 'not kept from the last time');
+  assert.deepEqual(await sums('2026-09-22'), [[1, 3], [1, 3], 0], 'a day: the whole file');
+  refuse = true;
+  assert.deepEqual(await sums('2026-09-22T12:00:00.000Z'), [[1], [1, 3], 1], 'what was summarized before stays');
+});
+
+test('usage page: payments, prices, the facilitator and products come over the whole range, and each log file is downloaded once for them', async () => {
+  const gh = fakeGitHub();
+  const now = Date.now(), t = (daysAgo) => new Date(now - daysAgo * 864e5).toISOString(), lines = (...events) => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
+  gh.setFile(`events/buy/${t(9).slice(0, 10)}.jsonl`, lines({ t: t(9), service: 'buy', route: 'x402_buy', status: 200, paid: true, usd: 0.02, payer: 'rCustomer', network: 'xrpl' }));
+  gh.setFile(`events/ichimoku/${t(8).slice(0, 10)}.jsonl`, lines({ t: t(8), service: 'ichimoku', route: 'setups_preview', status: 200, visitor: 'v1' }, { t: t(7.99), service: 'ichimoku', route: 'setups', status: 402, quote: true, visitor: 'v1' }));
+  const reader = createUsageReader({ env: { USAGE_LOG_TOKEN: 't' }, fetchFn: gh.fetchFn });
+  // The call list stops at the newest calls: here it holds none of these.
+  const usageReader = { ...reader, load: async ({ days }) => ({ configured: true, repo: 'r', days, truncated: true, events: [] }) };
+  const { base, server } = await listen(createApp({ env: { ADMIN_PASSWORD: 'pw' }, trustIndex: trustStub, usageReader }));
+  const data = await (await fetch(`${base}/admin/usage/data?days=30`, { headers: { authorization: `Basic ${Buffer.from('me:pw').toString('base64')}` } })).json();
+  server.close();
+  assert.deepEqual([data.payments.totals.range.outside.payments, data.payments.outside.length, data.price_funnel.error, data.facilitator.error], [1, 1, undefined, undefined]);
+  assert.deepEqual(data.products.map((e) => e.route), ['setups_preview', 'x402_buy']);
+  assert.deepEqual([data.funnel.preview_visitors, data.funnel.saw_price], [1, 1]);
+  assert.equal(gh.calls.filter((c) => c.includes('/git/blobs/')).length, 2, 'one download per file');
+  assert.equal(gh.calls.filter((c) => c.includes('/git/trees/')).length, 1, 'and one list of files for all four');
+});
+
+test('usage page: "last 24 hours" is 24 hours for who saw a price and for the facilitator too, and files that can\'t be read are told', async () => {
+  const gh = fakeGitHub(), now = Date.now(), t = (hours) => new Date(now - hours * 36e5).toISOString();
+  const byDay = new Map(), add = (e) => { const day = e.t.slice(0, 10); byDay.set(day, (byDay.get(day) || '') + JSON.stringify(e) + '\n'); };
+  // Two on the first day of the range, before and after the moment it starts (they may be one day file), and one now.
+  for (const [hours, visitor] of [[24.01, 'before'], [23.99, 'after'], [0.01, 'now']]) {
+    add({ t: t(hours), service: 'doctor', route: 'preflight', status: 402, quote: true, visitor });
+    add({ t: t(hours), service: 'doctor', route: 'facilitator info', status: 200, visitor });
+  }
+  for (const [day, text] of byDay) gh.setFile(`events/doctor/${day}.jsonl`, text);
+  let refuse = false;
+  const usageReader = createUsageReader({ env: { USAGE_LOG_TOKEN: 't' }, fetchFn: async (url, init) => (refuse && url.includes('/git/blobs/') ? new Response('busy', { status: 502 }) : gh.fetchFn(url, init)) });
+  const { base, server } = await listen(createApp({ env: { ADMIN_PASSWORD: 'pw' }, trustIndex: trustStub, usageReader }));
+  const read = async () => (await fetch(`${base}/admin/usage/data?days=1`, { headers: { authorization: `Basic ${Buffer.from('me:pw').toString('base64')}` } })).json();
+  const data = await read();
+  gh.setFile(`events/doctor/${t(0).slice(0, 10)}/23.jsonl`, `${JSON.stringify({ t: t(0) })}\n`);
+  refuse = true;
+  const less = await read();
+  server.close();
+  assert.deepEqual([data.price_funnel.kinds.client.visitors, data.facilitator.calls.info, data.unread_files], [2, 2, 0]);
+  assert.ok(less.unread_files >= 1);
 });
 
 test('whyOf: the caution and no_go reason codes of a preflight for the usage log, not the info lines', () => {
