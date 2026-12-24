@@ -11,6 +11,7 @@ const { buy, createBudget, BuyError } = require('../lib/buy/purchase');
 const { createStrikes } = require('../lib/buy/strikes');
 const { createBuyApp, routesFor, networksText } = require('../buy-server');
 const { createSafeFetch } = require('../lib/safe-fetch');
+const { createSanctions } = require('../lib/sanctions');
 const { paymentKey } = require('../lib/buy/once');
 const { spentByOthers } = require('../lib/buy/spent-log');
 
@@ -160,6 +161,20 @@ test('purchase: only a seller that gets a "go" is paid, not one with a caution',
   const out = await buy({ need: 'weather amsterdam' }, d);
   assert.deepEqual([out.attempts[0].step, out.attempts[0].why], ['preflight', 'caution: challenge_mismatch']);
   assert.deepEqual(paid.map((p) => new URL(p.url).origin), [good]);
+});
+
+test('purchase: without a sanctions list that was read nobody is paid', async () => {
+  const a = await seller();
+  const { paid, d } = await deps({ results: [result(`${a}/w`)] });
+  let up = false, t = 0;
+  const sanctions = createSanctions({ env: {}, now: () => t, fetchImpl: async () => { if (!up) throw new Error('down'); return Response.json({ addresses: [{ address: PAY_TO, entries: [{ name: 'TEST', programs: ['X'] }] }] }); } });
+  const err = await buy({ need: 'weather' }, { ...d, sanctions }).catch((e) => e);
+  assert.ok(err instanceof BuyError);
+  assert.deepEqual([err.status, /sanctions list can't be read/.test(err.message), paid.length], [503, true, 0]);
+  up = true; t += 61_000;
+  // The list is there, and the seller's address is on it: refused by the preflight now.
+  assert.match((await buy({ need: 'weather' }, { ...d, sanctions }).catch((e) => e)).attempts[0].why, /^no_go: .*payto_sanctioned/);
+  assert.equal(paid.length, 0);
 });
 
 test('purchase: an empty day budget or wallet stops before paying; no candidates is a 404', async () => {

@@ -111,6 +111,77 @@ test('no pack sale while the store is not connected', async () => {
   for (const path of ['/api/v1/credits/1000', '/api/v1/credits/1000/', '/API/v1/Credits/1000']) assert.equal((await fetch(url + path)).status, 503, path);
 });
 
+// Redis as credits.js uses it, with a connection that can drop.
+function fakeRedis() {
+  const kept = new Map(), redis = { up: true, answers: true, kept, later: [] };
+  const answer = (value) => (redis.answers ? Promise.resolve(value) : new Promise(() => {}));
+  redis.connect = () => ({
+    get isReady() { return redis.up; },
+    on() {}, async connect() {},
+    ping: () => answer('PONG'),
+    set: async (k, v) => { await answer(); kept.set(k, Number(v)); return 'OK'; },
+    get: (k) => answer(kept.has(k) ? String(kept.get(k)) : null),
+    ttl: () => answer(1000),
+    // Asked while it is away: node-redis keeps it for later.
+    eval: (_script, { keys: [k], arguments: [n] }) => { const add = () => kept.set(k, kept.get(k) + Number(n)); if (redis.up) add(); else redis.later.push(add); return Promise.resolve(1); },
+  });
+  return redis;
+}
+const quiet = { log() {}, warn() {} };
+
+test('no pack sale after the store went away either, nor while it is connected and does not answer', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const redis = fakeRedis();
+  const store2 = credits.redisStore('redis://127.0.0.1:1', { connect: redis.connect, log: quiet, timeoutMs: 50 });
+  await new Promise((resolve) => setImmediate(resolve));
+  const facilitatorUrl = await listen(async (req, res) => {
+    if (req.url.endsWith('/supported')) return json(res, { kinds: [{ x402Version: 2, scheme: 'exact', network: BASE }], extensions: [], signers: {} });
+    const { paymentPayload } = await body(req);
+    if (req.url.endsWith('/verify')) { if (redis.goes) redis.up = false; return json(res, { isValid: true, payer: paymentPayload.payload.authorization.from }); }
+    state.settle++;
+    return json(res, { success: true, transaction: '0xsettled', network: BASE, payer: paymentPayload.payload.authorization.from });
+  });
+  const app = createApp({ allowPrivate: true, env: { AGENT_PAYOUT_WALLET: PAY_TO_BASE, FACILITATOR_URL: facilitatorUrl }, bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, creditStore: store2 });
+  const url = await listen(app);
+  const info = async () => (await (await fetch(`${url}/api/v1/credits`)).json()).on_sale;
+  const buyPack = async () => {
+    const client = new x402Client((_v, accepts) => accepts.find((a) => a.network === BASE));
+    client.register(BASE, new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
+    return wrapFetchWithPayment(fetch, client)(`${url}/api/v1/credits/1000`);
+  };
+  assert.equal(await info(), true);
+  assert.equal((await buyPack()).status, 200);
+  assert.deepEqual([...redis.kept.values()], [1000]);
+  const settled = state.settle;
+
+  redis.answers = false; // still connected, as far as it knows
+  assert.equal((await fetch(`${url}/api/v1/credits/1000`)).status, 503, 'asked, and no answer');
+  redis.answers = true;
+  assert.equal((await fetch(`${url}/api/v1/credits/1000`)).status, 402);
+  redis.goes = true; // while the buyer's payment is being checked
+  const lost = await buyPack();
+  assert.deepEqual([lost.status, (await lost.json()).error], [503, 'credits_unavailable']);
+  assert.equal(state.settle, settled, 'and nothing was settled');
+  assert.equal(await info(), false);
+  assert.equal((await fetch(`${url}/api/v1/credits/1000`)).status, 503);
+  redis.goes = false; redis.up = true;
+  assert.equal(await info(), true, 'back');
+  assert.equal((await buyPack()).status, 200);
+});
+
+test('credits are given back also when the store went away meanwhile; before it was ever there, nothing was taken', async () => {
+  const redis = fakeRedis();
+  const s = credits.redisStore('redis://127.0.0.1:1', { connect: redis.connect, log: quiet });
+  await assert.rejects(s.refund('h', 5), /not connected/);
+  await new Promise((resolve) => setImmediate(resolve));
+  await s.issue('h', 10, 365);
+  redis.up = false;
+  await assert.rejects(s.take('h', 5), /not connected/);
+  await s.refund('h', 5);
+  redis.later.forEach((send) => send());
+  assert.equal([...redis.kept.values()][0], 15);
+});
+
 test('credits taken for a call that then fails are given back, and kept for one that succeeds', async () => {
   const mem = credits.memoryStore(), key = credits.newKey(), hash = credits.hashKey(key);
   await mem.issue(hash, 20, 365);

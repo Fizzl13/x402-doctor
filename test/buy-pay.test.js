@@ -5,6 +5,7 @@ const { PayError, feeFor, urlShape, targetOf, createQuotes, quoteFor, payUrl } =
 const { createBudget } = require('../lib/buy/purchase');
 const { notePayment } = require('../lib/spot-wallet'); // a mock wallet says it paid, as the real one does
 const { createBuyApp, routesFor } = require('../buy-server');
+const { createSanctions } = require('../lib/sanctions');
 
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const SELLER = '0x2222222222222222222222222222222222222222';
@@ -97,6 +98,28 @@ test('pay: the seller is paid on Base and its answer returned; no delivery, a hi
   await assert.rejects(payUrl(quote, {}, { ...deps, budget: createBudget({ dailyUsd: 0.005 }) }), (e) => e.status === 503 && e.spent === 0);
   await assert.rejects(payUrl(quote, {}, { ...deps, balance: async () => 5 }), (e) => e.status === 503 && /empty/.test(e.message));
   assert.equal(paid.length, 2, 'nothing paid after the price rose, without budget or without balance');
+});
+
+test('pay: without a sanctions list that was read nothing is quoted or paid; once read, the last one stays in use', async () => {
+  const state = { amount: 10000 };
+  const paid = [];
+  let list = null, t = 0;
+  const sanctions = createSanctions({ env: {}, now: () => t, fetchImpl: async () => { if (!list) throw new Error('down'); return Response.json(list); } });
+  const deps = { safeFetch: sellerFetch(state), sanctions, capUsd: 1, balance: async () => 5_000_000, budget: createBudget({ dailyUsd: 5 }),
+    payFetch: async (url) => { notePayment({ name: 'payment-signature', value: 'signed' }); paid.push(url); return Response.json({ temp_c: 11 }); } };
+  const target = { url: 'https://seller.test/w', method: 'GET' };
+  const none = (e) => e instanceof PayError && e.status === 503 && /sanctions list can't be read/.test(e.message) && !e.spent;
+  const quote = await quoteFor(target, { ...deps, sanctions: null }); // from before, or another process
+  const asked = state.asked;
+  await assert.rejects(quoteFor(target, deps), none);
+  await assert.rejects(payUrl(quote, {}, deps), none);
+  assert.deepEqual([paid.length, state.asked], [0, asked], 'the seller is not even asked');
+  list = { published: '2026-12-01', addresses: [{ address: PAY_TO, entries: [] }] };
+  t += 61_000;
+  assert.equal((await payUrl(await quoteFor(target, deps), {}, deps)).delivered, true);
+  list = null; t += 2 * 3_600_000;
+  assert.equal((await payUrl(quote, {}, deps)).delivered, true, 'the last list that was read');
+  assert.equal(paid.length, 2);
 });
 
 test('pay: the seller\'s Base transaction (its PAYMENT-RESPONSE) goes into the answer, for the buyer\'s receipt', async () => {

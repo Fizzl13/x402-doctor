@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { createSafeFetch } = require('../lib/safe-fetch');
 const { preflight } = require('../lib/preflight');
-const { createSanctions, addressKey } = require('../lib/sanctions');
+const { createSanctions, canScreen, addressKey } = require('../lib/sanctions');
 const { scan, summarize, mergeIndex } = require('../lib/trust-scan');
 
 const BASE = 'eip155:8453';
@@ -112,10 +112,25 @@ test('the list is fetched once with a Doctor user-agent and refreshed when stale
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], 'https://presign-guard.fizzl.eu/v1/sanctions');
   assert.match(calls[0][1], /^x402-doctor\/\d+\.\d+\.\d+ \(sanctions list/);
-  t = 7 * 60 * 60 * 1000;
+  t = 61 * 60 * 1000;
   await s.ready();
   await new Promise((r) => setImmediate(r));
   assert.equal(calls.length, 2);
+});
+
+test('the list is fetched again by itself, after a failure too, and a failure keeps the last one', async () => {
+  let n = 0;
+  const s = createSanctions({ env: {}, refreshMs: 5, againMs: 5, fetchImpl: async () => { n += 1; if (n === 1 || n === 3) throw new Error('down'); return Response.json(n === 2 ? LIST : { addresses: [...LIST.addresses, { address: CLEAN, entries: LIST.addresses[0].entries }] }); } });
+  const until = async (f) => { for (const end = Date.now() + 5000; !f() && Date.now() < end;) await new Promise((r) => setTimeout(r, 2)); assert.ok(f()); };
+  assert.equal(await s.ready(), null);
+  assert.equal(await canScreen(s), false);
+  await until(() => n >= 2 && s.check(LISTED)); // nobody asked again
+  assert.equal(await canScreen(s), true);
+  assert.equal(s.check(LISTED).listed, true);
+  await until(() => s.check(CLEAN).listed); // on the list since then
+  assert.ok(n >= 4);
+  assert.equal(await canScreen(null), true, 'no screening asked for');
+  assert.equal(await canScreen(createSanctions({ env: { SANCTIONS: 'off' } })), true);
 });
 
 test('Trust Index scan: x402 and MPP payouts screened, summary counts them', async () => {
