@@ -85,7 +85,7 @@ test('with AFUEL_PAYMENTS=on every paid route offers AFUEL on Solana after USDC,
   assert.ok(preflight.accepts.some((a) => a.asset === AFUEL_MINT), 'preflight too');
 
   settled.length = 0;
-  const payment = Buffer.from(JSON.stringify({ x402Version: 2, accepted: token, payload: { transaction: 'AAAA' } })).toString('base64');
+  const payment = Buffer.from(JSON.stringify({ x402Version: 2, accepted: token, payload: { transaction: Buffer.concat([Buffer.from([1]), Buffer.alloc(64, 7), Buffer.from('the message')]).toString('base64') } })).toString('base64');
   const paid = await fetch(url, { headers: { 'payment-signature': payment } });
   assert.notEqual(paid.status, 402);
   const verify = settled.find((s) => s.path.endsWith('/verify'));

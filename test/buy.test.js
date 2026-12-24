@@ -410,7 +410,9 @@ test('once per payment: the payer and nonce on EVM, the transaction on Solana', 
   const evm = (nonce, extra = {}) => header({ x402Version: 2, accepted: { network: 'eip155:8453' }, payload: { signature: '0xs', authorization: { from: '0xAbC', nonce }, ...extra } });
   assert.equal(paymentKey(evm('0x01')), 'eip155:8453:0xabc:1');
   assert.equal(paymentKey(evm('0x01', { signature: '0xother' })), paymentKey(evm('0x01')), 'the same authorization, whatever else changes');
-  assert.match(paymentKey(header({ x402Version: 2, accepted: { network: 'solana:x' }, payload: { transaction: 'AAAA' } })), /^solana:x:tx:[0-9a-f]{64}$/);
+  const solana = (transaction) => paymentKey(header({ x402Version: 2, accepted: { network: 'solana:x' }, payload: { transaction } }));
+  assert.match(solana(Buffer.concat([Buffer.from([1]), Buffer.alloc(64), Buffer.from('the message')]).toString('base64')), /^solana:x:tx:[0-9a-f]{64}$/);
+  assert.equal(solana('AAAA'), 'solana:x:ambiguous', 'nothing signed in it');
   assert.equal(paymentKey('not base64 json'), null);
   assert.equal(paymentKey(header({ x402Version: 1, network: 'base' })), null);
 });

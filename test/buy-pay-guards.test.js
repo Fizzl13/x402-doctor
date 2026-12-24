@@ -40,6 +40,10 @@ const OTHER = '0x3333333333333333333333333333333333333333';
 const PAY_TO = '0x1111111111111111111111111111111111111111';
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
 const un = (s) => JSON.parse(Buffer.from(s, 'base64').toString());
+// A really signed XRPL payment, another one for each number.
+const xrpl = require('xrpl');
+const xrplWallet = xrpl.Wallet.generate();
+const xrplBlob = (n) => xrplWallet.sign({ TransactionType: 'Payment', Account: xrplWallet.address, Destination: 'r9xmBsRr8Ao7jRgjjxreMiAwGiCK2FGwqw', Amount: '1', Sequence: n, Fee: '12', LastLedgerSequence: 100 }).tx_blob;
 const closers = [];
 test.after(() => { globalThis.fetch = realFetch; closers.forEach((s) => { s.closeAllConnections?.(); s.close(); }); });
 const listen = (h) => new Promise((r) => { const s = http.createServer(h).listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${s.address().port}`)); closers.push(s); });
@@ -294,7 +298,7 @@ test('pay: a facilitator that names no payer: the payment is still followed to i
   const hooks = {};
   const g = createPayerGate();
   g.attach(Object.fromEntries(['onAfterVerify', 'onAfterSettle', 'onSettleFailure', 'onVerifiedPaymentCanceled'].map((h) => [h, (fn) => { hooks[h] = fn; }])));
-  const p = (n) => ({ accepted: { network: 'xrpl:0' }, payload: { signedTxBlob: `AB${n}` } });
+  const p = (n) => ({ accepted: { network: 'xrpl:0' }, payload: { signedTxBlob: xrplBlob(n) } });
   const room = createBudget({ dailyUsd: 1 });
   const hold = () => room.hold(0.6);
   for (const n of [1, 2]) await hooks.onAfterVerify({ paymentPayload: p(n), result: { isValid: true } });
@@ -377,7 +381,7 @@ test('gate: per wallet, on every network, let go when a purchase ends or hangs',
   const server = Object.fromEntries(['onAfterVerify', 'onAfterSettle', 'onSettleFailure', 'onVerifiedPaymentCanceled'].map((h) => [h, (fn) => { hooks[h] = fn; }]));
   const g = createPayerGate({ now: () => t, stuckMs: 100 });
   g.attach(server);
-  const p = (n, network = 'xrpl:0') => ({ accepted: { network }, payload: /^ccd/.test(network) ? { submittedTransaction: { hash: String(n).repeat(64) } } : { signedTxBlob: `AB${n}`, submittedTransaction: { hash: 'a' } } });
+  const p = (n, network = 'xrpl:0') => ({ accepted: { network }, payload: /^ccd/.test(network) ? { submittedTransaction: { hash: String(n).repeat(64) } } : { signedTxBlob: xrplBlob(n), submittedTransaction: { hash: 'a' } } });
   const verify = (paymentPayload, payer) => hooks.onAfterVerify({ paymentPayload, result: { isValid: true, payer } });
   for (let i = 1; i < 9; i++) await verify(p(i), i === 8 ? 'rOther' : 'rBuyer');
   assert.equal(g.enter(p(1)), null);
@@ -406,7 +410,7 @@ test('payer gate: a payment stopped just before it was sent (its id is being pai
   let held = 0;
   const hold = () => { held++; return { release: () => { held--; } }; };
   const buy = async (n, reason) => {
-    const paymentPayload = { accepted: { network: 'xrpl:0' }, payload: { signedTxBlob: `AB${n}` } };
+    const paymentPayload = { accepted: { network: 'xrpl:0' }, payload: { signedTxBlob: xrplBlob(n) } };
     await hooks.onAfterVerify({ paymentPayload, result: { isValid: true, payer: 'rBuyer' } });
     const no = g.enter(paymentPayload, { hold });
     if (!no) await hooks.onVerifiedPaymentCanceled({ paymentPayload, reason });
