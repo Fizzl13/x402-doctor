@@ -283,7 +283,7 @@ const sharedStore = () => {
   const kept = new Map(), s = { ready: true, away: false };
   const ask = (f) => async (...args) => { if (s.away === true || s.away === f.name) throw new Error('down'); return f(...args); };
   const get = (k) => (kept.get(k)?.until > Date.now() ? kept.get(k) : null);
-  return Object.assign(s, { kept, get: ask(get), put: ask(function put(k, v) { kept.set(k, v); }), claim: ask(function claim(k, v) { const was = get(k); if (!was) kept.set(k, v); return was; }), del: ask(function del(k) { kept.delete(k); }) });
+  return Object.assign(s, { kept, get: ask(get), put: ask(function put(k, v) { kept.set(k, v); }), claim: ask(function claim(k, v) { const was = get(k); if (!was) kept.set(k, v); return was; }), replace: ask(function replace(k, is, v) { const was = get(k); if (!was || !is(was)) return false; if (v) kept.set(k, v); else kept.delete(k); return true; }), del: ask(function del(k) { kept.delete(k); }) });
 };
 const tempoPaid = async (s, ...others) => {
   const c = await tempoChallenge(s.base);
@@ -329,9 +329,9 @@ test('the store is away: tempo is not offered, and a payment that was made waits
 test('an answer only goes out once it is written down that its Tempo payment is used', async (t) => {
   const { store, all } = await tempoProcesses(t, 2);
   const [a, b] = await tempoPaid(...all);
-  store.away = 'put';
+  const { replace } = store;
+  store.replace = async () => { store.replace = replace; throw new Error('down'); };
   assert.match((await a()).detail, /could not be checked right now/);
-  store.away = false;
   await new Promise((r) => setTimeout(r, 20));
   assert.equal((await b()).status, 200, 'let go: the same credential pays, at any process');
   assert.match((await a()).detail, /already paid/);

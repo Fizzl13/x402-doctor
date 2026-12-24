@@ -48,8 +48,8 @@ Each one with the code that keeps it and the test files that try it. The words c
 |---|---|---|
 | Over x402 and MPP's `evm` method only an answer that succeeded is settled: a 4xx or 5xx costs the buyer nothing. Credits and vault credit are given back. (With CCD on Concordium and MPP's `tempo` method the payment comes first, see "What is not promised".) | `lib/paid-api.js`, `lib/mpp-pay.js`, `lib/credits.js`, `lib/fizzl-vault.js` | `paid-api`, `mpp-pay`, `credits`, `fizzl-vault` |
 | The answer leaves after the settlement is confirmed. If the settlement fails, or nobody can say how it ended, the buyer gets no answer. | `@x402/express`, `lib/mpp-pay.js` | `payment-retry`, `mpp-pay` |
-| One signed payment pays one answer: with a payment id or without, over x402 (HTTP or MCP) or MPP, in every process of x402 Doctor, Fizzl Buy and Fizzl Pay on the same store. It is claimed before it is sent; while it is claimed, and for a week after it paid for an answer, it isn't sent again. One that gave no answer is free again. Fizzl Buy and Fizzl Pay claim it earlier, before a seller is paid. A payment is known by what is signed, never by what a sender can write around it. | `lib/payment-lock.js`, `lib/payment-retry.js`, `lib/mpp-pay.js`, `lib/buy/once.js` | `payment-lock`, `payment-retry`, `mpp-pay`, `answer-recovery`, `buy-mcp` |
-| A Tempo payment was made before the request, so nothing is given for it without the store's word: it is claimed first, and written down as used before the answer goes out. While the store is away `tempo` isn't offered. | `lib/mpp-pay.js`, `lib/payment-lock.js` (`strict`) | `mpp-pay`, `payment-lock` |
+| One signed payment pays one answer: with a payment id or without, over x402 (HTTP or MCP) or MPP, in every process of x402 Doctor, Fizzl Buy and Fizzl Pay on the same store. It is claimed before it is sent, and stays claimed as long as the work on it goes on; meanwhile, and for a week after it paid for an answer, it isn't sent again. One that gave no answer is free again. Fizzl Buy and Fizzl Pay claim it earlier, before a seller is paid, and look again before they send it. A payment is known by what is signed, never by what a sender can write around it. | `lib/payment-lock.js`, `lib/answer-store.js` (`claim`, `replace`), `lib/payment-retry.js`, `lib/mpp-pay.js`, `lib/buy/once.js` | `payment-lock`, `payment-retry`, `mpp-pay`, `answer-recovery`, `buy-mcp` |
+| A Tempo payment was made before the request, so nothing is given for it without the store's word: it is claimed first, and written down as used before the answer goes out. While the store is away, or doesn't take what is written to it, `tempo` isn't offered (the second is noticed within five minutes). | `lib/mpp-pay.js`, `lib/payment-lock.js` (`strict`) | `mpp-pay`, `payment-lock` |
 | Credit only counts when the store has it. For each pack the store is asked first, and when it doesn't answer, or can't keep the pack, no pack is sold and nothing is settled. | `lib/credits.js` | `credits` |
 | Vault credit is given only over a payment that settled, in dollars the paywall compared with its own price. | `lib/fizzl-vault.js` | `fizzl-vault`, `buy-pay-guards` |
 | When a Fizzl Pay call paid in CCD fails, the facilitator is asked to send all of it back to the account that paid (with `FIZZL_PAY_REFUND_SECRET` and `CONCORDIUM_FACILITATOR_URL` set; otherwise the answer says it goes back by hand). "Refunded" is only said with the transaction. The facilitator, which has its own repository, looks up the payment itself and sends it back once. | `lib/buy/ccd-refund.js` | `ccd-refund`, `answer-recovery` |
@@ -128,8 +128,13 @@ These three files and `lib/payment-lock.js` are copied to presign-guard and ichi
 - While the store is away each process decides from its own memory (except for Tempo), and a restart forgets which ids and
   payments were used. A signed EIP-3009 payment is still taken only once: the chain sees to that. Without a store set up, that
   memory is all there is, for Tempo too.
-- A process that stops while a payment is being sent leaves it claimed: another request with it waits up to 2 minutes, at
-  Fizzl Buy and Fizzl Pay up to 5.
+- A process that stops while it works on a payment leaves it claimed: another request with that payment is refused for up to
+  2 minutes.
+- That a payment is used is written to the store as its answer goes out, and tried again for about an hour; only a Tempo payment
+  waits for it. If the process stops in that same moment, or the store stays away longer, the other processes know that payment
+  only by what the facilitator and the chain say.
+- A Tempo challenge that was given out just before the store went away can still be paid. That payment is only of use when the
+  store is back before the challenge ends.
 - A preflight says what was found at that moment. An endpoint can change after it.
 
 ## Changing this code

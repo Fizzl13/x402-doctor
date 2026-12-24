@@ -11,7 +11,7 @@ const POLYGON = "eip155:137";
 const shared = (now = Date.now) => {
   const kept = new Map(), s = { kept, broken: new Set(), done: [] };
   const live = (k) => (kept.get(k)?.until > now() ? kept.get(k) : null);
-  const calls = { get: live, put: (k, v) => { kept.set(k, v); }, claim: (k, v) => { const was = live(k); if (!was) kept.set(k, v); return was; }, del: (k) => { kept.delete(k); } };
+  const calls = { get: live, put: (k, v) => { kept.set(k, v); }, claim: (k, v) => { const was = live(k); if (!was) kept.set(k, v); return was; }, replace: (k, is, v) => { const was = live(k); if (!was || !is(was)) return false; if (v) kept.set(k, v); else kept.delete(k); return true; }, del: (k) => { kept.delete(k); } };
   for (const [name, f] of Object.entries(calls)) s[name] = async (...args) => { s.done.push(name); if (s.broken.has(name)) throw new Error("down"); return f(...args); };
   return s;
 };
@@ -71,12 +71,27 @@ test("a process that stopped: its hold ends in the store after storeMs; what it 
   await pause(5);
   assert.equal(store.kept.size, 1, "the next one's hold is still there");
   assert.deepEqual(await states(a), ["in_use"]);
-  // A longer time for one that needs it.
-  await next.done(false);
-  await pause(5);
-  await a.take(KEY, { storeMs: 5000 });
-  clock += 4999;
-  assert.deepEqual(await states(b), ["in_use"]);
+});
+
+test("work that takes longer than storeMs keeps its hold, for as long as it goes on", async () => {
+  const store = shared();
+  // One that stops: from then on nothing it says arrives.
+  let stopped = false;
+  const mine = Object.fromEntries(["get", "put", "claim", "replace", "del"].map((what) => [what, (...args) => (stopped ? new Promise(() => {}) : store[what](...args))]));
+  const a = createPaymentLock({ store: mine, storeMs: 150, log: quiet }), b = createPaymentLock({ store, log: quiet });
+  const slow = await a.take(KEY);
+  for (let i = 0; i < 4; i++) { await pause(100); assert.deepEqual(await states(b), ["in_use"]); }
+  await slow.done(true);
+  await pause(200);
+  assert.deepEqual(await states(b), ["used"], "and what it said last stays");
+  await a.take("another");
+  stopped = true;
+  await pause(200);
+  assert.equal((await b.take("another")).refused, null);
+  // Nor longer than stuckMs, when nobody ends it.
+  await createPaymentLock({ store, storeMs: 60, stuckMs: 100, log: quiet }).take("forgotten");
+  await pause(250);
+  assert.equal((await b.take("forgotten")).refused, null);
 });
 
 test("a store that is away stops nobody, and hears it later", async () => {
@@ -92,6 +107,19 @@ test("a store that is away stops nobody, and hears it later", async () => {
   store.broken = new Set();
   await pause(30);
   assert.deepEqual(await states(a, b), ["used", "used"]);
+});
+
+test("what another process holds is asked again; while the store is away, the last word on a used one counts", async () => {
+  const store = shared();
+  const [a, b] = [1, 2].map(() => createPaymentLock({ store, log: quiet, againMs: [] }));
+  await (await a.take(KEY)).done(true);
+  await pause(5);
+  assert.deepEqual(await states(b), ["used"]);
+  store.broken = new Set(["claim"]);
+  assert.deepEqual(await states(b, b), ["used", "used"]);
+  store.broken = new Set();
+  store.kept.clear();
+  assert.deepEqual(await states(b, a), [null, "used"], "gone from the store: free again, but not for the process it paid at");
 });
 
 test("a call to the store that fails once is made once more, and finds its own word when it was written all the same", async () => {
@@ -137,9 +165,10 @@ test("strict: nothing without the store's word, at the start and at the end", as
   const strict = { strict: true };
   store.broken = new Set(["claim"]);
   assert.equal((await a.take(KEY, strict)).refused, "unknown");
-  store.broken = new Set(["put"]);
+  store.broken = new Set();
   const one = await a.take(KEY, strict);
   assert.equal(one.refused, null);
+  store.broken = new Set(["replace", "claim"]);
   assert.equal(await one.done(true), false, "not written down: no answer");
   store.broken = new Set();
   await pause(30);
@@ -147,6 +176,61 @@ test("strict: nothing without the store's word, at the start and at the end", as
   const two = await b.take(KEY, strict);
   assert.equal(await two.done(true), true);
   assert.deepEqual(await states(a, b), ["used", "used"]);
+});
+
+test("strict: written down, but the store's answer got lost: no answer, and the same payment can go again right away", async () => {
+  const store = shared(), { claim, replace } = store, strict = { strict: true };
+  let line = "good";
+  const reset = () => { throw new Error("reset"); };
+  store.replace = async (...args) => { if (line === "gone") reset(); const out = await replace(...args); if (line === "breaks") { line = "gone"; reset(); } return out; };
+  store.claim = async (...args) => (line === "gone" ? reset() : claim(...args));
+  const [a, b] = [1, 2].map(() => createPaymentLock({ store, log: quiet, againMs: [60_000] }));
+  const one = await a.take(KEY, strict);
+  line = "breaks";
+  assert.equal(await one.done(true), false);
+  await pause(5);
+  line = "good";
+  assert.deepEqual(await states(b), ["used"], "another process reads what was written");
+  const again = await a.take(KEY, strict);
+  assert.equal(again.refused, null, "but here it is known that no answer went out");
+  await again.done(false);
+  await pause(5);
+  assert.deepEqual(await states(b), [null], "and that is heard elsewhere too");
+});
+
+test("up: not while the store refuses to write, and again when it does", async () => {
+  let clock = 0;
+  const store = shared(() => clock), lock = createPaymentLock({ store, now: () => clock, log: quiet, upMs: 1000, downMs: 100 });
+  for (let i = 0; i < 5; i++) assert.equal(lock.up, true);
+  assert.equal(store.done.length, 1, "asked once, not for every visitor");
+  store.broken = new Set(["put", "claim"]);
+  clock += 1000;
+  assert.equal(lock.up, true, "asked, but not heard yet");
+  await pause(5);
+  assert.equal(lock.up, false);
+  const asked = store.done.length;
+  for (let i = 0; i < 5; i++) assert.equal(lock.up, false);
+  assert.equal(store.done.length, asked, "not asked again for every visitor");
+  store.broken = new Set();
+  clock += 100;
+  lock.up;
+  await pause(5);
+  assert.equal(lock.up, true);
+  // A payment that can't be claimed says so right away; one that only leaves doesn't say that writing works again.
+  const hold = await lock.take(KEY);
+  store.broken = new Set(["claim"]);
+  await lock.take("another");
+  assert.equal(lock.up, false);
+  await hold.done(false);
+  await pause(5);
+  assert.equal(lock.up, false);
+  store.ready = false;
+  store.broken = new Set();
+  clock += 100;
+  lock.up;
+  await pause(5);
+  assert.equal(lock.up, false, "not connected");
+  assert.equal(createPaymentLock().up, true);
 });
 
 test("strict: held so long that another process has it by now: no answer here, and that one's hold stays", async () => {
@@ -180,6 +264,69 @@ test("within a hold: the same payment is handed on once, to code of that request
   over.done(false);
   const next = await lock.within(over, () => lock.take("over"));
   assert.ok(!next.refused && next !== over, "a hold that ended is not handed on");
+});
+
+test("within a hold that ends: what it said last stays, in the store too", async () => {
+  let clock = 1_000_000;
+  const store = shared(() => clock);
+  const [a, b] = [1, 2].map(() => createPaymentLock({ store, now: () => clock, storeMs: 60_000, log: quiet }));
+  const before = await a.take(KEY);
+  await before.done(true);
+  await pause(5);
+  assert.equal((await a.within(before, () => a.take(KEY))).refused, "used");
+  // It ends while the store is being asked whether it is still this one's.
+  const during = await a.take("another");
+  const again = a.within(during, () => a.take("another"));
+  await during.done(true);
+  assert.equal((await again).refused, "used");
+  await pause(5);
+  clock += 60_000;
+  assert.deepEqual([(await b.take(KEY)).refused, (await b.take("another")).refused], ["used", "used"]);
+});
+
+test("let go while a slow store was still being told that it goes on: it stays let go", async () => {
+  const store = shared(), { replace } = store;
+  const a = createPaymentLock({ store, storeMs: 60, waitMs: 40, log: quiet, againMs: [] });
+  const hold = await a.take(KEY);
+  store.replace = async (...args) => { await pause(80); return replace(...args); };
+  await pause(25); // it is being told now
+  store.replace = replace;
+  store.kept.clear();
+  await pause(45); // and is no longer waited for
+  await hold.done(false);
+  await pause(60);
+  assert.equal(store.kept.size, 0);
+});
+
+test("within a hold that another process has by now: refused, and the one that has it goes on", async () => {
+  for (const used of [false, true]) {
+    let clock = 1_000_000;
+    const store = shared(() => clock);
+    const [a, b] = [1, 2].map(() => createPaymentLock({ store, now: () => clock, storeMs: 60_000, log: quiet }));
+    const slow = await a.take(KEY);
+    clock += 60_000; // this process stood still for that long
+    const next = await b.take(KEY);
+    if (used) { await next.done(true); await pause(5); }
+    assert.equal((await a.within(slow, () => a.take(KEY))).refused, used ? "used" : "in_use");
+    await slow.done(false);
+    await pause(5);
+    if (!used) assert.equal(await next.done(true), true);
+    await pause(5);
+    assert.deepEqual(await states(b, a), ["used", "used"]);
+  }
+  // Nobody took it meanwhile: it is this one's again. And a store that is away doesn't stop it.
+  for (const broken of [[], ["replace", "claim"]]) {
+    let clock = 1_000_000;
+    const store = shared(() => clock);
+    const [a, b] = [1, 2].map(() => createPaymentLock({ store, now: () => clock, storeMs: 60_000, log: quiet }));
+    const slow = await a.take(KEY);
+    clock += 60_000;
+    store.broken = new Set(broken);
+    assert.equal(await a.within(slow, () => a.take(KEY)), slow);
+    store.broken = new Set();
+    assert.deepEqual(await states(b), [broken.length ? null : "in_use"]);
+    await slow.done(false);
+  }
 });
 
 test('the key is what is signed, not what a sender can write around it', async () => {

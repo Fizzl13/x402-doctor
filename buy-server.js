@@ -86,7 +86,7 @@ const { createRegions } = require('./lib/buy/regions');
 const { refusalFor } = require('./lib/buy/refuse');
 const { createFiller } = require('./lib/buy/fill');
 const { buy, createBudget, BuyError, MAX_TRIES } = require('./lib/buy/purchase');
-const { createOncePerPayment, canonicalPath, keyOf, payloadOf, REFUSED, BUSY_MS } = require('./lib/buy/once');
+const { createOncePerPayment, canonicalPath, keyOf, payloadOf, REFUSED } = require('./lib/buy/once');
 const { createPaymentLock } = require('./lib/payment-lock');
 const { createPayerGate, REFUSED: UNPAID } = require('./lib/buy/payer-gate');
 const { PayError, targetOf, urlShape, createQuotes, quoteFor, sealKeyOf, payUrl, FEE_SHARE, FEE_MIN_USD } = require('./lib/buy/pay-url');
@@ -736,7 +736,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
           }
         }
         const key = payload ? keyOf(payload) : null;
-        const hold = key ? await lock.take(key, { storeMs: BUSY_MS }) : null;
+        const hold = key ? await lock.take(key) : null;
         if (hold?.refused) return toolError(REFUSED[hold.refused]);
         let settled = false;
         try {

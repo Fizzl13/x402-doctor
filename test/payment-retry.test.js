@@ -34,6 +34,7 @@ const shared = (now = Date.now) => {
     get: async (k) => live(k),
     put: async (k, v) => { kept.set(k, v); },
     claim: async (k, v) => { const there = live(k); if (there) return there; kept.set(k, v); return null; },
+    replace: async (k, is, v) => { const there = live(k); if (!there || !is(there)) return false; if (v) kept.set(k, v); else kept.delete(k); return true; },
     del: async (k) => { kept.delete(k); },
   };
 };
@@ -628,7 +629,7 @@ test("the store can't say who else sent a payment: no answer yet, and the next t
 
 test("a store that hangs doesn't hold up a payment over MPP for long", async () => {
   const never = () => new Promise(() => {});
-  const s = await boot({ store: { get: never, put: never, claim: never, del: never } });
+  const s = await boot({ store: { get: never, put: never, claim: never, replace: never, del: never } });
   try {
     const { payload, accepted } = JSON.parse(Buffer.from(await pay(`${s.base}/signal/BTC-USDT`, privateKeyToAccount(generatePrivateKey())), "base64").toString());
     const from = Date.now();
@@ -808,7 +809,9 @@ test("the same, and nobody told how it ended: once that request is over the paym
 test("the same, but that process stopped: after a while the payment may go again", async () => {
   const store = shared();
   const rail = { describe: () => null, outcome: async () => ({ state: "unknown" }) };
-  const s = await boot({ store, rail, onSettle: () => new Promise(() => {}), settleMs: 150 });
+  let stopped = false; // from then on nothing it says arrives
+  const its = Object.fromEntries(["get", "put", "claim", "replace", "del"].map((what) => [what, (...args) => (stopped ? new Promise(() => {}) : store[what](...args))]));
+  const s = await boot({ store: its, rail, onSettle: () => new Promise(() => {}), settleMs: 150 });
   const t = await boot({ store, rail, settleMs: 150 });
   try {
     const header = await pay(`${s.base}/signal/BTC-USDT`, privateKeyToAccount(generatePrivateKey()), "pay_0123456789abcdef");
@@ -816,6 +819,9 @@ test("the same, but that process stopped: after a while the payment may go again
     const first = fetch(`${s.base}/signal/BTC-USDT`, { headers: { "payment-signature": header }, signal: hangUp.signal }).catch(() => null);
     while (![...store.kept.keys()].some((k) => k.startsWith("unpaid "))) await new Promise((r) => setTimeout(r, 2));
     assert.equal((await get(`${t.base}/signal/BTC-USDT`, header)).status, 409);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.notEqual((await get(`${t.base}/signal/BTC-USDT`, header)).status, 200, "it only takes long");
+    stopped = true;
     await new Promise((r) => setTimeout(r, 200));
     assert.equal((await get(`${t.base}/signal/BTC-USDT`, header)).status, 200);
     hangUp.abort(); await first;
@@ -1460,8 +1466,46 @@ test("a payment that gave its answer is known in this process too, also after th
     assert.equal((await get(url, header)).status, 200);
     const { payload, accepted } = JSON.parse(Buffer.from(header, "base64").toString());
     await s.server.onSettleFailureHooks[0]({ paymentPayload: { payload, accepted }, requirements: accepted, result: { errorReason: "insufficient_funds" } });
-    assert.deepEqual(await s.retry.noteSent({ payload }, accepted), { refused: "used" });
+    for (let i = 0; i < 2; i++) assert.deepEqual(await s.retry.noteSent({ payload }, accepted), { refused: "used" });
   } finally { s.close(); }
+});
+
+test("the chain freed the id, but the new payment is being used elsewhere: the refusal doesn't say that the id is free", async () => {
+  const store = shared();
+  const s = await boot({ store, rail: chain({ state: "never", check: checked("expired", "free", 400) }), settleOk: () => false });
+  const t = await boot({ store });
+  try {
+    const url = `${s.base}/signal/BTC-USDT`, buyer = privateKeyToAccount(generatePrivateKey()), id = "pay_0123456789abcdef";
+    assert.equal((await get(url, await pay(url, buyer, id))).status, 402);
+    const next = await pay(url, buyer, id);
+    const { payload, accepted } = JSON.parse(Buffer.from(next, "base64").toString());
+    const hold = await t.retry.noteSent({ payload }, accepted);
+    const refused = await get(url, next);
+    assert.deepEqual([refused.status, whyOf(refused), refused.headers.get("x-payment-id-check")], [402, "payment_in_use", null]);
+    hold.done(false);
+  } finally { s.close(); t.close(); }
+});
+
+test("settled, and the process stopped before its answer left: where the chain can't be asked, another process gives that answer", async () => {
+  for (const [route, status] of [["BTC-USDT", 200], ["WORK", 409]]) {
+    const store = shared(), rail = { describe: () => null, outcome: async () => ({ state: "unknown" }) };
+    const s = await boot({ store, rail }), t = await boot({ store, rail });
+    let settled = false;
+    s.server.onAfterSettle(() => { settled = true; return new Promise(() => {}); });
+    const hangUp = new AbortController();
+    try {
+      const url = `${s.base}/signal/${route}`;
+      const header = await pay(url, privateKeyToAccount(generatePrivateKey()), "pay_0123456789abcdef");
+      const first = fetch(url, { headers: { "payment-signature": header }, signal: hangUp.signal }).catch(() => null);
+      while (!settled) await new Promise((r) => setTimeout(r, 2));
+      await new Promise((r) => setTimeout(r, 20));
+      const second = await get(`${t.base}/signal/${route}`, header);
+      assert.equal(second.status, status, `${route}: work that comes after a payment is only done once that is known to have landed`);
+      if (status === 200) assert.deepEqual(await second.json(), { pair: route, n: 1 });
+      assert.deepEqual(t.counts(), { settled: 0, served: 0 });
+      hangUp.abort(); await first;
+    } finally { s.close(); t.close(); }
+  }
 });
 
 test("on the chain's word too, an id is written down as paid after its answer; and an answer another process stored meanwhile is found", { timeout: 20_000 }, async () => {

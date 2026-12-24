@@ -1,5 +1,5 @@
 // Random buyers against two or three processes on one store, with a facilitator that loses its words and a chain that takes
-// each payment once: one payment, one answer.
+// each payment once: one payment, one answer. The store's own code runs too (answer-store.js), on a Redis in memory.
 //
 //   node race.mjs [folder with payment-retry.js and payment-rail.js] [seconds] [seed] [part of the store's calls that fail, 0 to 1]
 //
@@ -18,6 +18,7 @@ const seconds = Number(process.argv[3] || 20), start = Number(process.argv[4] ||
 const load = (file) => import(pathToFileURL(path.join(lib, file)));
 const { createPaymentRetry, paymentIdentifierExtension } = await load("payment-retry.js");
 const { createRail } = await load("payment-rail.js");
+const { redisAnswerStore } = await load("answer-store.js");
 const from = createRequire(path.join(lib, "x.js")); // the packages the code itself uses
 const express = from("express");
 const { privateKeyToAccount, generatePrivateKey } = from("viem/accounts");
@@ -29,6 +30,7 @@ const { appendPaymentIdentifierToExtensions } = from("@x402/extensions/payment-i
 
 const BASE = "eip155:8453", PAY_TO = "0x1111111111111111111111111111111111111111";
 const IDS = ["pay_aaaaaaaaaaaaaaaa", "pay_bbbbbbbbbbbbbbbb"];
+const SETTLE_MS = 1000; // how long a process that stopped counts as still settling
 const TRIES = 40; // at the end: how often the same request may be sent before its buyer counts as stuck
 const ENDED = ["payment_landed", "request_mismatch"]; // refusals that are a last word
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -48,17 +50,33 @@ async function scenario(seed) {
   const landsLater = (nonce) => setTimeout(() => { if (!expired.has(nonce)) landed.add(nonce); }, random() * 40);
   async function expire(nonces) { for (const n of nonces) if (!landed.has(n)) { await wait(45); if (!landed.has(n)) expired.add(n); } }
 
-  // The store both processes share.
+  // The Redis all processes share, behind the store's own code. A call fails before Redis did it, or after.
   const kept = new Map();
-  const asked = async () => { await lag(); if (storeFails && random() < storeFails) throw new Error("down"); };
-  const store = {
-    async get(k) { await asked(); return kept.get(k) ?? null; },
-    async put(k, v) { await asked(); kept.set(k, v); },
-    async claim(k, v) { await asked(); if (!kept.has(k)) { kept.set(k, v); return null; } const was = kept.get(k); await lag(); return was; },
-    async del(k) { await asked(); kept.delete(k); },
+  const there = (k) => { const e = kept.get(k); return e && e.until > Date.now() ? e.v : null; };
+  const set = (k, v, seconds) => { kept.set(k, { v, until: Date.now() + seconds * 1000 }); return "OK"; };
+  const redis = (did) => async (...args) => {
+    const fails = storeFails && random() < storeFails, late = random() < 0.5;
+    await lag();
+    if (fails && !late) throw new Error("down");
+    const out = did(...args);
+    await lag();
+    if (fails) throw new Error("reset");
+    return out;
+  };
+  const connect = () => {
+    const on = {};
+    return {
+      on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), unref() {},
+      get: redis(there),
+      set: redis((k, v, { EX, NX }) => (NX && there(k) !== null ? null : set(k, v, EX))),
+      del: redis((k) => Number(kept.delete(k))),
+      incrBy: async () => 0, expire: async () => 1,
+      eval: redis((_, { keys: [k], arguments: [was, next, seconds] }) => { if (there(k) !== was) return 0; if (next) set(k, next, Number(seconds)); else kept.delete(k); return 1; }),
+    };
   };
 
   // The facilitator: settles, says no, or loses its words before or after the payment landed.
+  const again = new Set(); // these it calls settled as often as it is asked, once it settled them
   const broadcast = new Set(); // sent by it and answered "pending": it says "settled" once when that is asked again
   const facilitator = {
     getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: "exact", network: BASE }], extensions: [], signers: {} }),
@@ -68,6 +86,12 @@ async function scenario(seed) {
       const yes = () => ({ success: true, transaction: txOf(n), network: BASE, payer: p.payload.authorization.from });
       const no = (errorReason, transaction = "") => ({ success: false, errorReason, transaction, network: BASE });
       await lag();
+      if (again.has(n)) {
+        if (!landed.has(n) && random() < 0.4) return no("unexpected_settle_error");
+        landed.add(n);
+        await (random() < 0.12 ? wait(SETTLE_MS * (1.1 + random())) : lag());
+        return yes();
+      }
       if (broadcast.has(n)) { if (!landed.has(n)) return no("settlement_pending", txOf(n)); broadcast.delete(n); return yes(); }
       if (landed.has(n) && random() < 0.3) return yes(); // asked again, it finds the transaction and calls it settled once more
       if (landed.has(n)) return no(pick(["invalid_exact_evm_nonce_already_used", "invalid_exact_evm_transaction_failed"]));
@@ -77,6 +101,7 @@ async function scenario(seed) {
       if (x < 0.48) { broadcast.add(n); landsLater(n); return no("settlement_pending", txOf(n)); }
       if (x < 0.55) { landed.add(n); await lag(); throw new Error("timed out"); } // landed, and nobody hears it
       if (x < 0.7) { landsLater(n); throw new Error("timed out"); }
+      if (x < 0.72) { landed.add(n); await wait(SETTLE_MS * (1.1 + random())); return yes(); } // slower than a hold lasts that nobody renews
       if (x < 0.8) { landed.add(n); await wait(30 + random() * 60); if (random() < 0.5) throw new Error("timed out"); return yes(); } // slow
       if (x < 0.9) throw new Error("timed out"); // never sent
       return no(pick(["insufficient_funds", "unexpected_settle_error", null]));
@@ -102,7 +127,8 @@ async function scenario(seed) {
 
   async function boot() {
     const server = new x402ResourceServer(facilitator).register(BASE, new ExactEvmScheme());
-    const retry = createPaymentRetry({ rail, store, now: Date.now, shareAgainMs: [3, 8, 20], service: "race", onLanded() {}, log: { warn() {}, error() {} } });
+    const store = redisAnswerStore("redis://127.0.0.1:1", { connect, log: { warn() {} } });
+    const retry = createPaymentRetry({ rail, store, settleMs: SETTLE_MS, now: Date.now, shareAgainMs: [3, 8, 20], service: "race", onLanded() {}, log: { warn() {}, error() {} } });
     retry.attach(server);
     const app = express();
     app.use(retry.middleware);
@@ -165,6 +191,10 @@ async function scenario(seed) {
     if (random() < 0.55) await Promise.allSettled(jobs); else await lag();
     if (random() < 0.3) for (const p of processes) p.retry.forgetLooks();
   }
+  // One payment, sent again and again at every process, mostly right after each other.
+  const often = await sign(), slowly = random() < 0.2;
+  again.add(nonceOf(often));
+  jobs.push(...Array.from({ length: 8 }, async () => { await wait(random() * (slowly ? 2 * SETTLE_MS : 25)); await (random() < 0.8 ? tool : mpp)(pick(processes), often, null); }));
   await Promise.allSettled(jobs);
   await wait(120);
 
@@ -180,7 +210,8 @@ async function scenario(seed) {
   const bad = [];
   if (last.status !== 200 && !ENDED.includes(last.code)) bad.push(`stuck: ${JSON.stringify(last)}`);
   if (honest) { count("honest buyers"); if (last.status !== 200) count("honest buyers whose payment landed without an answer to give"); }
-  if (honest && !storeFails && landed.size > 1) bad.push(`an honest buyer with one id paid ${landed.size} times`);
+  const times = [...landed].filter((n) => !again.has(n)).length;
+  if (honest && !storeFails && times > 1) bad.push(`an honest buyer with one id paid ${times} times`);
   for (const [nonce, answers] of given) {
     if (answers.size > 1) bad.push(`payment ${payments.findIndex((p) => nonceOf(p) === nonce)} gave ${answers.size} answers: ${JSON.stringify([...answers])}`);
     if (!landed.has(nonce)) bad.push("an answer for a payment that never landed");

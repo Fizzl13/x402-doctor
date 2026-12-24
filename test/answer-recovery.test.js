@@ -218,7 +218,7 @@ test('ccd: a refund that failed is not kept: the same request tries it again', a
 });
 
 test('ccd: the buyer hung up while the store was still being asked: bought all the same, and there for the retry', async () => {
-  const store = { get: async () => { await wait(120); return null; }, put: async () => {}, claim: async () => null, del: async () => {} };
+  const store = { get: async () => { await wait(120); return null; }, put: async () => {}, claim: async () => null, replace: async () => true, del: async () => {} };
   const s = await shop({ store });
   try {
     const header = await s.ccd();
@@ -409,7 +409,7 @@ test('a waiting retry whose buyer hung up starts nothing, and leaves its place t
 });
 
 test('two at once while the store is slow: one purchase', async () => {
-  const s = await shop({ store: { get: async () => { await wait(60); return null; }, put: async () => {}, claim: async () => null, del: async () => {} } });
+  const s = await shop({ store: { get: async () => { await wait(60); return null; }, put: async () => {}, claim: async () => null, replace: async () => true, del: async () => {} } });
   try {
     const header = await s.ccd();
     const all = await Promise.all([s.send(header), s.send(header), s.send(header)]);
@@ -435,7 +435,7 @@ test('ccd: "sent back earlier" is asked again each time, not kept anew for every
 // A Redis of our own: what is set, by name.
 const fakeRedis = () => {
   const data = new Map(); const ttl = new Map(); const counts = new Map();
-  const connect = () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: async (k) => data.get(k) ?? null, set: async (k, v, { EX, NX }) => { if (NX && data.has(k)) return null; data.set(k, v); ttl.set(k, EX); return 'OK'; }, del: async (k) => { ttl.delete(k); return Number(data.delete(k)); }, incrBy: async (k, n) => { counts.set(k, (counts.get(k) ?? 0) + n); return counts.get(k); }, expire: async (k, s) => { ttl.set(k, s); } }; };
+  const connect = () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: async (k) => data.get(k) ?? null, set: async (k, v, { EX, NX }) => { if (NX && data.has(k)) return null; data.set(k, v); ttl.set(k, EX); return 'OK'; }, del: async (k) => { ttl.delete(k); return Number(data.delete(k)); }, incrBy: async (k, n) => { counts.set(k, (counts.get(k) ?? 0) + n); return counts.get(k); }, expire: async (k, s) => { ttl.set(k, s); }, eval: async (_, { keys: [k], arguments: [was, next, s] }) => { if (data.get(k) !== was) return 0; if (next) { data.set(k, next); ttl.set(k, Number(s)); } else { data.delete(k); ttl.delete(k); } return 1; } }; };
   return { data, ttl, counts, store: (o) => redisAnswerStore('redis://127.0.0.1:6379', { connect, log: quiet, ...o }) };
 };
 
@@ -558,6 +558,52 @@ test('the store writes a payment id only once, and keeps ids apart from the byte
   assert.equal((await store.claim('sent', entry('yours'), { always: true })).body.toString(), 'mine');
   await store.claim('an-id-of-the-buyer', entry('words'), { always: true });
   assert.ok(![...redis.data].flat().some((x) => /an-id-of-the-buyer|words/.test(x)), 'Redis has neither the id nor what was written');
+});
+
+test('claim: null only when it is written, also when what was there goes away meanwhile', async () => {
+  const redis = fakeRedis();
+  const store = redis.store();
+  await until(() => store.ready);
+  const entry = (text) => ({ status: 0, headers: {}, body: Buffer.from(text), until: Date.now() + 60_000 });
+  const said = async (key) => (await store.get(key))?.body.toString() ?? null;
+  assert.equal(await store.claim('payment', entry('first')), null);
+  // Its owner lets go between "there is something" and reading it.
+  const has = redis.data.has.bind(redis.data);
+  let times = 1;
+  redis.data.has = (k) => { const was = has(k); if (was && times > 0) { times -= 1; redis.data.delete(k); } return was; };
+  assert.equal(await store.claim('payment', entry('second')), null);
+  assert.equal(await said('payment'), 'second');
+  // Again and again: then it says so, and claims nothing.
+  redis.data.has = () => true;
+  redis.data.clear();
+  await assert.rejects(store.claim('payment', entry('third')), /came and went/);
+  assert.equal(await said('payment'), null);
+});
+
+test('replace: only what is still there as it was read, and it stays within the day', async () => {
+  const redis = fakeRedis();
+  const store = redis.store();
+  await until(() => store.ready);
+  const entry = (text, seconds = 60) => ({ status: 0, headers: {}, body: Buffer.from(text), until: Date.now() + seconds * 1000 });
+  const said = async (key) => (await store.get(key))?.body.toString() ?? null;
+  const is = (text) => (found) => found.body.toString() === text;
+  assert.equal(await store.replace('x', () => true, entry('new')), false, 'nothing there');
+  await store.claim('x', entry('old'));
+  const before = new Map(redis.counts);
+  assert.equal(await store.replace('x', is('another'), entry('new')), false);
+  assert.equal(await said('x'), 'old');
+  assert.equal(await store.replace('x', is('old'), entry('new', 500)), true);
+  assert.equal(await said('x'), 'new');
+  assert.deepEqual([[...redis.ttl.values()].includes(500), redis.counts], [true, before]);
+  // Another process writes between reading and replacing.
+  const late = store.replace('x', (found) => { redis.data.set([...redis.data.keys()][0], 'theirs'); return is('new')(found); }, null);
+  assert.equal(await late, false);
+  assert.deepEqual([...redis.data.values()], ['theirs']);
+  redis.data.clear();
+  await store.claim('x', entry('old'));
+  assert.equal(await store.replace('x', is('old'), null), true);
+  assert.equal(redis.data.size, 0);
+  assert.deepEqual([...redis.counts.values()], [0], 'and what went away does not count');
 });
 
 test('the same id with another request: a payment still to be settled is refused, a CCD transfer already on chain is a new purchase', async () => {

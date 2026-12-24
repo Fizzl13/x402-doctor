@@ -187,6 +187,21 @@ test('x402_buy: one payment buys one answer, also sent twice at once', async () 
   await c.close();
 });
 
+test('x402_buy: a payment that was not accepted is let go: well signed, it buys', async () => {
+  const c = await plainClient();
+  const need = 'current bitcoin price in usd';
+  const unpaid = await c.callTool({ name: 'x402_buy', arguments: { need } });
+  const payload = await payments().createPaymentPayload(unpaid.structuredContent ?? JSON.parse(unpaid.content[0].text));
+  const call = (signature) => c.callTool({ name: 'x402_buy', arguments: { need }, _meta: { 'x402/payment': { ...payload, payload: { ...payload.payload, signature } } } });
+  const another = await privateKeyToAccount(generatePrivateKey()).signMessage({ message: 'not this payment' });
+  assert.ok((await call(another)).isError);
+  assert.equal(paid.length, 0);
+  const good = await call(payload.payload.signature);
+  assert.ok(!good.isError, good.content[0].text);
+  assert.deepEqual([paid.length, state.settle], [1, 1]);
+  await c.close();
+});
+
 // Fizzl Pass vault (lib/fizzl-vault.js): a paid x402_buy by a pass wallet earns 10% back; a call with the proof on
 // the request and no payment is paid from the vault, and given back when no seller delivers.
 test('x402_buy: a paid purchase earns credit back; then purchases with the proof and no payment are paid from the vault', async () => {
