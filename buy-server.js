@@ -381,6 +381,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   const safeFetch = deps.safeFetch ?? createSafeFetch({ allowPrivate: false, timeoutMs: 15000 });
   const searchFetch = deps.fetch ?? globalThis.fetch;
   const sanctions = deps.sanctions ?? createSanctions({ env });
+  if (sanctions.enabled) sanctions.ready().catch(() => null); // read at the start: nobody is paid before there is a list (canScreen)
   const trustIndex = deps.trustIndex ?? createTrustReader();
   const lure = deps.lure ?? createLure({ apiKey: env.TYPESAFE_API_KEY });
   const answerCheck = deps.answerCheck ?? createAnswerCheck({ apiKey: env.TYPESAFE_API_KEY, anthropicKey: env.ANTHROPIC_API_KEY, timeoutMs: 5000 });
@@ -573,7 +574,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   app.use(bazaarAliases({ '/v1/find-and-buy-api': BUY_ROUTE }));
   app.set('trust proxy', Number(env.TRUST_PROXY_HOPS) || 1);
   app.disable('x-powered-by');
-  app.get('/health', (_req, res) => res.json({ ok: true, wallet: wallet ? wallet.address : null, filler: filler.enabled, answer_check: Boolean(answerCheck?.enabled), spent_today_usd: budget.spent(), memory: memoryOf(), uptime_s: Math.round(process.uptime()) }));
+  app.get('/health', (_req, res) => res.json({ ok: true, wallet: wallet ? wallet.address : null, filler: filler.enabled, answer_check: Boolean(answerCheck?.enabled), spent_today_usd: budget.spent(), sanctions: sanctions.status(), memory: memoryOf(), uptime_s: Math.round(process.uptime()) }));
   // Fizzl Pay's public numbers per day (lib/buy/pay-stats.js), from the usage log; open to any page (read-only).
   const payStats = deps.payStats ?? createPayStats({ env });
   app.get('/v1/delivery-proof', deliveries.proof);

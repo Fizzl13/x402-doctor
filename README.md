@@ -679,7 +679,7 @@ Space waits in `hf-mcp/`. Doctor's own MCP server is `https://x402-doctor.fizzl.
   sellers' endpoints are never replayed.
 - **Sanctions screen.** Every payout address (x402 `payTo`, MPP `recipient`) is matched against the OFAC SDN list's
   digital currency addresses, from [presign-guard's free open copy](https://presign-guard.fizzl.eu/v1/sanctions) of the
-  US Treasury list (`lib/sanctions.js`, refreshed every 6 hours). A listed address makes the pre-payment check `no_go`
+  US Treasury list (`lib/sanctions.js`, read again every hour). A listed address makes the pre-payment check `no_go`
   (`payto_sanctioned`, with the SDN entry), in the paid check and in the daily scan; `signals.sanctions` says what was
   screened and against which publication. `summary.json` counts the scanned resources that pay out to a listed address
   (`payto_sanctioned`). Without the list nothing is judged (`signals.sanctions.unavailable`).
