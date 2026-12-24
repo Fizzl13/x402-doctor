@@ -28,16 +28,16 @@ const WHAT = {
   settled: 'On Base, after every signed payment ran out', not_charged: 'On Base: the second signature', charged: 'On Base: the payment', left: 'On Base: everything that left the wallet',
 };
 const mark = (ok) => (ok === null ? 'not known' : ok ? 'good' : 'WRONG');
-// What a service or a node said can't start a line of its own: GitHub reads some lines as commands.
-const oneLine = (v) => String(v).replace(/[\r\n]+/g, ' ');
+// GitHub reads a line that starts with :: as a command, and ##[ anywhere in it. What a service or a node said is neither.
+const oneLine = (v) => String(v).replace(/[\r\n]+/g, ' ').replaceAll('##[', '## [');
 
 // Gives true when all is well. The other arguments are for the tests.
-async function main({ argv = process.argv, env = process.env, log = console.log, sellers: all = SELLERS, chain = null, wallet = null, sleep, hangUpMs } = {}) {
+async function main({ argv = process.argv, env = process.env, log = console.log, sellers: all = SELLERS, chainOf = createBaseChain, walletOf = createSpotWallet, sleep, hangUpMs } = {}) {
   const at = argv.indexOf('--only'), only = argv[at + 1], key = env.SPOT_BUY_KEY;
   const sellers = all.filter((s) => at < 0 || s.name === only);
   if (!sellers.length) throw new Error(`--only takes one of: ${all.map((s) => s.name).join(', ')}`);
   const paying = argv.includes('--pay');
-  if (paying && !key && !wallet) throw new Error('--pay needs SPOT_BUY_KEY');
+  if (paying && !key) throw new Error('--pay needs SPOT_BUY_KEY');
   const rows = [], print = (line) => log(oneLine(line));
   const say = (name, { step, ok, saw }) => { rows.push([name, step, ok, saw]); print(`${mark(ok).padEnd(9)} ${name}: ${WHAT[step]}: ${saw}`); };
   print(`${sellers.length} service(s), at most $${worstCase(sellers)} in all, ${paying ? 'LIVE' : 'nothing is paid'}`);
@@ -48,20 +48,17 @@ async function main({ argv = process.argv, env = process.env, log = console.log,
       say(s.name, { step: 'offer', ok: wrong ? ok : true, saw: wrong ?? `$${Number(offer.amount) / 1e6}` });
     }
   } else {
-    const rpcs = [env.BASE_RPC_URL, ...RPCS['eip155:8453']].filter(Boolean);
-    chain ??= createBaseChain({ rpcs });
-    wallet ??= createSpotWallet({ key, capUsd: Math.max(...sellers.map((s) => s.units)) / 1e6, rpc: rpcs[0], eip3009Only: true });
+    const rpcs = [env.BASE_RPC_URL, ...RPCS['eip155:8453']].filter(Boolean), chain = chainOf({ rpcs });
+    const wallet = walletOf({ key, capUsd: Math.max(...sellers.map((s) => s.units)) / 1e6, rpc: rpcs[0], eip3009Only: true });
     const from = await chain.latest(), startBalance = await chain.balance(wallet.address, from.number), results = [];
     print(`wallet ${wallet.address}: $${(startBalance / 1e6).toFixed(2)} in USDC on Base at block ${from.number}`);
     if (startBalance / 1e6 < worstCase(sellers)) throw new Error('the wallet holds less than this may cost');
     for (const s of sellers) {
       const onSigned = (p) => print(`signed    ${s.name}: $${p.units / 1e6} to ${p.payTo}, nonce ${p.nonce}, can land until ${new Date(p.validBefore * 1000).toISOString()}`);
-      const result = await payOnceCheck(s, { wallet, chain, onSigned, userAgent, sleep, hangUpMs });
-      result.steps.forEach((step) => say(s.name, step));
-      results.push(result);
+      results.push(await payOnceCheck(s, { wallet, chain, onSigned, onStep: (step) => say(s.name, step), userAgent, sleep, hangUpMs }));
     }
     const bought = results.find((r) => r.name === 'Presign Guard'), next = sellers.find((s) => s.name === 'Ichimoku Signal');
-    if (bought && next) say(bought.name, await elsewhere(bought, next, { userAgent, sleep }));
+    if (bought && next) say(bought.name, await elsewhere(bought, next, { userAgent, sleep, maxMs: 120_000 }));
     print('waiting until no signed payment can land any more');
     for (const step of await checkSettled(results, { wallet, chain, fromBlock: from.number, startBalance, sleep })) {
       say(step.name ?? 'All', step);
