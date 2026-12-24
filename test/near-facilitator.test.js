@@ -92,7 +92,7 @@ async function setup({ registered, slowMs, near = 0.5, ...opts } = {}) {
   const nearCore = createNearFacilitator({ accountId: RELAYER, secretKey: KeyPair.fromRandom('ed25519').toString(), scheme: new NearFacilitatorScheme(c.signer), fetchImpl: balanceFetch(near), log: quiet });
   const svc = createFacilitatorService({ env: {}, nearCore, sanctions: sanctions(opts.listed), log: quiet, ...opts });
   const s = await serve(svc);
-  return { ...c, rpcUrl, svc, s, close: () => { s.close(); c.rpc.close(); } };
+  return { ...c, rpcUrl, nearCore, svc, s, close: () => { s.close(); c.rpc.close(); } };
 }
 
 test('nearConfig: on only with a relayer account and key; a malformed one throws', () => {
@@ -128,6 +128,10 @@ test('a buyer\'s signed delegate for $0.01 verifies and settles over HTTP throug
       reasons.push(again.errorReason);
     }
     assert.deepEqual(reasons, Array(3).fill('duplicate_settlement'), 'the same payment does not settle twice, in whatever form it comes');
+    for (const unread of [undefined, 'eHg=', signed.slice(0, 40)]) {
+      const no = await t.nearCore.settle(as(unread).paymentPayload, pay.paymentRequirements);
+      assert.deepEqual([no.success, no.errorReason], [false, 'invalid_payload'], String(unread));
+    }
     assert.equal(t.state.submitted.length, 1);
     assert.equal(t.svc.status().near.settled, 1);
   } finally { t.close(); }
