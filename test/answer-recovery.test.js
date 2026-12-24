@@ -729,6 +729,24 @@ test('a store that answered late is left alone for a few seconds, so a purchase 
   assert.equal(await store.get('k'), null, 'connected again');
 });
 
+test('what no buyer waits for pauses nothing when it is late', async () => {
+  const on = {}, hang = () => new Promise(() => {});
+  let late = true;
+  const client = { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: () => (late ? hang() : null), incrBy: hang, expire: hang };
+  const store = redisAnswerStore('redis://127.0.0.1:6379', { log: quiet, timeoutMs: 20, connect: () => client });
+  await until(() => store.ready);
+  const some = { status: 0, headers: {}, body: Buffer.from('x'), until: Date.now() + 60_000 }, aside = { aside: true };
+  await assert.rejects(store.get('k', aside), /did not answer$/);
+  await assert.rejects(store.replace('k', () => true, some, aside), /did not answer$/);
+  await assert.rejects(store.claim('k', some, aside), /did not answer$/);
+  late = false;
+  assert.equal(await store.get('k'), null, 'a purchase is still answered');
+  // The other way round it waits too: it is one Redis.
+  late = true;
+  await assert.rejects(store.get('k'), /did not answer$/);
+  await assert.rejects(store.get('k', aside), /a moment ago/);
+});
+
 test('the store counts answers that wait for their payment apart, and counts what is removed or written over no longer', async () => {
   const redis = fakeRedis();
   const day = Date.UTC(2026, 11, 22, 12);

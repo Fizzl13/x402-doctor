@@ -953,16 +953,20 @@ evidence=test_only, live-count=0, live-scope=x402-doctor, verdict-version=1, liv
 ```
 
 - `evidence`: `test_only` (the tests bring it about, and this service never found it for a real payment before this one),
-  `live_observed` (it did), or `unknown` (the count can't be read just now). `live_observed` always comes with a `live-count`
+  `live_observed` (it did), or `unknown` (the count isn't known just now). `live_observed` always comes with a `live-count`
   of 1 or more and `test_only` always with `live-count=0`; `unknown` has no count. An answer without `evidence` says nothing
   about it: read that as `unknown`, not as 0.
-- `live-count`: of how many earlier payments it was found. The payment that the answer is about isn't in it, and keeps the
-  count it got the first time, so the same request asked again hears the same.
+- `live-count`: of how many other payments it was found before. One signed payment counts once for a word, whatever ids and
+  requests it comes with, and isn't in its own count.
 - `live-scope`: whose count it is, by service (`x402-doctor`, `fizzl-buy`, `presign-guard`, `ichimoku-signal`): all networks,
-  branches and buyers together, this service's own test purchases too.
+  branches and buyers together, this service's own test purchases too. `held`, `pending_finality`, `free` and
+  `expired_unknown` are about payments that were signed and sent here, not about money that moved: anyone can bring those
+  counts up without paying.
 - `verdict-version`: the version of what that one word means. When the meaning changes the version goes up, and the count
-  starts at 0 again. `live-since` and `live-as-of` are the seconds between which was counted. Nothing from before 24 December
-  2026 is in it.
+  starts at 0 again. `live-since` and `live-as-of` are the seconds between which was counted: `live-as-of` is when the process
+  that answered last had the counts from the store, at most half an hour ago (older ones are `unknown`). What another process
+  found after that isn't in it yet, and what one said right before it stopped can be missing, so a count can be a little low. Nothing from before 24 December 2026 is in it.
+- An answer never waits for these counts, and they decide nothing about it.
 - The counts of all verdicts at once: `payment_verdicts` in https://x402-doctor.fizzl.eu/api/health and
   https://buy.fizzl.eu/health.
 
