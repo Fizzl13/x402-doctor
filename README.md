@@ -1271,6 +1271,9 @@ Doctor checks other sellers for two of them as well: the paid delivery check rec
 
 ## Safety
 
+Reporting a problem, and the rules this code always keeps (charging, payment ids, Fizzl's own wallet, verdicts), each with its
+code and test: [docs/SECURITY.md](docs/SECURITY.md).
+
 The web app fetches user-submitted URLs server-side:
 
 - Every connection is checked against private and reserved ranges (RFC 1918, loopback, link-local and cloud
@@ -1309,6 +1312,8 @@ lib/safe-fetch.js      SSRF-safe fetch (connect-time IP check, redirects, size c
 bin/x402-doctor.js     CLI
 public/index.html      Frontend
 skills/                Agent Skills: x402-preflight (buyers) and x402-seller-check (sellers)
+docs/SECURITY.md       What this code protects and the rules it always keeps, each with its code and test
+.claude/skills/verify/ How a change is checked before and after it goes live, with the scripts (nothing is paid)
 .claude-plugin/        Claude Code plugin marketplace: the skills plus the MCP servers of Doctor and presign-guard
 test/                  node:test suites (fixture x402 servers, SSRF, CLI, API)
 ```

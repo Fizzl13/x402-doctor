@@ -115,7 +115,9 @@ function setup({ found = null, check = null, events = [] } = {}) {
   const recorded = [];
   const record = (e) => recorded.push(e);
   const finds = [];
-  const refunds = createRefunds({ usageReader: { load: async () => ({ events }) }, record, now, find: async (...a) => { finds.push(a); return typeof found === 'function' ? found(...a) : found; }, check: check || (async () => ({ valid: false, reason: 'no' })) });
+  // Concordium's wallet proxy, which knows none of these transactions (never the real one).
+  const fetchImpl = async () => ({ status: 200, json: async () => ({ status: 'absent' }) });
+  const refunds = createRefunds({ usageReader: { load: async () => ({ events }) }, record, now, fetchImpl, find: async (...a) => { finds.push(a); return typeof found === 'function' ? found(...a) : found; }, check: check || (async () => ({ valid: false, reason: 'no' })) });
   const outcomes = createOutcomes({ usageReader: { load: async () => ({ events }) }, record, now, checkPaymentReceipt: async () => ({ valid: true, payer: BUYER }), refunds });
   return { refunds, outcomes, recorded, finds, tick: (ms) => { t += ms; } };
 }
