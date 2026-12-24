@@ -13,7 +13,7 @@ const { createSpotWallet, notePayment } = require("../lib/spot-wallet");
 const { createBuyApp, routesFor } = require("../buy-server");
 const { createQuotes } = require("../lib/buy/pay-url");
 const { createBudget } = require("../lib/buy/purchase");
-const { main, outcomeOf } = require("../scripts/live-payments");
+const { main } = require("../scripts/live-payments");
 const { SELLERS, payOnceCheck, elsewhere, checkSettled, createBaseChain, worstCase } = require("../lib/live-check");
 
 const BASE = "eip155:8453", PAY_TO = "0x6B0F4651eD42893ab58139938175E4a69f175F25", OTHER = "0x4998D0F55E97598E1711faC4EB196EC318d8e08c";
@@ -49,10 +49,10 @@ async function shop(book, { keeps = true, retry = null, payTo = PAY_TO, price = 
   app.use(paymentMiddleware({ "GET /signal/:pair": { accepts: [{ scheme: "exact", price, network: BASE, payTo }], description: "test", mimeType: "application/json", ...(declares ? { extensions: { ...paymentIdentifierExtension } } : {}) } }, server));
   app.get("/signal/:pair", async (req, res) => { if (slowMs) await new Promise((ok) => setTimeout(ok, slowMs)); const status = serves(req); served++; res.status(status).json({ pair: req.params.pair, n: served }); });
   const http = await new Promise((ok) => { const s = app.listen(0, "127.0.0.1", () => ok(s)); }), base = `http://127.0.0.1:${http.address().port}`;
-  return { retry, close: () => { http.closeAllConnections(); http.close(); }, served: () => served, seller: { name: "shop", url: `${base}/signal/BTC-USDT`, other: `${base}/signal/ETH-USDT`, about: "BTC-USDT", payTo: PAY_TO, units: 10000 } };
+  return { retry, close: () => { http.closeAllConnections(); http.close(); }, served: () => served, seller: { name: "shop", url: `${base}/signal/BTC-USDT`, other: `${base}/signal/ETH-USDT`, about: "BTC-USDT", names: (a) => a.pair, payTo: PAY_TO, units: 10000 }, hang: { url: `${base}/signal/SOL-USDT`, about: "SOL-USDT" } };
 }
 const wallet = () => createSpotWallet({ key: generatePrivateKey(), capUsd: 0.012, eip3009Only: true, allowPrivate: true });
-const opts = (book, w = wallet()) => ({ wallet: w, userAgent: "test", sleep: async () => new Promise((ok) => setTimeout(ok, 5)), hangUpMs: 20, tries: 60 });
+const opts = (book, w = wallet()) => ({ wallet: w, userAgent: "test", sleep: async () => new Promise((ok) => setTimeout(ok, 20)), hangUpMs: 60, chain: book?.chain, tries: 60 });
 const wrongOf = (steps) => steps.filter((s) => s.ok === false).map((s) => s.step);
 async function whole(book, s, seller = s.seller) {
   const o = opts(book), result = await payOnceCheck(seller, o), end = await checkSettled([result], { wallet: o.wallet, chain: book.chain, fromBlock: 0, sleep: book.wait });
@@ -72,11 +72,11 @@ test("a service that keeps answers and payments apart: every step is good, and o
 });
 
 test("a buyer who hangs up gets the answer afterwards, and it is one more purchase", async () => {
-  const book = ledger(), s = await shop(book, { slowMs: 60 });
+  const book = ledger(), s = await shop(book, { slowMs: 150 });
   try {
-    const { result, wrong } = await whole(book, s, { ...s.seller, hangUp: true });
+    const { result, wrong } = await whole(book, s, { ...s.seller, hangUp: s.hang });
     assert.deepEqual(wrong, []);
-    assert.match(result.steps.at(-1).saw, /^hung up after \d+ ms, not seen as charged, then an answer/, "without a chain to ask");
+    assert.deepEqual(result.steps.at(-1), { step: "hang_up", ok: true, saw: "hung up after 60 ms, charged all the same, then an answer and its transaction" });
     assert.deepEqual([book.sent.length, s.served()], [2, 2]);
   } finally { s.close(); }
 });
@@ -158,11 +158,11 @@ test("a wallet that can't sign, or a shop that is gone: said, and what was signe
   const once = { ...w, createPayment: (r) => { if (signs++) throw new Error("no key"); return w.createPayment(r); } };
   try {
     const result = await payOnceCheck(s.seller, opts(book, once));
-    assert.deepEqual([result.steps.at(-1), result.signed.length], [{ step: "stopped", ok: false, saw: "no key" }, 1]);
+    assert.deepEqual([result.steps.at(-1), result.signed.length], [{ step: "stopped", ok: null, saw: "no key" }, 1]);
     assert.deepEqual(wrongOf(await checkSettled([result], { wallet: w, chain: book.chain, fromBlock: 0, sleep: book.wait })), []);
   } finally { s.close(); }
   const gone = await payOnceCheck(s.seller, opts(book));
-  assert.deepEqual([gone.steps.map((x) => [x.step, x.ok]), gone.signed], [[["offer", false]], []]);
+  assert.deepEqual([gone.steps.map((x) => [x.step, x.ok]), gone.signed], [[["offer", null]], []]);
 });
 
 test("a shop that takes the payment and gives nothing: no second signature, and the chain says what it took", async () => {
@@ -171,7 +171,8 @@ test("a shop that takes the payment and gives nothing: no second signature, and 
   try {
     const { result, end, wrong } = await whole(book, s);
     assert.deepEqual([result.steps.map((x) => x.step), result.signed.length, book.sent.length], [["offer", "bought"], 1, 1]);
-    assert.deepEqual(wrong, ["bought", "left"], JSON.stringify(end));
+    assert.deepEqual(wrong, ["bought", "charged", "left"], JSON.stringify(end));
+    assert.equal(end[0].saw, "charged, and the buyer never got its answer and transaction");
   } finally { s.close(); }
   // One that takes nothing either: only the purchase is wrong.
   const none = await shop(book, { serves: () => 500 });
@@ -183,24 +184,24 @@ test("a shop that takes the payment and gives nothing: no second signature, and 
 
 test("Fizzl Pay itself: two purchases are paid for and made at the seller, whatever else is tried", async () => {
   const book = ledger(), quotes = createQuotes(), target = (pair) => `https://seller.test/signal/${pair}`;
-  for (const pair of ["BTC", "ETH"]) quotes.set({ url: target(pair), method: "GET", seller_usd: 0.01, fee_usd: 0.002, total_usd: 0.012 });
+  for (const pair of ["BTC", "ETH", "SOL"]) quotes.set({ url: target(pair), method: "GET", seller_usd: 0.01, fee_usd: 0.002, total_usd: 0.012 });
   const env = { PUBLIC_URL: "https://buy.test", AGENT_PAYOUT_WALLET: OTHER, XRPL_XRP: "off", DELIVERY_RECORDS: "off" };
   const facilitator = { getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: "exact", network: BASE }], extensions: [], signers: {} }), verify: async (p) => ({ isValid: true, payer: p.payload.authorization.from }), settle: async (p) => book.settle(p) };
   const resourceServer = new x402ResourceServer(facilitator).register(BASE, new ExactEvmScheme());
   await resourceServer.initialize();
   const paywall = paymentMiddleware({ "POST /v1/pay": routesFor(env, { quotes })["POST /v1/pay"] }, resourceServer, undefined, undefined, false);
-  const terms = { x402Version: 2, resource: { url: target("BTC") }, accepts: [{ scheme: "exact", network: BASE, amount: "10000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: PAY_TO, maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } }] };
+  const terms = (url) => ({ x402Version: 2, resource: { url: String(url) }, accepts: [{ scheme: "exact", network: BASE, amount: "10000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: PAY_TO, maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } }] });
   let bought = 0;
   const app = createBuyApp({ env, paywall, resourceServer, deps: {
     quotes, sanctions: null, trustIndex: null, lure: null, wallet: null, vaultStore: null, answerCheck: { enabled: false }, filler: { enabled: false }, budget: createBudget({ dailyUsd: 5 }), refusals: null, signer: null, answerStore: null,
     usageLog: { middleware: () => (_q, _s, next) => next(), record() {} }, rail: { describe: createRail().describe, outcome: async () => ({ state: "unknown" }) },
-    safeFetch: async () => new Response(JSON.stringify(terms), { status: 402, headers: { "content-type": "application/json", "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(terms)).toString("base64") } }),
-    payWallet: { address: "0xBuy", balance: async () => 5_000_000, payFetch: async () => { notePayment({ name: "payment-signature", value: "signed" }); const n = ++bought; await new Promise((ok) => setTimeout(ok, 40)); return Response.json({ n }); } },
+    safeFetch: async (url) => new Response(JSON.stringify(terms(url)), { status: 402, headers: { "content-type": "application/json", "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(terms(url))).toString("base64") } }),
+    payWallet: { address: "0xBuy", balance: async () => 5_000_000, payFetch: async (url) => { notePayment({ name: "payment-signature", value: "signed" }); const n = ++bought; await new Promise((ok) => setTimeout(ok, 150)); return Response.json({ n, pair: String(url).split("/").at(-1) }); } },
   } });
   const http = await new Promise((ok) => { const s = app.listen(0, "127.0.0.1", () => ok(s)); }), at = (pair) => `http://127.0.0.1:${http.address().port}/v1/pay?url=${encodeURIComponent(target(pair))}`;
   try {
-    const { result, wrong } = await whole(book, null, { name: "Fizzl Pay", method: "POST", url: at("BTC"), other: at("ETH"), about: "BTC", payTo: OTHER, units: 12000, hangUp: true });
-    assert.deepEqual(wrong, [], JSON.stringify(result.steps));
+    const { result, wrong } = await whole(book, null, { name: "Fizzl Pay", method: "POST", url: at("BTC"), other: at("ETH"), about: "BTC", names: SELLERS[3].names, payTo: OTHER, units: 12000, hangUp: { url: at("SOL"), about: "SOL" } });
+    assert.deepEqual([wrong, result.steps.filter((x) => x.ok !== true)], [[], []], JSON.stringify(result.steps));
     assert.deepEqual([book.sent.map((t) => t.units), bought], [[12000, 12000], 2]);
   } finally { http.closeAllConnections(); http.close(); }
 });
@@ -224,9 +225,9 @@ test("the chain is read at one block after every payment has run out, and transf
   const call = asked.find(([m]) => m === "eth_call")[1], logs = asked.find(([m]) => m === "eth_getLogs")[1][0];
   assert.deepEqual([call[1], call[0].data.length, call[0].data.slice(-64), logs.fromBlock, logs.toBlock], ["0x64", 10 + 128, "ab".repeat(32), "0x28", "0x64"]);
   const stuck = await checkSettled([one], { wallet: w, chain: { latest: async () => ({ number: 1, time: 0 }) }, fromBlock: 0, sleep: async () => {}, tries: 3 });
-  assert.equal(stuck[0].ok, false);
+  assert.deepEqual([stuck[0].ok, stuck[0].saw], [null, "Base did not get far enough to say it"]);
   const dark = await checkSettled([one], { wallet: w, chain: createBaseChain({ rpcs: ["https://down"], fetch, pauses: [] }), fromBlock: 0, sleep: async () => {} });
-  assert.deepEqual(dark, [{ step: "settled", ok: false, saw: "no node of Base answers eth_getBlockByNumber: busy" }], "said, not thrown");
+  assert.deepEqual(dark, [{ step: "settled", ok: null, saw: "no node of Base answers eth_getBlockByNumber: busy" }], "said, not thrown");
 });
 
 test("the services it pays: our own addresses, two different requests each, and what it can cost at most", () => {
@@ -236,62 +237,83 @@ test("the services it pays: our own addresses, two different requests each, and 
     assert.deepEqual([new URL(s.other).origin, new URL(s.other).pathname.split("/")[1]], [new URL(s.url).origin, new URL(s.url).pathname.split("/")[1]]);
     assert.ok([PAY_TO, OTHER].includes(s.payTo) && s.units <= 12000, s.name);
   }
-  assert.deepEqual(SELLERS.map((s) => decodeURIComponent(s.url).includes(s.about) && !decodeURIComponent(s.other).includes(s.about)), [true, true, true, true], "the answer to the other request is never taken for this one");
+  for (const s of SELLERS) {
+    const [mine, other] = [s.url, s.other].map(decodeURIComponent);
+    assert.ok(mine.includes(s.about) && !other.includes(s.about), `${s.name}: the answer to the other request is never taken for this one`);
+  }
+  const { hangUp } = SELLERS[0];
+  assert.ok(decodeURIComponent(hangUp.url).includes(hangUp.about) && ![SELLERS[0].url, SELLERS[0].other].includes(hangUp.url) && new URL(hangUp.url).pathname === new URL(SELLERS[0].url).pathname, "work that is still to do");
+  assert.equal(SELLERS[1].names({ address: { address: OTHER }, receipt: { payment: { pay_to: PAY_TO } } }), OTHER, "a receipt names our own address whatever was asked");
   assert.equal(worstCase(SELLERS), 0.067);
 });
 
 // A shop as a function: it keeps every rule, and change() is what it does wrong. turn counts the paid requests: 1 and 2 at once,
 // 3 again, 4 a new signature, 5 the id for another request, 6 the payment for another request, 7 hanging up, 8 asking for it.
-const b64 = (v) => Buffer.from(JSON.stringify(v)).toString("base64"), HERE = "https://shop.test/signal/BTC-USDT", THERE = "https://shop.test/signal/ETH-USDT";
-const STUB = { name: "stub", url: HERE, other: THERE, about: "BTC-USDT", payTo: PAY_TO, units: 10000 }, used = { status: 409, body: { code: "payment_already_used" } };
-function stub({ terms = {}, change = (a) => a } = {}) {
+const b64 = (v) => Buffer.from(JSON.stringify(v)).toString("base64"), page = (pair) => `https://shop.test/signal/${pair}`;
+const STUB = { name: "stub", url: page("BTC-USDT"), other: page("ETH-USDT"), about: "BTC-USDT", names: (a) => a.pair, payTo: PAY_TO, units: 10000 }, HANGS = { ...STUB, hangUp: { url: page("SOL-USDT"), about: "SOL-USDT" } };
+const used = { status: 409, body: { code: "payment_already_used" } }, down = { status: 503, body: {} };
+function stub({ terms = () => ({}), change = (a) => a } = {}) {
   const byId = new Map(), byNonce = new Set(), paid = [];
   let turn = 0;
   const fetch = async (url, { headers, redirect, signal }) => {
     assert.equal(redirect, "error", "a service that sends the buyer on is not followed");
     if (!headers["payment-signature"]) {
-      const accepts = [{ scheme: "exact", network: BASE, amount: "10000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: PAY_TO, maxTimeoutSeconds: 300, extra: { name: "USD Coin", version: "2" }, ...terms }];
+      const accepts = [{ scheme: "exact", network: BASE, amount: "10000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: PAY_TO, maxTimeoutSeconds: 300, extra: { name: "USD Coin", version: "2" }, ...terms(url) }];
       return new Response("{}", { status: 402, headers: { "payment-required": b64({ x402Version: 2, resource: { url }, accepts, extensions: { ...paymentIdentifierExtension } }) } });
     }
     const p = JSON.parse(Buffer.from(headers["payment-signature"], "base64")), { nonce } = p.payload.authorization, { id } = p.extensions["payment-identifier"].info, was = byId.get(id);
     let a = was ? (was.url === url ? was.a : { status: 409, body: { code: "request_mismatch" } }) : byNonce.has(nonce) ? used : null;
     if (!a) { byNonce.add(nonce); paid.push(nonce); a = { status: 200, body: { pair: url.split("/").at(-1), n: paid.length }, tx: `0x${paid.length}` }; byId.set(id, { url, a }); }
-    a = await change(a, { turn: ++turn, url, nonce, signal });
-    return new Response(typeof a.body === "string" ? a.body : JSON.stringify(a.body), { status: a.status, headers: { ...(a.tx && { "payment-response": b64({ success: true, transaction: a.tx }) }), ...(a.after && { "retry-after": String(a.after) }) } });
+    a = await change(a, { turn: ++turn, id, signal });
+    const receipt = a.tx ? { success: true, transaction: a.tx } : a.failed ? { success: false, errorReason: a.failed } : null;
+    return new Response(typeof a.body === "string" ? a.body : JSON.stringify(a.body), { status: a.status, headers: { ...(receipt && { "payment-response": b64(receipt) }), ...(a.after && { "retry-after": String(a.after) }) } });
   };
-  return { fetch, paid };
+  return { fetch, paid, turns: () => turn };
 }
-const at = (turns, what) => (a, { turn }) => ([turns].flat().includes(turn) ? (typeof what === "function" ? what(a) : what) : a);
+const at = (turns, what) => (a, c) => ([turns].flat().includes(c.turn) ? (typeof what === "function" ? what(a, c) : what) : a);
 const gone = () => { throw new TypeError("fetch failed"); };
 async function stepsOf(options, seller = STUB, more = {}) {
-  const s = stub(options), result = await payOnceCheck(seller, { ...opts(), fetch: s.fetch, sleep: async () => {}, ...more });
-  return { ...result, paid: s.paid, by: Object.fromEntries(result.steps.map((x) => [x.step, x])) };
+  const s = stub(options), result = await payOnceCheck(seller, { ...opts(), fetch: s.fetch, sleep: async () => {}, tries: undefined, ...more });
+  return { ...result, paid: s.paid, turns: s.turns(), by: Object.fromEntries(result.steps.map((x) => [x.step, x])) };
 }
 
-test("each step takes only the right answer for good", async () => {
+test("each step takes only the right answer for good, and what a service can't say now for not known", async () => {
   const fine = await stepsOf();
   assert.deepEqual(fine.steps.map((x) => x.ok), Array(7).fill(true), JSON.stringify(fine.steps));
-  const busy = { status: 409, body: { code: "payment_in_use" }, after: 1 }, running = { status: 409, body: { error: "This purchase is still running." }, after: 10 };
+  const busy = (code) => ({ status: 409, body: { code }, after: 1 }), running = { status: 409, body: { error: "This purchase is still running." }, after: 10 };
+  const first = (one, two) => (a, c) => (c.turn === 1 ? one(a) : c.turn === 2 ? two : a);
   for (const [what, change, step, ok, saw] of [
-    ["the second is told to come back", at(2, busy), "pair", true, "200 and 409 payment_in_use"],
+    ["the second is told to come back", at(2, busy("payment_in_use")), "pair", true, "200 and 409 payment_in_use"],
     ["the first still runs after a minute: a refusal without a code", at(1, running), "pair", true, "409 and 200"],
+    ["its settlement may still land", at(1, busy("payment_open")), "pair", true, "409 payment_open and 200"],
+    ["the store is away for a moment", at(2, busy("payment_unknown")), "pair", true, "200 and 409 payment_unknown"],
     ["a refusal that doesn't say when to come back", at(2, { ...running, after: null }), "pair", false, "200 and 409"],
     ["a refusal for another reason", at(2, { ...used, after: 1 }), "pair", false, "200 and 409 payment_already_used"],
+    ["told to pay again for a payment that is charged", at(2, { status: 402, body: {}, failed: "nonce_already_used" }), "pair", false, "200 and 402 nonce_already_used"],
     ["a connection that is lost", at(2, gone), "pair", null, "200 and no answer no connection"],
+    ["a connection that is lost, and a refusal for another reason", first(gone, used), "pair", false, "no answer no connection and 409 payment_already_used"],
+    ["out of order, and then it sells", at([1, 2], down), "pair", null, "503 and 503"],
     ["two answers", at(2, (a) => ({ ...a, body: { ...a.body, n: 9 } })), "pair", false, "200 and 200, two answers or transactions"],
+    ["out of order", at([1, 2, 3, 4, 5], down), "bought", null, "503"],
+    ["broken", at([1, 2, 3], { status: 500, body: {} }), "bought", false, "500"],
     ["an answer without its transaction", at([1, 2], (a) => ({ ...a, tx: null })), "bought", false, "an answer without a transaction"],
-    ["the answer to something else", at([1, 2], (a) => ({ ...a, body: { pair: "ETH-USDT" } })), "bought", false, "a transaction, but not the answer to what was asked"],
+    ["the answer to something else, with a receipt that names what was asked", at([1, 2], (a) => ({ ...a, body: { pair: "ETH-USDT", receipt: { asked: "BTC-USDT" } } })), "bought", false, "a transaction, but not the answer to what was asked"],
     ["a page instead of an answer", at([1, 2], (a) => ({ ...a, body: "<p>BTC-USDT</p>" })), "bought", false, "a transaction, but not the answer to what was asked"],
+    ["nothing instead of an answer", at([1, 2], (a) => ({ ...a, body: "null" })), "bought", false, "a transaction, but not the answer to what was asked"],
     ["the same answer with another transaction", at(3, (a) => ({ ...a, tx: "0x9" })), "again", false, "200, another answer or transaction"],
-    ["busy for a moment, then the answer", at([3, 4], busy), "again", true, "the same answer and transaction"],
-    ["out of order for a moment, then the answer", at([3, 4], { status: 503, body: {} }), "again", true, "the same answer and transaction"],
-    ["out of order for longer", at([3, 4, 5], { status: 503, body: {} }), "again", null, "503"],
+    ["busy for a moment, then the answer", at([3, 4], busy("payment_in_use")), "again", true, "the same answer and transaction"],
+    ["busy for as long as it is asked", at([3, 4, 5, 6, 7, 8, 9, 10, 11], busy("payment_open")), "again", null, "409 payment_open"],
+    ["out of order for a moment, then the answer", at([3, 4], down), "again", true, "the same answer and transaction"],
+    ["out of order for longer", at([3, 4, 5], down), "again", null, "503"],
+    ["broken for a moment", at(3, { status: 500, body: {} }), "again", false, "500"],
     ["another transaction for the new signature", at(4, (a) => ({ ...a, tx: "0x9" })), "resigned", false, "200, another answer or transaction"],
     ["a refusal of the new signature", at(4, used), "resigned", false, "409 payment_already_used"],
     ["the id for another request: refused for another reason", at(5, used), "mismatch", false, "409 payment_already_used"],
     ["the payment for another request: refused for another reason", at(6, { status: 409, body: { code: "request_mismatch" } }), "used", false, "409 request_mismatch"],
+    ["the payment for another request: the right word with another status", at(6, { ...used, status: 400 }), "used", false, "400 payment_already_used"],
     ["the payment for another request: asked to pay again", at(6, { status: 402, body: {} }), "used", false, "402"],
     ["a code that is a command for the log", at(6, { status: 409, body: { code: "x\n::set-output name=a::b" } }), "used", false, "409 a code that is no word"],
+    ["a code that is the payment id", at(6, (_a, { id }) => ({ status: 409, body: { code: id } })), "used", false, "409 a code that is no word"],
   ]) {
     const { by, steps } = await stepsOf({ change });
     assert.deepEqual([by[step]?.ok, by[step]?.saw], [ok, saw], what);
@@ -299,50 +321,85 @@ test("each step takes only the right answer for good", async () => {
   }
 });
 
-test("a buyer who hangs up: whether it was charged meanwhile is said, and an answer that came before is no test", async () => {
-  const seller = { ...STUB, hangUp: true }, chain = (is) => ({ latest: async () => ({ number: 7, time: 0 }), used: async (_from, nonce, block) => { assert.equal(block, 7); return is(nonce); } });
+test("a buyer who hangs up: good only when it was charged while nobody waited, and the answer came afterwards", async () => {
+  const chain = (is) => ({ latest: async () => ({ number: 7, time: 0 }), used: async (_from, nonce, block) => { assert.equal(block, 7); return is(nonce); } }), yes = chain(() => true);
   // Pays, and then takes longer than the buyer waits.
   const slow = (a, { turn, signal }) => (turn === 7 ? new Promise((_ok, no) => { signal.addEventListener("abort", () => no(signal.reason)); }) : a);
-  const paid = await stepsOf({ change: slow }, seller, { chain: chain(() => true) });
-  assert.deepEqual([paid.by.hang_up.ok, paid.by.hang_up.saw, paid.paid.length], [true, "hung up after 20 ms, charged all the same, then an answer and its transaction", 2]);
-  const later = await stepsOf({ change: slow }, seller, { chain: chain(() => { throw new Error("busy"); }) });
-  assert.match(later.by.hang_up.saw, /not seen as charged, then an answer/);
-  const quick = await stepsOf({}, seller, { hangUpMs: 5000 });
-  assert.deepEqual([quick.by.hang_up.ok, quick.signed.at(-1).tx], [null, "0x2"]);
-  assert.match(quick.by.hang_up.saw, /before the buyer hung up/);
-  const never = await stepsOf({ change: (a, c) => (c.turn > 7 ? gone() : slow(a, c)) }, seller, { chain: chain(() => true) });
-  assert.deepEqual([never.by.hang_up.ok, never.by.hang_up.saw], [false, "hung up after 20 ms, charged all the same, then no answer no connection"]);
+  const run = async (change, on = yes) => { const r = await stepsOf({ change }, HANGS, { chain: on, hangUpMs: 30 }); return { ...r, end: [r.by.hang_up.ok, r.by.hang_up.saw] }; };
+  const good = await run(slow);
+  assert.deepEqual([good.end, good.paid.length, good.signed.map((x) => x.mayLand), good.signed.at(-1).tx], [[true, "hung up after 30 ms, charged all the same, then an answer and its transaction"], 2, [true, false, true], "0x2"]);
+  const asked = [];
+  await run(slow, chain((nonce) => { asked.push(nonce); return true; }));
+  assert.equal(asked.length, 1);
+  for (const [what, change, on, end] of [
+    ["the chain doesn't have it: perhaps it never arrived", slow, chain(() => false), [null, "hung up after 30 ms, not seen as charged, then an answer and its transaction"]],
+    ["no node answers", slow, chain(() => { throw new Error("busy"); }), [null, "hung up after 30 ms, not seen as charged, then an answer and its transaction"]],
+    ["an answer that came before", (a) => a, yes, [null, "answered before the buyer hung up: an answer and its transaction"]],
+    ["the wrong answer before", at(7, (a) => ({ ...a, body: { pair: "BTC-USDT" } })), yes, [false, "answered before the buyer hung up: a transaction, but not the answer to what was asked"]],
+    ["out of order", at(7, down), yes, [null, "503, then an answer and its transaction"]],
+    ["a lost connection", at(7, gone), yes, [null, "no answer no connection, then an answer and its transaction"]],
+    ["the wrong answer afterwards", (a, c) => (c.turn === 8 ? { ...a, tx: null } : slow(a, c)), yes, [false, "hung up after 30 ms, charged all the same, then an answer without a transaction"]],
+    ["no answer afterwards", (a, c) => (c.turn > 7 ? gone() : slow(a, c)), yes, [null, "hung up after 30 ms, charged all the same, then no answer no connection"]],
+  ]) assert.deepEqual((await run(change, on)).end, end, what);
+  const dear = await stepsOf({ terms: (url) => (url === HANGS.hangUp.url ? { amount: "10001" } : {}) }, HANGS, { chain: yes });
+  assert.deepEqual([dear.by.hang_up, dear.signed.length], [{ step: "hang_up", ok: false, saw: "asks another price than from 1 to 10000 millionths of USDC" }, 2], "its own 402 is looked at too");
 });
 
-test("a used payment at the next service: only its own refusal is good, and a service that is out of order isn't a verdict", async () => {
-  const bought = await stepsOf(), next = { ...STUB, name: "next" }, o = (change) => ({ ...opts(), sleep: async () => {}, fetch: stub({ change }).fetch });
-  for (const [answer, ok, saw] of [[used, true, "409 payment_already_used"], [{ status: 409, body: { code: "request_mismatch" } }, false, "409 request_mismatch"], [{ status: 503, body: {} }, null, "503"]]) {
-    assert.deepEqual(await elsewhere(bought, next, o(() => answer)), { step: "elsewhere", ok, saw: `stub's payment at next: ${saw}` });
+test("a service that hangs: after its time nothing is asked again and nothing is signed any more", async () => {
+  const none = await stepsOf({}, STUB, { maxMs: 0 });
+  assert.deepEqual([none.steps.map((x) => [x.step, x.ok]), none.signed, none.turns], [[["offer", true], ["stopped", null]], [], 0]);
+  const change = async (a, { turn }) => { if (turn !== 3) return a; await new Promise((ok) => setTimeout(ok, 900)); return down; };
+  const slow = await stepsOf({ change }, STUB, { maxMs: 800 });
+  assert.deepEqual([slow.by.again, slow.by.stopped, slow.signed.length, slow.turns], [{ step: "again", ok: null, saw: "503" }, { step: "stopped", ok: null, saw: "it took too long, so the rest was not tried" }, 1, 3]);
+  const last = await stepsOf({ change: async (a, { turn }) => { if (turn === 4) await new Promise((ok) => setTimeout(ok, 900)); return a; } }, STUB, { maxMs: 800 });
+  assert.deepEqual([last.by.resigned.ok, last.steps.at(-1).step, last.turns], [true, "stopped", 4], "the next request isn't sent either");
+});
+
+test("a used payment at the next service: only its own refusal is good", async () => {
+  const bought = await stepsOf(), next = { ...STUB, name: "next" }, o = (options) => { const s = stub(options); return { ...opts(), sleep: async () => {}, fetch: s.fetch, turns: s.turns }; };
+  for (const [answer, ok, saw] of [[used, true, "409 payment_already_used"], [{ ...used, status: 400 }, false, "400 payment_already_used"], [{ status: 409, body: { code: "request_mismatch" } }, false, "409 request_mismatch"], [down, null, "503"]]) {
+    assert.deepEqual(await elsewhere(bought, next, o({ change: () => answer })), { step: "elsewhere", ok, saw: `stub's payment at next: ${saw}` });
   }
-  assert.equal((await elsewhere(bought, next, o((a) => a))).ok, false, "an answer for nothing");
-  assert.deepEqual(await elsewhere(bought, next, { ...opts(), fetch: async () => gone() }), { step: "elsewhere", ok: null, saw: "next: can't be read: fetch failed" });
+  assert.equal((await elsewhere(bought, next, o())).ok, false, "an answer for nothing");
+  for (const [seller, terms, ok, saw] of [
+    [next, { amount: "9000" }, null, "next: another price or address"], [{ ...next, payTo: OTHER }, { payTo: OTHER }, null, "next: another price or address"], [next, { payTo: OTHER }, false, "next asks to pay another address than ours"],
+  ]) {
+    const shop = o({ terms: () => terms });
+    assert.deepEqual([await elsewhere(bought, seller, shop), shop.turns()], [{ step: "elsewhere", ok, saw }, 0]);
+  }
+  assert.deepEqual(await elsewhere(bought, next, { ...o(), fetch: gone }), { step: "elsewhere", ok: null, saw: "next can't be reached: fetch failed" });
+  assert.deepEqual(await elsewhere({ name: "x", payment: null }, next, o()), { step: "elsewhere", ok: null, saw: "next: nothing was bought at x" });
 });
 
 test("nothing is signed for another token, for nothing, or for a signature that stays valid for long, and what was signed is looked at too", async () => {
   for (const [terms, why] of [
-    [{ asset: OTHER }, /another token/], [{ amount: "0" }, /another price/], [{ amount: "1e3" }, /another price/], [{ amount: "99999999999" }, /another price/], [{ network: "eip155:1" }, /no option/],
+    [{ asset: OTHER }, /another token/], [{ amount: "0" }, /another price than/], [{ amount: "1e3" }, /another price than/], [{ amount: "99999999999" }, /another price than/], [{ network: "eip155:1" }, /no option/],
     [{ maxTimeoutSeconds: 601 }, /longer than 600/], [{ maxTimeoutSeconds: undefined }, /longer than 600/], [{ maxTimeoutSeconds: "300" }, /longer than 600/], [{ maxTimeoutSeconds: 0 }, /longer than 600/],
   ]) {
-    const r = await stepsOf({ terms });
-    assert.deepEqual([r.steps.map((x) => [x.step, x.ok]), r.signed, r.paid], [[["offer", false]], [], []], JSON.stringify(terms));
-    assert.match(r.steps[0].saw, why);
+    for (const url of [STUB.url, STUB.other]) {
+      const r = await stepsOf({ terms: (u) => (u === url ? terms : {}) });
+      assert.deepEqual([r.steps.map((x) => [x.step, x.ok]), r.signed, r.paid], [[["offer", false]], [], []], JSON.stringify(terms));
+      assert.match(r.steps[0].saw, why);
+    }
   }
+  // Out of order: asked three times, and nothing is known. A real mistake at the other request is said first.
+  const s = stub(), count = { n: 0 }, sick = (until) => async (url, init) => (url === STUB.url && ++count.n <= until ? new Response("", { status: 503 }) : s.fetch(url, init));
+  const offer = async (fetch) => { count.n = 0; return (await payOnceCheck(STUB, { ...opts(), sleep: async () => {}, fetch })).steps[0]; };
+  assert.deepEqual([await offer(sick(9)), count.n], [{ step: "offer", ok: null, saw: "is out of order: 503" }, 3]);
+  assert.equal((await offer(sick(2))).ok, true);
+  const dear = stub({ terms: () => ({ amount: "10001" }) });
+  assert.equal((await offer(async (url, init) => (url === STUB.url ? new Response("", { status: 503 }) : dear.fetch(url, init)))).ok, false);
   const w = wallet();
   for (const other of [{ to: OTHER }, { value: "10001" }, { validBefore: String(Math.floor(Date.now() / 1000) + 700) }, { validBefore: undefined }]) {
     const r = await stepsOf({}, STUB, { wallet: { ...w, createPayment: async (x) => { const p = await w.createPayment(x); Object.assign(p.payload.authorization, other); return p; } } });
-    assert.deepEqual([r.steps.at(-1).step, r.steps.at(-1).saw, r.signed, r.paid], ["stopped", "something else was signed than the 402 asked; it was not sent", [], []], JSON.stringify(other));
+    assert.deepEqual([r.steps.at(-1).step, r.steps.at(-1).ok, r.steps.at(-1).saw, r.signed, r.paid], ["stopped", null, "something else was signed than the 402 asked; it was not sent", [], []], JSON.stringify(other));
   }
 });
 
 test("nodes that fail now and then, or don't give everything: what can be read is said, and the rest is not known", async () => {
   const from = "0xA12871853F653F76EC303B94AC4fb6C46578a3F1", nonce = (n) => `0x${String(n).repeat(64)}`, one = (n, mayLand, tx = null) => ({ nonce: nonce(n), validBefore: 1000, units: 10000, payTo: PAY_TO, tx, mayLand });
   const results = [{ name: "a", signed: [one(1, true, "0xa"), one(2, false)] }, { name: "b", signed: [one(3, true, "0xb")] }], landed = [nonce(1), nonce(3)];
-  const node = ({ time = 5000, broken = () => false, spent = 20000 } = {}) => {
+  const node = ({ broken = () => false, spent = 20000 } = {}) => {
     const calls = {};
     return createBaseChain({ rpcs: ["https://node"], sleep: async () => {}, fetch: async (_url, { body }) => {
       const { method, params } = JSON.parse(body), data = params[0]?.data ?? "", what = method === "eth_call" ? (data.startsWith("0x70a08231") ? "balance" : `used ${data.at(-1)}`) : method;
@@ -352,7 +409,7 @@ test("nodes that fail now and then, or don't give everything: what can be read i
       if (what === "balance") { assert.equal(data, `0x70a08231${from.slice(2).toLowerCase().padStart(64, "0")}`); return Response.json({ result: word(1_000_000 - spent) }); }
       if (method === "eth_call") return Response.json({ result: word(landed.some((x) => data.endsWith(x.slice(2))) ? 1 : 0) });
       if (method === "eth_getLogs") return Response.json({ result: ["0xa", "0xb"].map((tx) => ({ topics: ["0x0", "0x0", `0x${PAY_TO.slice(2).padStart(64, "0")}`], data: "0x2710", transactionHash: tx })) });
-      return Response.json({ result: { number: "0x64", timestamp: `0x${time.toString(16)}` } });
+      return Response.json({ result: { number: "0x64", timestamp: "0x1388" } });
     } });
   };
   const said = async (chain, more = {}) => (await checkSettled(results, { wallet: { address: from }, chain, fromBlock: 40, startBalance: 1_000_000, sleep: async () => {}, ...more })).map((s) => [s.name, s.step, s.ok, s.saw]);
@@ -360,56 +417,66 @@ test("nodes that fail now and then, or don't give everything: what can be read i
   assert.deepEqual(await said(node()), good);
   assert.deepEqual(await said(node({ broken: (_what, n) => n <= 3 })), good, "three failures each, also while waiting");
   const some = await said(node({ broken: (what) => what === "used 2" }));
-  assert.deepEqual([some[0].slice(0, 3), some[1]], [["a", "settled", false], good[1]]);
+  assert.deepEqual([some[0].slice(0, 3), some[1]], [["a", "settled", null], good[1]]);
   assert.match(some[0][3], /^whether payment 0x2{64} was used: no node of Base answers eth_call: ranges/);
   const first = await said(node({ broken: (what) => what === "used 1" }));
-  assert.deepEqual([first[0].slice(0, 3), first.slice(1)], [["a", "settled", false], good], "a purchase whose state can't be read still counts for the transaction it named");
+  assert.deepEqual([first[0].slice(0, 3), first.slice(1)], [["a", "settled", null], good], "a purchase whose state can't be read still counts for the transaction it named");
   const noLogs = (what) => what === "eth_getLogs";
   assert.deepEqual((await said(node({ broken: noLogs })))[1], [undefined, "left", true, "no node gives the list of transfers; the balance went down by $0.02; 2 purchases, $0.02"]);
   assert.deepEqual((await said(node({ broken: noLogs, spent: 30000 })))[1].slice(1, 3), ["left", false], "more left the wallet than was bought");
   for (const [chain, more] of [[node({ broken: noLogs }), { startBalance: null }], [node({ broken: (what) => noLogs(what) || what === "balance" }), {}]]) {
     const last = (await said(chain, more))[1];
-    assert.deepEqual(last.slice(1, 3), ["settled", false]);
+    assert.deepEqual(last.slice(1, 3), ["settled", null]);
     assert.match(last[3], /To look up: what 0xA128\w+ sent in blocks 40 to 100; 2 purchases, \$0\.02$/);
   }
-  // A transaction that a service names, for a payment that Base doesn't know.
-  const named = [{ name: "c", signed: [one(4, true, "0xc")] }], none = { latest: async () => ({ number: 1, time: 5000 }), used: async () => false, sent: async () => [] };
-  assert.deepEqual((await checkSettled(named, { wallet: { address: from }, chain: none, fromBlock: 0, sleep: async () => {} })).map((s) => [s.step, s.ok, s.saw]), [["charged", false, "the service names a transaction, but the payment was not used"], ["left", true, "0 transfers, $0; 0 purchases"]]);
+  // A transaction that a service names for a payment that Base doesn't know, and a payment that gave the buyer nothing.
+  const end = async (signed, isUsed, sent) => (await checkSettled([{ name: "c", signed: [signed] }], { wallet: { address: from }, chain: { latest: async () => ({ number: 1, time: 5000 }), used: async () => isUsed, sent: async () => sent }, fromBlock: 0, sleep: async () => {} })).map((s) => [s.step, s.ok, s.saw]);
+  assert.deepEqual(await end(one(4, true, "0xc"), false, []), [["charged", false, "the service names a transaction, but the payment was not used"], ["left", true, "0 transfers, $0; 0 purchases"]]);
+  assert.deepEqual(await end(one(4, true), true, [{ to: PAY_TO, units: 10000, tx: "0xc" }]), [["charged", false, "charged, and the buyer never got its answer and transaction"], ["left", false, "1 transfer, $0.01; 1 purchase"]]);
+  // One node stands still, one is a little behind, one is down.
+  const blocks = { "https://still": 5, "https://ahead": 9, "https://behind": 8 }, many = (...rpcs) => createBaseChain({ rpcs, pauses: [], fetch: async (url) => (blocks[url] ? Response.json({ result: { number: `0x${blocks[url]}`, timestamp: `0x${blocks[url]}` } }) : gone()) });
+  assert.deepEqual(await many("https://down", "https://still", "https://ahead", "https://behind").latest(), { number: 9, time: 9 });
+  await assert.rejects(many("https://down").latest(), /no node of Base answers eth_getBlockByNumber: fetch failed/);
 });
 
-test("the run itself: every purchase looked up, what was not tried is said, and a mistake makes it fail", async () => {
-  const book = ledger(), a = await shop(book, { slowMs: 20 }), b = await shop(book, { retry: a.retry }), forgets = await shop(book, { keeps: false }), said = [], w = wallet();
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "live-")), "summary.md");
-  const run = async (sellers, ...argv) => { said.length = 0; return main({ argv, env: { GITHUB_STEP_SUMMARY: file }, log: (line) => said.push(line), sellers, chain: book.chain, wallet: w, sleep: book.wait, hangUpMs: 5 }); };
-  const guard = { ...a.seller, name: "Presign Guard" }, signal = { ...b.seller, name: "Ichimoku Signal" };
+test("the run itself: it succeeds only when everything was seen to be right", async () => {
+  const book = ledger(), a = await shop(book, { slowMs: 150 }), b = await shop(book, { retry: a.retry }), forgets = await shop(book, { keeps: false }), closed = await shop(book), said = [], w = wallet();
+  closed.close();
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "live-")), "summary.md"), sleep = async (ms) => { await book.wait(ms); await new Promise((ok) => setTimeout(ok, 15)); };
+  const run = async (sellers, argv, chain = book.chain) => { said.length = 0; await book.wait(1000); return main({ argv, env: { GITHUB_STEP_SUMMARY: file }, log: (line) => said.push(line), sellers, chain, wallet: w, sleep, hangUpMs: 60 }); };
+  const guard = { ...a.seller, name: "Presign Guard" }, signal = { ...b.seller, name: "Ichimoku Signal" }, away = { ...closed.seller, name: "Ichimoku Signal" };
   try {
-    assert.equal(await run([guard, signal], "--pay"), true, said.join("\n"));
-    assert.deepEqual([said[0], said.at(-1), book.sent.length, a.served(), b.served()], ["2 service(s), at most $0.04 in all, LIVE", "Nothing wrong.", 2, 1, 1]);
+    assert.equal(await run([{ ...guard, hangUp: a.hang }, signal], ["--pay"]), true, said.join("\n"));
+    assert.deepEqual([said[0], said.at(-1), book.sent.length, a.served(), b.served()], ["2 service(s), at most $0.05 in all, LIVE", "Nothing wrong.", 3, 2, 1]);
     assert.ok(said.some((l) => l.startsWith("good      Presign Guard: That payment at another service")));
     const nonces = said.filter((l) => l.startsWith("signed ")).map((l) => l.match(/nonce (0x[0-9a-f]{64}), can land until 20/)[1]);
-    assert.deepEqual([nonces.length, [...book.used.keys()].every((n) => nonces.includes(n))], [4, true]);
+    assert.deepEqual([nonces.length, [...book.used.keys()].every((n) => nonces.includes(n))], [5, true]);
     assert.doesNotMatch(said.join("\n"), /live_[0-9a-f]|0x[0-9a-f]{130}/, "no payment id and no signature");
 
-    assert.equal(await run([guard, { ...signal, units: 9000 }], "--pay"), false);
-    assert.equal(said.at(-1), "1 wrong, 1 not tried.", said.join("\n"));
-    assert.equal(await run([{ ...forgets.seller, name: "forgets" }, guard], "--pay", "--only", "forgets"), false);
-    assert.match(said.at(-1), /^[3-9] wrong/);
+    const listless = { ...book.chain, sent: async () => { throw new Error("no list"); } };
+    assert.equal(await run([guard], ["--pay"], listless), true, "the balance before the first payment is handed on");
+    assert.ok(said.some((l) => l.includes("the balance went down by $0.01; 1 purchase, $0.01")));
+    assert.equal(await run([guard, away], ["--pay"]), false);
+    assert.equal(said.at(-1), "Nothing wrong, 2 not known.", said.join("\n"));
+    assert.equal(await run([forgets.seller, guard], ["--pay", "--only", "shop"]), false);
+    assert.match(said.at(-1), /^[3-9] wrong\.$/);
     assert.ok(said.every((l) => !l.includes("Presign Guard")));
-
-    const loud = { ...book.chain, used: async () => { throw new Error("busy\n::error::a|b"); } };
-    assert.equal(await main({ argv: ["--pay"], env: { GITHUB_STEP_SUMMARY: file }, log: (line) => said.push(line), sellers: [guard], chain: loud, wallet: w, sleep: book.wait }), false);
-    assert.ok(said.every((l) => !l.includes("\n")) && said.some((l) => l.endsWith("was used: busy ::error::a|b")), "a line of a node stays in its own line");
+    const loud = { ...book.chain, used: async () => { throw new Error("busy\n::error::a|b"); }, sent: async (...x) => (await book.chain.sent(...x)).map((t) => ({ ...t, tx: `${t.tx}\n::error::c` })) };
+    assert.equal(await run([guard], ["--pay"], loud), false);
+    assert.ok(said.every((l) => !l.includes("\n")) && said.some((l) => l.endsWith("was used: busy ::error::a|b")) && said.some((l) => l.endsWith(" ::error::c")), "what a node says stays in its own line");
     assert.match(fs.readFileSync(file, "utf8"), /was used: busy ::error::a b \|$/m);
 
     const before = book.sent.length;
-    assert.equal(await run([guard, signal]), true);
+    assert.equal(await run([guard, signal], []), true);
     assert.deepEqual([said, book.sent.length], [["2 service(s), at most $0.04 in all, nothing is paid", "good      Presign Guard: The 402 asks its own price, to our own address: $0.01", "good      Ichimoku Signal: The 402 asks its own price, to our own address: $0.01", "Nothing wrong."], before]);
-    assert.equal((fs.readFileSync(file, "utf8").match(/^## Live payments/gm)).length, 5);
-    await assert.rejects(run([guard], "--only"), /--only takes one of: Presign Guard/);
+    assert.equal(await run([guard, away], []), false);
+    assert.equal(said.at(-1), "Nothing wrong, 1 not known.");
+    assert.equal(await run([{ ...guard, units: 9000 }], []), false);
+    assert.equal(said.at(-1), "1 wrong.");
+    assert.equal((fs.readFileSync(file, "utf8").match(/^## Live payments/gm)).length, 8);
+    await assert.rejects(run([guard], ["--only"]), /--only takes one of: Presign Guard/);
     await assert.rejects(main({ argv: ["--pay"], env: {}, log() {}, sellers: [guard] }), /SPOT_BUY_KEY/);
-    await assert.rejects(main({ argv: ["--pay"], env: {}, log() {}, sellers: [guard], wallet: w, chain: { ...book.chain, balance: async () => 19_999 } }), /less than this may cost/);
+    await assert.rejects(run([guard], ["--pay"], { ...book.chain, balance: async () => 19_999 }), /less than this may cost/);
     assert.equal(book.sent.length, before);
   } finally { a.close(); b.close(); forgets.close(); fs.rmSync(path.dirname(file), { recursive: true }); }
-  assert.deepEqual(outcomeOf([["a", "bought", true], ["a", "settled", false], ["a", "elsewhere", null]]), { outcome: "Nothing wrong, 1 not known, 1 not tried", failed: true });
-  assert.deepEqual(outcomeOf([["a", "bought", true], ["a", "hang_up", null]]), { outcome: "Nothing wrong, 1 not tried", failed: false });
 });
