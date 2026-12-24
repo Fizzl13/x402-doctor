@@ -82,7 +82,7 @@ test.before(async () => {
   await resourceServer.initialize();
   const usageLog = { middleware: (describe) => (req, res, next) => { const chunks = []; const keep = (c) => { if (c && typeof c !== 'function') chunks.push(Buffer.from(c)); }; const write = res.write.bind(res); const end = res.end.bind(res); res.write = (c, ...r) => { keep(c); return write(c, ...r); }; res.end = (c, ...r) => { keep(c); return end(c, ...r); }; res.on('finish', () => { let b; try { b = JSON.parse(Buffer.concat(chunks).toString()); } catch {} logged.push(describe(req, res, b)); }); next(); } };
   const app = createBuyApp({
-    env: { AGENT_PAYOUT_WALLET: PAY_TO, PUBLIC_URL: 'https://buy.test' },
+    env: { AGENT_PAYOUT_WALLET: PAY_TO, PUBLIC_URL: 'https://buy.test', XRPL_PAY_TO: 'r9xmBsRr8Ao7jRgjjxreMiAwGiCK2FGwqw' },
     resourceServer,
     deps: {
       fetch: async () => Response.json({ results }), safeFetch: createSafeFetch({ allowPrivate: true }), sanctions: null, trustIndex: null, lure: null,
@@ -107,7 +107,7 @@ test('x402_buy: listed next to the free pick; unpaid it asks $0.02 and buys noth
   const { tools } = await c.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), ['feedback', 'x402_buy', 'x402_pick']);
   const buyTool = tools.find((t) => t.name === 'x402_buy');
-  assert.match(buyTool.description, /\$0\.02/);
+  assert.match(buyTool.description, /\$0\.02 via x402 in USDC on Base,/, 'the XRP Ledger is paid over HTTP only');
   assert.equal(buyTool.annotations.destructiveHint, false);
   // Output schemas and server instructions, for clients and MCP directories that read tools/list and initialize.
   for (const t of tools) assert.equal(t.outputSchema?.type, 'object', t.name);

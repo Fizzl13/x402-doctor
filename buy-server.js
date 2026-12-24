@@ -53,6 +53,7 @@ const { createFacilitatorConfig } = require('@coinbase/x402');
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const { serverCard } = require('./lib/mcp');
+const { mcpOptions, requirementsFor } = require('./lib/mcp-accepts');
 const { z } = require('zod');
 const { createFacilitatorStart } = require('./lib/facilitator-start');
 const { onPublicHost } = require('./lib/public-host');
@@ -360,22 +361,6 @@ function payDiscoveryExtension() {
   return ext;
 }
 
-// accepts[] for the paid MCP tool from the kinds the HTTP paywall fetched at start; only when those aren't there yet
-// are the facilitators asked again (as lib/mcp.js does for x402 Doctor's tools).
-async function requirementsFor(resourceServer, options) {
-  const build = async () => {
-    const accepts = [];
-    for (const option of options) accepts.push(...(await resourceServer.buildPaymentRequirements(option)));
-    return accepts;
-  };
-  try {
-    return await build();
-  } catch {
-    await resourceServer.initialize();
-    return build();
-  }
-}
-
 // resourceServer: the x402 resource server the paywall uses; with it (and a wallet) the MCP server also sells x402_buy.
 function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceServer = deps.resourceServer ?? null } = {}) {
   const publicUrl = (env.PUBLIC_URL || 'https://buy.fizzl.eu').replace(/\/+$/, '');
@@ -496,6 +481,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // Declared hosting regions (trust-data regions.json), for region=eu.
   const regions = deps.regions ?? createRegions();
   const payText = networksText(routesFor(env)[`POST ${BUY_ROUTE}`].accepts);
+  const payTextMcp = networksText(mcpOptions(routesFor(env)[`POST ${BUY_ROUTE}`].accepts));
 
   // One purchase, counting what it pays sellers (for the usage log: the day budget across deploys). Throws BuyError
   // with .spent set.
@@ -639,9 +625,10 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     }
   });
 
-  // MCP: the free pick, and the purchase paid inside the call (x402 over MCP, the same price and networks as POST
-  // /v1/buy). The payment wrapper verifies the payment, runs the purchase and settles only an answer that isn't an
-  // error, so nothing is charged when no seller delivers. Invalid input is refused before any payment.
+  // MCP: the free pick, and the purchase paid inside the call (x402 over MCP, the same price as POST /v1/buy, and its
+  // networks except the XRP Ledger: lib/mcp-accepts.js). The payment wrapper verifies the payment, runs the purchase and
+  // settles only an answer that isn't an error, so nothing is charged when no seller delivers. Invalid input is refused
+  // before any payment.
   let buyWrapper = null;
   const toolError = (text) => ({ content: [{ type: 'text', text }], isError: true });
   async function paidBuy() {
@@ -709,7 +696,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     if (resourceServer && wallet) {
       server.registerTool('x402_buy', {
         title: 'Buy what your agent needs ($0.02)',
-        description: `Paid ($${PRICE_USD} via x402 in ${payText}, inside the call): say what your agent needs ("weather forecast for Amsterdam tomorrow", "BTC price", "EUR to USD rate") and Fizzl buys the right paid x402 API, the one x402 Doctor has seen paying out day after day at a fair price (up to $${CAP_USD}), fills in its input, pays it from its own wallet and returns the answer, checked by TypeSafe Jev, with which service it came from and a signed receipt. Nothing is charged when no seller delivers. To see first what it would buy, call x402_pick (free).`,
+        description: `Paid ($${PRICE_USD} via x402 in ${payTextMcp}, inside the call): say what your agent needs ("weather forecast for Amsterdam tomorrow", "BTC price", "EUR to USD rate") and Fizzl buys the right paid x402 API, the one x402 Doctor has seen paying out day after day at a fair price (up to $${CAP_USD}), fills in its input, pays it from its own wallet and returns the answer, checked by TypeSafe Jev, with which service it came from and a signed receipt. Nothing is charged when no seller delivers. To see first what it would buy, call x402_pick (free).`,
         inputSchema: { need: z.string().describe('What your agent needs, in a sentence, with the details (place, symbol, query)') },
         outputSchema: BUY_OUTPUT,
         annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },

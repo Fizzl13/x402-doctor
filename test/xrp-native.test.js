@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { createXrpRate, dropsFor, rateOfPool, sharedXrpRate, RLUSD_HEX, RLUSD_ISSUER } = require('../lib/xrp-rate');
 const { usdOf } = require('../lib/usage-log');
 const { paymentConfig } = require('../lib/paid-api');
+const { mcpOptions } = require('../lib/mcp-accepts');
 
 const quiet = { warn() {} };
 const PROD = { DOCTOR_PAYOUT_WALLET: '0x6B0F4651eD42893ab58139938175E4a69f175F25', XRPL_PAY_TO: 'r9xmBsRr8Ao7jRgjjxreMiAwGiCK2FGwqw' };
@@ -41,6 +42,13 @@ test('paymentConfig: an XRP option after RLUSD, off with XRPL_XRP=off', () => {
   assert.equal(typeof xrpl[1].price, 'function');
   assert.equal(xrpl[1].extra.invoiceId, 'x402-doctor.fizzl.eu');
   assert.equal(paymentConfig({ ...PROD, XRPL_XRP: 'off' }).accepts.filter((a) => a.network === 'xrpl:0').length, 1);
+});
+
+test('over MCP: neither RLUSD (a decimal amount) nor XRP (a price that follows a rate), and every other option', () => {
+  const { accepts } = paymentConfig(PROD), kept = mcpOptions(accepts);
+  assert.deepEqual(kept, accepts.filter((a) => a.network !== 'xrpl:0'));
+  assert.deepEqual([kept.length, kept.length > 0], [accepts.length - 2, true]);
+  assert.deepEqual(mcpOptions([{ network: 'eip155:8453', price: () => null }]), [], 'a price that follows a rate, on any network');
 });
 
 test('usage log: XRP in dollars only with a rate', () => {
