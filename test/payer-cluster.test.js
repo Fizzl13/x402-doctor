@@ -139,7 +139,7 @@ test('list on but not loadable: sanctions_screen unavailable and caution sanctio
 test('an old list is named with its date, whatever it said; a fresh one is not', async () => {
   const day = 86_400_000;
   let t = NOW;
-  const sanctions = createSanctions({ list: { addresses: [{ address: FACTORY, entries: [{ name: 'TEST' }] }], checkedAt: new Date(NOW).toISOString() }, now: () => t });
+  const sanctions = createSanctions({ list: { addresses: [{ address: FACTORY, entries: [{ name: 'TEST' }] }], checkedAt: new Date(NOW).toISOString() }, now: () => t, fetchImpl: async () => { throw new Error('down'); } });
   const { cluster } = setup({ opts: { sanctions } });
   const said = async (w) => { const r = await cluster.lookup(w); return [r.verdict === 'no_go', r.sanctions_screen, r.sanctions_list]; };
   const old = { stale: true, checked_at: new Date(NOW).toISOString() };
