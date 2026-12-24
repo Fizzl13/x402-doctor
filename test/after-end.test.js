@@ -50,11 +50,11 @@ async function doctor({ settles = true, onSettle = null, rail, env: more = {} } 
   const safeFetch = async (u) => (String(u) === TARGET && target.up ? new Response(JSON.stringify(terms), { status: 402, headers: { 'content-type': 'application/json', 'payment-required': Buffer.from(JSON.stringify(terms)).toString('base64') } }) : new Response('not found', { status: 404 }));
   const passSale = createPassSale({ key: 'a-long-pass-sale-test-value', walletUrl: 'https://wallet.test', retryMs: [], fetchImpl: async (_u, i) => { seen.handedIn.push(JSON.parse(i.body)); return new Response('{}'); } });
   const deliveryStore = memoryStore();
-  const app = express();
-  app.use(createPaidApi({ safeFetch, env: { AGENT_PAYOUT_WALLET: PAY_TO, FACILITATOR_URL: facilitator.url, PASS_STATUS_URL: 'http://127.0.0.1:1/s', ...more }, ...(rail && { rail }), bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, trustIndex: { lookup: async () => null, refresh: () => Promise.resolve(), summary: () => null }, sanctions: null, creditStore: null, vaultStore: memoryVault(), passSale, deliveryStore, deliveryResults: { ids: async () => new Set(), forId: async () => null } }));
+  const app = express(), paid = createPaidApi({ safeFetch, env: { AGENT_PAYOUT_WALLET: PAY_TO, FACILITATOR_URL: facilitator.url, PASS_STATUS_URL: 'http://127.0.0.1:1/s', ...more }, ...(rail && { rail }), bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, trustIndex: { lookup: async () => null, refresh: () => Promise.resolve(), summary: () => null }, sanctions: null, creditStore: null, vaultStore: memoryVault(), passSale, deliveryStore, deliveryResults: { ids: async () => new Set(), forId: async () => null } });
+  app.use(paid);
   const api = await listen(app);
   return {
-    seen, release, target, deliveryStore, api: api.url, jobs: () => deliveryStore.list(),
+    paid, seen, release, target, deliveryStore, api: api.url, jobs: () => deliveryStore.list(),
     close: () => { api.close(); facilitator.close(); },
     async pay(url, id) {
       const probe = await fetch(url);
@@ -130,6 +130,24 @@ test('a delivery check: the buyer hung up while the payment settled; the job run
 // The facilitator's answer got lost, and the payment landed.
 const lost = (_p, res) => { res.statusCode = 504; res.end('gateway timeout'); };
 const landed = { describe: createRail().describe, outcome: async () => ({ state: 'landed', tx: `0x${'ab'.repeat(32)}` }) };
+
+test('the Doctor says how often it found a verdict before, for itself, and the counts can be read', async () => {
+  const check = { branch: 'unused', verdict: 'held', network: BASE, block: 45_000_000, block_time: 1_800_000_000 };
+  const d = await doctor({ onSettle: lost, rail: { describe: createRail().describe, outcome: async () => ({ state: 'open', until: Math.floor(Date.now() / 1000) + 300, check }) } });
+  try {
+    const url = `${d.api}/api/v1/pass/gold`;
+    for (const before of [0, 1]) {
+      const header = await d.pay(url, `pay_0123456789abcdef012${before}`);
+      assert.equal((await fetch(url, { headers: { 'payment-signature': header } })).status, 402);
+      const again = await fetch(url, { headers: { 'payment-signature': header } });
+      assert.equal(again.status, 409);
+      assert.match(again.headers.get('x-payment-id-check'), new RegExp(`verdict=held, .*evidence=${before ? 'live_observed' : 'test_only'}, live-count=${before}, live-scope=x402-doctor, `));
+    }
+    assert.equal(d.paid.paymentVerdicts().verdicts.held.live_count, 2);
+  } finally { d.close(); }
+  const bare = createPaidApi({ env: {} });
+  assert.equal(bare.paymentVerdicts(), null, 'nothing is sold, so nothing is counted');
+});
 
 test('a pass and a delivery check that only the chain knows are paid: the retry gets the answer, and the sale and the job go on', async () => {
   const d = await doctor({ onSettle: lost, rail: landed });

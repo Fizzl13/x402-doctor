@@ -274,7 +274,7 @@ test('the largest answer a seller may give is kept too, in memory and in the sto
     Object.assign(one.seller, { body: () => text, type: 'text/plain' });
     for (let i = 0; i < 2; i++) assert.equal((await (await one.send(header)).json()).answer, text);
     assert.equal(one.seen.bought, 1);
-    await until(() => redis.data.size === 3);
+    await until(() => redis.data.size === 4);
   } finally { one.close(); }
   const two = await shop({ store: redis.store() });
   try { assert.equal((await (await two.send(header)).json()).answer, text); } finally { two.close(); }
@@ -477,8 +477,8 @@ test('the answer survives a restart; Redis holds neither the answer nor the id i
   try {
     header = await one.ccd();
     assert.equal((await one.send(header)).status, 200);
-    // The answer, what its id was used for, and that its payment is used.
-    await until(() => redis.data.size === 3 && [...redis.data.keys()].every((name) => redis.ttl.get(name) > 80_000));
+    // The answer, what its id was used for, that its payment is used, and how often each verdict was found.
+    await until(() => redis.data.size === 4 && [...redis.data.keys()].every((name) => redis.ttl.get(name) > 80_000));
   } finally { one.close(); }
   for (const [name, value] of redis.data) {
     assert.match(name, /^fizzl-answers:[0-9a-f]{64}$/);
@@ -486,7 +486,7 @@ test('the answer survives a restart; Redis holds neither the answer nor the id i
     for (const secret of [ID, '"answer"', 'seller.test', 'ab'.repeat(8)]) assert.ok(!raw.includes(secret), secret);
   }
   const days = [...redis.data.keys()].map((name) => redis.ttl.get(name) / 86_400).sort((a, b) => a - b);
-  assert.ok(days[0] > 0.99 && days[0] <= 1 && days[1] > 6.99 && days[2] <= 7, `the answer a day, the id and the payment a week: ${days}`);
+  assert.ok(days[0] > 0.99 && days[0] <= 1 && days[1] > 6.99 && days[2] <= 7 && days[3] > 399, `the answer a day, the id and the payment a week, the counts for as long as the service runs: ${days}`);
   const two = await shop({ store: redis.store() });
   try {
     const again = await two.send(header);
@@ -534,7 +534,7 @@ test('Fizzl Pay stops right after it sent the buyer\'s payment: after the restar
 });
 
 test('Fizzl Pay: a payment that can still land is not sent again while its answer waits, so the seller is paid once; then the answer', async () => {
-  let says = { state: 'open', until: Math.floor(Date.now() / 1000) + 300 };
+  let says = { state: 'open', until: Math.floor(Date.now() / 1000) + 300, check: { branch: 'unused', verdict: 'held', network: BASE, block: 45_000_000, block_time: 1_800_000_000 } };
   const redis = fakeRedis();
   const rail = { describe: createRail().describe, outcome: async () => says };
   const settle = () => { throw new Error('timed out'); };
@@ -546,7 +546,11 @@ test('Fizzl Pay: a payment that can still land is not sent again while its answe
     for (const s of [one, two]) {
       const early = await s.send(header);
       assert.deepEqual([early.status, (await early.json()).code, early.headers.get('retry-after')], [409, 'payment_open', '30']);
+      // How often Fizzl Buy found this before, for both of its processes together; the counts are free to read.
+      assert.match(early.headers.get('x-payment-id-check'), /^branch=unused, verdict=held, .*, evidence=test_only, live-count=0, live-scope=fizzl-buy, verdict-version=1, /);
     }
+    const health = await (await fetch(new URL('/health', one.url))).json();
+    assert.deepEqual([health.payment_verdicts.live_scope, health.payment_verdicts.verdicts.held.live_count, health.payment_verdicts.verdicts.free.live_count], ['fizzl-buy', 1, 0]);
     says = { state: 'landed', tx: `0x${'9a'.repeat(32)}` };
     await wait(5100); // the chain is asked again 5 s after its last answer
     const again = await two.send(header);
@@ -723,6 +727,24 @@ test('a store that answered late is left alone for a few seconds, so a purchase 
   hang = false;
   on.ready();
   assert.equal(await store.get('k'), null, 'connected again');
+});
+
+test('what no buyer waits for pauses nothing when it is late', async () => {
+  const on = {}, hang = () => new Promise(() => {});
+  let late = true;
+  const client = { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: () => (late ? hang() : null), incrBy: hang, expire: hang };
+  const store = redisAnswerStore('redis://127.0.0.1:6379', { log: quiet, timeoutMs: 20, connect: () => client });
+  await until(() => store.ready);
+  const some = { status: 0, headers: {}, body: Buffer.from('x'), until: Date.now() + 60_000 }, aside = { aside: true };
+  await assert.rejects(store.get('k', aside), /did not answer$/);
+  await assert.rejects(store.replace('k', () => true, some, aside), /did not answer$/);
+  await assert.rejects(store.claim('k', some, aside), /did not answer$/);
+  late = false;
+  assert.equal(await store.get('k'), null, 'a purchase is still answered');
+  // The other way round it waits too: it is one Redis.
+  late = true;
+  await assert.rejects(store.get('k'), /did not answer$/);
+  await assert.rejects(store.get('k', aside), /a moment ago/);
 });
 
 test('the store counts answers that wait for their payment apart, and counts what is removed or written over no longer', async () => {
