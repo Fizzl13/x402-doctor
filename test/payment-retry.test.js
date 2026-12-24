@@ -482,6 +482,26 @@ test("two processes at once after a payment that never landed: only one of them 
   } finally { s.forEach((x) => x.close()); }
 });
 
+test("the store's reply gets lost just when an id goes over to its next payment: the id is free again after that one", async () => {
+  const store = shared(), { claim } = store, buyer = privateKeyToAccount(generatePrivateKey()), id = "pay_0123456789abcdef";
+  let ok = false, lost = 0;
+  store.claim = async (k, ...rest) => {
+    const there = await claim(k, ...rest);
+    if (k.includes(" after ") && !lost++) throw new Error("reset"); // written, but nobody hears it
+    return there;
+  };
+  const s = await twins(store, { settleOk: () => ok, rail: chain({ state: "never" }), onServe: async () => {} });
+  const send = async (x) => { const url = `${x.base}/signal/BTC-USDT`; return (await get(url, await pay(url, buyer, id))).status; };
+  try {
+    assert.equal(await send(s[0]), 402); // it never landed,
+    assert.equal(await send(s[0]), 402); // and neither did the one after it
+    assert.equal(lost, 2);
+    ok = true;
+    assert.deepEqual([await send(s[1]), await send(s[0])], [200, 200]);
+    assert.equal(s[0].counts().settled + s[1].counts().settled, 1);
+  } finally { s.forEach((x) => x.close()); }
+});
+
 test("the same payment and id used for a paid MCP tool while the HTTP request is still being worked on: one answer", async () => {
   // As a request of its own, and from within this one.
   for (const within of [false, true]) {

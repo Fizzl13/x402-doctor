@@ -79,9 +79,9 @@ test("work that takes longer than storeMs keeps its hold, for as long as it goes
   // One that stops: from then on nothing it says arrives.
   let stopped = false;
   const mine = Object.fromEntries(["get", "put", "claim", "replace", "del"].map((what) => [what, (...args) => (stopped ? new Promise(() => {}) : store[what](...args))]));
-  const a = createPaymentLock({ store: mine, storeMs: 150, log: quiet }), b = createPaymentLock({ store, log: quiet });
+  const a = createPaymentLock({ store: mine, storeMs: 400, log: quiet }), b = createPaymentLock({ store, log: quiet });
   const slow = await a.take(KEY);
-  for (let i = 0; i < 4; i++) { await pause(100); assert.deepEqual(await states(b), ["in_use"]); }
+  for (let i = 0; i < 4; i++) { await pause(150); assert.deepEqual(await states(b), ["in_use"]); }
   await slow.done(true);
   await pause(5);
   const asked = store.done.length;
@@ -90,12 +90,24 @@ test("work that takes longer than storeMs keeps its hold, for as long as it goes
   assert.deepEqual(await states(b), ["used"], "and what it said last stays");
   await a.take("another");
   stopped = true;
-  await pause(200);
+  await pause(450);
   assert.equal((await b.take("another")).refused, null);
   // Nor longer than stuckMs, when nobody ends it.
   await createPaymentLock({ store, storeMs: 60, stuckMs: 100, log: quiet }).take("forgotten");
   await pause(250);
   assert.equal((await b.take("forgotten")).refused, null);
+});
+
+test("work that goes on keeps its hold also when the store fails to hear so twice in a row", async () => {
+  const store = shared(), b = createPaymentLock({ store, log: quiet });
+  let failing = 2;
+  const a = createPaymentLock({ storeMs: 800, log: quiet, store: { ...store,
+    claim: async (...args) => { const there = await store.claim(...args); await pause(30); return there; },
+    replace: async (...args) => { if (failing-- > 0) throw new Error("reset"); return store.replace(...args); } } });
+  const slow = await a.take(KEY), end = Date.now() + 1200;
+  while (Date.now() < end) { assert.deepEqual(await states(b), ["in_use"]); await pause(3); }
+  assert.ok(failing < 0);
+  await slow.done(true);
 });
 
 test("a store that is away stops nobody, and hears it later", async () => {
@@ -217,12 +229,12 @@ const wordIn = (store) => [...store.kept.values()].map((e) => e.body.toString().
 
 test("what the store does late never undoes the last word: used stays used", async () => {
   // Its hold is gone from the store; the call that writes it anew comes in only while "used" is being written.
-  const store = shared(), a = createPaymentLock({ store, storeMs: 90, waitMs: 30, log: quiet, againMs: [] }), b = createPaymentLock({ store, log: quiet });
+  const store = shared(), a = createPaymentLock({ store, storeMs: 400, waitMs: 30, log: quiet, againMs: [] }), b = createPaymentLock({ store, log: quiet });
   const one = await a.take(KEY, strict);
   store.kept.clear();
   const claim = late(store, "claim"), slow = store.claim;
   while (!claim.asked) await pause(5);
-  await pause(40); // no longer waited for
+  await pause(40); // no longer waited for, and well before it is told again
   store.claim = async (...args) => { claim.go(); await pause(5); return slow(...args); };
   assert.equal(await one.done(true), true);
   assert.deepEqual(wordIn(store), ["used"]);
@@ -256,7 +268,7 @@ test('strict: "used" that the store wrote too late, after no answer was given, g
 });
 
 test('strict: what was let go because the store was slow writes nothing more', async () => {
-  const store = shared(), a = createPaymentLock({ store, waitMs: 30, log: quiet, againMs: [40, 40] });
+  const store = shared(), a = createPaymentLock({ store, waitMs: 150, log: quiet, againMs: [100, 100] });
   const one = await a.take(KEY, strict), replace = late(store, "replace");
   assert.equal(await one.done(true), false);
   await pause(5);
@@ -276,7 +288,7 @@ test('strict: what was let go because the store was slow writes nothing more', a
   claim.go();
   await pause(5);
   assert.deepEqual(wordIn(store), ["used"]);
-  await pause(100);
+  await pause(300);
   assert.equal(store.kept.size, 0, "looked for once more");
 });
 
@@ -318,7 +330,7 @@ test("a payment sent again before the store heard that it was let go: taken over
 });
 
 test("a hold that was lost, and one that is told slowly", async () => {
-  // One call that fails is not the end of a hold: it is told three times as often as needed.
+  // One call that fails is not the end of a hold: it is told four times as often as needed.
   const store = shared(), { replace } = store, [a, b] = [1, 2].map(() => createPaymentLock({ store, storeMs: 300, log: quiet, againMs: [] }));
   const one = await a.take(KEY);
   store.replace = async () => { store.replace = replace; throw new Error("reset"); };
@@ -443,15 +455,16 @@ test("within a hold that ends: what it said last stays, in the store too", async
 
 test("let go while a slow store was still being told that it goes on: it stays let go", async () => {
   const store = shared(), { replace } = store;
-  const a = createPaymentLock({ store, storeMs: 60, waitMs: 40, log: quiet, againMs: [] });
+  const a = createPaymentLock({ store, storeMs: 400, waitMs: 100, log: quiet, againMs: [] });
   const hold = await a.take(KEY);
-  store.replace = async (...args) => { await pause(80); return replace(...args); };
-  await pause(25); // it is being told now
+  let told = false;
+  store.replace = async (...args) => { told = true; await pause(200); return replace(...args); };
+  while (!told) await pause(2);
   store.replace = replace;
   store.kept.clear();
-  await pause(45); // and is no longer waited for
+  await pause(120); // and is no longer waited for
   await hold.done(false);
-  await pause(60);
+  await pause(200);
   assert.equal(store.kept.size, 0);
 });
 
