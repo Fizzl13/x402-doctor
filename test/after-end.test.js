@@ -156,6 +156,22 @@ test('a pass and a delivery check that only the chain knows are paid: the retry 
     assert.equal(r.status, 200);
     const [job] = await d.jobs();
     assert.deepEqual([(await r.json()).id, job.settled, job.payment_tx], [job.id, true, `0x${'ab'.repeat(32)}`]);
+
+    // With the store away the buyer doesn't wait for it: told that it is paid, they ask again, and meanwhile it goes on.
+    const next = await d.pay(check, 'pay_0123456789abcdef0125');
+    assert.equal((await fetch(check, { headers: { 'payment-signature': next } })).status, 402);
+    const { update } = d.deliveryStore;
+    let back;
+    d.deliveryStore.update = (...args) => new Promise((ok) => { back = ok; }).then(() => update(...args));
+    const start = Date.now();
+    const away = await fetch(check, { headers: { 'payment-signature': next } });
+    assert.ok(Date.now() - start < 6000);
+    assert.notEqual(away.status, 200);
+    assert.match(await away.text(), /could not be released just now/);
+    back();
+    d.deliveryStore.update = update;
+    for (const end = Date.now() + 10_000; !(await d.jobs()).every((j) => j.settled) && Date.now() < end;) await wait(5);
+    assert.equal((await fetch(check, { headers: { 'payment-signature': next } })).status, 200);
   } finally { d.close(); }
 });
 

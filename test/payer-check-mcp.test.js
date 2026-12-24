@@ -55,6 +55,7 @@ test('x402_payer_check is listed as a paid tool ($0.005), with an address input;
   assert.equal(t._meta['eu.fizzl/price'].amount_usd, 0.005);
   assert.deepEqual(t.inputSchema.required, ['address']);
   assert.match(t.description, /Base only/);
+  assert.match(t.outputSchema.properties.sanctions_list.description, /old/);
   await c.close();
   const free = await clientWith({}, '/mcp/free');
   assert.ok(!(await free.listTools()).tools.some((x) => x.name === 'x402_payer_check'));

@@ -18,7 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createSafeFetch } = require('../lib/safe-fetch');
-const { createSanctions } = require('../lib/sanctions');
+const { createSanctions, listNote } = require('../lib/sanctions');
 const { checkSettlement } = require('../lib/settlement');
 const { createSpotWallet } = require('../lib/spot-wallet');
 const { selectCandidates, selectRetests, summarizeRetests, runSpotBuy, parseBlind, blindCandidate, RETEST, DEFAULTS, LIMITS, OUTCOMES, BASE } = require('../lib/spot-buy');
@@ -110,7 +110,7 @@ async function main() {
     index_date: index.days?.at(-1) ?? null,
     rules: { n, cap_usd: capUsd, budget_usd: budgetUsd, network: BASE, asset: 'USDC', scheme: 'exact', one_per_host: true },
     wallet: address,
-    sanctions_list: { published: list.published, addresses: list.count },
+    sanctions_list: listNote(list),
     pool,
     summary,
     outcomes_legend: OUTCOMES,

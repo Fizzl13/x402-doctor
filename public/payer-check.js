@@ -30,7 +30,7 @@
     small_funding_from_busy_wallet: ['caution', (r) => `It got just ${r.funder.funding.amount} USDC from a wallet that has sent ${fmt(r.funder.sent_txs)} transactions: how wallet factories hand out fresh wallets.`],
     funder_very_busy: ['caution', (r) => `The funder has sent ${fmt(r.funder.sent_txs)} transactions: an exchange hot wallet or a large wallet factory. The chain alone can't tell which.`],
     wallet_new: ['caution', 'It got its USDC less than a day ago.'],
-    sanctions_unavailable: ['caution', "The sanctions list couldn't be loaded just now, so nothing was screened."],
+    sanctions_unavailable: ['caution', 'There is no current sanctions list here right now, so nothing was screened.'],
     funder_is_contract: ['go', 'Funded by a contract (a bridge, relayer or app). Many honest wallets share one, so it says little about an operator.'],
     funder_is_mint: ['go', "The USDC was minted into it: bridged in, for example with Circle's CCTP."],
     funding_unknown: ['go', (r) => r.note || 'Nothing to follow.'],
@@ -60,7 +60,7 @@
       ['Funder', demo ? esc(funder.replace(/<[^>]+>/g, '')) : funder],
       ...(r.funder && r.funder.funding ? [['Funding', `${esc(r.funder.funding.amount)} USDC · ${esc(new Date(r.funder.funding.time).toISOString().slice(0, 10))}${!demo && r.funder.funding.tx ? ` · <a href="${scan}/tx/${esc(r.funder.funding.tx)}" target="_blank" rel="noopener">tx</a>` : ''}`]] : []),
       ...(r.cluster ? [['Same funder', `${esc(r.cluster.same_funder_asked)} wallet${r.cluster.same_funder_asked === 1 ? '' : 's'} checked here`]] : []),
-      ['Sanctions', r.sanctions_screen === 'done' ? 'screened (OFAC SDN)' : r.sanctions_screen === 'off' ? 'not screened here' : 'list unavailable'],
+      ['Sanctions', r.sanctions_screen === 'done' ? `screened (OFAC SDN${r.sanctions_list ? `, an old list: ${esc(String(r.sanctions_list.checked_at).slice(0, 10))}` : ''})` : r.sanctions_screen === 'off' ? 'not screened here' : 'list unavailable'],
     ];
     resultEl.innerHTML = `<div class="result">
       <div class="verdict"><span class="pill ${esc(r.verdict)}">${esc(r.verdict === 'no_go' ? 'no go' : r.verdict)}</span><p>${esc(r.verdict !== 'no_go' && (r.reasons || []).includes('funding_unknown') ? 'Nothing to follow: no USDC funding found.' : has(HEADLINE, r.verdict) ? HEADLINE[r.verdict] : '')}</p></div>

@@ -34,13 +34,19 @@ test('no 402 read: an endpoint that checks its input asks for the body; otherwis
   assert.equal(not(coverageOf({ price: null }), 'payment_terms').because, 'unavailable');
 });
 
-test('a bait or price check that was asked but did not answer is unavailable; one that was not asked is left out', () => {
-  const asked = coverageOf({ challenge: true, price: 0.01, lureEnabled: true, judgement: null, priceCheckEnabled: true, priceCmp: null });
-  assert.equal(not(asked, 'bait').because, 'unavailable');
-  assert.equal(not(asked, 'price_comparison').because, 'unavailable');
-  const off = coverageOf({ challenge: true, price: 0.01 });
-  assert.equal(not(off, 'bait'), undefined);
-  assert.ok(!checks(off.checked).includes('track_record'), 'a dependency the caller did not give is not listed');
+test('a bait or price check that did not answer, or is off here, is unavailable; one that nobody asked for is left out', () => {
+  for (const enabled of [true, false]) {
+    const asked = coverageOf({ challenge: true, price: 0.01, lureGiven: true, lureEnabled: enabled, judgement: null, priceCheckGiven: true, priceCheckEnabled: enabled, priceCmp: null });
+    for (const check of ['bait', 'price_comparison']) {
+      assert.equal(not(asked, check).because, 'unavailable');
+      assert.match(not(asked, check).why, enabled ? /didn't answer/ : /is off here/);
+    }
+    assert.equal(asked.checks_complete, false);
+  }
+  const none = coverageOf({ challenge: true, price: 0.01 });
+  assert.equal(not(none, 'bait'), undefined);
+  assert.equal(not(none, 'price_comparison'), undefined);
+  assert.ok(!checks(none.checked).includes('track_record'), 'a dependency the caller did not give is not listed');
 });
 
 test('preflight() carries checked, not_checked and checks_complete', async () => {
@@ -60,7 +66,11 @@ test('preflight() carries checked, not_checked and checks_complete', async () =>
     assert.ok(checks(r.checked).includes('payment_terms'));
     assert.ok(checks(r.checked).includes('budget'));
     assert.equal(not(r, 'your_request').because, 'out_of_scope');
-    assert.equal(typeof r.checks_complete, 'boolean');
+    assert.equal(r.checks_complete, true);
+    // Asked for on a server without the model: said, not passed over.
+    const off = { enabled: false };
+    const less = await preflight(`http://127.0.0.1:${server.address().port}/paid`, { safeFetch: createSafeFetch({ allowPrivate: true }), maxUsd: 0.05, lure: off, price: off });
+    assert.deepEqual([less.verdict, not(less, 'bait').because, not(less, 'price_comparison').because, less.checks_complete], ['go', 'unavailable', 'unavailable', false]);
   } finally {
     server.close();
   }

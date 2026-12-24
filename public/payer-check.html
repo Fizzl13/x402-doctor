@@ -174,7 +174,7 @@
       <tr><td><code>funder_is_contract</code> / <code>funder_is_mint</code></td><td>Funded by a contract, or the USDC was minted in. Shared by many wallets; not judged.</td></tr>
       <tr><td><code>payer_sanctioned</code> / <code>funder_sanctioned</code></td><td>On the OFAC SDN list: no go.</td></tr>
       <tr><td><code>funding_unknown</code></td><td>No USDC funding to follow: the wallet holds no USDC now, or the funding transfer wasn't found.</td></tr>
-      <tr><td><code>sanctions_unavailable</code></td><td>The sanctions list couldn't be loaded, so nothing was screened: caution.</td></tr>
+      <tr><td><code>sanctions_unavailable</code></td><td>There is no current sanctions list, so nobody was cleared by it: caution.</td></tr>
         </tbody>
       </table>
     </div>
@@ -222,6 +222,6 @@
 <script src="/vendor/OrbitControls.js" defer></script>
 <script src="/payer-check-sound.js?v=4" defer></script>
 <script src="/finger-turn.js?v=1" defer></script>
-<script src="/payer-check.js?v=5" defer></script>
+<script src="/payer-check.js?v=6" defer></script>
 </body>
 </html>

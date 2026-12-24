@@ -303,6 +303,7 @@ function describeDoctorCall(req, _res, body) {
 // gets 429 until the window has passed (no password guessing at request speed).
 const ADMIN_MAX_FAILURES = 10;
 const ADMIN_WINDOW_MS = 15 * 60 * 1000;
+const ADMIN_MAX_IPS = 10_000; // past it the one that guessed longest ago is forgotten, never all of them
 function adminAuth(env) {
   const failures = new Map();
   return (req, res, next) => {
@@ -322,8 +323,9 @@ function adminAuth(env) {
     // A request without credentials is the browser asking for the login prompt, not a guess.
     if (given) {
       recent.push(now);
+      failures.delete(req.ip); // the last one to guess stands at the end
       failures.set(req.ip, recent);
-      if (failures.size > 10_000) failures.clear();
+      if (failures.size > ADMIN_MAX_IPS) failures.delete(failures.keys().next().value);
     }
     res.set('WWW-Authenticate', 'Basic realm="Fizzl usage", charset="UTF-8"');
     res.status(401).send('Password required');
@@ -1641,7 +1643,7 @@ function openApi(origin, payment) {
           { name: 'network', in: 'query', required: false, schema: { type: 'string', enum: ['base', 'eip155:8453'] }, description: 'Base only for now (default)' },
         ],
         responses: {
-          200: { description: 'go / caution / no_go with reason codes, the funder and the cluster count', content: { 'application/json': { schema: withReceipt({ type: 'object', properties: { address: { type: 'string' }, network: { type: 'string' }, verdict: { type: 'string', enum: ['go', 'caution', 'no_go'] }, reasons: { type: 'array', items: { type: 'string', enum: ['payer_sanctioned', 'funder_sanctioned', 'sanctions_unavailable', 'funder_is_contract', 'funder_is_mint', 'funder_very_busy', 'funder_shared', 'small_funding_from_busy_wallet', 'wallet_new', 'funding_unknown'] } }, funder: { type: ['object', 'null'] }, wallet: { type: ['object', 'null'] }, cluster: { type: ['object', 'null'] }, sanctions_screen: { type: 'string', enum: ['done', 'unavailable', 'off'] } } }) } } },
+          200: { description: 'go / caution / no_go with reason codes, the funder and the cluster count', content: { 'application/json': { schema: withReceipt({ type: 'object', properties: { address: { type: 'string' }, network: { type: 'string' }, verdict: { type: 'string', enum: ['go', 'caution', 'no_go'] }, reasons: { type: 'array', items: { type: 'string', enum: ['payer_sanctioned', 'funder_sanctioned', 'sanctions_unavailable', 'funder_is_contract', 'funder_is_mint', 'funder_very_busy', 'funder_shared', 'small_funding_from_busy_wallet', 'wallet_new', 'funding_unknown'] } }, funder: { type: ['object', 'null'] }, wallet: { type: ['object', 'null'] }, cluster: { type: ['object', 'null'] }, sanctions_screen: { type: 'string', enum: ['done', 'unavailable', 'off'] }, sanctions_list: { type: 'object', description: 'Only when the OFAC list is old', properties: { stale: { type: 'boolean' }, checked_at: { type: 'string', description: 'When its source was last heard' } } } } }) } } },
           400: { description: 'Not a 0x address, or not Base (rejected before payment)' },
           402: { description: 'Payment required (x402 challenge in the PAYMENT-REQUIRED header, mirrored in the body)' },
           503: { description: 'Not charged: Base RPC unreachable or too slow (error chain_unavailable), or too many lookups waiting (error busy)' },
@@ -1778,6 +1780,7 @@ if (require.main === module) {
 module.exports = {
   app,
   createApp,
+  adminAuth,
   isPrivateIp,
   protocolOf,
   networksOf,
