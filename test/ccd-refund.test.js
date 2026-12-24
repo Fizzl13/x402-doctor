@@ -73,6 +73,9 @@ test('the message: "Nothing was charged" is replaced by what happened to the CCD
   const m = withRefundNote('The endpoint did not deliver (HTTP 500). Nothing was charged.', { note: 'Your 21 CCD were sent back to 34Ui: cdcd.' });
   assert.equal(m, 'The endpoint did not deliver (HTTP 500). Your 21 CCD were sent back to 34Ui: cdcd.');
   assert.equal(withRefundNote('No price. Nothing was charged.', null), 'No price. Nothing was charged.');
+  const note = 'Your 21 CCD were sent back.';
+  assert.equal(withRefundNote('No list. Nothing was charged; try again in a few minutes.', { note }), `No list. Try again in a few minutes. ${note}`);
+  assert.equal(withRefundNote('Too big. Nothing was charged, and the answer was thrown away.', { note }), `Too big. The answer was thrown away. ${note}`);
 });
 
 test('Fizzl Pay\'s CCD option is paid into FIZZL_PAY_CCD_PAY_TO (the refund account) when set', () => {
