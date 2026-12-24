@@ -1331,6 +1331,25 @@ test("nobody could say when the time was up: it is looked at some more times by 
   } finally { s.one.close(); }
 });
 
+test("nobody can ever say: it stops looking by itself when the answer is gone", async (t) => {
+  const s = await provisional();
+  const { setTimeout: real } = globalThis;
+  let next = null, wait = 0;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...rest) => {
+    if (!/recheck\(/.test(String(fn))) return real(fn, ms, ...rest);
+    wait = ms; next = fn;
+    return { unref() {} };
+  });
+  try {
+    await s.ask(1000);
+    const gone = s.clock + 86_400_000;
+    s.one.rail.says = { state: "unknown", skipped: true };
+    let looks = 0;
+    for (; next; looks++) { assert.ok(s.clock + wait < gone, `look ${looks + 1} is after the answer is gone`); const fn = next; next = null; s.clock += wait; await fn(); }
+    assert.equal(looks, 8 + 4);
+  } finally { s.one.close(); }
+});
+
 test("two processes look again at the same moment and read something else: both say what was written down first", async () => {
   const s = await provisional();
   const two = await s.another({ rail: chain({ state: "never", check: checked("expired", "free", 61) }) });
@@ -1453,6 +1472,22 @@ test("a payment whose end nobody knows holds its id for a week; for a week after
   }
 });
 
+test("a request in the week after that which fails before it is paid: the next one still hears that the end is unknown", async () => {
+  let clock = 1_800_000_000_000;
+  const store = shared(() => clock);
+  const [one, two] = [await boot({ settleOk: () => false, rail: null, store, now: () => clock }), await boot({ onServe: async () => "fail", rail: null, store, now: () => clock })];
+  try {
+    const buyer = privateKeyToAccount(generatePrivateKey());
+    const ask = async (at) => { const url = `${at.base}/signal/BTC-USDT`; const res = await get(url, await pay(url, buyer, "pay_0123456789abcdef")); return [res.status, res.headers.get("x-payment-id-check")]; };
+    await ask(one);
+    for (const day of [8, 9, 13]) {
+      clock = 1_800_000_000_000 + day * 86_400_000;
+      assert.deepEqual(await ask(two), [502, "verdict=expired_unknown, held-until=1800604800"], `day ${day}`);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  } finally { one.close(); two.close(); }
+});
+
 test("the week in which an id is held is over in the process that sent the payment too, also for another request", async () => {
   let clock = 1_800_000_000_000;
   const s = await boot({ settleOk: () => false, rail: null, now: () => clock });
@@ -1471,10 +1506,10 @@ test("the chain showed that the payment can't land any more: that is all there i
   let clock = from, down = 0;
   const store = shared(() => clock), { replace } = store;
   store.replace = async (k, ...args) => { if (k.startsWith("id-use ") && down-- > 0) throw new Error("away"); return replace(k, ...args); };
-  for (const failing of [0, 1]) {
+  for (const failing of [0, 2]) {
     clock = from; down = failing;
     const rail = chain({ state: "never", check: checked("expired", "free", 61) });
-    const s = await boot({ settleOk: () => false, onServe: async () => clock > from && "fail", store, rail, now: () => clock, shareAgainMs: [1] });
+    const s = await boot({ settleOk: () => false, onServe: async () => clock > from && "fail", store, rail, now: () => clock, shareAgainMs: [1, 1] });
     const two = await boot({ settleOk: () => false, store, rail, now: () => clock });
     try {
       const buyer = privateKeyToAccount(generatePrivateKey());
@@ -1491,6 +1526,126 @@ test("the chain showed that the payment can't land any more: that is all there i
       clock += 1;
       for (const at of [s, two]) assert.equal((await ask(at))[1], null);
     } finally { s.close(); two.close(); store.kept.clear(); }
+  }
+});
+
+test("a process that remembers a payment, and doesn't know that another one found out how it ended, says nothing of its end", async () => {
+  const day = 86_400_000, from = 1_800_000_000_000, id = "pay_0123456789abcdef", never = chain({ state: "never", check: checked("expired", "free", 61) });
+  let clock = from, away = false;
+  const now = () => clock;
+  const ask = async (at, header) => { const res = await get(`${at.base}/signal/BTC-USDT`, header); return [res.status, res.headers.get("x-payment-id-check")]; };
+  // one sent it, two found on the chain that it can't land any more.
+  for (const down of [false, true]) {
+    clock = from; away = false;
+    const store = shared(now), { get: read } = store;
+    store.get = async (k) => { if (away) throw new Error("away"); return read(k); };
+    const one = await boot({ settleOk: () => false, reason: "unexpected_settle_error", store, now, awayMs: 0, rail: chain({ state: "unknown" }) });
+    const two = await boot({ onServe: async () => "fail", store, now, rail: never });
+    try {
+      const buyer = privateKeyToAccount(generatePrivateKey()), fresh = () => pay(`${one.base}/signal/BTC-USDT`, buyer, id);
+      await ask(one, await fresh());
+      clock += 600_000;
+      assert.deepEqual(await ask(two, await fresh()), [502, field("expired", "free", 61)]);
+      for (let i = 0; [...store.kept].find(([k]) => k.startsWith("id-use "))[1].until !== from + 7 * day; i++) { assert.ok(i < 200); await new Promise((r) => setTimeout(r, 5)); }
+      clock = from + 7 * day; away = down;
+      assert.deepEqual(await ask(one, await fresh()), [402, null], down ? "the store can't say" : "the store forgot it");
+      assert.equal(one.counts().settled, 0);
+    } finally { one.close(); two.close(); }
+  }
+  // The store is away for a moment: maybe yet another process used the id again.
+  {
+    clock = from; away = false;
+    const store = shared(now), { get: read } = store;
+    store.get = async (k) => { if (away) throw new Error("away"); return read(k); };
+    const [one, two] = [await boot({ settleOk: () => false, store, now, rail: null }), await boot({ store, now, rail: null })];
+    try {
+      const buyer = privateKeyToAccount(generatePrivateKey()), other = `${two.base}/signal/ETH-USDT`;
+      await ask(one, await pay(`${one.base}/signal/BTC-USDT`, buyer, id));
+      // Read while one was still settling: nobody has said that it is over.
+      for (const [k, e] of store.kept) if (k.startsWith("id-use ")) { const { ended, ...use } = JSON.parse(e.body); assert.ok(ended); e.body = Buffer.from(JSON.stringify(use)); }
+      assert.equal((await get(other, await pay(other, buyer, id))).status, 409);
+      clock = from + 7 * day; away = true;
+      const wait = await get(other, await pay(other, buyer, id));
+      assert.deepEqual([wait.status, (await wait.json()).code], [409, "payment_unknown"]);
+      clock += 60_000;
+      assert.equal((await get(other, await pay(other, buyer, id))).status, 200);
+    } finally { one.close(); two.close(); }
+  }
+  // one is still settling it when the same request comes to two; then it is paid and answered.
+  clock = from;
+  const store = shared(now);
+  let go;
+  const hold = new Promise((resolve) => { go = resolve; });
+  const one = await boot({ onSettle: () => hold, store, now, rail: chain({ state: "unknown" }) });
+  const two = await boot({ store, now, rail: chain({ state: "open", until: from / 1000 + 300, check: checked("unused", "held", 0) }) });
+  try {
+    const buyer = privateKeyToAccount(generatePrivateKey()), header = await pay(`${one.base}/signal/BTC-USDT`, buyer, id);
+    const first = ask(one, header);
+    for (let i = 0; ![...store.kept.keys()].some((k) => k.startsWith("id-use ")); i++) { assert.ok(i < 200); await new Promise((r) => setTimeout(r, 5)); }
+    assert.equal((await ask(two, header))[0], 409);
+    go();
+    assert.equal((await first)[0], 200);
+    clock = from + 7 * day + 1000;
+    assert.deepEqual(await ask(two, await pay(`${two.base}/signal/BTC-USDT`, buyer, id)), [200, null]);
+  } finally { go(); one.close(); two.close(); }
+});
+
+test("the store can't be written to for longer than that is tried again: the end is written down with the next request", async () => {
+  const day = 86_400_000, from = 1_800_000_000_000;
+  let clock = from, down = false;
+  const store = shared(() => clock), { replace } = store;
+  store.replace = async (k, ...args) => { if (k.startsWith("id-use ") && down) throw new Error("away"); return replace(k, ...args); };
+  const s = await boot({ settleOk: () => false, onServe: async () => clock > from && "fail", store, rail: chain({ state: "never", check: checked("expired", "free", 61) }), now: () => clock, shareAgainMs: [1, 1] });
+  try {
+    const buyer = privateKeyToAccount(generatePrivateKey());
+    const ask = async () => { const url = `${s.base}/signal/BTC-USDT`; const res = await get(url, await pay(url, buyer, "pay_0123456789abcdef")); return [res.status, res.headers.get("x-payment-id-check")]; };
+    const kept = () => [...store.kept].find(([k]) => k.startsWith("id-use "))[1].until;
+    await ask();
+    clock += 600_000; down = true;
+    assert.deepEqual(await ask(), [502, field("expired", "free", 61)]);
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(kept(), from + 14 * day);
+    down = false; clock += day;
+    assert.deepEqual(await ask(), [502, field("expired", "free", 61)]);
+    for (let i = 0; kept() !== from + 7 * day; i++) { assert.ok(i < 200, "written down in the end"); await new Promise((r) => setTimeout(r, 5)); }
+    clock = from + 7 * day;
+    assert.deepEqual(await ask(), [502, null]);
+  } finally { s.close(); }
+});
+
+test("two purchases with one id in the moment that its hold runs out: one payment is sent", async () => {
+  const from = 1_800_000_000_000;
+  for (const how of ["another one was first", "nobody else", "its end was written down", "the store fails"]) {
+    let clock = from, between = null, name = null;
+    const warned = [];
+    const store = shared(() => clock), { claim, replace } = store, mine = { ...store };
+    // What happens between two's claim that it comes after the first use, and its writing over that.
+    mine.claim = async (k, ...args) => { const there = await claim(k, ...args); if (k.includes(" after ")) await between?.(); return there; };
+    const log = { warn: (m) => warned.push(m), error() {} };
+    const first = await boot({ settleOk: () => false, rail: null, store, now: () => clock, log });
+    // Its use is in the store before its payment is settled, also when that failed at first.
+    const written = async () => { for (let i = 0; JSON.parse(store.kept.get(name).body).at !== clock; i++) { assert.ok(i < 200, how); await new Promise((r) => setTimeout(r, 5)); } };
+    const [one, two] = [await boot({ rail: null, store, now: () => clock, log }), await boot({ rail: null, store: mine, onSettle: written, now: () => clock, log, shareAgainMs: [1] })];
+    try {
+      const buyer = privateKeyToAccount(generatePrivateKey());
+      const ask = async (at) => { const url = `${at.base}/signal/BTC-USDT`; return (await get(url, await pay(url, buyer, "pay_0123456789abcdef"))).status; };
+      await ask(first);
+      clock = from + 7 * 86_400_000;
+      name = [...store.kept.keys()].find((k) => k.startsWith("id-use "));
+      let status = null, left = 1;
+      warned.length = 0;
+      if (how === "another one was first") between = async () => { between = null; store.kept.delete(name); status = await ask(one); };
+      else if (how === "nobody else") between = async () => { store.kept.delete(name); };
+      else mine.replace = async (k, ...args) => { if (k !== name || !left) return replace(k, ...args); left = 0; if (how === "the store fails") throw new Error("away"); return false; };
+      assert.equal(await ask(two), how === "another one was first" ? 402 : 200, how);
+      assert.equal(warned.length, how === "the store fails" ? 1 : 0, `${how}: ${warned}`);
+      assert.deepEqual([status, one.counts().settled, two.counts().settled], how === "another one was first" ? [200, 1, 0] : [null, 0, 1], how);
+      // Whoever was first holds the id now, for everyone.
+      for (let i = 0; JSON.parse(store.kept.get(name).body).state !== "paid"; i++) { assert.ok(i < 200, how); await new Promise((r) => setTimeout(r, 5)); }
+      const sent = () => [first, one, two].reduce((n, at) => n + at.counts().settled, 0), before = sent();
+      for (const at of [first, one, two]) assert.equal(await ask(at), 200, `${how}: the answer that was paid`);
+      assert.equal(sent(), before, how);
+    } finally { first.close(); one.close(); two.close(); }
   }
 });
 

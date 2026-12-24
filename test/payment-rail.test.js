@@ -190,7 +190,7 @@ test("one payer gets a part of that, and a look-up ends in time", async () => {
   clock += 60_000;
   hang = true;
   const from = Date.now();
-  assert.equal(await ask(BUYER), "unknown");
+  assert.deepEqual(await rail.outcome(terms, SENT * 1000), { state: "unknown", skipped: true }, "cut short, so a next look may say more");
   assert.ok(Date.now() - from < 2000);
 });
 

@@ -949,8 +949,8 @@ An id stays with its purchase for a week. For a payment this can't read (`not_re
 service's own limit, not proof that the payment failed: the refusal gives its end as `held_until`. After it the id is free,
 and for one more week a purchase with it says so: `X-Payment-Id-Check: verdict=expired_unknown, held-until=1800604800`. That
 is what this service had found out by `held-until`, not what the chain shows: nobody sent the request again in that week, or
-nobody could say how the payment ended. When it was found out in time, there is no such word later. Then
-the id is forgotten. An answer is kept for a day; after that, or when it was too large to keep, the
+nobody could say how the payment ended. When it was found out in time, there is no such word later, and neither when this
+service's store can't be asked just then. After that week the id is forgotten. An answer is kept for a day; after that, or when it was too large to keep, the
 same request gets a 409 `already_paid`. One payment pays one answer: every request that works for an id has a number of
 its own, and the id, the payment and the answer are written down under that number, so an answer is given only for the
 payment it was made for. Two processes next to each other (a new version going live) send one payment for an id: the other
