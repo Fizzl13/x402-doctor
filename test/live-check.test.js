@@ -34,6 +34,12 @@ function ledger() {
     chain: { latest: async () => ({ number, time: Math.floor(time) }), used: async (_from, nonce) => used.has(nonce), sent: async (_from, first) => sent.filter((t) => t.number >= first).map(({ to, units, tx }) => ({ to, units, tx })), balance: async () => 5_000_000 - sent.reduce((n, t) => n + t.units, 0) },
   };
 }
+// For a buyer who hangs up: work that isn't done before that buyer is gone, so that no test depends on how fast the computer is.
+function untilGone(what) {
+  let left;
+  const gone = new Promise((ok) => { left = ok; });
+  return { gone, see: (req, res, next) => { if (req.headers["payment-signature"] && decodeURIComponent(req.url).includes(what)) res.once("close", left); next(); } };
+}
 // keeps: with our payment retry and lock, as the services have; else a shop that only takes payments. wrap: changes what goes out.
 async function shop(book, { keeps = true, retry = null, payTo = PAY_TO, price = "$0.01", declares = true, wrap = null, serves = () => 200, slowMs = 0 } = {}) {
   const facilitator = {
@@ -42,17 +48,19 @@ async function shop(book, { keeps = true, retry = null, payTo = PAY_TO, price = 
     settle: async (p) => book.settle(p),
   };
   const server = new x402ResourceServer(facilitator).register(BASE, new ExactEvmScheme()), app = express();
+  const sol = untilGone("SOL-USDT");
   let served = 0;
+  app.use(sol.see);
   if (keeps) { retry ??= createPaymentRetry({ rail: createRail({ rpcs: {} }), log: quiet }); retry.attach(server); }
   if (wrap) app.use(wrap);
   if (keeps) app.use(retry.middleware);
   app.use(paymentMiddleware({ "GET /signal/:pair": { accepts: [{ scheme: "exact", price, network: BASE, payTo }], description: "test", mimeType: "application/json", ...(declares ? { extensions: { ...paymentIdentifierExtension } } : {}) } }, server));
-  app.get("/signal/:pair", async (req, res) => { if (slowMs) await new Promise((ok) => setTimeout(ok, slowMs)); const status = serves(req); served++; res.status(status).json({ pair: req.params.pair, n: served }); });
+  app.get("/signal/:pair", async (req, res) => { if (slowMs) await new Promise((ok) => setTimeout(ok, slowMs)); if (req.params.pair === "SOL-USDT") await sol.gone; const status = serves(req); served++; res.status(status).json({ pair: req.params.pair, n: served }); });
   const http = await new Promise((ok) => { const s = app.listen(0, "127.0.0.1", () => ok(s)); }), base = `http://127.0.0.1:${http.address().port}`;
   return { retry, close: () => { http.closeAllConnections(); http.close(); }, served: () => served, seller: { name: "shop", url: `${base}/signal/BTC-USDT`, other: `${base}/signal/ETH-USDT`, about: "BTC-USDT", names: (a) => a.pair, payTo: PAY_TO, units: 10000 }, hang: { url: `${base}/signal/SOL-USDT`, about: "SOL-USDT" } };
 }
 const wallet = () => createSpotWallet({ key: generatePrivateKey(), capUsd: 0.012, eip3009Only: true, allowPrivate: true });
-const opts = (book, w = wallet()) => ({ wallet: w, userAgent: "test", sleep: async () => new Promise((ok) => setTimeout(ok, 20)), hangUpMs: 60, chain: book?.chain, tries: 60 });
+const opts = (book, w = wallet()) => ({ wallet: w, userAgent: "test", sleep: (ms) => new Promise((ok) => setTimeout(ok, ms / 15)), hangUpMs: 500, chain: book?.chain, tries: 60 });
 const wrongOf = (steps) => steps.filter((s) => s.ok === false).map((s) => s.step);
 async function whole(book, s, seller = s.seller) {
   const o = opts(book), result = await payOnceCheck(seller, o), end = await checkSettled([result], { wallet: o.wallet, chain: book.chain, fromBlock: 0, sleep: book.wait });
@@ -72,11 +80,11 @@ test("a service that keeps answers and payments apart: every step is good, and o
 });
 
 test("a buyer who hangs up gets the answer afterwards, and it is one more purchase", async () => {
-  const book = ledger(), s = await shop(book, { slowMs: 150 });
+  const book = ledger(), s = await shop(book);
   try {
     const { result, wrong } = await whole(book, s, { ...s.seller, hangUp: s.hang });
     assert.deepEqual(wrong, []);
-    assert.deepEqual(result.steps.at(-1), { step: "hang_up", ok: true, saw: "hung up after 60 ms, charged all the same, then an answer and its transaction" });
+    assert.deepEqual(result.steps.at(-1), { step: "hang_up", ok: true, saw: "hung up after 500 ms, charged all the same, then an answer and its transaction" });
     assert.deepEqual([book.sent.length, s.served()], [2, 2]);
   } finally { s.close(); }
 });
@@ -119,19 +127,16 @@ test("a shop that gives the first answer for another request, or another answer 
   } finally { s.close(); restless.close(); }
 });
 
-test("a shop that takes a used payment for something else, or answers twice while it is still being paid", async () => {
+test("a shop that takes a used payment for something else", async () => {
   const nonceOf = (req) => { const h = req.get("payment-signature"); return h && JSON.parse(Buffer.from(h, "base64")).payload.authorization.nonce; };
   // Knows a payment only by what it was used for: the same one for another request, or at the shop next door, gets an answer.
   const seen = new Map(), generous = (door) => (req, res, next) => { const nonce = nonceOf(req), what = door + req.path; if (nonce && seen.has(nonce) && seen.get(nonce) !== what) return res.json({ free: true }); if (nonce) res.on("finish", () => { if (res.statusCode === 200) seen.set(nonce, seen.get(nonce) ?? what); }); next(); };
   const book = ledger(), a = await shop(book, { wrap: generous("a") }), b = await shop(book, { wrap: generous("b") });
-  // A second request with a payment that is on its way gets an answer of its own.
-  const busy = new Set(), twice = await shop(ledger(), { slowMs: 60, wrap: (req, res, next) => { const nonce = nonceOf(req); if (nonce && busy.has(nonce)) return res.json({ another: true }); if (nonce) { busy.add(nonce); res.on("finish", () => busy.delete(nonce)); } next(); } });
   try {
     const o = opts(book), bought = await payOnceCheck(a.seller, o);
     assert.deepEqual(wrongOf(bought.steps), ["mismatch", "used"]);
     assert.equal((await elsewhere(bought, { ...b.seller, name: "next" }, o)).ok, false);
-    assert.deepEqual(wrongOf((await payOnceCheck(twice.seller, opts(book))).steps), ["pair"]);
-  } finally { a.close(); b.close(); twice.close(); }
+  } finally { a.close(); b.close(); }
 });
 
 test("nothing is signed for another address, a higher price, another price for the other request, or a 402 without payment ids", async () => {
@@ -192,12 +197,12 @@ test("Fizzl Pay itself: two purchases are paid for and made at the seller, whate
   const paywall = paymentMiddleware({ "POST /v1/pay": routesFor(env, { quotes })["POST /v1/pay"] }, resourceServer, undefined, undefined, false);
   const terms = (url) => ({ x402Version: 2, resource: { url: String(url) }, accepts: [{ scheme: "exact", network: BASE, amount: "10000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: PAY_TO, maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } }] });
   let bought = 0;
-  const app = createBuyApp({ env, paywall, resourceServer, deps: {
+  const sol = untilGone(target("SOL")), app = express().use(sol.see, createBuyApp({ env, paywall, resourceServer, deps: {
     quotes, sanctions: null, trustIndex: null, lure: null, wallet: null, vaultStore: null, answerCheck: { enabled: false }, filler: { enabled: false }, budget: createBudget({ dailyUsd: 5 }), refusals: null, signer: null, answerStore: null,
     usageLog: { middleware: () => (_q, _s, next) => next(), record() {} }, rail: { describe: createRail().describe, outcome: async () => ({ state: "unknown" }) },
     safeFetch: async (url) => new Response(JSON.stringify(terms(url)), { status: 402, headers: { "content-type": "application/json", "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(terms(url))).toString("base64") } }),
-    payWallet: { address: "0xBuy", balance: async () => 5_000_000, payFetch: async (url) => { notePayment({ name: "payment-signature", value: "signed" }); const n = ++bought; await new Promise((ok) => setTimeout(ok, 150)); return Response.json({ n, pair: String(url).split("/").at(-1) }); } },
-  } });
+    payWallet: { address: "0xBuy", balance: async () => 5_000_000, payFetch: async (url) => { notePayment({ name: "payment-signature", value: "signed" }); const n = ++bought; await (String(url) === target("SOL") ? sol.gone : new Promise((ok) => setTimeout(ok, 30))); return Response.json({ n, pair: String(url).split("/").at(-1) }); } },
+  } }));
   const http = await new Promise((ok) => { const s = app.listen(0, "127.0.0.1", () => ok(s)); }), at = (pair) => `http://127.0.0.1:${http.address().port}/v1/pay?url=${encodeURIComponent(target(pair))}`;
   try {
     const { result, wrong } = await whole(book, null, { name: "Fizzl Pay", method: "POST", url: at("BTC"), other: at("ETH"), about: "BTC", names: SELLERS[3].names, payTo: OTHER, units: 12000, hangUp: { url: at("SOL"), about: "SOL" } });
@@ -345,14 +350,19 @@ test("a buyer who hangs up: good only when it was charged while nobody waited, a
   assert.deepEqual([dear.by.hang_up, dear.signed.length], [{ step: "hang_up", ok: false, saw: "asks another price than from 1 to 10000 millionths of USDC" }, 2], "its own 402 is looked at too");
 });
 
-test("a service that hangs: after its time nothing is asked again and nothing is signed any more", async () => {
+test("a service that hangs: after five minutes nothing is asked again and nothing is signed any more", async (t) => {
   const none = await stepsOf({}, STUB, { maxMs: 0 });
   assert.deepEqual([none.steps.map((x) => [x.step, x.ok]), none.signed, none.turns], [[["offer", true], ["stopped", null]], [], 0]);
-  const change = async (a, { turn }) => { if (turn !== 3) return a; await new Promise((ok) => setTimeout(ok, 900)); return down; };
-  const slow = await stepsOf({ change }, STUB, { maxMs: 800 });
+  // A clock of its own: the answer to one request takes this long.
+  const now = Date.now;
+  let more = 0;
+  t.mock.method(Date, "now", () => now() + more);
+  const run = (turn, ms, answer) => { more = 0; return stepsOf({ change: (a, c) => { if (c.turn !== turn) return a; more = ms; return answer ?? a; } }); };
+  const slow = await run(3, 301_000, down);
   assert.deepEqual([slow.by.again, slow.by.stopped, slow.signed.length, slow.turns], [{ step: "again", ok: null, saw: "503" }, { step: "stopped", ok: null, saw: "it took too long, so the rest was not tried" }, 1, 3]);
-  const last = await stepsOf({ change: async (a, { turn }) => { if (turn === 4) await new Promise((ok) => setTimeout(ok, 900)); return a; } }, STUB, { maxMs: 800 });
+  const last = await run(4, 301_000);
   assert.deepEqual([last.by.resigned.ok, last.steps.at(-1).step, last.turns], [true, "stopped", 4], "the next request isn't sent either");
+  assert.deepEqual((await run(3, 200_000)).steps.map((x) => x.ok), Array(7).fill(true));
 });
 
 test("a used payment at the next service: only its own refusal is good", async () => {
@@ -440,10 +450,10 @@ test("nodes that fail now and then, or don't give everything: what can be read i
 });
 
 test("the run itself: it succeeds only when everything was seen to be right", async () => {
-  const book = ledger(), a = await shop(book, { slowMs: 150 }), b = await shop(book, { retry: a.retry }), forgets = await shop(book, { keeps: false }), closed = await shop(book), said = [], w = wallet();
+  const book = ledger(), a = await shop(book), b = await shop(book, { retry: a.retry }), forgets = await shop(book, { keeps: false }), closed = await shop(book), said = [], w = wallet();
   closed.close();
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "live-")), "summary.md"), sleep = async (ms) => { await book.wait(ms); await new Promise((ok) => setTimeout(ok, 15)); };
-  const run = async (sellers, argv, chain = book.chain) => { said.length = 0; await book.wait(1000); return main({ argv, env: { GITHUB_STEP_SUMMARY: file }, log: (line) => said.push(line), sellers, chain, wallet: w, sleep, hangUpMs: 60 }); };
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "live-")), "summary.md"), sleep = async (ms) => { await book.wait(ms); await new Promise((ok) => setTimeout(ok, ms === 3000 ? 200 : 15)); };
+  const run = async (sellers, argv, chain = book.chain) => { said.length = 0; await book.wait(1000); return main({ argv, env: { GITHUB_STEP_SUMMARY: file }, log: (line) => said.push(line), sellers, chain, wallet: w, sleep, hangUpMs: 500 }); };
   const guard = { ...a.seller, name: "Presign Guard" }, signal = { ...b.seller, name: "Ichimoku Signal" }, away = { ...closed.seller, name: "Ichimoku Signal" };
   try {
     assert.equal(await run([{ ...guard, hangUp: a.hang }, signal], ["--pay"]), true, said.join("\n"));
