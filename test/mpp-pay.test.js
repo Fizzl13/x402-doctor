@@ -183,6 +183,78 @@ test('an evm payment that was sent, and nobody says how that ended: no new chall
   }
 });
 
+test('the same, and the credential comes again: when its challenge ran out, the money is gone or the facilitator is away, still no new challenge', async (t) => {
+  let clock = Date.now(), verify = { isValid: true }, settles = { success: false, errorReason: 'settlement_pending' };
+  const now = () => clock, store = sharedStore(now), retry = evmRetry({ store, now });
+  const s = await serve({ now, retry, verify: () => { if (!verify) throw new Error('away'); return verify; }, settle: () => settles });
+  t.after(s.close);
+  const lost = await signed(s), good = await signed(s), unsent = await signed(s), unclear = [409, 'payment_unknown', 'settlement_unclear', null];
+  assert.deepEqual(await refused(await send(s, lost)), unclear);
+  for (verify of [{ isValid: false, invalidReason: 'insufficient_funds' }, null]) {
+    assert.deepEqual(await refused(await send(s, lost)), unclear);
+    const no = await send(s, unsent);
+    assert.deepEqual([no.status, Boolean(no.headers.get('www-authenticate'))], [402, true], 'this one was never sent');
+  }
+  // One that the facilitator takes again is sent again, and pays.
+  verify = { isValid: true };
+  assert.deepEqual(await refused(await send(s, good)), unclear);
+  settles = { success: true, transaction: '0xabc' };
+  assert.equal((await send(s, good)).status, 200);
+  assert.deepEqual(await refused(await send(s, good)), [409, 'payment_already_used', undefined, null]);
+  clock += 600_000;
+  assert.deepEqual(await refused(await send(s, lost)), unclear);
+  assert.equal((await send(s, unsent)).status, 402);
+  assert.equal(s.calls.settle, 3);
+});
+
+test('a payment that is sent to another route than its challenge: used and unknown stay that, and one that paid nothing yet gets a new challenge', async (t) => {
+  const store = sharedStore(), retry = evmRetry({ store }), lock = createPaymentLock({ store, log: quiet });
+  const receipts = new Map(), calls = { settle: 0 };
+  const facilitator = { async verify() { return { isValid: true }; }, async settle() { calls.settle++; return { success: true, transaction: '0x1' }; } };
+  const mpp = createMppPay({ secret: 's', realm: 'doctor.test', recipient: PAY_TO, routes: { 'GET /a': '$0.01', 'GET /b': '$0.01' }, facilitator, noteSent: retry.noteSent, refusalOf: retry.refusalOf, lock, tempo: { recipient: TEMPO_PAY_TO, getReceipt: async (hash) => receipts.get(hash) || null }, log: quiet });
+  const app = express();
+  app.use(mpp.middleware);
+  app.use(unlessMppPaid((req, res) => res.status(402).json({})));
+  app.get(['/a', '/b'], (req, res) => res.json({ ok: true }));
+  const server = await new Promise((r) => { const x = http.createServer(app).listen(0, () => r(x)); });
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`, to = (path, authorization) => fetch(`${base}${path}`, { headers: { authorization } });
+  const asked = async (method) => { const c = parseChallenges((await fetch(`${base}/a`)).headers.get('www-authenticate')).find((x) => x.params.method === method); return { ...c.params, request: c.request, requestRaw: c.params.request }; };
+  const paid = await credentialFor(await asked('evm')), unsent = await credentialFor(await asked('evm'));
+  assert.equal((await to('/a', paid)).status, 200);
+  assert.deepEqual(await refused(await to('/b', paid)), [409, 'payment_already_used', undefined, null]);
+  const no = await to('/b', unsent);
+  assert.deepEqual([no.status, Boolean(no.headers.get('www-authenticate'))], [402, true]);
+  assert.match((await no.json()).detail, /another route/);
+  assert.equal(calls.settle, 1);
+  const [one, two] = [await asked('tempo'), await asked('tempo')], other = `0x${'cd'.repeat(32)}`;
+  for (const [hash, { id }] of [[HASH, one], [other, two]]) receipts.set(hash, { status: '0x1', from: agent.address, logs: [transferLog({ memo: memoFor('doctor.test', id) })] });
+  assert.equal((await to('/a', tempoCredential(one, HASH))).status, 200);
+  assert.deepEqual(await refused(await to('/b', tempoCredential(one, HASH))), [409, 'payment_already_used', undefined, null]);
+  assert.deepEqual(await refused(await to('/b', tempoCredential(two, other))), [409, 'payment_unknown', 'not_accepted', null]);
+  assert.equal((await to('/a', tempoCredential(two, other))).status, 200, 'and it stays good for its own');
+});
+
+test('no MPP challenge on the 402 of an x402 payment that was sent and did not settle', async (t) => {
+  const mpp = createMppPay({ secret: 's', realm: 'doctor.test', recipient: PAY_TO, routes: { 'GET /paid': '$0.01' }, facilitator: {}, log: quiet });
+  const app = express();
+  app.use(mpp.middleware);
+  app.get('/paid', (req, res) => { if (req.get('payment-signature')) res.set('PAYMENT-RESPONSE', 'x'); res.status(402).json({}); });
+  const server = await new Promise((r) => { const x = http.createServer(app).listen(0, () => r(x)); });
+  t.after(() => server.close());
+  const ask = async (headers) => Boolean((await fetch(`http://127.0.0.1:${server.address().port}/paid`, { headers })).headers.get('www-authenticate'));
+  assert.deepEqual([await ask({}), await ask({ 'payment-signature': 'x' })], [true, false]);
+});
+
+test('an evm payment whose end nobody heard: that is written down before the buyer hears it, also when the facilitator threw', async (t) => {
+  for (const [settle, why] of [[{ success: false, errorReason: 'settlement_pending' }, 'settlement_pending'], [() => { throw Object.assign(new Error('timed out'), { errorReason: 'settle_failed' }); }, 'settle_failed'], [() => { throw new Error('reset'); }, undefined]]) {
+    const told = [];
+    const s = await serve({ settle, retry: { refusalOf: async () => { told.push('asked'); return null; }, noteSent: async () => ({ refused: null, done: async (...how) => { await new Promise((r) => setTimeout(r, 30)); told.push(how); } }) } }); t.after(s.close);
+    await send(s, await signed(s));
+    assert.deepEqual(told, ['asked', [false, why], 'asked']);
+  }
+});
+
 test('one evm credential sent twice at the same moment: the second hears that it is in use, before anything is settled', async (t) => {
   let go, busy;
   const wait = new Promise((r) => { go = r; }), began = new Promise((r) => { busy = r; });
@@ -415,7 +487,7 @@ test('a Tempo hash is public: with another challenge it gets no answer, and does
   assert.equal((await send(mine)).status, 200);
   go();
   const refused = await theirs;
-  assert.equal(refused.status, 402);
+  assert.equal(refused.status, 409);
   assert.match((await refused.json()).detail, /with the MPP memo for this challenge/);
   assert.equal(s.calls.handler, 1);
 });
@@ -486,15 +558,29 @@ test('refuses Tempo payments that pay the wrong amount, recipient, token, payer 
     const hash = `0x${String(++i).padStart(64, '0')}`;
     s.receipts.set(hash, { status: '0x1', from: agent.address, logs: [log] });
     const res = await fetch(`${s.base}/paid`, { headers: { authorization: tempoCredential(c, hash) } });
-    assert.equal(res.status, 402, name);
-    assert.match((await res.json()).detail, /No transfer/, name);
+    assert.match((await res.clone().json()).detail, /No transfer.*look it up before you pay again/, name);
+    assert.deepEqual(await refused(res), [409, 'payment_unknown', 'not_accepted', null], `${name}: the money may have moved`);
   }
   const reverted = `0x${'cd'.repeat(32)}`;
   s.receipts.set(reverted, { status: '0x0', from: agent.address, logs: [transferLog({ memo })] });
-  assert.match((await (await fetch(`${s.base}/paid`, { headers: { authorization: tempoCredential(c, reverted) } })).json()).detail, /failed on Tempo/);
+  const failed = await fetch(`${s.base}/paid`, { headers: { authorization: tempoCredential(c, reverted) } });
+  assert.deepEqual([failed.status, Boolean(failed.headers.get('www-authenticate'))], [402, true], 'nothing moved');
+  assert.match((await failed.json()).detail, /failed on Tempo/);
   assert.match((await (await fetch(`${s.base}/paid`, { headers: { authorization: tempoCredential(c, `0x${'ee'.repeat(32)}`) } })).json()).detail, /isn't on Tempo/);
-  assert.match((await (await fetch(`${s.base}/paid`, { headers: { authorization: tempoCredential(c, HASH, { type: 'transaction' }) } })).json()).detail, /signed Tempo transaction/);
-  assert.match((await (await fetch(`${s.base}/paid`, { headers: { authorization: tempoCredential(c, HASH, { source: `did:pkh:eip155:8453:${agent.address}` }) } })).json()).detail, /source must be/);
+  const unread = await fetch(`${s.base}/paid`, { headers: { authorization: tempoCredential(c, HASH, { type: 'transaction' }) } });
+  assert.deepEqual([unread.status, Boolean(unread.headers.get('www-authenticate'))], [402, true], 'never sent');
+  assert.match((await unread.json()).detail, /signed Tempo transaction/);
+  // Paid already, all of these: another chain named as the payer's, a 402 of another service, and one that was changed.
+  const elsewhere = createMppPay({ secret: 'test-secret', realm: 'other.test', recipient: PAY_TO, routes: { 'GET /paid': '$0.01' }, tempo: { recipient: TEMPO_PAY_TO }, lock: createPaymentLock(), log: quiet }).challengeFor('GET /paid', 'tempo');
+  for (const [credential, detail] of [
+    [tempoCredential(c, HASH, { source: `did:pkh:eip155:8453:${agent.address}` }), /^source must be/],
+    [tempoCredential({ ...elsewhere, requestRaw: Buffer.from(require('../lib/mpp-pay').canonical(elsewhere.request)).toString('base64url') }, HASH), /^That challenge is for another service/],
+    [tempoCredential({ ...c, expires: new Date(Date.now() + 9e6).toISOString() }, HASH), /^That challenge wasn't issued here/],
+  ]) {
+    const res = await fetch(`${s.base}/paid`, { headers: { authorization: credential } });
+    assert.match((await res.clone().json()).detail, detail);
+    assert.deepEqual(await refused(res), [409, 'payment_unknown', 'not_accepted', null], String(detail));
+  }
   assert.equal(s.calls.handler, 0);
 });
 
@@ -522,7 +608,7 @@ test('a Tempo payment for a challenge that is not good any more: the money may h
   const paid = tempoCredential(c, HASH), unused = tempoCredential(lost, LOST);
   assert.equal((await send(s, paid)).status, 200);
   assert.deepEqual(await refused(await send(dearer, paid)), [409, 'payment_already_used', undefined, null], 'the price changed since');
-  assert.deepEqual(await refused(await send(dearer, unused)), [409, 'payment_unknown', 'challenge_expired', null]);
+  assert.deepEqual(await refused(await send(dearer, unused)), [409, 'payment_unknown', 'not_accepted', null]);
   const end = Date.parse(c.expires);
   for (const time of [end + 1000, end + 7 * 86_400_000 - 1]) {
     clock = time;

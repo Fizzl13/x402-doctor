@@ -1005,10 +1005,16 @@ facilitator is asked and any work is done.
 | `payment_already_used` | `used_on_chain` | the facilitator says that the chain has it already, and this service doesn't know what for |
 | `payment_in_use`, `payment_id_in_use` | none, or `still_running` | another request is using it, or the id. `Retry-After` says when to come back |
 | `payment_unknown` | `retention_expired` | it ran out longer ago than used payments are remembered: nobody here can tell whether it paid for something |
-| `payment_unknown` | `settlement_unclear` | (MCP and MPP) it was sent for this request, and it isn't known whether it went through |
+| `payment_unknown` | `settlement_unclear` | it was sent, for this request or an earlier one, and it isn't known whether it went through |
 
-**How long that is remembered** goes along with every answer to a request that brings an x402 payment, in seconds, and with a
-refusal also in its JSON as `retention` (`used_payment_seconds`, `payment_id_seconds`, `answer_seconds`):
+**A payment that was sent, and nobody said how that ended**, may be sent again as it is: when it goes through then, it buys. When
+the facilitator refuses it that second time (it ran out, or there is no money for it any more), that can be because it went
+through the first time. So that is a 409 `settlement_unclear` too, and only one that was never sent, or was refused with a clear
+reason, gets a 402. The first answer over HTTP is x402's own 402 with the facilitator's reason in `PAYMENT-RESPONSE`, and nothing
+in it to sign.
+
+**How long that is remembered** goes along with every answer over HTTP to a request of which the x402 payment was looked at (not
+when the request itself is wrong), in seconds, and with a refusal also in its JSON as `retention` (`used_payment_seconds`, `payment_id_seconds`, `answer_seconds`):
 
 ```
 X-Payment-Retention: used-payment=604800, payment-id=604800, answer=86400
@@ -1018,12 +1024,14 @@ X-Payment-Retention: used-payment=604800, payment-id=604800, answer=86400
   Concordium transaction) when that is later. So until a week after it ran out this service also knows that a payment was *not*
   used here, and leaves it to the facilitator. From then on it says `retention_expired`, of every payment that old, used or not:
   never that it was used, and never "sign a new one". (An end more than a year away counts as a year.)
-- `payment-id` and `answer`: how long an id stays with its purchase, and its answer is kept. Both are 0 in a refusal over MCP or
-  MPP, where an answer can't be fetched again.
+- That a payment was sent and nobody said how it ended is remembered as long.
+- `payment-id` and `answer`: how long an id stays with its purchase, and its answer is kept. Both are 0 for a payment without an
+  id, and in a refusal over MCP or MPP: there an answer can't be fetched again.
 - On Solana, Stellar, Algorand, NEAR and the XRP Ledger a payment doesn't say when it runs out in a way that is read here. There
   the week counts from its use, and an older one goes to the facilitator, that refuses what the chain has.
-- `used_on_chain` depends on the facilitator's word for it (`…_nonce_already_used`, `duplicate_settlement`,
-  `permit2_invalid_nonce`). One that words it in another way still leads to a 402.
+- `used_on_chain` depends on the facilitator's word for it (`…_nonce_already_used`, `permit2_invalid_nonce`), and so does
+  `settlement_unclear` (`settlement_pending`, `…_transaction_failed`, `duplicate_settlement`, no reason at all and others). One that
+  words it in another way still leads to a 402.
 
 **The reason is the same over MCP and MPP.** A paid MCP tool has no status: its result is an error with the same `code`, `reason`
 and `retention`, and `retry_after` in seconds, in `structuredContent` and as text, without `accepts`: there is nothing to sign.
@@ -1031,7 +1039,8 @@ When a new payment can't be a second one (no funds, a wrong signature, a settlem
 `error` names the facilitator's reason. Over MPP it is a 409 `application/problem+json` with those fields and no
 `WWW-Authenticate`, because a client pays for each challenge that it gets. A Tempo payment is made before the request, so there
 also `payment_open` (`not_on_chain_yet`, `not_served`) and `payment_unknown` (`not_checked`): send the same credential again;
-and `payment_unknown` (`challenge_expired`): its challenge is over, look the transaction up before you pay again.
+and `payment_unknown` (`challenge_expired`, `not_accepted`): its challenge is over, or the payment isn't for this request. Look
+the transaction up before you pay again.
 
 The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
 with the same transaction, and its hash alone, which is public on chain, gets no answer. Without an id there is no way

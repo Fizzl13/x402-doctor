@@ -924,7 +924,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   const paymentRetry = deps.paymentRetry ?? createPaymentRetry({ store: answerStore, used, evidence });
   app.use(BUY_ROUTE, express.json({ limit: '16kb' }), paymentRetry.middleware);
   app.use(PAY_ROUTE, express.json({ limit: '64kb' }), (deps.payRetry ?? createPaymentRetry({ store: answerStore, maxBytes: PAY_ANSWER_BYTES, used, evidence })).middleware);
-  app.use(deps.oncePerPayment ?? createOncePerPayment({ paths: [BUY_ROUTE, PAY_ROUTE], lock, retention: paymentRetry.retention }));
+  app.use(deps.oncePerPayment ?? createOncePerPayment({ paths: [BUY_ROUTE, PAY_ROUTE], lock, retentionFor: paymentRetry.retentionFor }));
   // Fizzl Pay, before its 402: the endpoint named, checked and quoted (a preflight that must say go, a USDC price on
   // Base within the cap). The 402 asks that quote; nothing is asked for an endpoint Fizzl won't pay.
   app.post(PAY_ROUTE, async (req, res, next) => {

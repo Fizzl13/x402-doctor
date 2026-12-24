@@ -9,6 +9,9 @@ const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const { wrapMCPClientWithPayment } = require('@x402/mcp');
 const { x402Client } = require('@x402/core/client');
+const { createPaymentLock } = require('../lib/payment-lock');
+const { paymentIdentifierExtension } = require('../lib/payment-retry');
+const { appendPaymentIdentifierToExtensions } = require('@x402/extensions/payment-identifier');
 const { ExactEvmScheme } = require('@x402/evm/exact/client');
 const { ExactEvmScheme: ExactEvmServer } = require('@x402/evm/exact/server');
 const { x402ResourceServer } = require('@x402/express');
@@ -40,6 +43,8 @@ async function body(req) { let raw = ''; for await (const c of req) raw += c; re
 
 let api; let paid; let gate = null; let answers = []; const logged = [];
 
+const lock = createPaymentLock({ log: { warn() {} } });
+const ends = []; // until when each payment that is taken can go through
 test.before(async () => {
   const facilitator = await listen(async (req, res) => {
     if (req.url.endsWith('/supported')) return json(res, { kinds: [{ x402Version: 2, scheme: 'exact', network: BASE }], extensions: [], signers: {} });
@@ -84,6 +89,7 @@ test.before(async () => {
       answerCheck: { enabled: true, check: async () => ({ delivered: { verdict: 'yes' }, injection: { flagged: false } }) },
       filler: { enabled: true, fill: async (_n, c) => ({ fits: true, request: { method: 'GET', url: `${c.url}?place=Amsterdam` } }) },
       wallet: { address: '0xBuy', payFetch, balance: async () => 5_000_000 }, budget: createBudget({ dailyUsd: 5 }),
+      paymentLock: { ...lock, take: (key, how) => { ends.push(how?.end); return lock.take(key, how); } },
       usageLog, vaultStore, pass: createPassVerifier({ keys: jwks }), signer: createSigner({ RECEIPT_SIGNER_SECRET: SECRET }, { label: 'fizzl-buy', service: 'fizzl-buy' }), instance: 'me',
     },
   });
@@ -187,8 +193,24 @@ test('x402_buy: one payment buys one answer, also sent twice at once', async () 
   assert.doesNotMatch(second.content[0].text + third.content[0].text, /payment id/, 'MCP has no retry by id, so it does not promise one');
   const http = await fetch(`${api}/v1/buy`, { method: 'POST', headers: { 'content-type': 'application/json', 'payment-signature': Buffer.from(JSON.stringify(payload)).toString('base64') }, body: JSON.stringify({ need }) });
   const body = await http.json();
-  assert.deepEqual([http.status, body.code, body.retention, http.headers.get('x-payment-retention')], [409, 'payment_already_used', { used_payment_seconds: 604_800, payment_id_seconds: 604_800, answer_seconds: 86_400 }, 'used-payment=604800, payment-id=604800, answer=86400'], 'nor over HTTP');
+  assert.deepEqual([http.status, body.code, body.retention, http.headers.get('x-payment-retention')], [409, 'payment_already_used', retention, 'used-payment=604800, payment-id=0, answer=0'], 'nor over HTTP');
+  const extensions = appendPaymentIdentifierToExtensions(structuredClone(paymentIdentifierExtension), 'pay_0123456789abcdef');
+  const named = await fetch(`${api}/v1/buy`, { method: 'POST', headers: { 'content-type': 'application/json', 'payment-signature': Buffer.from(JSON.stringify({ ...payload, extensions })).toString('base64') }, body: JSON.stringify({ need }) });
+  assert.deepEqual([(await named.json()).retention, named.headers.get('x-payment-retention')], [{ used_payment_seconds: 604_800, payment_id_seconds: 604_800, answer_seconds: 86_400 }, 'used-payment=604800, payment-id=604800, answer=86400'], 'with an id, an answer is kept');
   assert.deepEqual([paid.length, state.settle], [1, 1]);
+  await c.close();
+});
+
+test('a purchase takes its payment with the time that it runs out, first of all: that one counts for how long it is known as used', async () => {
+  const c = await plainClient();
+  const need = 'current bitcoin price in usd', end = Math.floor(Date.now() / 1000) + 30 * 86_400;
+  const unpaid = await c.callTool({ name: 'x402_buy', arguments: { need } });
+  const sign = async () => { const payment = await payments().createPaymentPayload(unpaid.structuredContent); payment.payload.authorization.validBefore = String(end); return payment; };
+  ends.length = 0;
+  await c.callTool({ name: 'x402_buy', arguments: { need }, _meta: { 'x402/payment': await sign() } });
+  await fetch(`${api}/v1/buy`, { method: 'POST', headers: { 'content-type': 'application/json', 'payment-signature': Buffer.from(JSON.stringify(await sign())).toString('base64') }, body: JSON.stringify({ need }) });
+  assert.ok(ends.length >= 2);
+  assert.deepEqual([...new Set(ends)], [end * 1000]);
   await c.close();
 });
 

@@ -129,6 +129,13 @@ test('a2a: a paid skill asks for an x402 payment (a2a-x402), then settles it onc
   assert.ok(['go', 'caution', 'no_go'].includes(verdict.verdict), JSON.stringify(verdict).slice(0, 300));
   assert.equal(verdict.receipt.payment.payer, account.address, 'signed like the HTTP and MCP answers, naming who paid');
   assert.deepEqual([state.verify, state.settle], [1, 1]);
+
+  // The same payment for another task: it is refused with its reason, and there is nothing new to sign.
+  const next = (await a2a('message/send', userMessage([{ kind: 'data', data: { skill: 'preflight', url: targetUrl, max_usd: 0.05 } }]))).result;
+  const { result: no } = await a2a('message/send', userMessage([{ kind: 'text', text: 'paying' }], { taskId: next.id, contextId: next.contextId, metadata: { 'x402.payment.status': 'payment-submitted', 'x402.payment.payload': payload } }));
+  assert.deepEqual([no.status.state, no.metadata], ['failed', { 'x402.payment.status': 'payment-failed', 'x402.payment.error': 'payment_already_used' }]);
+  assert.match(no.status.message.parts[0].text, /already used/);
+  assert.equal(state.settle, 1);
 });
 
 test('a2a: unknown skill, unknown task, wrong method, not JSON-RPC, GET', async () => {
