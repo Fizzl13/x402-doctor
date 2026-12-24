@@ -926,7 +926,8 @@ X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8
 - A payment that landed gets its answer at once, also inside the margin; that is `paid_provisional`. If the chain takes that
   payment back afterwards, the buyer keeps the answer and is not charged.
 
-A `paid_provisional` is looked at again once the margin has passed, also when nobody asks. The first header stays as it was,
+A `paid_provisional` is looked at again once the margin has passed, also when nobody asks (unless the server restarts before
+that: then with the next request for the answer). The first header stays as it was,
 and as long as the answer is kept (a day) the same request finds a second one next to it, `X-Payment-Id-Recheck`:
 
 ```
@@ -938,15 +939,17 @@ X-Payment-Id-Recheck: verdict=paid_confirmed, branch=this_payment, network=eip15
 | `pending` | not looked at again yet, or neither of the next two shown yet; never after `decide-by` |
 | `paid_confirmed` | the payment is there, for longer than the margin; `transaction` is the one it is in now |
 | `settlement_vanished` | it isn't, and it can't land any more. The buyer keeps the answer |
-| `unresolved` | after `decide-by` neither was shown: no node answered, what they showed left doubt, or the payment was gone but could still land (`validBefore` more than an hour ahead) |
+| `unresolved` | after `decide-by` a full look showed neither: no node answered, what they showed left doubt, or the payment was gone but could still land (`validBefore` more than an hour ahead) |
 
 `decide-by` is an hour after the margin's end (the first header's `event-block-time` + 60 + 3600), so a `pending` has an
-end. The first word that isn't `pending` is written down, and it stays that. The header is missing when this service's store
-can't be asked just now.
+end. The first word that isn't `pending` is written down, and it stays that. The header is missing when nobody can say just
+now: this service's store can't be asked, or `decide-by` has passed and a look at the chain was cut short. Ask again then.
 
 An id stays with its purchase for a week. For a payment this can't read (`not_readable`, `chain_unclear`), that week is this
 service's own limit, not proof that the payment failed: the refusal gives its end as `held_until`. After it the id is free,
-and for one more week a purchase with it says so: `X-Payment-Id-Check: verdict=expired_unknown, held-until=1800604800`. Then
+and for one more week a purchase with it says so: `X-Payment-Id-Check: verdict=expired_unknown, held-until=1800604800`. That
+is what this service had found out by `held-until`, not what the chain shows: nobody sent the request again in that week, or
+nobody could say how the payment ended. When it was found out in time, there is no such word later. Then
 the id is forgotten. An answer is kept for a day; after that, or when it was too large to keep, the
 same request gets a 409 `already_paid`. One payment pays one answer: every request that works for an id has a number of
 its own, and the id, the payment and the answer are written down under that number, so an answer is given only for the

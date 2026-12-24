@@ -158,11 +158,26 @@ test("unknown: whatever leaves doubt", async () => {
   assert.deepEqual(said(await behind.ask()), { state: "never", is: "expired free 61" }, "and so when one stands still");
 });
 
+test("a node whose transaction hash isn't one is not believed", async () => {
+  for (const hash of [undefined, "", "0x12", `${TX}\r\nx-more: 1`, `${TX}", verdict=paid`]) {
+    const answers = async (_url, { body }) => {
+      const { method, params } = JSON.parse(body);
+      const result = method === "eth_getBlockByNumber" ? { number: params[0] === "latest" ? hex(5_000_000) : params[0], timestamp: hex(SENT + 100 - (params[0] === "latest" ? 0 : (5_000_000 - Number(params[0])) * 2)) }
+        : method === "eth_call" ? word("0x1")
+          : method === "eth_getLogs" ? [{ ...event(USED), logIndex: "0x28", transactionHash: hash, blockNumber: hex(5_000_000 - 45) }]
+            : { status: "0x1", logs: [{ ...event(USED), logIndex: "0x28" }, { ...transfer(SELLER, 10000), logIndex: "0x29" }] };
+      return new Response(JSON.stringify({ result }));
+    };
+    const rail = createRail({ rpcs: { [NET]: ["https://one.test"] }, log: { warn() {} }, now: () => (SENT + 100) * 1000, fetchImpl: answers });
+    assert.deepEqual(await rail.outcome(terms, SENT * 1000), { state: "unknown" }, String(hash));
+  }
+});
+
 test("at most so many look-ups a minute", async () => {
   let clock = (SENT + 999) * 1000;
   const rail = createRail({ maxPerMinute: 2, now: () => clock, rpcs: { [NET]: ["https://one.test"] }, log: { warn() {} }, fetchImpl: async (_u, { body }) => new Response(JSON.stringify({ result: JSON.parse(body).method === "eth_call" ? word("0x0") : { number: "0x64", timestamp: hex(SENT + 999) } })) });
-  const ask = async () => (await rail.outcome(terms, SENT * 1000)).state;
-  assert.deepEqual([await ask(), await ask(), await ask()], ["never", "never", "unknown"]);
+  const ask = async () => { const { state, skipped } = await rail.outcome(terms, SENT * 1000); return skipped ? `${state}, nobody was asked` : state; };
+  assert.deepEqual([await ask(), await ask(), await ask()], ["never", "never", "unknown, nobody was asked"]);
   clock += 60_000;
   assert.equal(await ask(), "never");
 });

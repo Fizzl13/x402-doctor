@@ -1243,6 +1243,94 @@ test("nobody asked before decide-by: the first who does still hears what the cha
   } finally { s.one.close(); }
 });
 
+test("the time is up, and this look didn't get to its end: nothing is said or written down, and the next request hears what the chain says", async () => {
+  for (const how of ["slow", "skipped", "slow and then no node"]) {
+    const s = await provisional({ lookMs: 30 });
+    try {
+      await s.ask(1000);
+      const last = s.decideBy * 1000 - 1_800_000_000_000, by = `, decide-by=${s.decideBy}`;
+      let end;
+      if (how !== "skipped") s.one.rail.outcome = () => new Promise((resolve) => { end = resolve; });
+      else s.one.rail.says = { state: "unknown", skipped: true };
+      assert.deepEqual(await s.ask(last - 10_000), { ...s.first, recheck: `verdict=pending${by}` }, how);
+      assert.deepEqual(await s.ask(last), { ...s.first, recheck: null }, how);
+      assert.deepEqual([...s.store.kept.keys()].filter((k) => k.startsWith("recheck ")), [], how);
+      const says = how === "slow and then no node" ? { state: "unknown" } : { state: "landed", tx: s.tx, check: checked("this_payment", "paid", 3660) };
+      if (end) end(says); else s.one.rail.says = says;
+      assert.match((await s.ask(last + 6000)).recheck, how === "slow and then no node" ? /^verdict=unresolved, decide-by=/ : /^verdict=paid_confirmed, /, how);
+    } finally { s.one.close(); }
+  }
+});
+
+test("two processes give the answer from nodes that aren't equally far: what one found is said by both, also before the other would look", async () => {
+  const s = await provisional();
+  const two = await s.another({ rail: chain({ state: "landed", tx: s.tx, check: checked("this_payment", "paid_provisional", 34, 1_800_000_030) }) });
+  try {
+    // Both at the same moment, so that neither finds the other's answer.
+    const { put, get: read } = s.store;
+    let both, waiting = 0;
+    const together = new Promise((resolve) => { both = resolve; });
+    s.store.get = async (k) => { const there = await read(k); if (k.startsWith("answered-payment ") || (k.startsWith("sent-payment "))) { if (++waiting === 2) both(); await together; } return there; };
+    const [a, b] = await Promise.all([s.ask(1000), s.ask(1000, two)]);
+    Object.assign(s.store, { put, get: read });
+    assert.deepEqual([a.status, b.status], [200, 200]);
+    two.rail.says = { state: "landed", tx: s.tx, check: checked("this_payment", "paid", 66, 1_800_000_062) };
+    // two's second look is due 32 s after its first, the other one's after 62 s.
+    const word = (await s.ask(40_000, two)).recheck;
+    assert.match(word, /^verdict=paid_confirmed, /);
+    assert.equal((await s.ask(40_000)).recheck, word);
+    assert.equal(s.one.rail.asked.length, 1);
+  } finally { s.one.close(); two.close(); }
+});
+
+test("by itself: eight looks within the hour, each after twice the time, the last one right when it must be decided; what came of it outlives the answer", async (t) => {
+  const s = await provisional();
+  const waits = [], { setTimeout: real } = globalThis;
+  let next = null;
+  // Only the timer of the second look: the test moves the clock and rings it.
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...rest) => {
+    if (!/recheck\(/.test(String(fn))) return real(fn, ms, ...rest);
+    waits.push(ms); next = fn;
+    return { unref() {} };
+  });
+  try {
+    await s.ask(1000);
+    s.one.rail.says = { state: "open", until: 1, check: checked("unused", "held", 0) };
+    const asked = s.one.rail.asked.length, from = s.clock;
+    while (s.clock < s.decideBy * 1000) { s.clock += waits.at(-1); await next(); }
+    assert.equal(waits[0], 57_000 + 5000);
+    assert.deepEqual(waits.slice(1, 7), [30_000, 60_000, 120_000, 240_000, 480_000, 960_000]);
+    assert.equal(s.clock, s.decideBy * 1000);
+    assert.equal(waits.length, 8);
+    assert.equal(s.one.rail.asked.length - asked, 8);
+    const [[, record]] = [...s.store.kept].filter(([k]) => k.startsWith("recheck "));
+    assert.equal(JSON.parse(record.body).verdict, "unresolved");
+    assert.ok(record.until > from + 86_400_000, "the answer is kept for a day");
+  } finally { s.one.close(); }
+});
+
+test("nobody could say when the time was up: it is looked at some more times by itself", async (t) => {
+  const s = await provisional();
+  const { setTimeout: real } = globalThis;
+  let next = null, wait = 0;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...rest) => {
+    if (!/recheck\(/.test(String(fn))) return real(fn, ms, ...rest);
+    wait = ms; next = fn;
+    return { unref() {} };
+  });
+  const ring = async () => { const fn = next; next = null; s.clock += wait; await fn(); };
+  try {
+    await s.ask(1000);
+    s.one.rail.says = { state: "unknown", skipped: true };
+    while (s.clock < s.decideBy * 1000) await ring();
+    assert.ok(next, "not decided, so once more");
+    s.one.rail.says = { state: "landed", tx: s.tx, check: checked("this_payment", "paid", 5000) };
+    await ring();
+    assert.equal(next, null);
+    assert.match((await s.ask(s.clock - 1_800_000_000_000)).recheck, /^verdict=paid_confirmed, /);
+  } finally { s.one.close(); }
+});
+
 test("two processes look again at the same moment and read something else: both say what was written down first", async () => {
   const s = await provisional();
   const two = await s.another({ rail: chain({ state: "never", check: checked("expired", "free", 61) }) });
@@ -1376,6 +1464,90 @@ test("the week in which an id is held is over in the process that sent the payme
     clock += 7 * 86_400_000;
     assert.deepEqual(await ask("ETH-USDT"), [402, "verdict=expired_unknown, held-until=1800604800"]);
   } finally { s.close(); }
+});
+
+test("the chain showed that the payment can't land any more: that is all there is to say, also a week later and in another process", async () => {
+  const day = 86_400_000, from = 1_800_000_000_000;
+  let clock = from, down = 0;
+  const store = shared(() => clock), { replace } = store;
+  store.replace = async (k, ...args) => { if (k.startsWith("id-use ") && down-- > 0) throw new Error("away"); return replace(k, ...args); };
+  for (const failing of [0, 1]) {
+    clock = from; down = failing;
+    const rail = chain({ state: "never", check: checked("expired", "free", 61) });
+    const s = await boot({ settleOk: () => false, onServe: async () => clock > from && "fail", store, rail, now: () => clock, shareAgainMs: [1] });
+    const two = await boot({ settleOk: () => false, store, rail, now: () => clock });
+    try {
+      const buyer = privateKeyToAccount(generatePrivateKey());
+      const ask = async (at) => { const url = `${at.base}/signal/BTC-USDT`; const res = await get(url, await pay(url, buyer, "pay_0123456789abcdef")); return [res.status, res.headers.get("x-payment-id-check")]; };
+      const kept = () => [...store.kept].find(([k, e]) => k.startsWith("id-use ") && e.until > clock)?.[1].until;
+      await ask(s);
+      assert.equal(kept(), from + 14 * day);
+      clock = from + day;
+      // Free, but this request fails before it is paid: the first use is still the last one.
+      assert.deepEqual(await ask(s), [502, field("expired", "free", 61)]);
+      for (let i = 0; kept() !== from + 7 * day; i++) { assert.ok(i < 200, "written down in the end"); await new Promise((r) => setTimeout(r, 5)); }
+      clock = from + 7 * day - 1;
+      assert.deepEqual(await ask(s), [502, field("expired", "free", 61)]);
+      clock += 1;
+      for (const at of [s, two]) assert.equal((await ask(at))[1], null);
+    } finally { s.close(); two.close(); store.kept.clear(); }
+  }
+});
+
+test("a payment that landed and gave no answer: no word of an unknown end a week later", async () => {
+  const from = 1_800_000_000_000, tx = `0x${"ab".repeat(32)}`;
+  let clock = from;
+  const store = shared(() => clock), url = "/signal/BTC-USDT";
+  const s = await boot({ settleOk: () => false, reason: "unexpected_settle_error", store, now: () => clock, rail: chain({ state: "landed", tx, check: checked("this_payment", "paid", 90) }) });
+  try {
+    const buyer = privateKeyToAccount(generatePrivateKey());
+    const header = await pay(`${s.base}${url}`, buyer, "pay_0123456789abcdef");
+    const ask = async (h) => { const res = await get(`${s.base}${url}`, h); return [res.status, res.headers.get("x-payment-id-check"), (await res.json()).code]; };
+    await ask(header);
+    for (const k of store.kept.keys()) if (k.startsWith("unpaid ")) store.kept.delete(k);
+    clock += 86_400_000 + 1; // also gone from memory
+    assert.deepEqual(await ask(header), [409, field("this_payment", "paid", 90), "payment_landed"]);
+    clock = from + 7 * 86_400_000;
+    assert.deepEqual((await ask(await pay(`${s.base}${url}`, buyer, "pay_0123456789abcdef"))).slice(0, 2), [402, null]);
+  } finally { s.close(); }
+});
+
+test("the store is away when a free id is looked up, and back when its payment goes out: it is sent", async () => {
+  const from = 1_800_000_000_000;
+  let clock = from, away = false;
+  const store = shared(() => clock), { get: read } = store;
+  store.get = async (k) => { if (away && k.startsWith("id-use ")) throw new Error("away"); return read(k); };
+  const buyer = privateKeyToAccount(generatePrivateKey());
+  const ask = async (at, pair = "BTC-USDT") => { const url = `${at.base}/signal/${pair}`; const res = await get(url, await pay(url, buyer, "pay_0123456789abcdef")); return res.status; };
+  const one = await boot({ settleOk: () => false, rail: null, store, now: () => clock });
+  // None of these has heard of the id before.
+  const [two, three, four] = await Promise.all([1, 2, 3].map(() => boot({ rail: null, store, now: () => clock, awayMs: 0 })));
+  try {
+    await ask(one);
+    away = true;
+    clock = from + 7 * 86_400_000 - 1;
+    assert.equal(await ask(two), 402, "still held by the other one's payment");
+    assert.equal(two.counts().settled, 0);
+    clock += 1;
+    assert.equal(await ask(three), 200);
+    assert.equal(three.counts().settled, 1);
+    assert.equal(await ask(four, "ETH-USDT"), 402, "and that is the use that holds it now");
+    assert.equal(four.counts().settled, 0);
+  } finally { for (const s of [one, two, three, four]) s.close(); }
+});
+
+test("a payment sent by a way that this doesn't see before it goes: the second week is there too", async () => {
+  let clock = 1_800_000_000_000;
+  const store = shared(() => clock);
+  const s = await boot({ settleOk: () => false, hook: false, store, now: () => clock });
+  const two = await boot({ settleOk: () => false, hook: false, store, now: () => clock });
+  try {
+    const buyer = privateKeyToAccount(generatePrivateKey());
+    const ask = async (at) => { const url = `${at.base}/signal/BTC-USDT`; const res = await get(url, await pay(url, buyer, "pay_0123456789abcdef")); return [res.status, res.headers.get("x-payment-id-check")]; };
+    await ask(s);
+    clock += 14 * 86_400_000 - 1;
+    assert.deepEqual(await ask(two), [402, "verdict=expired_unknown, held-until=1800604800"]);
+  } finally { s.close(); two.close(); }
 });
 
 test("an id that was written down before there was a second week: its hold ends with it", async () => {
