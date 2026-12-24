@@ -1,0 +1,204 @@
+// Random buyers against two or three processes on one store, with a facilitator that loses its words and a chain that takes
+// each payment once: one payment, one answer.
+//
+//   node race.mjs [folder with payment-retry.js and payment-rail.js] [seconds] [seed] [part of the store's calls that fail, 0 to 1]
+//
+// Default: this repository's lib, 20 seconds, no failing store. Everything runs on this machine, with throwaway keys and
+// nothing paid. Checked in every scenario:
+//   - an answer is only given for a payment that landed, and a payment gives one answer (over HTTP, a paid MCP tool or MPP);
+//   - an honest buyer (one id, one request, only retries) pays once (not checked with a failing store);
+//   - nobody stays stuck: once every payment has landed or expired, the same request and id get an answer.
+// A wrong scenario prints its seed and what happened; the seed runs it again. Timing plays a part, so a few tries may be needed.
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const lib = path.resolve(process.argv[2] || fileURLToPath(new URL("../../../../lib", import.meta.url)));
+const seconds = Number(process.argv[3] || 20), start = Number(process.argv[4] || Date.now() % 1e9), storeFails = Number(process.argv[5] || 0);
+const load = (file) => import(pathToFileURL(path.join(lib, file)));
+const { createPaymentRetry, paymentIdentifierExtension } = await load("payment-retry.js");
+const { createRail } = await load("payment-rail.js");
+const from = createRequire(path.join(lib, "x.js")); // the packages the code itself uses
+const express = from("express");
+const { privateKeyToAccount, generatePrivateKey } = from("viem/accounts");
+const { x402ResourceServer, paymentMiddleware } = from("@x402/express");
+const { ExactEvmScheme } = from("@x402/evm/exact/server");
+const { ExactEvmScheme: ExactEvmClient } = from("@x402/evm/exact/client");
+const { x402Client } = from("@x402/core/client");
+const { appendPaymentIdentifierToExtensions } = from("@x402/extensions/payment-identifier");
+
+const BASE = "eip155:8453", PAY_TO = "0x1111111111111111111111111111111111111111";
+const IDS = ["pay_aaaaaaaaaaaaaaaa", "pay_bbbbbbbbbbbbbbbb"];
+const TRIES = 40; // at the end: how often the same request may be sent before its buyer counts as stuck
+const ENDED = ["payment_landed", "request_mismatch"]; // refusals that are a last word
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const accounts = Array.from({ length: 12 }, () => privateKeyToAccount(generatePrivateKey()));
+const describe = createRail().describe;
+const seen = {}; // what came by, over all scenarios
+const count = (what) => { seen[what] = (seen[what] || 0) + 1; };
+function randomFrom(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+async function scenario(seed) {
+  const random = randomFrom(seed), pick = (list) => list[Math.floor(random() * list.length)], lag = () => wait(random() * 6);
+  const nonceOf = (p) => p.payload.authorization.nonce;
+  const txOf = (nonce) => `0x${nonce.slice(2)}`;
+
+  // The chain: a payment lands once, or expires.
+  const landed = new Set(), expired = new Set();
+  const landsLater = (nonce) => setTimeout(() => { if (!expired.has(nonce)) landed.add(nonce); }, random() * 40);
+  async function expire(nonces) { for (const n of nonces) if (!landed.has(n)) { await wait(45); if (!landed.has(n)) expired.add(n); } }
+
+  // The store both processes share.
+  const kept = new Map();
+  const asked = async () => { await lag(); if (storeFails && random() < storeFails) throw new Error("down"); };
+  const store = {
+    async get(k) { await asked(); return kept.get(k) ?? null; },
+    async put(k, v) { await asked(); kept.set(k, v); },
+    async claim(k, v) { await asked(); if (!kept.has(k)) { kept.set(k, v); return null; } const was = kept.get(k); await lag(); return was; },
+    async del(k) { await asked(); kept.delete(k); },
+  };
+
+  // The facilitator: settles, says no, or loses its words before or after the payment landed.
+  const broadcast = new Set(); // sent by it and answered "pending": it says "settled" once when that is asked again
+  const facilitator = {
+    getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: "exact", network: BASE }], extensions: [], signers: {} }),
+    verify: async (p) => { await lag(); return { isValid: true, payer: p.payload.authorization.from }; },
+    async settle(p) {
+      const n = nonceOf(p);
+      const yes = () => ({ success: true, transaction: txOf(n), network: BASE, payer: p.payload.authorization.from });
+      const no = (errorReason, transaction = "") => ({ success: false, errorReason, transaction, network: BASE });
+      await lag();
+      if (broadcast.has(n)) { if (!landed.has(n)) return no("settlement_pending", txOf(n)); broadcast.delete(n); return yes(); }
+      if (landed.has(n)) return no(pick(["invalid_exact_evm_nonce_already_used", "invalid_exact_evm_transaction_failed"]));
+      if (expired.has(n)) return no("invalid_exact_evm_payload_authorization_valid_before");
+      const x = random();
+      if (x < 0.4) { landed.add(n); await lag(); return yes(); }
+      if (x < 0.48) { broadcast.add(n); landsLater(n); return no("settlement_pending", txOf(n)); }
+      if (x < 0.55) { landed.add(n); await lag(); throw new Error("timed out"); } // landed, and nobody hears it
+      if (x < 0.7) { landsLater(n); throw new Error("timed out"); }
+      if (x < 0.8) { landed.add(n); await wait(30 + random() * 60); if (random() < 0.5) throw new Error("timed out"); return yes(); } // slow
+      if (x < 0.9) throw new Error("timed out"); // never sent
+      return no(pick(["insufficient_funds", "unexpected_settle_error", null]));
+    },
+  };
+  // What the chain says, as payment-rail.js would; one time in ten it can't be read.
+  const rail = {
+    describe,
+    async outcome(payment) {
+      await lag();
+      if (random() < 0.1) return { state: "unknown" };
+      const is = (set) => [...set].find((n) => n.toLowerCase() === payment.nonce);
+      if (is(landed)) return { state: "landed", tx: txOf(is(landed)) };
+      return is(expired) ? { state: "never" } : { state: "open", until: payment.validBefore };
+    },
+  };
+
+  // Answers: what each was made for, and which ones a buyer got.
+  let made = 0;
+  const madeFor = new Map(), given = new Map(); // answer -> nonce; nonce -> Map(answer -> how)
+  const make = (p) => { made += 1; madeFor.set(made, nonceOf(p)); return made; };
+  const give = (answer, how) => { const n = madeFor.get(answer); if (!given.has(n)) given.set(n, new Map()); given.get(n).set(answer, how); };
+
+  async function boot() {
+    const server = new x402ResourceServer(facilitator).register(BASE, new ExactEvmScheme());
+    const retry = createPaymentRetry({ rail, store, now: Date.now, shareAgainMs: [3, 8, 20], service: "race", onLanded() {}, log: { warn() {}, error() {} } });
+    retry.attach(server);
+    const app = express();
+    app.use(retry.middleware);
+    app.use(paymentMiddleware({ "GET /s/:p": { accepts: [{ scheme: "exact", price: "$0.01", network: BASE, payTo: PAY_TO }], description: "t", mimeType: "application/json", extensions: { ...paymentIdentifierExtension } } }, server));
+    app.get("/s/:p", async (req, res) => {
+      const p = JSON.parse(Buffer.from(req.get("payment-signature"), "base64").toString());
+      await lag();
+      if (random() < 0.12) return res.status(502).json({ error: "no" });
+      res.json({ n: make(p) });
+    });
+    const http = await new Promise((ok) => { const h = app.listen(0, "127.0.0.1", () => ok(h)); });
+    return { http, server, retry, base: `http://127.0.0.1:${http.address().port}` };
+  }
+  const processes = [await boot(), await boot()], all = [...processes];
+  const challenge = JSON.parse(Buffer.from((await fetch(`${processes[0].base}/s/a`)).headers.get("payment-required"), "base64").toString());
+
+  // The buyer: signs payments and sends them, with an id or without, over three ways.
+  const buyer = pick(accounts), payments = [], trace = [];
+  const sign = async () => { const p = await new x402Client().register(BASE, new ExactEvmClient(buyer)).createPaymentPayload(challenge); payments.push(p); return p; };
+  const withId = (p, id) => { const q = structuredClone(p); q.extensions = structuredClone(challenge.extensions); if (id) appendPaymentIdentifierToExtensions(q.extensions, id); return q; };
+  const note = (proc, how, p, id, what) => trace.push(`process ${all.indexOf(proc)} ${how} payment ${payments.indexOf(p)} id ${id ? id[4] : "none"}: ${what}`);
+  async function http(proc, p, id, where) {
+    const gaveUp = new AbortController();
+    if (random() < 0.15) setTimeout(() => gaveUp.abort(), random() * 25);
+    try {
+      const res = await fetch(`${proc.base}/s/${where}`, { headers: { "payment-signature": Buffer.from(JSON.stringify(withId(p, id))).toString("base64") }, signal: gaveUp.signal });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 200) give(body.n, "http");
+      note(proc, `/s/${where}`, p, id, `${res.status} ${body.n ?? body.code ?? ""}`);
+      count(`http ${res.status} ${body.code ?? ""}`.trim());
+      return { status: res.status, ...body };
+    } catch { note(proc, `/s/${where}`, p, id, "hung up"); count("hung up"); return { status: 0 }; }
+  }
+  async function tool(proc, p, id) { // a paid MCP tool: it settles by itself, and answers only when that worked
+    const answer = make(p), q = withId(p, id);
+    const { success } = await proc.server.settlePayment(q, q.accepted).catch(() => ({ success: false }));
+    if (success) give(answer, "tool");
+    note(proc, "tool", p, id, success ? answer : "no"); count(`tool ${success}`);
+  }
+  async function mpp(proc, p) { // over MPP: past the x402 server, so it says so with noteSent
+    const answer = make(p), may = await proc.retry.noteSent({ payload: p.payload }, p.accepted);
+    const success = may !== false && Boolean((await facilitator.settle(p).catch(() => null))?.success);
+    if (success) give(answer, "mpp");
+    note(proc, "mpp", p, null, success ? answer : "no"); count(`mpp ${success}`);
+  }
+
+  await sign(); await sign();
+  const honest = random() < 0.4, jobs = [];
+  for (let i = 0; i < 3 + random() * 8; i++) {
+    const proc = pick(processes), x = random();
+    if (honest && x > 0.8) { await expire(payments.map(nonceOf)); await sign(); }
+    else if (honest) { if (random() < 0.3 && payments.length < 5) await sign(); jobs.push(http(proc, random() < 0.6 ? payments.at(-1) : pick(payments), IDS[0], "a")); }
+    else if (x < 0.62) jobs.push(http(proc, pick(payments), random() < 0.8 ? IDS[0] : pick([IDS[1], null]), random() < 0.85 ? "a" : "b"));
+    else if (x < 0.76) jobs.push(tool(proc, pick(payments), pick([IDS[0], IDS[0], IDS[1], null])));
+    else if (x < 0.82) jobs.push(mpp(proc, pick(payments)));
+    else if (x < 0.9 && payments.length < 6) await sign();
+    else if (x < 0.95) await expire(payments.map(nonceOf).filter(() => random() < 0.5));
+    else { const next = await boot(); all.push(next); processes[Math.floor(random() * 2)] = next; } // a new version; the old one finishes what it does
+    if (random() < 0.55) await Promise.allSettled(jobs); else await lag();
+    if (random() < 0.3) for (const p of processes) p.retry.forgetLooks();
+  }
+  await Promise.allSettled(jobs);
+  await wait(120);
+
+  // At rest: nothing can land any more, and the same request with the same id gets an answer.
+  for (const n of payments.map(nonceOf)) if (!landed.has(n)) expired.add(n);
+  let last;
+  for (let i = 0; i < TRIES; i++) {
+    for (const p of processes) p.retry.forgetLooks();
+    last = await http(pick(processes), await sign(), IDS[0], "a");
+    if (last.status === 200 || ENDED.includes(last.code)) break;
+    await expire(payments.map(nonceOf));
+  }
+  const bad = [];
+  if (last.status !== 200 && !ENDED.includes(last.code)) bad.push(`stuck: ${JSON.stringify(last)}`);
+  if (honest) { count("honest buyers"); if (last.status !== 200) count("honest buyers whose payment landed without an answer to give"); }
+  if (honest && !storeFails && landed.size > 1) bad.push(`an honest buyer with one id paid ${landed.size} times`);
+  for (const [nonce, answers] of given) {
+    if (answers.size > 1) bad.push(`payment ${payments.findIndex((p) => nonceOf(p) === nonce)} gave ${answers.size} answers: ${JSON.stringify([...answers])}`);
+    if (!landed.has(nonce)) bad.push("an answer for a payment that never landed");
+  }
+  for (const p of all) { p.http.closeAllConnections(); p.http.close(); }
+  return { bad, trace, honest };
+}
+
+const end = Date.now() + seconds * 1000, kinds = {};
+let seed = start, runs = 0, wrong = 0;
+await Promise.all(Array.from({ length: 12 }, async () => {
+  while (Date.now() < end) {
+    const mine = seed++;
+    const { bad, trace, honest } = await scenario(mine).catch((e) => ({ bad: [`crash ${e.stack}`], trace: [] }));
+    runs++;
+    if (!bad.length) continue;
+    wrong++;
+    for (const b of bad) { const kind = b.replace(/\d+/g, "#").slice(0, 60); kinds[kind] = (kinds[kind] || 0) + 1; }
+    if (wrong <= 3) console.log(`seed ${mine}${honest ? " (honest buyer)" : ""}\n  ${bad.join("\n  ")}\n    ${trace.join("\n    ")}`);
+  }
+}));
+console.log(`${runs} scenarios from seed ${start}, ${wrong} wrong`, JSON.stringify(kinds), JSON.stringify(seen));
+process.exit(wrong || !runs ? 1 : 0);

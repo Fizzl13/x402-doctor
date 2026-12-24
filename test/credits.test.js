@@ -69,6 +69,8 @@ test('a pack is sold for $0.80 over x402; the key then pays calls without a new 
   assert.equal(bought.status, 200);
   const pack = await bought.json();
   assert.ok(credits.isKey(pack.credit_key));
+  assert.match(credits.hashKey(pack.credit_key), /^[0-9a-f]{64}$/);
+  assert.equal(await store.balance(pack.credit_key), null, 'the store knows the hash, not the key');
   assert.equal(pack.credits, 1000);
   const settled = state.settle;
 
@@ -107,4 +109,21 @@ test('no pack sale while the store is not connected', async () => {
   const off = createApp({ allowPrivate: true, env: { AGENT_PAYOUT_WALLET: PAY_TO_BASE, FACILITATOR_URL: 'http://127.0.0.1:1' }, bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, creditStore: { ...credits.memoryStore(), ready: false } });
   const url = await new Promise((resolve) => { const s = off.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${s.address().port}`)); servers.push(s); });
   for (const path of ['/api/v1/credits/1000', '/api/v1/credits/1000/', '/API/v1/Credits/1000']) assert.equal((await fetch(url + path)).status, 503, path);
+});
+
+test('credits taken for a call that then fails are given back, and kept for one that succeeds', async () => {
+  const mem = credits.memoryStore(), key = credits.newKey(), hash = credits.hashKey(key);
+  await mem.issue(hash, 20, 365);
+  const seen = [];
+  const app = require('express')();
+  app.use(credits.payWithCredits({ store: mem, costs: { 'GET /paid': 5 } }));
+  app.get('/paid', async (req, res) => { seen.push((await mem.balance(hash)).credits); res.status(Number(req.query.status)).json({}); });
+  const at = await listen(app);
+  for (const [status, left] of [[502, 20], [400, 20], [200, 15]]) {
+    const res = await fetch(`${at}/paid?status=${status}`, { headers: { 'x-credit-key': key } });
+    assert.deepEqual([res.status, res.headers.get('x-credits-remaining')], [status, '15']);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal((await mem.balance(hash)).credits, left);
+  }
+  assert.deepEqual(seen, [15, 15, 15], 'taken before the answer is made');
 });

@@ -486,6 +486,25 @@ test('protocolOf tells x402, MPP, both and none apart for the usage log', () => 
   assert.equal(protocolOf(null), undefined);
 });
 
+test('usage log: no payment header, credit key, cookie or IP address in a line, whatever the call came with', async () => {
+  const gh = fakeGitHub();
+  const usageLog = createUsageLog({ service: 'doctor', env: { USAGE_LOG_TOKEN: 't', USAGE_LOG_SALT: 's' }, fetchFn: gh.fetchFn, now: () => new Date('2026-12-24T10:00:00Z'), log: quiet });
+  const app = require('express')();
+  app.set('trust proxy', 1);
+  app.use(usageLog.middleware(() => ({ route: 'diagnose', input: { url: 'https://seller.example/' }, result: { ok: true } })));
+  app.get('/paid', (_req, res) => res.json({ ok: true }));
+  const { server, base } = await listen(app);
+  const payment = b64({ x402Version: 2, accepted: { amount: '10000', network: 'eip155:8453' }, payload: { signature: '0xabcdef0123456789' } });
+  const sent = { 'payment-signature': payment, 'x-payment': payment, 'x-credit-key': `xdc_${'k'.repeat(43)}`, authorization: 'Bearer very-secret', cookie: 'session=very-private', 'x-forwarded-for': '198.51.100.77' };
+  await fetch(`${base}/paid`, { headers: sent });
+  await new Promise((r) => setTimeout(r, 30));
+  await usageLog.flush();
+  server.close();
+  const text = gh.files.get('events/doctor/2026-12-24/10.jsonl');
+  assert.equal(JSON.parse(text).route, 'diagnose');
+  for (const secret of [...Object.values(sent), '0xabcdef0123456789', 'very-secret', 'very-private', '127.0.0.1']) assert.ok(!text.includes(secret), secret.slice(0, 40));
+});
+
 test('middleware: a refused MPP credential is payment_failed with protocol mpp; an MPP payment is paid with protocol mpp', async () => {
   const gh = fakeGitHub();
   const usageLog = createUsageLog({ service: 'doctor', env: { USAGE_LOG_TOKEN: 't' }, fetchFn: gh.fetchFn, now: () => new Date('2026-10-04T10:00:00Z'), log: quiet });

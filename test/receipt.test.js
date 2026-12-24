@@ -29,6 +29,8 @@ test('a signed verdict verifies; flipping it, moving it or another input breaks 
   assert.equal((await verifyReceipt({ ...signed, verdict: 'no_go' })).valid, false);
   assert.equal((await verifyReceipt({ ...signed, receipt: { ...signed.receipt, request_id: 'other' } })).valid, false);
   assert.equal((await verifyReceipt(signed, { signers: signer.signers, route: 'GET /api/v1/preflight', input: { ...input, max_usd: '1' } })).input_matches, false);
+  const moved = await verifyReceipt(signed, { signers: signer.signers, route: 'GET /api/v1/diagnose', input });
+  assert.deepEqual([moved.valid, moved.input_matches, moved.reason], [false, false, 'signed, but for a different request input']);
   const stranger = createSigner({ RECEIPT_SIGNER_SECRET: `${SECRET}-x` });
   assert.match((await verifyReceipt(await stranger.sign({ verdict: 'go' }, { route: 'r', input }), { signers: signer.signers })).reason, /not by an x402 Doctor signer/);
 });

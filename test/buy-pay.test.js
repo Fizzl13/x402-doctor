@@ -20,7 +20,8 @@ function sellerFetch(state) {
     const payTo = String(url).startsWith('https://ichimoku-signal.fizzl.eu/') ? ICHIMOKU_PAY_TO : SELLER;
     const accepts = [{ scheme: 'exact', network: state.network || 'eip155:8453', amount: String(state.amount), asset: USDC, payTo, maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } }];
     const challenge = { x402Version: 2, resource: { url: String(url), description: 'weather', mimeType: 'application/json' }, accepts };
-    return new Response(JSON.stringify(challenge), { status: 402, headers: { 'content-type': 'application/json', 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify(challenge)).toString('base64') } });
+    const body = state.other ? { ...challenge, accepts: [{ ...accepts[0], payTo: '0x1111111111111111111111111111111111111111' }] } : challenge;
+    return new Response(JSON.stringify(body), { status: 402, headers: { 'content-type': 'application/json', 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify(challenge)).toString('base64') } });
   };
 }
 
@@ -282,4 +283,16 @@ test('pay route: an endpoint that took a payment and did not deliver is not paid
   } finally {
     server.close();
   }
+});
+
+test('pay: only an endpoint that gets a "go": with a caution nothing is quoted, and nothing is paid when it comes after the quote', async () => {
+  const state = { amount: 10000 };
+  let paid = 0;
+  const deps = { safeFetch: sellerFetch(state), capUsd: 1, payFetch: async () => { paid++; return new Response('{}'); }, balance: async () => 5_000_000, budget: createBudget({ dailyUsd: 5 }) };
+  const quote = await quoteFor({ url: 'https://seller.test/w', method: 'GET' }, deps);
+  state.other = true; // the body of the 402 names another payout address than its header
+  const refused = (e) => e.status === 422 && /preflight says caution \(challenge_mismatch\)/.test(e.message);
+  await assert.rejects(quoteFor({ url: 'https://seller.test/w', method: 'GET' }, deps), refused);
+  await assert.rejects(payUrl(quote, {}, deps), refused);
+  assert.equal(paid, 0);
 });
