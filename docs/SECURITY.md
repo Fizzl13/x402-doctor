@@ -46,10 +46,10 @@ Each one with the code that keeps it and the test files that try it. The words c
 
 | Rule | Code | Test |
 |---|---|---|
-| Over x402 and MPP's `evm` and `xrpl` methods only an answer that succeeded is settled: a 4xx or 5xx costs the buyer nothing. Credits and vault credit are given back. (With CCD on Concordium and MPP's `tempo` method the payment comes first, see "What is not promised".) | `lib/paid-api.js`, `lib/mpp-pay.js`, `lib/credits.js`, `lib/fizzl-vault.js` | `paid-api`, `mpp-pay`, `credits`, `fizzl-vault` |
+| Over x402 and MPP's `evm` method only an answer that succeeded is settled: a 4xx or 5xx costs the buyer nothing. Credits and vault credit are given back. (With CCD on Concordium and MPP's `tempo` method the payment comes first, see "What is not promised".) | `lib/paid-api.js`, `lib/mpp-pay.js`, `lib/credits.js`, `lib/fizzl-vault.js` | `paid-api`, `mpp-pay`, `credits`, `fizzl-vault` |
 | The answer leaves after the settlement is confirmed. If the settlement fails, or nobody can say how it ended, the buyer gets no answer. | `@x402/express`, `lib/mpp-pay.js` | `payment-retry`, `mpp-pay` |
-| One signed x402 payment buys one answer, however it is written, and also when it is sent again over MCP or MPP. It is known by what is signed, never by what a sender can write around it. | `lib/buy/once.js`, `lib/payment-retry.js`, `lib/payment-rail.js`, `lib/mpp-pay.js` | `buy-pay-guards`, `payment-retry`, `payment-rail`, `mpp-pay` |
-| Credit is only sold, and only counted, when the store has it. No pack is sold while the store is not connected. | `lib/credits.js` | `credits` |
+| One signed x402 payment with a payment id buys one answer, also when it is sent again over MPP. (Without an id that rests on the facilitator and the chain, which takes an authorization only once.) Fizzl Buy and Fizzl Pay also refuse any payment that is in use or used, over HTTP and MCP, each process with a list of its own. A payment is known by what is signed, never by what a sender can write around it. | `lib/buy/once.js`, `lib/payment-retry.js`, `lib/payment-rail.js`, `lib/mpp-pay.js` | `buy-pay-guards`, `payment-retry`, `payment-rail`, `mpp-pay` |
+| Credit only counts when the store has it. No pack is sold before the store has connected. | `lib/credits.js` | `credits` |
 | Vault credit is given only over a payment that settled, in dollars the paywall compared with its own price. | `lib/fizzl-vault.js` | `fizzl-vault`, `buy-pay-guards` |
 | When a Fizzl Pay call paid in CCD fails, the facilitator is asked to send all of it back to the account that paid (with `FIZZL_PAY_REFUND_SECRET` and `CONCORDIUM_FACILITATOR_URL` set; otherwise the answer says it goes back by hand). "Refunded" is only said with the transaction. The facilitator, which has its own repository, looks up the payment itself and sends it back once. | `lib/buy/ccd-refund.js` | `ccd-refund`, `answer-recovery` |
 
@@ -60,7 +60,7 @@ What a buyer sees is in the README ("One payment pays one answer"). In the code:
 | Rule | Code | Test |
 |---|---|---|
 | An id belongs to one buyer and one request (route, query, body). The same id with another request is a 409: nothing is served, bought or settled. (A CCD transfer that is already on chain is a new purchase: a refusal would leave its buyer with neither the money nor an answer.) | `lib/payment-retry.js` | `payment-retry` |
-| The id, the payment and the answer are written down before the payment is sent. | `lib/payment-retry.js` (`onBeforeSettle`) | `payment-retry`, `answer-recovery` |
+| The id, the payment and the answer are written down before the payment is sent, except an answer over 256 kB, and while the store is away only in memory. | `lib/payment-retry.js` (`onBeforeSettle`) | `payment-retry`, `answer-recovery` |
 | An id becomes free only when the payment was never sent, when the money was sent back, or when the chain shows that the payment didn't land and can't any more, for more than 60 seconds in the chain's own time. A facilitator's word is not enough. (After a week an id is forgotten: this service's own limit, not proof.) | `lib/payment-rail.js` | `payment-rail`, `payment-retry` |
 | Doubt frees nothing. No node, no store, a block without a time, an unknown network: a 409 that says so. | `lib/payment-rail.js`, `lib/payment-retry.js` | `payment-rail`, `payment-retry` |
 | Two processes on one working store send one payment for an id. | `lib/payment-retry.js`, `lib/answer-store.js` (`claim`) | `payment-retry` |
@@ -79,7 +79,7 @@ These three files are copied to presign-guard and ichimoku-signal: change them h
 | It pays only the terms that were just checked: that amount or less, that token, that address. A seller that asks something else once it is really paid gets nothing. | `lib/spot-wallet.js`, `lib/buy/pay-url.js`, `lib/buy/purchase.js` | `buy-pay-guards` |
 | It pays only after the preflight said "go" on that endpoint. | `lib/buy/pay-url.js`, `lib/buy/purchase.js` | `buy-pay`, `buy` |
 | What it spends in a day has a limit, held before paying, so many calls at once can't pass it. Each process keeps its own count; one that has just started reads back from the usage log what was spent before it. The hard limit is the wallet's balance, which is kept small. | `lib/buy/purchase.js` (`createBudget`), `lib/buy/spent-log.js` | `buy-pay-guards`, `buy` |
-| While a buyer's payment still has to settle, that wallet gets one purchase at a time. When the facilitator clearly says that the buyer couldn't pay after the seller was paid, the wallet waits 24 hours. For Fizzl Pay, what sellers were paid for purchases that are open or didn't settle also has a limit a day. | `lib/buy/payer-gate.js` | `buy-pay-guards` |
+| While a buyer's payment still has to settle, that wallet gets one purchase at a time. When the facilitator clearly says that the buyer couldn't pay after the seller was paid, the wallet waits 24 hours. For Fizzl Pay, what sellers were paid for purchases that are open or didn't settle also has a limit a day. (Counted in memory, per process.) | `lib/buy/payer-gate.js` | `buy-pay-guards` |
 | A purchase goes on when its buyer hangs up: hanging up changes nothing for the buyer, the budget or the log. | `lib/buy/once.js`, `buy-server.js` | `buy-pay-guards`, `answer-recovery` |
 | Its requests go through the guarded connection, and a huge answer is cut off while it is read. | `lib/safe-fetch.js` (`createGuardedDispatcher`) | `buy-pay-guards` |
 
@@ -97,7 +97,7 @@ These three files are copied to presign-guard and ichimoku-signal: change them h
 | Rule | Code | Test |
 |---|---|---|
 | What an endpoint says is data. Text in a 402, a page or an OpenAPI file is never carried out, and reaches a page only as text. | `lib/preflight.js`, `public/` | `preflight`, `paywall-safe` |
-| A model's judgement can only add a caution or information. It never gives a "go", never takes a warning away, and never makes a `no_go` by itself. About what a seller sent back it can only say that it is no answer; it never makes a failed one count. | `lib/jev-lure.js`, `lib/jev-price.js`, `lib/jev-purpose.js`, `lib/jev-answer.js` | `preflight`, `jev-lure`, `jev-purpose`, `jev-answer`, `buy` |
+| A model's judgement can only add a caution or information. It never gives a "go", never takes a warning away, and never makes a `no_go` by itself. About what a seller sent back it can only say that it is no answer; it never makes a failed one count. | `lib/jev-lure.js`, `lib/jev-price.js`, `lib/jev-purpose.js`, `lib/jev-answer.js` | `preflight`, `jev-lure`, `jev-price`, `jev-purpose`, `jev-answer`, `buy` |
 | What could not be checked is said (`not_checked`), not passed over in silence. | `lib/preflight.js` | `preflight-coverage` |
 | A signed answer can't be changed without breaking the signature. It carries a hash of its route and input, so a checker who gives those sees when it was made for another request. The signing key holds no money. | `lib/receipt.js` | `receipt` |
 | A check never pays: the web server has no wallet key for it. Doctor's own test purchases and the delivery checks that buyers order run apart from it, in a GitHub workflow, with a wallet of their own, a cap per purchase and a budget per run or per day. | `lib/spot-buy.js`, `lib/delivery-runner.js` | `spot-buy`, `delivery-checks` |
@@ -106,7 +106,7 @@ These three files are copied to presign-guard and ichimoku-signal: change them h
 
 | Rule | Code | Test |
 |---|---|---|
-| Every address a caller or an endpoint names is fetched through `lib/safe-fetch.js`: http and https only, no private or reserved address (checked at connect time, on every redirect), 3 redirects, 2 MB, 8 seconds for each of them (15 in Fizzl Buy, Fizzl Pay and the test purchases). (What Fizzl's wallet pays, and a refusal report, go through a connection with the same address check.) | `lib/safe-fetch.js` | `diagnose`, `buy-pay-guards` |
+| Every address a caller or an endpoint names is fetched through `lib/safe-fetch.js`: http and https only, no private or reserved address (checked at connect time, on every redirect), 3 redirects, 2 MB, 8 seconds for each of them (15 in Fizzl Buy, Fizzl Pay and the test purchases). (The TLS check makes a connection of its own with the same address check. What Fizzl's wallet pays, and a refusal report, go through a connection with the same address check.) | `lib/safe-fetch.js` | `diagnose`, `buy-pay-guards` |
 | Secrets are compared in constant time (to be read in the code: a test can't show it). The admin pages don't exist without a password, and ten wrong ones lock an address out for 15 minutes. | `server.js` (`adminAuth`) | `usage` |
 | Credit keys are stored as a hash. | `lib/credits.js` | `credits` |
 | Logs and error reports never hold a payment header, a credit key or a visitor's IP address. The usage log has a code instead, made with a secret. | `lib/usage-log.js`, `lib/error-report.js` | `usage`, `error-report` |

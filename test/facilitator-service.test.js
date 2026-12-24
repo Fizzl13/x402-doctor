@@ -125,6 +125,15 @@ test('sanctions: a listed payTo or payer is never settled; an unreadable list fa
     assert.equal(v.invalidReason, 'sanctioned_address');
     assert.equal(core.calls.settle, 0);
   } finally { s.close(); }
+  // A payer that isn't listed: only the payee can stop this one.
+  const clean = fakeCore();
+  const s2 = await serve(createFacilitatorService({ env: {}, core: clean, sanctions: sanctions([LISTED]) }));
+  try {
+    assert.equal((await (await s2.post('/facilitator/settle', body({ payTo: LISTED }))).json()).errorReason, 'sanctioned_address');
+    assert.equal((await (await s2.post('/facilitator/verify', body({ payTo: LISTED }))).json()).invalidReason, 'sanctioned_address');
+    assert.equal(clean.calls.settle, 0);
+    assert.equal((await (await s2.post('/facilitator/settle', body())).json()).success, true);
+  } finally { s2.close(); }
   const down = await serve(createFacilitatorService({ env: {}, core: fakeCore(), sanctions: sanctions([], { up: false }) }));
   try {
     const j = await (await down.post('/facilitator/settle', body())).json();

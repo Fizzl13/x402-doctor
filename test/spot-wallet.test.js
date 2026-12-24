@@ -43,7 +43,7 @@ test('spot wallet: pays an x402 v1 seller (network "base", X-PAYMENT) within the
 });
 
 test('spot wallet: a v1 price above the cap is refused before anything is signed', async () => {
-  const seller = await v1Seller('2000000'); // $2.00, cap $0.05
+  const seller = await v1Seller('50001'); // $0.050001, cap $0.05: above our cap, not above the x402 client's own $1
   try {
     const wallet = createSpotWallet({ key: generatePrivateKey(), capUsd: 0.05, allowPrivate: true });
     await assert.rejects(wallet.payFetch(seller.url));

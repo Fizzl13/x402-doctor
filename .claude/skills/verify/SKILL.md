@@ -67,8 +67,8 @@ node $S/takeout.mjs              # a minute or two: takes 69 pieces out of the c
 ```
 
 The first two look for what nobody thought of; they don't find every mistake. `takeout.mjs` shows that the tests do find
-the ones we know. It says `missed` for a rule without a test (write that test), `unclear` when the tests hung or crashed instead of
-failing (find out why), and `changed` for a piece whose code is different now (bring `takeout-pieces.mjs` up to date in the
+the ones we know. It says `missed` for a rule without a test (write that test), `unclear` when the test file crashed or the run
+never stopped (find out why), and `changed` for a piece whose code is different now (bring `takeout-pieces.mjs` up to date in the
 same pull request). A new rule gets a piece.
 
 **The copies**: presign-guard and ichimoku-signal run the same three files. A change is made and reviewed here, copied, and

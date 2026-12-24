@@ -1995,7 +1995,7 @@ test('safeFetch: never inside, not by a name that points there nor by a redirect
   });
   // seller.example is a public address, which is led to the local server here; inside.example really points inside.
   const connect = net.connect, limits = [];
-  t.mock.method(dns, 'lookup', (host, _options, cb) => cb(null, [{ address: host === 'seller.example' ? '93.184.215.14' : '127.0.0.1', family: 4 }]));
+  t.mock.method(dns, 'lookup', (host, _options, cb) => cb(null, [...(host === 'inside.example' ? [] : [{ address: '93.184.215.14', family: 4 }]), ...(host === 'seller.example' ? [] : [{ address: '127.0.0.1', family: 4 }])]));
   t.mock.method(net, 'connect', (o, ...rest) => {
     if (o.host === 'seller.example') return connect({ ...o, host: '127.0.0.1', lookup: undefined }, ...rest);
     if (net.isIP(o.host)) return connect(o, ...rest);
@@ -2007,6 +2007,7 @@ test('safeFetch: never inside, not by a name that points there nor by a redirect
   t.mock.method(AbortSignal, 'timeout', (ms) => { limits.push(ms); return timeout.call(AbortSignal, ms); });
   const get = createSafeFetch(), at = `http://seller.example:${front.address().port}`;
   await assert.rejects(get(`http://inside.example:${internal.address().port}/`), { code: 'EBLOCKED' });
+  await assert.rejects(get(`http://both.example:${internal.address().port}/`), { code: 'EBLOCKED' }, 'one private address among public ones is enough');
   await assert.rejects(get(`${at}/in`), { code: 'EBLOCKED' });
   await assert.rejects(get(`${at}/ip`), { code: 'EBLOCKED' });
   assert.equal(inside, 0);
@@ -2016,5 +2017,5 @@ test('safeFetch: never inside, not by a name that points there nor by a redirect
   const [whole, cut] = [await get(`${at}/`), await get(`${at}/big`)];
   assert.deepEqual([whole.text.length, whole.truncated, cut.text.length, cut.truncated], [MAX_BODY_BYTES, false, MAX_BODY_BYTES, true]);
   assert.deepEqual([...new Set(limits)], [8000]);
-  assert.equal(limits.length, 1 + 2 + 1 + 4 + 4 + 2, 'every hop has a limit');
+  assert.equal(limits.length, 1 + 1 + 2 + 1 + 4 + 4 + 2, 'every hop has a limit');
 });
