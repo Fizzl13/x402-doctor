@@ -299,7 +299,7 @@ test('server: free pick with its limit, the purchase, bad input, no wallet, disc
   assert.equal(pre.status, 204);
   assert.equal(pre.headers.get('access-control-allow-origin'), 'https://checkout.fizzl.eu');
   assert.match(pre.headers.get('access-control-allow-headers'), /payment-signature/);
-  assert.match(pre.headers.get('access-control-expose-headers'), /payment-response/);
+  assert.match(pre.headers.get('access-control-expose-headers'), /payment-response.*retry-after/);
   const other = await fetch(`${base}/v1/pay?url=x`, { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST' } });
   assert.equal(other.headers.get('access-control-allow-origin'), null);
   const health = await (await fetch(`${base}/health`)).json();
@@ -417,11 +417,12 @@ test('once per payment: the payer and nonce on EVM, the transaction on Solana', 
   assert.equal(paymentKey(header({ x402Version: 1, network: 'base' })), null);
 });
 
-test('server: one payment buys one answer; the day budget counts the other instances; the usage log gets the spend', async () => {
+test('server: one payment buys one answer; the day budget counts the other instances; the usage log gets the spend', async (t) => {
   const a = await seller();
   const { d } = await deps({ results: [result(`${a}/w`)] });
   let release;
   const gate = new Promise((r) => { release = r; });
+  t.after(() => release()); // so a check that fails doesn't leave the first request waiting
   let calls = 0;
   const payFetch = async (url, init) => { calls++; if (calls === 1) await gate; return d.payFetch(url, init); };
   const logged = [];
@@ -437,12 +438,20 @@ test('server: one payment buys one answer; the day budget counts the other insta
   while (calls === 0) await new Promise((r) => setTimeout(r, 5));
   const second = await post(pay);
   assert.equal(second.status, 409, 'the same payment while the first request runs');
-  assert.match((await second.json()).error, /already in use/);
+  const busy = await second.json();
+  assert.match(busy.error, /already in use.*Nothing was charged/);
+  assert.equal(second.headers.get('retry-after'), '10');
+  assert.equal(busy.code, 'payment_in_use');
   release();
   assert.equal((await first).status, 200);
   const third = await post(pay);
   assert.equal(third.status, 409, 'and after it bought');
-  assert.match((await third.json()).error, /already used/);
+  const used = await third.json();
+  assert.match(used.error, /already used.*Nothing was charged/);
+  assert.equal(third.headers.get('retry-after'), null, 'not worth trying again');
+  const odd = await post(Buffer.from(JSON.stringify({ x402Version: 2, accepted: { network: 'solana:x' }, payload: { transaction: 'AAAA' } })).toString('base64'));
+  assert.deepEqual([odd.status, (await odd.json()).code], [409, 'invalid_payload'], 'nobody can tell which payment it is');
+  assert.equal(used.code, 'payment_already_used');
   assert.equal(calls, 1, 'one seller payment');
 
   const health = await (await fetch(`${base}/health`)).json();

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { createUsageLog, paymentOf, attemptedNetwork, mcpToolCall, mcpPayment, agentOf } = require('../lib/usage-log');
+const { notAgain } = require('../lib/payment-retry');
 const { createUsageReader } = require('../lib/usage-reader');
 const { createApp } = require('../server');
 const { setupsFunnel } = require('../lib/usage-funnel');
@@ -201,11 +202,14 @@ test('middleware: a refused x402 payment logs the reason from the 402, with URLs
   app.get('/verify', (_req, res) => res.set('PAYMENT-REQUIRED', b64({ x402Version: 2, error: 'insufficient_funds', accepts: [] })).status(402).json({}));
   // Settlement failed: PAYMENT-RESPONSE's errorReason, here an RPC error naming a keyed URL.
   app.get('/settle', (_req, res) => res.set('PAYMENT-RESPONSE', b64({ success: false, errorReason: 'request to https://rpc.example/v2/SECRETKEY failed\nstack…' })).status(402).json({}));
+  // Not sent because of another request: the 402 goes out as a 409 (lib/payment-retry.js).
+  app.get('/again', (_req, res) => { notAgain(res); res.set('PAYMENT-RESPONSE', b64({ success: false, errorReason: 'payment_in_use' })).status(402).json({}); });
   const { server, base } = await listen(app);
   const pay = { 'payment-signature': b64({ x402Version: 2 }) };
   await fetch(`${base}/verify`, { headers: pay });
   await fetch(`${base}/settle`, { headers: pay });
   await fetch(`${base}/verify`); // no payment offered: no reason, just the price
+  await fetch(`${base}/again`, { headers: pay });
   await new Promise((r) => setTimeout(r, 30));
   await usageLog.flush();
   server.close();
@@ -214,6 +218,29 @@ test('middleware: a refused x402 payment logs the reason from the 402, with URLs
   assert.deepEqual([lines[1].payment_failed, lines[1].reason], [true, 'request to <url> failed']);
   assert.equal(lines[1].protocol, undefined);
   assert.deepEqual([lines[2].payment_failed, lines[2].reason], [undefined, undefined]);
+  assert.deepEqual([lines[3].status, lines[3].quote, lines[3].paid, lines[3].payment_failed, lines[3].reason], [409, undefined, false, true, 'payment_in_use']);
+});
+
+test('middleware: whatever a payment header holds, the call is logged; and what can\'t be logged stops nothing', async () => {
+  const gh = fakeGitHub(), said = [];
+  const usageLog = createUsageLog({ service: 'doctor', env: { USAGE_LOG_TOKEN: 't' }, fetchFn: gh.fetchFn, now: () => new Date('2026-09-24T10:00:00Z'), log: { warn() {}, error: (m) => said.push(m) } });
+  const app = require('express')();
+  app.use(usageLog.middleware((req) => ({ route: 'diagnose', get input() { if (req.path === '/odd') throw new Error('not today'); return {}; } })));
+  app.use((_req, res) => res.set('PAYMENT-REQUIRED', b64({ x402Version: 2, error: 'no', accepts: [] })).status(402).json({}));
+  const { server, base } = await listen(app);
+  const odd = [{ toString: 1 }, { a: 1 }, ['x'], 7, true, null, '__proto__', 'eip155:8453'];
+  const call = async (path, header) => assert.equal((await fetch(`${base}${path}`, { headers: { 'payment-signature': header } })).status, 402);
+  for (const network of odd) for (const p of [{ accepted: { network } }, { requirements: { network } }, { network }]) await call('/', b64(p));
+  for (const p of [null, 7, 'x', [], { accepted: 7 }, { accepted: { toString: 1 } }]) await call('/', b64(p));
+  await call('/odd', b64({}));
+  await call('/', b64({ network: 'eip155:8453' }));
+  await new Promise((r) => setTimeout(r, 30));
+  await usageLog.flush();
+  server.close();
+  const lines = gh.files.get('events/doctor/2026-09-24/10.jsonl').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(lines.length, odd.length * 3 + 6 + 1);
+  assert.deepEqual([...new Set(lines.map((l) => l.network))], [undefined, '__proto__', 'base'], 'only a network that is a name');
+  assert.deepEqual(said, ['[usage-log] a call was not logged: not today']);
 });
 
 test('agentOf: a short caller label, never the full User-Agent', () => {

@@ -576,6 +576,13 @@ test('/demo/broken: always 402, broken on purpose (decimal amount, missing Solan
   const withPayment = await fetch(`${api}/demo/broken`, { headers: { 'PAYMENT-SIGNATURE': 'eyJ4IjoxfQ==' } });
   assert.equal(withPayment.status, 402, 'a payment header changes nothing');
   assert.equal(state.verify, 0);
+  // Not one that paid already either.
+  const client = new x402Client((_version, accepts) => accepts.find((a) => a.network === BASE));
+  client.register(BASE, new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
+  let paid = null;
+  const keeping = async (input, init) => { paid = new Request(input, init).headers.get('payment-signature') ?? paid; return fetch(input, init); };
+  assert.equal((await wrapFetchWithPayment(keeping, client)(diagnoseUrl(targetUrl))).status, 200);
+  assert.deepEqual([(await fetch(diagnoseUrl(targetUrl), { headers: { 'PAYMENT-SIGNATURE': paid } })).status, (await fetch(`${api}/demo/broken`, { headers: { 'PAYMENT-SIGNATURE': paid } })).status], [409, 402]);
   const report = await diagnose(`${api}/demo/broken`, { safeFetch: createSafeFetch({ allowPrivate: true }), rpcUrl: 'http://127.0.0.1:1' });
   assert.equal(report.overall, 'fail');
   const byId = Object.fromEntries(report.checks.map((c) => [c.id, c]));
