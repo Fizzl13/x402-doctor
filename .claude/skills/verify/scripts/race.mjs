@@ -6,6 +6,7 @@
 // Default: this repository's lib, 20 seconds, no failing store. Everything runs on this machine, with throwaway keys and
 // nothing paid. Checked in every scenario:
 //   - an answer is only given for a payment that landed, and a payment gives one answer (over HTTP, a paid MCP tool or MPP);
+//   - nobody is asked for a new payment in answer to one that had landed already (not checked with a failing store);
 //   - an honest buyer (one id, one request, only retries) pays once (not checked with a failing store);
 //   - (with a failing store, two answers for one payment are counted apart when a process never had the store's word on it:
 //     no answer when it gave out a hold, or none of its tries to write down that it sends the payment. It then decides from
@@ -91,10 +92,16 @@ async function scenario(seed) {
 
   // The facilitator: settles, says no, or loses its words before or after the payment landed.
   const again = new Set(); // these it calls settled as often as it is asked, once it settled them
+  const lost = new Set(); // these land the first time, and nobody hears it
   const broadcast = new Set(); // sent by it and answered "pending": it says "settled" once when that is asked again
   const facilitator = {
     getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: "exact", network: BASE }], extensions: [], signers: {} }),
-    verify: async (p) => { await lag(); return { isValid: true, payer: p.payload.authorization.from }; },
+    async verify(p) { // it may refuse one that landed or ran out, in words of its own
+      await lag();
+      const gone = landed.has(nonceOf(p)) || expired.has(nonceOf(p));
+      if (gone && random() < 0.3) return { isValid: false, invalidReason: pick(["invalid_exact_evm_nonce_already_used", "insufficient_funds", "invalid_exact_evm_payload_authorization_valid_before"]), payer: p.payload.authorization.from };
+      return { isValid: true, payer: p.payload.authorization.from };
+    },
     async settle(p) {
       const n = nonceOf(p);
       const yes = () => ({ success: true, transaction: txOf(n), network: BASE, payer: p.payload.authorization.from });
@@ -106,6 +113,7 @@ async function scenario(seed) {
         await (random() < 0.12 ? wait(SETTLE_MS * (1.1 + random())) : lag());
         return yes();
       }
+      if (lost.has(n) && !landed.has(n)) { landed.add(n); await lag(); if (random() < 0.5) throw new Error("timed out"); return no(pick(["settlement_pending", "invalid_exact_evm_transaction_failed", "duplicate_settlement", null]), txOf(n)); }
       if (broadcast.has(n)) { if (!landed.has(n)) return no("settlement_pending", txOf(n)); broadcast.delete(n); return yes(); }
       if (landed.has(n) && random() < 0.3) return yes(); // asked again, it finds the transaction and calls it settled once more
       if (landed.has(n)) return no(pick(["invalid_exact_evm_nonce_already_used", "invalid_exact_evm_transaction_failed"]));
@@ -141,6 +149,7 @@ async function scenario(seed) {
 
   const payments = []; // what the buyer signed
   const alone = new Set(); // payments that a process held or sent without the store's word
+  const askedAgain = []; // answers that ask for a new payment, to one that had landed before it was sent
   async function boot() {
     const server = new x402ResourceServer(facilitator).register(BASE, new ExactEvmScheme());
     const store = redisAnswerStore("redis://127.0.0.1:1", { connect, log: { warn() {} } });
@@ -185,28 +194,32 @@ async function scenario(seed) {
   const withId = (p, id) => { const q = structuredClone(p); q.extensions = structuredClone(challenge.extensions); if (id) appendPaymentIdentifierToExtensions(q.extensions, id); return q; };
   const note = (proc, how, p, id, what) => trace.push(`process ${all.indexOf(proc)} ${how} payment ${payments.indexOf(p)} id ${id ? id[4] : "none"}: ${what}`);
   async function http(proc, p, id, where) {
-    const gaveUp = new AbortController();
+    const gaveUp = new AbortController(), paid = landed.has(nonceOf(p));
     if (random() < 0.15) setTimeout(() => gaveUp.abort(), random() * 25);
     try {
       const res = await fetch(`${proc.base}/s/${where}`, { headers: { "payment-signature": Buffer.from(JSON.stringify(withId(p, id))).toString("base64") }, signal: gaveUp.signal });
       const body = await res.json().catch(() => ({}));
       if (res.status === 200) give(body.n, "http");
+      if (paid && res.headers.get("payment-required")) askedAgain.push(`payment ${payments.indexOf(p)} over HTTP`);
       note(proc, `/s/${where}`, p, id, `${res.status} ${body.n ?? body.code ?? ""}`);
       count(`http ${res.status} ${body.code ?? ""}`.trim());
       return { status: res.status, ...body };
     } catch { note(proc, `/s/${where}`, p, id, "hung up"); count("hung up"); return { status: 0 }; }
   }
   async function tool(proc, p, id) { // a paid MCP tool: it settles by itself, and answers only when that worked
-    const answer = make(p), q = withId(p, id);
-    const { success } = await proc.server.settlePayment(q, q.accepted).catch(() => ({ success: false }));
+    const answer = make(p), q = withId(p, id), paid = landed.has(nonceOf(p));
+    const { success, errorReason } = await proc.server.settlePayment(q, q.accepted).catch(({ errorReason }) => ({ success: false, errorReason }));
     if (success) give(answer, "tool");
+    else if (paid && !(await proc.retry.refusalOf(q, { why: errorReason ?? "", sent: true }))) askedAgain.push(`payment ${payments.indexOf(p)} by a tool`);
     note(proc, "tool", p, id, success ? answer : "no"); count(`tool ${success}`);
   }
   async function mpp(proc, p) { // over MPP: past the x402 server, so it says so with noteSent
-    const answer = make(p), hold = await proc.retry.noteSent({ payload: p.payload }, p.accepted);
-    const success = !hold.refused && Boolean((await facilitator.settle(p).catch(() => null))?.success);
-    if (!hold.refused) hold.done(success);
+    const answer = make(p), paid = landed.has(nonceOf(p)), payment = { payload: p.payload }, hold = await proc.retry.noteSent(payment, p.accepted);
+    const said = hold.refused ? { errorReason: `payment_${hold.refused === "used" ? "already_used" : "in_use"}` } : await facilitator.settle(p).catch(() => null);
+    const success = Boolean(said?.success);
+    if (!hold.refused) await hold.done(success, said?.errorReason);
     if (success) give(answer, "mpp");
+    else if (paid && !(await proc.retry.refusalOf(payment, { why: said?.errorReason, sent: !hold.refused }))) askedAgain.push(`payment ${payments.indexOf(p)} over MPP`);
     note(proc, "mpp", p, null, success ? answer : "no"); count(`mpp ${success}`);
   }
 
@@ -238,6 +251,10 @@ async function scenario(seed) {
     if (random() < 0.55) await Promise.allSettled(jobs); else await lag();
     if (random() < 0.3) for (const p of processes) p.retry.forgetLooks();
   }
+  // One that lands without a word, and that comes again without an id, over any way and at every process.
+  const unheard = await sign();
+  lost.add(nonceOf(unheard));
+  jobs.push(...Array.from({ length: 8 }, async () => { await wait(random() * 60); const x = random(); await (x < 0.6 ? http(pick(processes), unheard, null, "a") : (x < 0.8 ? tool : mpp)(pick(processes), unheard, null)); }));
   // One payment, sent again and again at every process, mostly right after each other.
   const often = await sign(), slowly = random() < 0.2;
   again.add(nonceOf(often));
@@ -262,7 +279,7 @@ async function scenario(seed) {
   if (answers === 1 && (await tempo(processes[0])) === "answer") bad.push("a payment that was made before gave another answer later");
   if (last.status !== 200 && !ENDED.includes(last.code)) bad.push(`stuck: ${JSON.stringify(last)}`);
   if (honest) { count("honest buyers"); if (last.status !== 200) count("honest buyers whose payment landed without an answer to give"); }
-  const times = [...landed].filter((n) => !again.has(n)).length;
+  const times = [...landed].filter((n) => !again.has(n) && !lost.has(n)).length;
   if (honest && !storeFails && times > 1) bad.push(`an honest buyer with one id paid ${times} times`);
   for (const [nonce, answers] of given) {
     const n = payments.findIndex((p) => nonceOf(p) === nonce);
@@ -270,6 +287,8 @@ async function scenario(seed) {
     else if (answers.size > 1) bad.push(`payment ${n} gave ${answers.size} answers: ${JSON.stringify([...answers])}`);
     if (!landed.has(nonce)) bad.push("an answer for a payment that never landed");
   }
+  if (!storeFails) for (const what of askedAgain) bad.push(`a new payment asked for after ${what}, which had landed`);
+  else for (const _ of askedAgain) count("a new payment asked for after one that landed");
   for (const p of all) { p.http.closeAllConnections(); p.http.close(); }
   return { bad, trace, honest };
 }

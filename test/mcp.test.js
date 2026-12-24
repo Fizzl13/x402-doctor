@@ -292,6 +292,27 @@ test('mcp: a real signed Base payment returns the full report and settles once',
   await client.close();
 });
 
+test('mcp: a payment that was used before gets the reason as a code from every paid tool, and nothing new to sign', async () => {
+  const client = await mcpClient();
+  const { tools } = await client.listTools(); // from here on the client checks each answer against the tool's own schema
+  const names = tools.filter((t) => t._meta['eu.fizzl/price'].usd || t._meta['eu.fizzl/price'].payment_meta_key).map((t) => t.name);
+  assert.ok(names.length >= 5 && names.includes('x402_diagnose'), names.join());
+  const args = (name) => ({ x402_preflight_batch: { urls: [targetUrl] }, x402_payer_check: { address: PAY_TO_BASE } }[name] || { url: targetUrl });
+  const asked = await client.callTool({ name: 'x402_diagnose', arguments: args('x402_diagnose') });
+  const payments = new x402Client((_v, accepts) => accepts.find((a) => a.network === BASE)).register(BASE, new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
+  const _meta = { 'x402/payment': await payments.createPaymentPayload(asked.structuredContent) };
+  assert.ok(!(await client.callTool({ name: 'x402_diagnose', arguments: args('x402_diagnose'), _meta })).isError);
+  for (const name of names) {
+    const again = await client.callTool({ name, arguments: args(name), _meta });
+    const { error, ...says } = again.structuredContent;
+    assert.deepEqual([again.isError, says], [true, { code: 'payment_already_used', retention: { used_payment_seconds: 604_800, payment_id_seconds: 0, answer_seconds: 0 } }], name);
+    assert.match(error, /already used/);
+    assert.deepEqual(JSON.parse(again.content[0].text), again.structuredContent);
+  }
+  assert.deepEqual([state.verify, state.settle], [1, 1]);
+  await client.close();
+});
+
 test('mcp: the delivery check as a paid tool and its free status, when there is a job store', async () => {
   const { memoryStore } = require('../lib/delivery-checks');
   const store = memoryStore();

@@ -995,13 +995,57 @@ one's is stopped. An authorization that was also sent for another request, over 
 store gets no answer from the chain's word alone, and neither does one the facilitator had refused in so many words. x402
 Doctor's own paid routes work the same way, with the same store.
 
-A payment that paid already, sent to a paid route again without its id or with another one, gets a 409
-`payment_already_used`, before the facilitator is asked and any work is done, for a week, at every service on the same store.
-While another request is using it, it gets a 409 `payment_in_use` (or `payment_id_in_use`: the id is being paid for with
-another payment). Not a new 402: a client that only looks at the status would sign a second payment for that. Lost the answer?
-Repeat the first request exactly, with its id. A paid MCP tool has no status; there `payment_already_used` is the reason in its
-payment requirement (`error`), and one that is in use only ends in `Settlement failed`; `x402_buy` says both in its error text.
-Over MPP a refusal is always a 402 with a new challenge.
+**When a payment isn't taken.** A payment that may have paid already is refused with a 409, and not with a new 402: a client
+that only looks at the status would sign a second payment for that. When this service knows it already, it says so before the
+facilitator is asked and any work is done.
+
+| `code` | `reason` | What it says |
+| --- | --- | --- |
+| `payment_already_used` | none | it paid for an earlier request, at any service on the same store. Lost that answer? Repeat that request exactly, with its id |
+| `payment_already_used` | `used_on_chain` | the facilitator says that the chain has it already, and this service doesn't know what for |
+| `payment_in_use`, `payment_id_in_use` | none, or `still_running` | another request is using it, or the id. `Retry-After` says when to come back |
+| `payment_unknown` | `retention_expired` | it ran out longer ago than used payments are remembered: nobody here can tell whether it paid for something |
+| `payment_unknown` | `settlement_unclear` | it was sent, for this request or an earlier one, and it isn't known whether it went through |
+
+**A payment that was sent, and nobody said how that ended**, may be sent again as it is: when it goes through then, it buys. When
+the facilitator refuses it that second time (it ran out, or there is no money for it any more), that can be because it went
+through the first time. So that is a 409 `settlement_unclear` too, and only one that was never sent, or was refused with a clear
+reason, gets a 402. The first answer over HTTP is x402's own 402 with the facilitator's reason in `PAYMENT-RESPONSE`, and nothing
+in it to sign.
+
+**A Concordium payment that your wallet sent already** (`submittedTransaction`) buys once it is final on the chain. Until then
+the answer is a 402 with the facilitator's reason, and new terms like in every 402: repeat the same request with the same payment,
+and don't sign a new one for it.
+
+**How long that is remembered** goes along with every answer over HTTP to a request of which the x402 payment was looked at (not
+when the request itself is wrong), in seconds, and with a refusal also in its JSON as `retention` (`used_payment_seconds`, `payment_id_seconds`, `answer_seconds`):
+
+```
+X-Payment-Retention: used-payment=604800, payment-id=604800, answer=86400
+```
+
+- `used-payment` counts from when the payment was used, or from when it ran out (`validBefore`, or the `expiry` of a
+  Concordium transaction) when that is later. So until a week after it ran out this service also knows that a payment was *not*
+  used here, and leaves it to the facilitator. From then on it says `retention_expired`, of every payment that old, used or not:
+  never that it was used, and never "sign a new one". (An end more than a year away counts as a year.)
+- That a payment was sent and nobody said how it ended is remembered as long.
+- `payment-id` and `answer`: how long an id stays with its purchase, and its answer is kept. Both are 0 for a payment without an
+  id, and in a refusal over MCP or MPP: there an answer can't be fetched again.
+- On Solana, Stellar, Algorand, NEAR and the XRP Ledger a payment doesn't say when it runs out in a way that is read here. There
+  the week counts from its use, and an older one goes to the facilitator, that refuses what the chain has.
+- `used_on_chain` depends on the facilitator's word for it (`…_nonce_already_used`, `permit2_invalid_nonce`), and so does
+  `settlement_unclear` (`settlement_pending`, `…_transaction_failed`, `duplicate_settlement`, no reason at all and others). One that
+  words it in another way still leads to a 402.
+
+**The reason is the same over MCP and MPP.** A paid MCP tool has no status: its result is an error with the same `code`, `reason`
+and `retention`, and `retry_after` in seconds, in `structuredContent` and as text, without `accepts`: there is nothing to sign.
+When a new payment can't be a second one (no funds, a wrong signature, a settlement that was refused with a clear reason) `accepts` is there, and
+`error` names the facilitator's reason. Over MPP it is a 409 `application/problem+json` with those fields and no
+`WWW-Authenticate`, because a client pays for each challenge that it gets. A Tempo payment is made before the request, so there
+also `payment_open` (`not_on_chain_yet`, `not_served`) and `payment_unknown` (`not_checked`): send the same credential again;
+and `payment_unknown` (`challenge_expired`, `not_accepted`, `settlement_unclear`): its challenge is over, the payment isn't for
+this request, or Tempo refuses a transaction now that a node may have taken before. Look
+the transaction up before you pay again.
 
 The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
 with the same transaction, and its hash alone, which is public on chain, gets no answer. Without an id there is no way
@@ -1346,7 +1390,7 @@ are not counted as calls, and inputs are cut to 300 characters. Logging never de
 |---|---|---|
 | I-A Revert-grant | The answer is released before the payment is final, and the payment then fails | The answer is held until the settlement is confirmed: `@x402/express` buffers it, and the XRPL and Solana paths wait for a validated, successful transaction. A failed settlement answers 402, never the content. |
 | I-B Settlement preemption | Someone who sees the payment header submits the authorization first, so the server's own settlement fails | A protocol-level issue; the paper's fix is settlement bound to the facilitator. Here the payment header only travels over HTTPS and is never logged. |
-| II Replay | One payment buys several answers | Each payment is claimed before it is sent, by what is signed, in the store that x402 Doctor and Fizzl Buy share, and stays used for a week once it paid for an answer (`lib/payment-lock.js`). Below that: EIP-3009 nonces on the EVM networks, a settlement cache keyed by the transaction on XRPL and Solana (an XRPL payment through t54 is also refused once its transaction is on the ledger, so a restart does not reopen it), and an MPP Tempo transfer must carry the memo of one challenge (valid for minutes) and is written down as used, by its hash, before the answer goes out. An XRPL payment's `InvoiceID` names this service, and credits are taken atomically. |
+| II Replay | One payment buys several answers | Each payment is claimed before it is sent, by what is signed, in the store that x402 Doctor and Fizzl Buy share, and once it paid for an answer it stays used for a week after that and for a week after it ran out, whichever is later (`lib/payment-lock.js`). Below that: EIP-3009 nonces on the EVM networks, a settlement cache keyed by the transaction on XRPL and Solana (an XRPL payment through t54 is also refused once its transaction is on the ledger, so a restart does not reopen it), and an MPP Tempo transfer must carry the memo of one challenge (valid for minutes) and is written down as used, by its hash, before the answer goes out. An XRPL payment's `InvoiceID` names this service, and credits are taken atomically. |
 | III Cache and header confusion | A shared cache (CDN, proxy) stores a paid answer and serves it to someone who did not pay | 402 challenges are `Cache-Control: no-store`; paid answers carry `private` (added by `@x402/express`) or `no-store`. |
 | IV Server selection | Fake or manipulated listings steer agents to the wrong seller | `openapi.json` carries an ownership proof signed by the payout wallet (x402scan), and the pre-payment check flags impersonation, bait, template farms and payout addresses on the OFAC list. |
 

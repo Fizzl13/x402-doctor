@@ -552,6 +552,7 @@ test('middleware: a refused MPP credential is payment_failed with protocol mpp; 
   app.use(usageLog.middleware(() => ({ route: 'diagnose', input: {}, result: {} })));
   app.get('/paid', (req, res) => {
     if (req.query.ok) { res.locals.mppPayment = { usd: 0.01, network: 'Base', payer: '0xabc', tx: '0x1', protocol: 'mpp' }; return res.json({ ok: true }); }
+    if (req.query.used) { res.locals.notSent = 'payment_already_used'; return res.status(409).json({}); }
     if (/^Payment /.test(req.headers.authorization || '')) res.locals.mppRefused = 'That challenge has expired. Ask again for a fresh 402.';
     res.status(402).json({});
   });
@@ -559,6 +560,7 @@ test('middleware: a refused MPP credential is payment_failed with protocol mpp; 
   await fetch(`${base}/paid`, { headers: { authorization: 'Payment eyJ4IjoxfQ' } });
   await fetch(`${base}/paid`, { headers: { authorization: 'Bearer abc' } });
   await fetch(`${base}/paid?ok=1`, { headers: { authorization: 'Payment eyJ4IjoxfQ' } });
+  await fetch(`${base}/paid?used=1`, { headers: { authorization: 'Payment eyJ4IjoxfQ' } });
   await new Promise((r) => setTimeout(r, 30));
   await usageLog.flush();
   server.close();
@@ -566,6 +568,7 @@ test('middleware: a refused MPP credential is payment_failed with protocol mpp; 
   assert.deepEqual([lines[0].quote, lines[0].payment_failed, lines[0].protocol, lines[0].reason], [true, true, 'mpp', 'That challenge has expired. Ask again for a fresh 402.']);
   assert.deepEqual([lines[1].quote, lines[1].payment_failed, lines[1].protocol], [true, undefined, undefined]);
   assert.deepEqual([lines[2].paid, lines[2].usd, lines[2].protocol, lines[2].payer], [true, 0.01, 'mpp', '0xabc']);
+  assert.deepEqual([lines[3].status, lines[3].quote, lines[3].paid, lines[3].payment_failed, lines[3].protocol, lines[3].reason], [409, undefined, false, true, 'mpp', 'payment_already_used'], 'not taken, and no new challenge');
 });
 
 test('attemptedNetwork: the network a refused payment was tried on (x402 header or MPP method)', () => {

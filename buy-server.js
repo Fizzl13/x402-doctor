@@ -86,7 +86,7 @@ const { createRegions } = require('./lib/buy/regions');
 const { refusalFor } = require('./lib/buy/refuse');
 const { createFiller } = require('./lib/buy/fill');
 const { buy, createBudget, BuyError, MAX_TRIES } = require('./lib/buy/purchase');
-const { createOncePerPayment, canonicalPath, keyOf, payloadOf, REFUSED } = require('./lib/buy/once');
+const { createOncePerPayment, canonicalPath, keyOf, endOf, payloadOf, REFUSED, CODES } = require('./lib/buy/once');
 const { createPaymentLock } = require('./lib/payment-lock');
 const { createVerdictEvidence } = require('./lib/verdict-evidence');
 const { createPayerGate, REFUSED: UNPAID } = require('./lib/buy/payer-gate');
@@ -738,11 +738,14 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
           }
         }
         const key = payload ? keyOf(payload) : null;
-        const hold = key ? await lock.take(key) : null;
-        if (hold?.refused) return toolError(REFUSED[hold.refused]);
+        const hold = key ? await lock.take(key, { end: endOf(payload) }) : null;
+        if (hold?.refused) {
+          const says = { error: REFUSED[hold.refused], code: CODES[hold.refused], ...(hold.refused === 'in_use' && { retry_after: 10 }), retention: used.retention(0, 0) };
+          return { content: [{ type: 'text', text: JSON.stringify(says) }], structuredContent: says, isError: true };
+        }
         let settled = false;
         try {
-          const run = () => paid(async () => {
+          const run = () => used.overMcp(payload, () => paid(async () => {
             const stop = payerGate.enter(payload);
             if (stop) return toolError(UNPAID[stop]);
             try {
@@ -755,7 +758,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
               if (!err.status) console.error('[buy] mcp', err);
               return toolError(`${err.status ? err.message : 'internal error'}${err.attempts?.length ? ` Tried: ${err.attempts.map((a) => `${new URL(a.url).host} (${a.step}${a.why ? `: ${a.why}` : ''})`).join('; ')}.` : ''}`);
             }
-          })({ need }, extra);
+          })({ need }, extra));
           const out = await (hold ? lock.within(hold, run) : run());
           settled = out?._meta?.['x402/payment-response']?.success === true;
           // Credit back for a pass wallet, once the payment settled (lib/fizzl-vault.js).
@@ -918,9 +921,10 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // given free only when the chain says the money didn't move and no longer can (lib/payment-rail.js).
   const used = createUsedIds({ store: answerStore, rail: deps.rail ?? createRail(), lock });
   if (resourceServer) used.attach(resourceServer);
-  app.use(BUY_ROUTE, express.json({ limit: '16kb' }), (deps.paymentRetry ?? createPaymentRetry({ store: answerStore, used, evidence })).middleware);
+  const paymentRetry = deps.paymentRetry ?? createPaymentRetry({ store: answerStore, used, evidence });
+  app.use(BUY_ROUTE, express.json({ limit: '16kb' }), paymentRetry.middleware);
   app.use(PAY_ROUTE, express.json({ limit: '64kb' }), (deps.payRetry ?? createPaymentRetry({ store: answerStore, maxBytes: PAY_ANSWER_BYTES, used, evidence })).middleware);
-  app.use(deps.oncePerPayment ?? createOncePerPayment({ paths: [BUY_ROUTE, PAY_ROUTE], lock }));
+  app.use(deps.oncePerPayment ?? createOncePerPayment({ paths: [BUY_ROUTE, PAY_ROUTE], lock, retentionFor: paymentRetry.retentionFor }));
   // Fizzl Pay, before its 402: the endpoint named, checked and quoted (a preflight that must say go, a USDC price on
   // Base within the cap). The 402 asks that quote; nothing is asked for an endpoint Fizzl won't pay.
   app.post(PAY_ROUTE, async (req, res, next) => {

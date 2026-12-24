@@ -64,10 +64,13 @@ that back.
 node $S/race.mjs                 # 20 s: random buyers, two or three processes on one store, a facilitator that loses its words: 0 wrong
 node $S/race.mjs lib 20 1 0.05   # the same from seed 1, with a store that fails or is late one time in twenty: 0 wrong
 node $S/reorg.mjs                # 15 s: a chain that takes back its last blocks; it says itself whether all four counts that must be 0 are
-node $S/takeout.mjs              # two minutes: takes 270 pieces out of the code one by one; a test must notice each (needs redis-server)
+node $S/takeout.mjs              # two minutes: takes some 300 pieces out of the code one by one; a test must notice each (needs redis-server)
 ```
 
-The first two look for what nobody thought of; they don't find every mistake. `takeout.mjs` shows that the tests do find
+The first two look for what nobody thought of; they don't find every mistake. `race.mjs` tries only
+the lock of Tempo, and not A2A, a Concordium payment that was sent before the request, or a process that stops while it settles. It
+doesn't check whether a new payment is asked for when the first one lands during that same request, or whether a buyer whose
+payment never went through hears so. `takeout.mjs` shows that the tests do find
 the ones we know. It says `missed` for a rule without a test (write that test), `unclear` when the test file crashed or the run
 never stopped (find out why), and `changed` for a piece whose code is different now (bring `takeout-pieces.mjs` up to date in the
 same pull request). A new rule gets a piece.

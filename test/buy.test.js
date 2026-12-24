@@ -299,7 +299,7 @@ test('server: free pick with its limit, the purchase, bad input, no wallet, disc
   assert.equal(pre.status, 204);
   assert.equal(pre.headers.get('access-control-allow-origin'), 'https://checkout.fizzl.eu');
   assert.match(pre.headers.get('access-control-allow-headers'), /payment-signature/);
-  assert.match(pre.headers.get('access-control-expose-headers'), /payment-response.*retry-after/);
+  assert.match(pre.headers.get('access-control-expose-headers'), /payment-response.*x-payment-retention.*retry-after/);
   const other = await fetch(`${base}/v1/pay?url=x`, { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST' } });
   assert.equal(other.headers.get('access-control-allow-origin'), null);
   const health = await (await fetch(`${base}/health`)).json();
@@ -452,6 +452,7 @@ test('server: one payment buys one answer; the day budget counts the other insta
   const odd = await post(Buffer.from(JSON.stringify({ x402Version: 2, accepted: { network: 'solana:x' }, payload: { transaction: 'AAAA' } })).toString('base64'));
   assert.deepEqual([odd.status, (await odd.json()).code], [409, 'invalid_payload'], 'nobody can tell which payment it is');
   assert.equal(used.code, 'payment_already_used');
+  assert.deepEqual([busy.retention, used.retention], Array(2).fill({ used_payment_seconds: 604_800, payment_id_seconds: 0, answer_seconds: 0 }), 'how long that is remembered');
   assert.equal(calls, 1, 'one seller payment');
 
   const health = await (await fetch(`${base}/health`)).json();
