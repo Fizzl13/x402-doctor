@@ -26,6 +26,9 @@ test('classify: own wallets and workflows, test payers and agents, everyone else
   assert.equal(classify({ payer: TEST }, known).why, 'vet402-observatory');
   assert.equal(classify({ payer: '0x1', agent: 'usetested-harness/2' }, known).kind, 'test');
   assert.equal(classify({ payer: '0x2', agent: 'node' }, known).kind, 'outside');
+  assert.equal(classify({ payer: '0x4998D0F55E97598E1711faC4EB196EC318d8e08c', agent: 'fizzl-pay/1.0' }, known).kind, 'own', "Fizzl Buy's wallet buys for a customer who is counted already");
+  assert.equal(classify({ payer: null, agent: 'Orthogonal/1.0', via: 'partner:orthogonal' }, known).kind, 'partner', 'a partner key is paid afterwards, not on a chain');
+  assert.equal(classify({ payer: '0x2', agent: 'fizzl-pay/1.0' }, known).kind, 'outside', "the name alone doesn't make it ours");
   assert.equal(classify({ payer: '0x2' }, parseKnown('not json')).kind, 'outside', 'a broken known.json counts everyone as outside');
 });
 
@@ -39,6 +42,7 @@ test('summarizePayments: today, 7 days and the range per kind; one row per outsi
     { summary: paidOf([
       { t: '2026-10-30T09:00:00Z', service: 'presign', route: 'check', paid: true, usd: 0.01, network: 'base', payer: 'rCust', agent: 'python-requests/2' },
       { t: '2026-10-20T09:00:00Z', service: 'doctor', route: 'preflight', paid: true, usd: 0.001, network: 'base', payer: TEST, agent: 'vet402' },
+      { t: '2026-10-20T10:00:00Z', service: 'ichimoku', route: 'setups', paid: true, usd: 0.5, via: 'partner:orthogonal', visitor: 'abc', agent: 'Orthogonal/1.0' },
       { t: '2026-09-01T09:00:00Z', service: 'doctor', route: 'preflight', paid: true, usd: 5, network: 'base', payer: '0xold' },
     ]) },
   ];
@@ -50,7 +54,21 @@ test('summarizePayments: today, 7 days and the range per kind; one row per outsi
   assert.equal(s.totals.range.outside.usd, 0.02, 'a payment before the range is left out');
   assert.equal(s.customers.length, 1);
   assert.deepEqual([s.customers[0].payer, s.customers[0].payments, s.customers[0].services.sort().join(',')], ['rCust', 2, 'ichimoku,presign']);
+  assert.equal(s.customers[0].days, 2, 'came on two days');
+  assert.deepEqual(s.totals.range.partner, { payments: 1, usd: 0.5, payers: 1 }, 'a partner call is counted apart');
+  assert.deepEqual(s.outside.map((p) => [p.t, p.service, p.usd, p.payer]), [['2026-11-03T09:00:00Z', 'ichimoku', 0.01, 'rCust'], ['2026-10-30T09:00:00Z', 'presign', 0.01, 'rCust']], 'every payment by a customer, nobody else');
   assert.equal(s.recent[0].kind, 'own', 'newest first, ours labelled');
+  assert.deepEqual(s.by_service, [{ key: 'ichimoku', usd: 0.01, payments: 1, payers: 1 }, { key: 'presign', usd: 0.01, payments: 1, payers: 1 }]);
+  assert.deepEqual(s.by_network.map((g) => g.key).sort(), ['base', 'xrpl']);
+});
+
+test('summarizePayments: the picture gets the newest 1,000 payments, the totals per service and network count all of them', () => {
+  const now = Date.parse('2026-11-03T21:00:00Z');
+  const many = Array.from({ length: 1200 }, (_, i) => ({ t: new Date(now - i * 60_000).toISOString(), service: i % 3 ? 'buy' : 'stopped', route: 'r', paid: true, usd: 0.01, network: i % 2 ? 'base' : 'xrpl', payer: `r${i % 40}` }));
+  const s = summarizePayments([{ summary: paidOf(many) }], { known, fromIso: '2026-10-04T21:00:00Z', now });
+  assert.deepEqual([s.outside.length, s.totals.range.outside.payments, s.outside[0].t], [1000, 1200, new Date(now).toISOString()]);
+  assert.deepEqual(s.by_service, [{ key: 'buy', usd: 8, payments: 800, payers: 40 }, { key: 'stopped', usd: 4, payments: 400, payers: 40 }], 'a service that was stopped counts as well');
+  assert.equal(s.by_network.reduce((n, g) => n + g.payments, 0), 1200);
 });
 
 test('usage reader: summarizeAll keeps one cache per key and can start at a day; readText reads a repo file', async () => {
