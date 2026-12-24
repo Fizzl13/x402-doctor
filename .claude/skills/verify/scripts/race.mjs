@@ -1,12 +1,14 @@
 // Random buyers against two or three processes on one store, with a facilitator that loses its words and a chain that takes
 // each payment once: one payment, one answer. The store's own code runs too (answer-store.js), on a Redis in memory.
 //
-//   node race.mjs [folder with payment-retry.js and payment-rail.js] [seconds] [seed] [part of the store's calls that fail, 0 to 1]
+//   node race.mjs [folder with payment-retry.js and the files it uses] [seconds] [seed] [part of the store's calls that fail, 0 to 1]
 //
 // Default: this repository's lib, 20 seconds, no failing store. Everything runs on this machine, with throwaway keys and
 // nothing paid. Checked in every scenario:
 //   - an answer is only given for a payment that landed, and a payment gives one answer (over HTTP, a paid MCP tool or MPP);
 //   - an honest buyer (one id, one request, only retries) pays once (not checked with a failing store);
+//   - (with a failing store, two answers for one payment are counted apart when a process couldn't claim it, the store failing
+//     twice in a row: it then decides from its own memory, see "What is not promised" in docs/SECURITY.md);
 //   - nobody stays stuck: once every payment has landed or expired, the same request and id get an answer.
 // A wrong scenario prints its seed and what happened; the seed runs it again. Timing plays a part, so a few tries may be needed.
 import path from "node:path";
@@ -19,6 +21,7 @@ const load = (file) => import(pathToFileURL(path.join(lib, file)));
 const { createPaymentRetry, paymentIdentifierExtension } = await load("payment-retry.js");
 const { createRail } = await load("payment-rail.js");
 const { redisAnswerStore } = await load("answer-store.js");
+const { createPaymentLock, keyOf } = await load("payment-lock.js");
 const from = createRequire(path.join(lib, "x.js")); // the packages the code itself uses
 const express = from("express");
 const { privateKeyToAccount, generatePrivateKey } = from("viem/accounts");
@@ -125,10 +128,19 @@ async function scenario(seed) {
   const make = (p) => { made += 1; madeFor.set(made, nonceOf(p)); return made; };
   const give = (answer, how) => { const n = madeFor.get(answer); if (!given.has(n)) given.set(n, new Map()); given.get(n).set(answer, how); };
 
+  const alone = new Set(); // payments a process couldn't claim: the store failed twice in a row
   async function boot() {
     const server = new x402ResourceServer(facilitator).register(BASE, new ExactEvmScheme());
     const store = redisAnswerStore("redis://127.0.0.1:1", { connect, log: { warn() {} } });
-    const retry = createPaymentRetry({ rail, store, settleMs: SETTLE_MS, now: Date.now, shareAgainMs: [3, 8, 20], service: "race", onLanded() {}, log: { warn() {}, error() {} } });
+    const failed = new Map(), claiming = Object.create(store, { claim: { value: async (name, ...rest) => {
+      try { const there = await store.claim(name, ...rest); failed.delete(name); return there; } catch (err) {
+        failed.set(name, (failed.get(name) ?? 0) + 1);
+        if (failed.get(name) >= 2) alone.add(name);
+        throw err;
+      }
+    } } });
+    const lock = createPaymentLock({ store: claiming, storeMs: SETTLE_MS, againMs: [3, 8, 20], log: { warn() {} } });
+    const retry = createPaymentRetry({ rail, store, lock, settleMs: SETTLE_MS, now: Date.now, shareAgainMs: [3, 8, 20], service: "race", onLanded() {}, log: { warn() {}, error() {} } });
     retry.attach(server);
     const app = express();
     app.use(retry.middleware);
@@ -213,7 +225,9 @@ async function scenario(seed) {
   const times = [...landed].filter((n) => !again.has(n)).length;
   if (honest && !storeFails && times > 1) bad.push(`an honest buyer with one id paid ${times} times`);
   for (const [nonce, answers] of given) {
-    if (answers.size > 1) bad.push(`payment ${payments.findIndex((p) => nonceOf(p) === nonce)} gave ${answers.size} answers: ${JSON.stringify([...answers])}`);
+    const n = payments.findIndex((p) => nonceOf(p) === nonce);
+    if (answers.size > 1 && [...alone].some((name) => name.endsWith(keyOf(payments[n])))) count("two answers, the store failed at the claim");
+    else if (answers.size > 1) bad.push(`payment ${n} gave ${answers.size} answers: ${JSON.stringify([...answers])}`);
     if (!landed.has(nonce)) bad.push("an answer for a payment that never landed");
   }
   for (const p of all) { p.http.closeAllConnections(); p.http.close(); }

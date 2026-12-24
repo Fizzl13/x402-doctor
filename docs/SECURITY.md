@@ -125,9 +125,9 @@ These three files and `lib/payment-lock.js` are copied to presign-guard and ichi
   for a failed Fizzl Pay call; for another paid call nothing here sends it back by itself.
 - An id proves that a retry is the buyer's, so an id that is easy to guess protects less. Clients should pick a random one.
 - Someone who sees a signed payment can send it to the chain first. The payment then still goes to the seller it was signed for.
-- While the store is away each process decides from its own memory (except for Tempo), and a restart forgets which ids and
-  payments were used. A signed EIP-3009 payment is still taken only once: the chain sees to that. Without a store set up, that
-  memory is all there is, for Tempo too.
+- While the store is away, or fails twice in a row when a payment is claimed, each process decides from its own memory (except
+  for Tempo), and a restart forgets which ids and payments were used. A signed EIP-3009 payment is still taken only once: the
+  chain sees to that. Without a store set up, that memory is all there is, for Tempo too.
 - A process that stops while it works on a payment leaves it claimed: another request with that payment is refused for up to
   2 minutes.
 - That a payment is used is written to the store as its answer goes out, and tried again for about an hour; only a Tempo payment
