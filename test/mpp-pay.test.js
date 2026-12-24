@@ -15,7 +15,7 @@ const agent = privateKeyToAccount('0x59c6995e998f97a5a0044966f0945389dc9e86dae88
 const quiet = { warn() {} };
 
 // A paid route behind MPP and a stand-in for the x402 paywall, with a fake facilitator. retry: a real lib/payment-retry.js.
-function serve({ verify = { isValid: true }, settle = { success: true, transaction: '0xabc', payer: agent.address }, status = 200, retry = null, now } = {}) {
+function serve({ verify = { isValid: true }, settle = { success: true, transaction: '0xabc', payer: agent.address }, status = 200, retry = null, now, ends = () => null } = {}) {
   const calls = { verify: 0, settle: 0, x402: 0 };
   const facilitator = {
     async verify(payload, req) { calls.verify++; calls.payload = payload; calls.requirements = req; return typeof verify === 'function' ? verify() : verify; },
@@ -29,7 +29,7 @@ function serve({ verify = { isValid: true }, settle = { success: true, transacti
     calls.x402++;
     res.status(402).json({ x402Version: 2, accepts: [] });
   }));
-  app.get('/paid', (req, res) => res.status(status).json({ ok: status === 200, locals: res.locals.mppPayment || null }));
+  app.get('/paid', (req, res) => (ends() ? ends()(res) : res.status(status).json({ ok: status === 200, locals: res.locals.mppPayment || null })));
   return new Promise((resolve) => {
     const server = http.createServer(app).listen(0, () => resolve({ base: `http://127.0.0.1:${server.address().port}`, calls, close: () => server.close() }));
   });
@@ -207,6 +207,20 @@ test('the same, and the credential comes again: when its challenge ran out, the 
   assert.equal(s.calls.settle, 3);
 });
 
+test('an answer that goes out without res.send, for a payment that was sent and of which nobody says how that ended: no new challenge', async (t) => {
+  let ends = null;
+  const s = await serve({ retry: evmRetry(), settle: { success: false, errorReason: 'settlement_pending' }, ends: () => ends });
+  t.after(s.close);
+  const lost = await signed(s), unsent = await signed(s);
+  assert.deepEqual(await refused(await send(s, lost)), [409, 'payment_unknown', 'settlement_unclear', null]);
+  // Also when the route answers a second time meanwhile: that would go out unpaid.
+  for (ends of [(res) => res.end('{}'), (res) => { res.end('{}'); res.send({ secret: true }); }, (res) => { res.end('{}'); res.end('secret'); }]) {
+    assert.deepEqual(await refused(await send(s, lost)), [409, 'payment_unknown', 'settlement_unclear', null]);
+  }
+  const no = await send(s, unsent);
+  assert.deepEqual([no.status, Boolean(no.headers.get('www-authenticate'))], [402, true], 'this one was never sent');
+});
+
 test('a payment that is sent to another route than its challenge: used and unknown stay that, and one that paid nothing yet gets a new challenge', async (t) => {
   const store = sharedStore(), retry = evmRetry({ store }), lock = createPaymentLock({ store, log: quiet });
   const receipts = new Map(), calls = { settle: 0 };
@@ -376,12 +390,12 @@ const transferLog = ({ from = agent.address, to = TEMPO_PAY_TO, amount = 10000n,
   address: token.toLowerCase(), topics: [TOPIC, pad(from), pad(to), memo], data: `0x${amount.toString(16).padStart(64, '0')}`,
 });
 
-function serveTempo({ status = 200, price = '$0.01', now, stream = false, rpcDown = false, sendRaw = null, waitMs = 0, lock = createPaymentLock(), receipts = new Map(), work = null } = {}) {
+function serveTempo({ status = 200, price = '$0.01', now, stream = false, rpcDown = false, sendRaw = null, waitMs = 0, keepSent, lock = createPaymentLock(), receipts = new Map(), work = null } = {}) {
   const calls = { x402: 0, handler: 0 };
   const mpp = createMppPay({
     secret: 'test-secret', realm: 'doctor.test', recipient: PAY_TO, routes: { 'GET /paid': price }, now,
     facilitator: { async verify() { return { isValid: true }; }, async settle() { return { success: true, transaction: '0xabc' }; } },
-    tempo: { recipient: TEMPO_PAY_TO, getReceipt: async (hash) => { if (rpcDown) throw new Error('down'); return receipts.get(hash) || null; }, ...(sendRaw ? { sendRaw: (raw) => sendRaw(raw, receipts), waitMs } : {}) },
+    tempo: { recipient: TEMPO_PAY_TO, getReceipt: async (hash) => { if (rpcDown) throw new Error('down'); return receipts.get(hash) || null; }, ...(sendRaw ? { sendRaw: (raw) => sendRaw(raw, receipts), waitMs, keepSent } : {}) },
     lock, log: quiet,
   });
   const app = express();
@@ -750,6 +764,38 @@ test('pull mode: a refused broadcast is a payment error, unless the transaction 
   assert.match((await (await fetch(`${s.base}/paid`, { headers: { authorization: auth } })).json()).detail, /Tempo refused the transaction: unknown transaction type/);
   onChain = true;
   assert.equal((await fetch(`${s.base}/paid`, { headers: { authorization: auth } })).status, 200);
+});
+
+test('pull mode: once a node may have the transaction, what it says of it later is no reason to pay again', async (t) => {
+  const said = [null, 'transaction expired', 'nonce too low: next nonce 1, tx nonce 0', 'insufficient funds for fee'];
+  for (const first of [null, new Error('timed out')]) {
+    let n = 0;
+    const s = await serveTempo({ waitMs: 1, sendRaw: async () => { const no = said[n++]; if (n === 1 && first) throw first; if (no) throw new RpcRefused(no); } });
+    t.after(s.close);
+    const c = await tempoChallenge(s.base), auth = tempoCredential(c, null, { type: 'transaction', signature: await signedTempoTx({ memo: memoFor('doctor.test', c.id) }) });
+    assert.deepEqual(await refused(await send(s, auth)), first ? [409, 'payment_unknown', 'not_checked', '10'] : [409, 'payment_open', 'not_on_chain_yet', '10']);
+    for (let i = 1; i < said.length; i++) assert.deepEqual(await refused(await send(s, auth)), [409, 'payment_unknown', 'settlement_unclear', null], said[i]);
+    assert.equal(n, said.length);
+  }
+  // Another process sent it: only the words say so.
+  const other = await serveTempo({ waitMs: 1, sendRaw: async () => { throw new RpcRefused(said[2]); } });
+  t.after(other.close);
+  const c = await tempoChallenge(other.base), auth = tempoCredential(c, null, { type: 'transaction', signature: await signedTempoTx({ memo: memoFor('doctor.test', c.id) }) });
+  assert.deepEqual(await refused(await send(other, auth)), [409, 'payment_unknown', 'settlement_unclear', null]);
+});
+
+test('pull mode: of the transactions that were sent, only so many are remembered', async (t) => {
+  let refuses = false;
+  const s = await serveTempo({ waitMs: 0, keepSent: 2, sendRaw: async () => { if (refuses) throw new RpcRefused('transaction expired'); } });
+  t.after(s.close);
+  const all = [];
+  for (let i = 0; i < 3; i++) {
+    const c = await tempoChallenge(s.base);
+    all.push(tempoCredential(c, null, { type: 'transaction', signature: await signedTempoTx({ memo: memoFor('doctor.test', c.id) }) }));
+    assert.equal((await send(s, all[i])).status, 409);
+  }
+  refuses = true;
+  assert.deepEqual(await Promise.all(all.map(async (auth) => (await send(s, auth)).status)), [402, 409, 409]);
 });
 
 test('pull mode: a transaction that the node has already, and that is in no block yet, is waited for; the buyer never hears that it was refused', async (t) => {

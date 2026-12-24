@@ -1013,6 +1013,10 @@ through the first time. So that is a 409 `settlement_unclear` too, and only one 
 reason, gets a 402. The first answer over HTTP is x402's own 402 with the facilitator's reason in `PAYMENT-RESPONSE`, and nothing
 in it to sign.
 
+**A Concordium payment that your wallet sent already** (`submittedTransaction`) buys once it is final on the chain. Until then
+the answer is a 402 with the facilitator's reason, and new terms like in every 402: repeat the same request with the same payment,
+and don't sign a new one for it.
+
 **How long that is remembered** goes along with every answer over HTTP to a request of which the x402 payment was looked at (not
 when the request itself is wrong), in seconds, and with a refusal also in its JSON as `retention` (`used_payment_seconds`, `payment_id_seconds`, `answer_seconds`):
 
@@ -1039,7 +1043,8 @@ When a new payment can't be a second one (no funds, a wrong signature, a settlem
 `error` names the facilitator's reason. Over MPP it is a 409 `application/problem+json` with those fields and no
 `WWW-Authenticate`, because a client pays for each challenge that it gets. A Tempo payment is made before the request, so there
 also `payment_open` (`not_on_chain_yet`, `not_served`) and `payment_unknown` (`not_checked`): send the same credential again;
-and `payment_unknown` (`challenge_expired`, `not_accepted`): its challenge is over, or the payment isn't for this request. Look
+and `payment_unknown` (`challenge_expired`, `not_accepted`, `settlement_unclear`): its challenge is over, the payment isn't for
+this request, or Tempo refuses a transaction now that a node may have taken before. Look
 the transaction up before you pay again.
 
 The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
