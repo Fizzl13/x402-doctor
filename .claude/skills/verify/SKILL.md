@@ -42,8 +42,9 @@ NODE_OPTIONS="$OFF" node --test --test-reporter=tap > /tmp/doctor-tests.txt; gre
 
 A test that passes in CI and fails here reaches the real network: give it an answer of its own.
 
-A few files: `NODE_OPTIONS="$OFF" node --test test/payment-retry.test.js test/mpp-pay.test.js`. A test that fails only sometimes
-is a bug in the test or the code: find it, don't run it again until it passes.
+A few files: `NODE_OPTIONS="$OFF" node --test test/payment-retry.test.js test/mpp-pay.test.js`. Run a new test on Node 22 too: it
+ends a test once only an `unref` timer is left. A test that fails only sometimes is a bug in the test or the code: find it, don't
+run it again until it passes.
 
 **The servers, without network, keys or money** (the payout address is a burn address):
 
