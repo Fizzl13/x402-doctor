@@ -10,6 +10,7 @@ const { ExactEvmScheme } = require('@x402/evm/exact/client');
 const { createSafeFetch } = require('../lib/safe-fetch');
 const { createSanctions } = require('../lib/sanctions');
 const { recordPayments } = require('../lib/spot-wallet');
+const { RETRY } = require('../lib/delivery-runner');
 const { selectCandidates, selectRetests, summarizeRetests, drawBlind, parseBlind, blindCandidate, runSpotBuy, classify, summarize, reasonOf, cacheRisk, exampleRequest, isoWeek, ownTarget, INDEX_PAYMENT, indexCapFor, staleRoutes, FORGE, forgeTargets, LIMITS, USER_AGENT } = require('../lib/spot-buy');
 
 const BASE = 'eip155:8453';
@@ -258,6 +259,11 @@ test('the hard ceilings hold whatever the settings ask: 50 endpoints, $0.10 each
   assert.deepEqual(await counted(12, 500_000, own, 'x402-doctor.fizzl.eu'), [{ would_buy: 10, over_budget: 2 }, 5]);
   assert.deepEqual(await counted(1, 500_001, own, 'x402-doctor.fizzl.eu'), [{ not_go_now: 1 }, 0]);
   assert.deepEqual(await counted(1, 1000, own), [{ not_own: 1 }, 0]);
+  // Without a list that can clear a seller the run stops there; a check that someone ordered stays in the queue.
+  const tooOld = { enabled: true, ready: async () => null, check: () => null };
+  assert.deepEqual(await counted(3, 1000, { sanctions: tooOld }), [{ unscreened: 1 }, 0]);
+  assert.deepEqual((await ask(3, 1000, { sanctions: tooOld })).summary.skipped_before_paying, { unscreened: 1 });
+  assert.deepEqual([RETRY.has('unscreened'), RETRY.has('wallet_empty'), RETRY.has('not_go_now')], [true, true, false]);
 });
 
 test('a dry run pays nothing and says what it would buy', async () => {

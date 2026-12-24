@@ -110,7 +110,7 @@ async function main() {
     index_date: index.days?.at(-1) ?? null,
     rules: { n, cap_usd: capUsd, budget_usd: budgetUsd, network: BASE, asset: 'USDC', scheme: 'exact', one_per_host: true },
     wallet: address,
-    sanctions_list: { published: list.published, addresses: list.count },
+    sanctions_list: { published: list.published, addresses: list.count, ...(list.stale && { stale: true, checked_at: new Date(list.checkedAt).toISOString() }) },
     pool,
     summary,
     outcomes_legend: OUTCOMES,

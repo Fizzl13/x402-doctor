@@ -3,14 +3,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { redisVault, createVault } = require('../lib/fizzl-vault');
-const { redisPerks } = require('../lib/pass-perks');
+const { redisPerks, createPassPerks } = require('../lib/pass-perks');
 const { redisStore } = require('../lib/delivery-checks');
 const { redisLedger } = require('../lib/executive-signer');
 const { redisDeliveryStore } = require('../lib/delivery-store');
 
 const WALLET = '0x1111111111111111111111111111111111111111';
 const DAY = '2026-12-12', TX = 'ab'.repeat(32), KEY = `fzp:${'1'.repeat(64)}`;
-const log = { log() {}, warn() {} };
+const lines = [];
+const log = { log() {}, warn: (line) => lines.push(line) };
 const turn = () => new Promise((ok) => setImmediate(ok));
 
 // A Redis client that keeps every question until the test answers it (as one does whose server says nothing any more).
@@ -126,7 +127,65 @@ test('credit and records that a buyer is owed are kept while the store is away f
   r.calls[1].ok('OK');
   await marked;
 
-  // Never connected: there is nothing that could keep it.
-  const none = createVault({ store: redisVault('redis://localhost:6379', { connect: () => ({ on() {}, connect: () => new Promise(() => {}) }), log }), pass, log });
-  assert.equal(await none.creditSettled({ payer: WALLET, usd: 1, req: { headers: {} } }), 0);
+  // A free check that didn't go through comes back as well.
+  const s = await all();
+  s.r.away(true);
+  const back = s.perks.giveBack('k');
+  assert.match(s.r.calls[0].args[0], /DECR/);
+  s.r.calls[0].ok(1);
+  await back;
+});
+
+test('a process that starts while the store is away keeps what a buyer is owed as well', { timeout: 10_000 }, async () => {
+  const r = silent();
+  r.away(true);
+  const connect = () => Object.assign(r.client, { connect: () => new Promise(() => {}) });
+  const url = 'redis://localhost:6379', options = { connect, log, answerMs: 40 };
+  const vault = redisVault(url, options), checks = redisStore(url, options), deliveries = redisDeliveryStore(url, options);
+  await turn();
+  assert.deepEqual([vault.ready, checks.ready, deliveries.ready], [false, false, false]);
+  const owed = [vault.credit(WALLET, 5, 0), checks.update('a', { settled: true }), deliveries.put({ day: DAY, tx: null }, KEY)];
+  for (const p of owed) p.catch(() => {});
+  assert.deepEqual(r.calls.map((c) => c.name), ['eval', 'get', 'hSet']);
+});
+
+test('a connection that breaks: what may be written twice is, and of the rest the log says whose it was', { timeout: 10_000 }, async () => {
+  const { r, vault, perks, checks, deliveries } = await all();
+  const broken = () => { const c = r.calls.at(-1); c.no(new Error('Socket closed')); return turn(); };
+  const marked = checks.update('a', { settled: true });
+  await broken();
+  assert.deepEqual(r.calls.map((c) => c.name), ['get', 'get']);
+  r.calls[1].ok(null);
+  await marked;
+  r.calls.length = 0;
+  const kept = deliveries.put({ day: DAY, tx: null }, KEY);
+  kept.catch(() => {});
+  await broken();
+  assert.deepEqual(r.calls.map((c) => c.name), ['hSet', 'hSet']);
+  await broken(); // and not for ever
+  await assert.rejects(kept, /Socket closed/);
+  assert.equal(r.calls.length, 2);
+
+  lines.length = 0;
+  for (const ask of [() => vault.credit(WALLET, 5, 0), () => vault.take([WALLET], 6), () => perks.use('k', 3), () => perks.giveBack('k')]) {
+    r.calls.length = 0;
+    const said = ask();
+    said.catch(() => {});
+    await broken();
+    await assert.rejects(said, /Socket closed/);
+    await turn();
+    assert.equal(r.calls.length, 1, 'once');
+  }
+  assert.deepEqual(lines.map((l) => /unknown \(Socket closed\)/.test(l)), [true, true, true, true]);
+  assert.match(lines[0], /credit of 5 for 0x11111111/);
+  assert.match(lines[1], /6 of 0x11111111/);
+});
+
+test('the free checks that a pass has left are unknown while the store is away, not all there', async () => {
+  const pass = { fromRequest: async () => ({ tier: 'gold', wallets: [WALLET] }) };
+  const { r, perks } = await all();
+  r.away(true);
+  let said;
+  await createPassPerks({ pass, store: perks, log }).status()({ headers: { 'x-fizzl-pass': 'x' } }, { set() {}, json: (x) => { said = x; } });
+  assert.deepEqual(said.delivery_checks, { per_month: 3, used: null, left: null });
 });

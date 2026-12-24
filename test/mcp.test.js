@@ -320,7 +320,7 @@ test('mcp: the delivery check as a paid tool and its free status, when there is 
   await client.close();
 });
 
-test('mcp delivery tool: the job is released only once the payment settled', async () => {
+test('mcp delivery tool: the job is released only once the payment settled', { timeout: 10_000 }, async () => {
   const { deliveryToolCall } = require('../lib/mcp');
   const calls = [];
   const delivery = {
@@ -334,6 +334,9 @@ test('mcp delivery tool: the job is released only once the payment settled', asy
   const ok = await deliveryToolCall({ delivery, paid: paidWith({ 'x402/payment-response': { success: true, transaction: '0xabc' } }), args: { url: 'https://ok.example/x' }, extra: {}, ip: '1.2.3.4' });
   assert.equal(ok.structuredContent.id, 'abcde12345');
   assert.deepEqual(calls, [['queue', 'https://ok.example/x'], ['settle', 'abcde12345', '0xabc']]);
+  // The answer doesn't wait for a store that is away.
+  const slow = await deliveryToolCall({ delivery: { ...delivery, settle: () => new Promise(() => {}) }, paid: paidWith({ 'x402/payment-response': { success: true, transaction: '0xabc' } }), args: { url: 'https://ok.example/x' }, extra: {} });
+  assert.equal(slow.structuredContent.id, 'abcde12345');
   // Unpaid (the payment requirement comes back, the handler never runs): nothing queued or released.
   calls.length = 0;
   const unpaid = await deliveryToolCall({ delivery, paid: () => async () => ({ isError: true, content: [{ type: 'text', text: '{}' }] }), args: { url: 'https://ok.example/x' }, extra: {} });

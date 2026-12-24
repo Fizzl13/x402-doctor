@@ -8,6 +8,7 @@ const { createSafeFetch } = require('../lib/safe-fetch');
 const { preflight } = require('../lib/preflight');
 const { createSanctions, canScreen, addressKey } = require('../lib/sanctions');
 const { scan, summarize, mergeIndex } = require('../lib/trust-scan');
+const { scanShare } = require('../scripts/trust-scan');
 
 const BASE = 'eip155:8453';
 const USDC_BASE = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
@@ -47,7 +48,7 @@ async function seller(accepts) {
 }
 
 const safeFetch = createSafeFetch({ allowPrivate: true });
-const run = (url, sanctions) => preflight(url, { safeFetch, rpcUrl: 'http://127.0.0.1:1', bazaarIndex: { lookup: async () => ({ resource: true, origin: true }) }, sanctions });
+const run = (url, sanctions, more = {}) => preflight(url, { ...more, safeFetch, rpcUrl: 'http://127.0.0.1:1', bazaarIndex: { lookup: async () => ({ resource: true, origin: true }) }, sanctions });
 
 test('the list: exact match, EVM and bech32 ignore case, base58 does not; off under node --test unless a list is given', async () => {
   const s = createSanctions({ list: LIST, now: () => 0 });
@@ -152,6 +153,16 @@ test('a list that nobody could refresh for days says so, and after ten days it c
   assert.deepEqual((await run(url, s)).signals.sanctions, { list: 'OFAC SDN', unavailable: true });
   r = await run(listed, s);
   assert.deepEqual([r.verdict, r.signals.sanctions.unavailable, r.signals.sanctions.listed.length], ['no_go', true, 1]);
+  const why = (x) => x.not_checked.find((n) => n.check === 'sanctions').why;
+  assert.deepEqual([/still counts as listed/.test(why(r)), /still counts as listed/.test(why(await run(url, s)))], [true, false]);
+  // The address that the buyer was asked to pay itself.
+  r = await run(url, s, { payTo: LISTED });
+  assert.deepEqual([r.verdict, r.reasons.some((x) => x.code === 'payto_sanctioned')], ['no_go', true]);
+  assert.equal((await run(url, s, { payTo: CLEAN })).signals.pay_to_check?.sanctioned ?? null, null, 'nobody is cleared');
+  // The daily scan as well: nobody is cleared, and who is on it is still marked.
+  const todo = { date: '2026-12-10', resources: [url, listed].map((u) => ({ key: u, url: u, method: 'GET' })), added: [] };
+  const share = await scanShare(todo, { sanctions: s, safeFetch });
+  assert.deepEqual([share.sanctions, share.results.map((x) => x.codes.includes('payto_sanctioned'))], [null, [false, true]]);
   up = true;
   t += 61_000;
   assert.equal(await canScreen(s), true, 'the next list counts again');

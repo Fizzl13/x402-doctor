@@ -252,8 +252,8 @@ want to know whether a payer is one of many wallets run by one operator (a swarm
 - `verdict` with `reasons`: `caution` for `funder_shared` (3+ wallets asked about with one ordinary-wallet funder),
   `small_funding_from_busy_wallet` (an ordinary wallet with 100+ transactions funded it with less than 1 USDC),
   `funder_very_busy` (an ordinary wallet with 10,000+ transactions: an exchange hot wallet or a large factory, the chain
-  alone can't tell), `wallet_new` (funded less than a day ago) or `sanctions_unavailable` (the OFAC list could not be
-  loaded; `sanctions_screen` is then `unavailable`, and `off` when the service runs without screening); `no_go` only
+  alone can't tell), `wallet_new` (funded less than a day ago) or `sanctions_unavailable` (there is no current OFAC
+  list; `sanctions_screen` is then `unavailable`, and `off` when the service runs without screening); `no_go` only
   for `payer_sanctioned` or `funder_sanctioned` (OFAC SDN). `caution` is never proof of abuse: testers and directories
   use fresh wallets too. `funding_unknown`: the wallet holds no USDC now, or no transfer could be read.
 - Only ordinary wallets are counted as funders: an operator that funds its wallets through its own contract or a bridge
@@ -383,7 +383,7 @@ What it does that the free facilitators don't:
   in your resource server. Your payTo must be registered on the USDC contract (`storage_deposit`, about 0.00125
   NEAR, once), or the settle is refused before anything is sent. Each signed payment settles once.
 - **Every settle is screened against the OFAC SDN list first**, payer and payTo. A listed address is refused
-  (`sanctioned_address`), and so is every settle while the list can't be read (`sanctions_screen_unavailable`).
+  (`sanctioned_address`), and so is every settle while there is no current list (`sanctions_screen_unavailable`).
 
 | | Price |
 |---|---|
@@ -683,8 +683,9 @@ Space waits in `hf-mcp/`. Doctor's own MCP server is `https://x402-doctor.fizzl.
   (`payto_sanctioned`, with the SDN entry), in the paid check and in the daily scan; `signals.sanctions` says what was
   screened and against which publication. `summary.json` counts the scanned resources that pay out to a listed address
   (`payto_sanctioned`). Without the list nothing is judged (`signals.sanctions.unavailable`). When the source of the list
-  hasn't been heard for three days the answer says so (`signals.sanctions.stale`, and `sanctions` in `not_checked`); after
-  ten days the list clears nobody any more, and only who is on it is still judged.
+  hasn't been heard for three days the answer says so (`signals.sanctions.stale`, and `sanctions` in `not_checked`; the
+  payer check says it in `sanctions_list`); after ten days the list clears nobody any more, and only who is on it is still
+  judged, also in the daily scan.
 - **Burn addresses.** A payout address nobody holds a key for, mostly a placeholder left in the config, makes that
   option unpayable: the zero address (USDC refuses the transfer), `0x000000000000000000000000000000000000dEaD`, and on
   Solana the System Program or the incinerator. The pre-payment check says `payto_burn`: `no_go` when no other option

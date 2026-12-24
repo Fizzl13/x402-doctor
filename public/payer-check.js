@@ -60,7 +60,7 @@
       ['Funder', demo ? esc(funder.replace(/<[^>]+>/g, '')) : funder],
       ...(r.funder && r.funder.funding ? [['Funding', `${esc(r.funder.funding.amount)} USDC · ${esc(new Date(r.funder.funding.time).toISOString().slice(0, 10))}${!demo && r.funder.funding.tx ? ` · <a href="${scan}/tx/${esc(r.funder.funding.tx)}" target="_blank" rel="noopener">tx</a>` : ''}`]] : []),
       ...(r.cluster ? [['Same funder', `${esc(r.cluster.same_funder_asked)} wallet${r.cluster.same_funder_asked === 1 ? '' : 's'} checked here`]] : []),
-      ['Sanctions', r.sanctions_screen === 'done' ? 'screened (OFAC SDN)' : r.sanctions_screen === 'off' ? 'not screened here' : 'list unavailable'],
+      ['Sanctions', r.sanctions_screen === 'done' ? `screened (OFAC SDN${r.sanctions_list ? `, an old list: ${esc(String(r.sanctions_list.checked_at).slice(0, 10))}` : ''})` : r.sanctions_screen === 'off' ? 'not screened here' : 'list unavailable'],
     ];
     resultEl.innerHTML = `<div class="result">
       <div class="verdict"><span class="pill ${esc(r.verdict)}">${esc(r.verdict === 'no_go' ? 'no go' : r.verdict)}</span><p>${esc(r.verdict !== 'no_go' && (r.reasons || []).includes('funding_unknown') ? 'Nothing to follow: no USDC funding found.' : has(HEADLINE, r.verdict) ? HEADLINE[r.verdict] : '')}</p></div>

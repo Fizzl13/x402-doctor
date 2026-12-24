@@ -335,13 +335,13 @@ test('admin pages: 10 wrong passwords from one IP lock it out, even with the rig
 test('admin pages: many addresses that guess do not wipe the count of the others', () => {
   const guard = require('../server').adminAuth({ ADMIN_PASSWORD: 'pw' });
   const ask = (ip, p) => { let code = null; guard({ ip, get: () => `Basic ${Buffer.from(`me:${p}`).toString('base64')}` }, { set() {}, status(c) { code = c; return this; }, send() {} }, () => { code = 200; }); return code; };
-  ask('first', 'x');
   for (let i = 0; i < 9; i++) ask('a', `guess${i}`);
+  for (let i = 0; i < 10; i++) ask('old', `guess${i}`);
   for (let i = 0; i < 9_998; i++) ask(`b${i}`, 'x');
   assert.equal(ask('a', 'x'), 401, 'the tenth');
-  ask('c', 'x'); // more than are kept: the one that guessed longest ago goes
-  assert.equal(ask('a', 'pw'), 429, 'still locked out');
-  assert.equal(ask('b5', 'pw'), 200);
+  assert.equal(ask('old', 'pw'), 429);
+  ask('c', 'x'); // one more than are kept: the one that guessed longest ago goes
+  assert.deepEqual([ask('a', 'pw'), ask('old', 'pw'), ask('b5', 'pw')], [429, 200, 200]);
 });
 
 test('admin lockout is per caller behind Render\'s three proxy hops, and a faked entry does not dodge it', async () => {

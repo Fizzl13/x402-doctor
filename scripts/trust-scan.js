@@ -121,12 +121,11 @@ function printSlowHosts(rows) {
 }
 
 // One job's share of the plan (all of it with shares 1): the results, and what its log says about the sellers.
-async function scanShare(todo, { share = 0, shares = 1 } = {}) {
-  // Every payout address against the OFAC SDN list (presign-guard's open copy). Without the list the scan runs
-  // unscreened and says so.
-  const sanctions = createSanctions();
+async function scanShare(todo, { share = 0, shares = 1, sanctions = createSanctions(), safeFetch = createSafeFetch({ allowPrivate: false, timeoutMs: 10000 }) } = {}) {
+  // Every payout address against the OFAC SDN list (presign-guard's open copy). Without a current list the scan clears nobody
+  // and says so; who is on the last one that was read still counts as listed.
   const list = await sanctions.ready({ waitMs: 30000 });
-  console.log(list ? `sanctions: ${list.count} OFAC SDN addresses (published ${list.published})` : `sanctions: list unavailable (${sanctions.status().lastError ?? 'timeout'}), scanning unscreened`);
+  console.log(list ? `sanctions: ${list.count} OFAC SDN addresses (published ${list.published})` : `sanctions: no current list (${sanctions.status().lastError ?? sanctions.status().checked_at ?? 'timeout'}): nobody is cleared by it`);
 
   const mine = [...todo.resources, ...todo.added].filter((r) => shares === 1 || shareOf(hostOf(r), shares) === share);
   if (shares > 1) console.log(`share ${share + 1} of ${shares}: ${mine.length} endpoints on ${new Set(mine.map(hostOf)).size} hosts`);
@@ -135,8 +134,8 @@ async function scanShare(todo, { share = 0, shares = 1 } = {}) {
   let slowHosts = [];
   let sampled = [];
   const results = await scan(mine, {
-    sanctions: list ? sanctions : null,
-    safeFetch: createSafeFetch({ allowPrivate: false, timeoutMs: 10000 }),
+    sanctions,
+    safeFetch,
     rpcUrl: process.env.SOLANA_RPC_URL || undefined,
     day: todo.date,
     statusTop: Infinity,
@@ -185,7 +184,7 @@ function merge(todo, done, { out }) {
   // Which list today's payout screen used (null: the list was unavailable and the scan, or a share of it, ran
   // unscreened).
   const unscreened = done.filter((d) => !d.sanctions);
-  if (unscreened.length && unscreened.length < done.length) console.log(`sanctions: list unavailable in share ${unscreened.map((d) => d.share + 1).join(', ')}, scanning unscreened there`);
+  if (unscreened.length && unscreened.length < done.length) console.log(`sanctions: no current list in share ${unscreened.map((d) => d.share + 1).join(', ')}`);
   index.sanctions = unscreened.length ? null : done[0].sanctions;
   const summary = {
     ...summarize(index),
@@ -300,4 +299,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { merge };
+module.exports = { merge, scanShare };
