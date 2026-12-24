@@ -69,6 +69,7 @@ async function scenario(seed) {
       const no = (errorReason, transaction = "") => ({ success: false, errorReason, transaction, network: BASE });
       await lag();
       if (broadcast.has(n)) { if (!landed.has(n)) return no("settlement_pending", txOf(n)); broadcast.delete(n); return yes(); }
+      if (landed.has(n) && random() < 0.3) return yes(); // asked again, it finds the transaction and calls it settled once more
       if (landed.has(n)) return no(pick(["invalid_exact_evm_nonce_already_used", "invalid_exact_evm_transaction_failed"]));
       if (expired.has(n)) return no("invalid_exact_evm_payload_authorization_valid_before");
       const x = random();
@@ -142,8 +143,9 @@ async function scenario(seed) {
     note(proc, "tool", p, id, success ? answer : "no"); count(`tool ${success}`);
   }
   async function mpp(proc, p) { // over MPP: past the x402 server, so it says so with noteSent
-    const answer = make(p), may = await proc.retry.noteSent({ payload: p.payload }, p.accepted);
-    const success = may !== false && Boolean((await facilitator.settle(p).catch(() => null))?.success);
+    const answer = make(p), hold = await proc.retry.noteSent({ payload: p.payload }, p.accepted);
+    const success = !hold.refused && Boolean((await facilitator.settle(p).catch(() => null))?.success);
+    if (!hold.refused) hold.done(success);
     if (success) give(answer, "mpp");
     note(proc, "mpp", p, null, success ? answer : "no"); count(`mpp ${success}`);
   }

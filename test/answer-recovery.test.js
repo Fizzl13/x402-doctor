@@ -13,7 +13,8 @@ const { createBuyApp, routesFor } = require('../buy-server');
 const { createQuotes } = require('../lib/buy/pay-url');
 const { createBudget } = require('../lib/buy/purchase');
 const { createPaymentRetry } = require('../lib/payment-retry');
-const { createOncePerPayment, createPaymentLocks } = require('../lib/buy/once');
+const { createOncePerPayment, paymentKey } = require('../lib/buy/once');
+const { createPaymentLock } = require('../lib/payment-lock');
 const { redisAnswerStore, seal, open, nameOf } = require('../lib/answer-store');
 const { createRail } = require('../lib/payment-rail');
 const { CONCORDIUM_MAINNET, ExactConcordiumScheme } = require('../lib/concordium-pay');
@@ -120,6 +121,56 @@ for (const coin of ['ccd', 'usdc']) {
   });
 }
 
+test('one payment pays one answer at all services together: used or in use elsewhere, it pays no seller here, and the other way round', async () => {
+  const redis = fakeRedis();
+  const elsewhere = createPaymentLock({ store: redis.store() }); // another service, on the same store
+  const [one, two] = [await shop({ store: redis.store() }), await shop({ store: redis.store() })];
+  try {
+    for (const coin of ['usdc', 'ccd']) {
+      const [a, b] = coin === 'usdc' ? [await one.usdc(undefined, null), await one.usdc(undefined, null)] : [await one.ccd('ab'.repeat(32), null), await one.ccd('ef'.repeat(32), null)];
+      const before = one.seen.bought + two.seen.bought;
+      const hold = await elsewhere.take(paymentKey(a));
+      assert.equal(hold.refused, null);
+      const early = await one.send(a);
+      assert.deepEqual([early.status, /already in use/.test((await early.json()).error)], [409, true], coin);
+      await hold.done(true);
+      await wait(20);
+      for (const s of [one, two]) {
+        const late = await s.send(a);
+        assert.deepEqual([late.status, /already used/.test((await late.json()).error)], [409, true], coin);
+      }
+      assert.equal(one.seen.bought + two.seen.bought, before, 'no seller was paid');
+      // Here first: while the seller is still working, and after the answer.
+      const [busy, go] = holding();
+      one.seller.hold = busy;
+      const first = one.send(b);
+      await until(() => one.seen.bought + two.seen.bought === before + 1);
+      assert.equal((await two.send(b)).status, 409);
+      assert.equal((await elsewhere.take(paymentKey(b))).refused, 'in_use');
+      go();
+      assert.equal((await first).status, 200);
+      await wait(20);
+      assert.equal((await elsewhere.take(paymentKey(b))).refused, 'used');
+      const after = await shop({ store: redis.store() }); // after a restart
+      try { assert.deepEqual([(await after.send(b)).status, after.seen.bought], [409, 0]); } finally { after.close(); }
+      assert.equal(one.seen.bought + two.seen.bought, before + 1);
+    }
+  } finally { one.close(); two.close(); }
+});
+
+test('a purchase that failed lets its payment go: it buys at the other process', async () => {
+  const redis = fakeRedis();
+  const [one, two] = [await shop({ store: redis.store() }), await shop({ store: redis.store() })];
+  try {
+    const header = await one.usdc(undefined, null);
+    one.seller.status = 500;
+    assert.equal((await one.send(header)).status, 502);
+    await wait(20);
+    assert.equal((await two.send(header)).status, 200);
+    assert.deepEqual([one.seen.settled, two.seen.settled], [0, 1]);
+  } finally { one.close(); two.close(); }
+});
+
 test('ccd: the transaction hash alone, which anyone can read on chain, gets no answer; nor with another id', async () => {
   const s = await shop();
   try {
@@ -192,7 +243,7 @@ test('the largest answer a seller may give is kept too, in memory and in the sto
     Object.assign(one.seller, { body: () => text, type: 'text/plain' });
     for (let i = 0; i < 2; i++) assert.equal((await (await one.send(header)).json()).answer, text);
     assert.equal(one.seen.bought, 1);
-    await until(() => redis.data.size === 2);
+    await until(() => redis.data.size === 3);
   } finally { one.close(); }
   const two = await shop({ store: redis.store() });
   try { assert.equal((await (await two.send(header)).json()).answer, text); } finally { two.close(); }
@@ -395,7 +446,8 @@ test('the answer survives a restart; Redis holds neither the answer nor the id i
   try {
     header = await one.ccd();
     assert.equal((await one.send(header)).status, 200);
-    await until(() => redis.data.size === 2); // the answer, and what its id was used for
+    // The answer, what its id was used for, and that its payment is used.
+    await until(() => redis.data.size === 3 && [...redis.data.keys()].every((name) => redis.ttl.get(name) > 80_000));
   } finally { one.close(); }
   for (const [name, value] of redis.data) {
     assert.match(name, /^fizzl-answers:[0-9a-f]{64}$/);
@@ -403,7 +455,7 @@ test('the answer survives a restart; Redis holds neither the answer nor the id i
     for (const secret of [ID, '"answer"', 'seller.test', 'ab'.repeat(8)]) assert.ok(!raw.includes(secret), secret);
   }
   const days = [...redis.data.keys()].map((name) => redis.ttl.get(name) / 86_400).sort((a, b) => a - b);
-  assert.ok(days[0] > 0.99 && days[0] <= 1 && days[1] > 6.99 && days[1] <= 7, `the answer a day, the id a week: ${days}`);
+  assert.ok(days[0] > 0.99 && days[0] <= 1 && days[1] > 6.99 && days[2] <= 7, `the answer a day, the id and the payment a week: ${days}`);
   const two = await shop({ store: redis.store() });
   try {
     const again = await two.send(header);
@@ -672,11 +724,11 @@ test('memory: expired answers go by themselves, whatever their order; over the t
 });
 
 test('the lock: ends with the work, not with the hang-up; a request that never ends counts as used', async () => {
-  const locks = createPaymentLocks();
+  const lock = createPaymentLock();
   let finish = null;
   const express = require('express');
   const app = express();
-  app.use(createOncePerPayment({ paths: ['/p', '/never'], locks, stuckMs: 60 }));
+  app.use(createOncePerPayment({ paths: ['/p', '/never'], lock, stuckMs: 60 }));
   app.post('/p', (_req, res) => { finish = (status) => res.status(status).json({}); });
   app.post('/never', () => {});
   const s = await listen(app);
@@ -687,7 +739,7 @@ test('the lock: ends with the work, not with the hang-up; a request that never e
     await hangUp('/p', pay('0x1'));
     assert.match(await again(pay('0x1')), /already in use/, 'hung up, still running');
     finish(502);
-    assert.equal(locks.take(`${BASE}:${PAY_TO}:1`), null, 'failed: free again');
+    assert.equal((await lock.take(`${BASE}:${PAY_TO.toLowerCase()}:1`)).refused, null, 'failed: free again');
     await hangUp('/p', pay('0x2'));
     finish(200);
     assert.match(await again(pay('0x2')), /already used.*repeat it exactly, with the same id/);

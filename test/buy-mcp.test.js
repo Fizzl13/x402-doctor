@@ -181,6 +181,8 @@ test('x402_buy: one payment buys one answer, also sent twice at once', async () 
   const third = await call();
   assert.match(third.content[0].text, /already used/);
   assert.doesNotMatch(second.content[0].text + third.content[0].text, /payment id/, 'MCP has no retry by id, so it does not promise one');
+  const http = await fetch(`${api}/v1/buy`, { method: 'POST', headers: { 'content-type': 'application/json', 'payment-signature': Buffer.from(JSON.stringify(payload)).toString('base64') }, body: JSON.stringify({ need }) });
+  assert.equal(http.status, 409, 'nor over HTTP');
   assert.deepEqual([paid.length, state.settle], [1, 1]);
   await c.close();
 });

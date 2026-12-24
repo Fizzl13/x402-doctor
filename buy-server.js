@@ -86,7 +86,8 @@ const { createRegions } = require('./lib/buy/regions');
 const { refusalFor } = require('./lib/buy/refuse');
 const { createFiller } = require('./lib/buy/fill');
 const { buy, createBudget, BuyError, MAX_TRIES } = require('./lib/buy/purchase');
-const { createOncePerPayment, canonicalPath, createPaymentLocks, keyOf, payloadOf, REFUSED } = require('./lib/buy/once');
+const { createOncePerPayment, canonicalPath, keyOf, payloadOf, REFUSED, BUSY_MS } = require('./lib/buy/once');
+const { createPaymentLock } = require('./lib/payment-lock');
 const { createPayerGate, REFUSED: UNPAID } = require('./lib/buy/payer-gate');
 const { PayError, targetOf, urlShape, createQuotes, quoteFor, sealKeyOf, payUrl, FEE_SHARE, FEE_MIN_USD } = require('./lib/buy/pay-url');
 const { CONCORDIUM_MAINNET, concordiumPayTo, concordiumFacilitatorClient, ExactConcordiumScheme, atomic6, tokenOff } = require('./lib/concordium-pay');
@@ -413,7 +414,11 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   const usageLog = deps.usageLog ?? createUsageLog({ service: 'buy', env });
   const signer = deps.signer === undefined ? createSigner(env, { label: 'fizzl-buy', service: 'fizzl-buy' }) : deps.signer;
   const instance = deps.instance ?? INSTANCE;
-  const locks = deps.paymentLocks ?? createPaymentLocks();
+  // The answers of paid purchases are kept (encrypted, for a day) in the vault's Redis, so they survive a restart
+  // (lib/answer-store.js). That a payment was used too, for a week, so that it pays one answer at x402 Doctor, Fizzl Buy and Fizzl
+  // Pay together (lib/payment-lock.js).
+  const answerStore = deps.answerStore !== undefined ? deps.answerStore : (env.CREDITS_REDIS_URL ? redisAnswerStore(env.CREDITS_REDIS_URL) : null);
+  const lock = deps.paymentLock ?? createPaymentLock({ store: answerStore });
   const strikes = deps.strikes ?? createStrikes();
   // Fizzl Pay's own strikes: an endpoint it paid that then did not deliver (the seller refused the payment, answered
   // an error or nothing) is not paid again for STRIKE hours, for anyone: the next agent would pay the same failure
@@ -730,10 +735,11 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
           }
         }
         const key = payload ? keyOf(payload) : null;
-        if (key) { const refused = locks.take(key); if (refused) return toolError(REFUSED[refused]); }
+        const hold = key ? await lock.take(key, { storeMs: BUSY_MS }) : null;
+        if (hold?.refused) return toolError(REFUSED[hold.refused]);
         let settled = false;
         try {
-          const out = await paid(async () => {
+          const run = () => paid(async () => {
             const stop = payerGate.enter(payload);
             if (stop) return toolError(UNPAID[stop]);
             try {
@@ -747,13 +753,14 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
               return toolError(`${err.status ? err.message : 'internal error'}${err.attempts?.length ? ` Tried: ${err.attempts.map((a) => `${new URL(a.url).host} (${a.step}${a.why ? `: ${a.why}` : ''})`).join('; ')}.` : ''}`);
             }
           })({ need }, extra);
+          const out = await (hold ? lock.within(hold, run) : run());
           settled = out?._meta?.['x402/payment-response']?.success === true;
           // Credit back for a pass wallet, once the payment settled (lib/fizzl-vault.js).
           const payer = out?._meta?.['x402/payment-response']?.payer;
           if (settled && payer && !out.isError) vault.creditSettled({ payer, usd: paidUsdOf(payload), req }).catch(() => {});
           return out;
         } finally {
-          if (key) locks.done(key, settled);
+          hold?.done(settled);
           // The caller hung up: no answer will be written, but what was spent still goes into the log.
           if (res.closed && !res.writableEnded) res.end();
         }
@@ -904,15 +911,13 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   if (paywall) app.use(postOnlyTerms({ paths: [BUY_ROUTE], paywall }));
   // A retry with an x402 payment id this purchase already answered gets that answer again, without buying or charging
   // again. The body is read first: the same id with another need, or on the other route, is refused (409) before it settles.
-  // The answers are also kept (encrypted, for a day) in the vault's Redis, so they survive a restart (lib/answer-store.js).
-  const answerStore = deps.answerStore !== undefined ? deps.answerStore : (env.CREDITS_REDIS_URL ? redisAnswerStore(env.CREDITS_REDIS_URL) : null);
   // What an id was used for is written down before a payment goes out to settle; if nobody says how that ended, the id is
   // given free only when the chain says the money didn't move and no longer can (lib/payment-rail.js).
-  const used = createUsedIds({ store: answerStore, rail: deps.rail ?? createRail() });
+  const used = createUsedIds({ store: answerStore, rail: deps.rail ?? createRail(), lock });
   if (resourceServer) used.attach(resourceServer);
   app.use(BUY_ROUTE, express.json({ limit: '16kb' }), (deps.paymentRetry ?? createPaymentRetry({ store: answerStore, used })).middleware);
   app.use(PAY_ROUTE, express.json({ limit: '64kb' }), (deps.payRetry ?? createPaymentRetry({ store: answerStore, maxBytes: PAY_ANSWER_BYTES, used })).middleware);
-  app.use(deps.oncePerPayment ?? createOncePerPayment({ paths: [BUY_ROUTE, PAY_ROUTE], locks }));
+  app.use(deps.oncePerPayment ?? createOncePerPayment({ paths: [BUY_ROUTE, PAY_ROUTE], lock }));
   // Fizzl Pay, before its 402: the endpoint named, checked and quoted (a preflight that must say go, a USDC price on
   // Base within the cap). The 402 asks that quote; nothing is asked for an endpoint Fizzl won't pay.
   app.post(PAY_ROUTE, async (req, res, next) => {

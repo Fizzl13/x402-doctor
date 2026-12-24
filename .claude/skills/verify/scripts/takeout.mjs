@@ -16,7 +16,7 @@ import { PIECES } from "./takeout-pieces.mjs";
 
 const repo = fileURLToPath(new URL("../../../../", import.meta.url));
 const offline = new URL("./no-network.mjs", import.meta.url).href;
-const TESTS = { "lib/payment-retry.js": "test/payment-retry.test.js", "lib/answer-store.js": "test/answer-recovery.test.js", "lib/mpp-pay.js": "test/mpp-pay.test.js", "lib/payment-rail.js": "test/payment-rail.test.js" };
+const TESTS = { "lib/payment-retry.js": "test/payment-retry.test.js", "lib/answer-store.js": "test/answer-recovery.test.js", "lib/mpp-pay.js": "test/mpp-pay.test.js", "lib/payment-rail.js": "test/payment-rail.test.js", "lib/payment-lock.js": "test/payment-lock.test.js" };
 const WORKERS = 6, MOST_MS = 60_000;
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "takeout-"));

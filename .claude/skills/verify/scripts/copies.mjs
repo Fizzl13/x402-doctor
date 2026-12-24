@@ -1,4 +1,4 @@
-// The payment-id code is written here (lib/payment-retry.js, lib/payment-rail.js, lib/answer-store.js) and copied to presign-guard
+// The payment-id code is written here (lib/payment-lock.js, payment-retry.js, payment-rail.js, answer-store.js) and copied to presign-guard
 // (src/, ES modules) and ichimoku-signal (the root), with its tests. Only the paths and the way of importing differ. A
 // change is made here and then copied, never in a copy.
 //
@@ -13,7 +13,7 @@ const args = process.argv.slice(2).filter((a) => a !== "--write"), write = proce
 if (args.length !== 2 || args.every((a) => a === "-")) { console.log("node copies.mjs [--write] <folder of presign-guard, or -> <folder of ichimoku-signal, or ->"); process.exit(2); }
 const repo = fileURLToPath(new URL("../../../../", import.meta.url));
 const read = (file) => fs.readFileSync(path.join(repo, file), "utf8");
-const FILES = "payment-retry|payment-rail|answer-store|fizzl-vault";
+const FILES = "payment-lock|payment-retry|payment-rail|answer-store|fizzl-vault";
 function must(good, what) { if (!good) { console.log(`copies.mjs has to learn something new: ${what}`); process.exit(2); } }
 const without = (text, pattern, what) => { const left = text.split("\n").filter((l) => pattern.test(l)); must(!left.length, `${what}: ${left[0]}`); return text; };
 
@@ -32,7 +32,7 @@ function code(file, to) {
   return without(out, /lib\//, "a path the other repository doesn't have");
 }
 
-// The tests: payment-rail's as they are, payment-retry's without the one about the README's example, and from
+// The tests: payment-rail's and payment-lock's as they are, payment-retry's without the one about the README's example, and from
 // answer-recovery's (Fizzl Pay) the ones about the store.
 function block(text, name) {
   const at = text.indexOf(name);
@@ -59,12 +59,13 @@ ${["the store writes a payment id only once", "the store: no URL is no store", "
   return {
     "payment-id": ["payment-retry", retry.replace(retry.includes(`${readme}\n`) ? `${readme}\n` : readme, "").replace("// payment-retry.js: x402", "// %s: x402").replace("lib/mpp-pay.js settles", "the MPP code settles")],
     "payment-rail": ["payment-rail", read("test/payment-rail.test.js")],
+    "payment-lock": ["payment-lock", read("test/payment-lock.test.js")],
     "answer-store": ["answer-store", store.replaceAll("require('node:crypto').", "crypto.")],
   };
 }
 const testFor = (text, file, from, to) => without(text.replace("%s", file)
   .replace(new RegExp(`\\.\\./lib/(${FILES})(?=['"])`, "g"), from)
-  .replace(/\blib\/(payment-rail|answer-store|payment-retry)/g, `${to}$1`), /lib\//, "a path the other repository doesn't have");
+  .replace(/\blib\/(payment-lock|payment-rail|answer-store|payment-retry)/g, `${to}$1`), /lib\//, "a path the other repository doesn't have");
 
 let differ = 0;
 function put(folder, file, text) {
@@ -74,7 +75,7 @@ function put(folder, file, text) {
   console.log(`${write ? "written " : "differs "} ${at}`);
 }
 const [presign, ichimoku] = args;
-for (const file of ["payment-retry.js", "payment-rail.js", "answer-store.js"]) {
+for (const file of ["payment-lock.js", "payment-retry.js", "payment-rail.js", "answer-store.js"]) {
   if (presign !== "-") put(presign, `src/${file}`, esm(code(file, "src/"), { source: true }));
   if (ichimoku !== "-") put(ichimoku, file, code(file, ""));
 }

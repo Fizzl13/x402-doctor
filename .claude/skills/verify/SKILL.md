@@ -23,7 +23,7 @@ OFF="--import=$PWD/$S/no-network.mjs"      # for NODE_OPTIONS: Node can't connec
 | Changed | Run |
 |---|---|
 | anything | the whole test set, offline |
-| `lib/payment-retry.js`, `lib/payment-rail.js`, `lib/answer-store.js`, `lib/mpp-pay.js` | also `race.mjs`, `reorg.mjs`, `takeout.mjs`, then `copies.mjs` |
+| `lib/payment-lock.js`, `lib/payment-retry.js`, `lib/payment-rail.js`, `lib/answer-store.js`, `lib/mpp-pay.js` | also `race.mjs`, `reorg.mjs`, `takeout.mjs`, then `copies.mjs` |
 | the nodes or networks in `lib/payment-rail.js` | also `live-chain.mjs` |
 | `lib/buy/`, `lib/spot-wallet.js`, `buy-server.js` | also the rules under "Fizzl's own wallet" in docs/SECURITY.md, one by one |
 | a page, its script or its style | also `pages.mjs` on the server started here |
@@ -63,7 +63,7 @@ that back.
 node $S/race.mjs                 # 20 s: random buyers, two or three processes on one store, a facilitator that loses its words: 0 wrong
 node $S/race.mjs lib 20 1 0.05   # the same from seed 1, with a store that fails one time in twenty
 node $S/reorg.mjs                # 15 s: a chain that takes back its last blocks; freedThenLanded must be 0
-node $S/takeout.mjs              # a minute or two: takes 69 pieces out of the code one by one; a test must notice each
+node $S/takeout.mjs              # a minute or two: takes 96 pieces out of the code one by one; a test must notice each
 ```
 
 The first two look for what nobody thought of; they don't find every mistake. `takeout.mjs` shows that the tests do find
@@ -71,7 +71,7 @@ the ones we know. It says `missed` for a rule without a test (write that test), 
 never stopped (find out why), and `changed` for a piece whose code is different now (bring `takeout-pieces.mjs` up to date in the
 same pull request). A new rule gets a piece.
 
-**The copies**: presign-guard and ichimoku-signal run the same three files. A change is made and reviewed here, copied, and
+**The copies**: presign-guard and ichimoku-signal run the same four files. A change is made and reviewed here, copied, and
 goes live in all three.
 
 ```sh
