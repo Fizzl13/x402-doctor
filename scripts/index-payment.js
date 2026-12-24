@@ -16,7 +16,7 @@
 // as a spot-buy purchase (a fresh preflight with the OFAC screen of the payout address, the charge measured on chain)
 // but publishes nothing, so the spot-buy results stay a sample of other sellers.
 // Without the key (or with --dry) it does everything up to the payment and pays nothing.
-// A self-audit too, on our own routes only: each paid request's payment is sent once more and must get a 402 ("Five
+// A self-audit too, on our own routes only: each paid request's payment is sent once more and must be refused ("Five
 // Attacks on x402", attack II: one payment, two answers), and the settlement transaction must carry our Base
 // Builder Code (ERC-8021), so Base attributes the payment to us.
 
