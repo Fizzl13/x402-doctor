@@ -25,6 +25,7 @@ const PAY_TO = '0x1111111111111111111111111111111111111111';
 const OWNER = '45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J';
 const TARGET = 'https://seller.test/w';
 const ID = 'pay_0123456789abcdef0123';
+const TICKET = 't'.repeat(24);
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
 const un = (s) => JSON.parse(Buffer.from(s, 'base64').toString());
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,12 +37,12 @@ const quiet = { warn() {}, log() {} };
 // The buy server. seller: { hold } a promise the seller waits for before it answers, { status } what it answers.
 async function shop({ store = null, retry, refunded = true, rail = { describe: createRail().describe, outcome: async () => ({ state: 'unknown' }) }, settle = null } = {}) {
   const seen = { bought: 0, settled: 0, refunds: 0, hashes: new Set() };
-  const seller = { hold: null, status: 200, refunded, body: (n) => JSON.stringify({ n }), type: 'application/json' };
+  const seller = { hold: null, checking: null, status: 200, refunded, body: (n) => JSON.stringify({ n }), type: 'application/json' };
   const rate = await listen((_q, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ microGTUPerEuro: { denominator: 35769558433, numerator: 12608753779068010496 } })); });
   const facilitator = {
     getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: 'exact', network: BASE }, { x402Version: 2, scheme: 'exact', network: CONCORDIUM_MAINNET, extra: { feePayer: OWNER } }], extensions: [], signers: {} }),
-    // As ours does: a submitted transaction pays for one request.
-    verify: async (p) => { const h = p.payload.submittedTransaction?.hash; return h && seen.hashes.has(h) ? { isValid: false, invalidReason: 'invalid_payload' } : { isValid: true, payer: h ? OWNER : p.payload.authorization.from }; },
+    // As ours does: a submitted transaction pays for one request, of who has its ticket.
+    verify: async (p) => { await seller.checking?.(p); const h = p.payload.submittedTransaction?.hash; return h && (seen.hashes.has(h) || p.payload.submittedTransaction.ticket !== TICKET) ? { isValid: false, invalidReason: 'invalid_payload' } : { isValid: true, payer: h ? OWNER : p.payload.authorization.from }; },
     settle: async (p, r) => { if (settle) await settle(p, seen); const h = p.payload.submittedTransaction?.hash; if (h) seen.hashes.add(h); seen.settled++; return { success: true, transaction: h ?? `0x${String(seen.settled).padStart(64, '0')}`, network: r.network, payer: h ? OWNER : p.payload.authorization.from }; },
   };
   const env = { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO, XRPL_XRP: 'off', CONCORDIUM_PAY_TO: OWNER, CONCORDIUM_FACILITATOR_URL: 'https://ccd.test', CONCORDIUM_WALLET_PROXY: rate.url, CONCORDIUM_CCD: 'on', CONCORDIUM_TOKEN: 'off', DELIVERY_RECORDS: 'off' };
@@ -67,11 +68,11 @@ async function shop({ store = null, retry, refunded = true, rail = { describe: c
     seen, seller, url,
     close: () => { s.close(); rate.close(); },
     // A CCD transfer the buyer's wallet sent already; its hash is public on chain.
-    async ccd(hash = 'ab'.repeat(32), id = ID) {
+    async ccd(hash = 'ab'.repeat(32), id = ID, ticket = TICKET) {
       const c = await terms402();
       const accepted = c.accepts.find((a) => a.network === CONCORDIUM_MAINNET);
       assert.equal(accepted?.asset, 'CCD');
-      const p = { x402Version: 2, resource: c.resource, accepted, payload: { submittedTransaction: { hash, ticket: 't'.repeat(24) } }, extensions: { ...c.extensions } };
+      const p = { x402Version: 2, resource: c.resource, accepted, payload: { submittedTransaction: { hash, ticket } }, extensions: { ...c.extensions } };
       if (id) appendPaymentIdentifierToExtensions(p.extensions, id);
       return b64(p);
     },
@@ -184,6 +185,21 @@ test('ccd: the transaction hash alone, which anyone can read on chain, gets no a
     const other = await s.send(await s.ccd('ef'.repeat(32)));
     assert.deepEqual((await other.json()).answer, { n: 2 });
     assert.deepEqual([s.seen.bought, s.seen.settled], [2, 2]);
+  } finally { s.close(); }
+});
+
+test('ccd: someone who only knows the hash does not keep the buyer waiting', async () => {
+  const s = await shop();
+  try {
+    const [checking, go] = holding();
+    let asked = 0;
+    s.seller.checking = (p) => { asked++; return p.payload.submittedTransaction.ticket === TICKET ? null : checking; };
+    const theirs = s.send(await s.ccd(undefined, null, 'guess'.repeat(5)));
+    await until(() => asked);
+    assert.equal((await s.send(await s.ccd())).status, 200);
+    go();
+    assert.equal((await theirs).status, 402);
+    assert.deepEqual([s.seen.bought, s.seen.settled], [1, 1]);
   } finally { s.close(); }
 });
 

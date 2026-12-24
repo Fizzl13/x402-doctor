@@ -7,10 +7,12 @@
 // nothing paid. Checked in every scenario:
 //   - an answer is only given for a payment that landed, and a payment gives one answer (over HTTP, a paid MCP tool or MPP);
 //   - an honest buyer (one id, one request, only retries) pays once (not checked with a failing store);
-//   - (with a failing store, two answers for one payment are counted apart when a process couldn't claim it, the store failing
-//     twice in a row: it then decides from its own memory, see "What is not promised" in docs/SECURITY.md);
+//   - (with a failing store, two answers for one payment are counted apart when a process gave out a hold on it without the
+//     store's word: it then decides from its own memory, see "What is not promised" in docs/SECURITY.md);
+//   - a payment made before the request (Tempo: `strict`) gives one answer, whatever the store does, and never none for good;
 //   - nobody stays stuck: once every payment has landed or expired, the same request and id get an answer.
 // A wrong scenario prints its seed and what happened; the seed runs it again. Timing plays a part, so a few tries may be needed.
+import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -34,6 +36,8 @@ const { appendPaymentIdentifierToExtensions } = from("@x402/extensions/payment-i
 const BASE = "eip155:8453", PAY_TO = "0x1111111111111111111111111111111111111111";
 const IDS = ["pay_aaaaaaaaaaaaaaaa", "pay_bbbbbbbbbbbbbbbb"];
 const SETTLE_MS = 1000; // how long a process that stopped counts as still settling
+const LATE_MS = 40; // how long the lock waits for the store; with a failing store some answers come later than that
+const taking = new AsyncLocalStorage(); // one call of the lock's take: { heard } whether the store said something
 const TRIES = 40; // at the end: how often the same request may be sent before its buyer counts as stuck
 const ENDED = ["payment_landed", "request_mismatch"]; // refusals that are a last word
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -53,17 +57,19 @@ async function scenario(seed) {
   const landsLater = (nonce) => setTimeout(() => { if (!expired.has(nonce)) landed.add(nonce); }, random() * 40);
   async function expire(nonces) { for (const n of nonces) if (!landed.has(n)) { await wait(45); if (!landed.has(n)) expired.add(n); } }
 
-  // The Redis all processes share, behind the store's own code. A call fails before Redis did it, or after.
+  // The Redis all processes share, behind the store's own code. A call fails before Redis did it or after, or is done late.
   const kept = new Map();
   const there = (k) => { const e = kept.get(k); return e && e.until > Date.now() ? e.v : null; };
   const set = (k, v, seconds) => { kept.set(k, { v, until: Date.now() + seconds * 1000 }); return "OK"; };
   const redis = (did) => async (...args) => {
-    const fails = storeFails && random() < storeFails, late = random() < 0.5;
+    const how = storeFails && random() < storeFails ? pick(["down", "reset", "slow", "slow to answer"]) : "";
     await lag();
-    if (fails && !late) throw new Error("down");
+    if (how === "down") throw new Error(how);
+    if (how === "slow") await wait(LATE_MS * (0.5 + 2 * random()));
     const out = did(...args);
+    if (how === "slow to answer") await wait(LATE_MS * (0.5 + 2 * random()));
     await lag();
-    if (fails) throw new Error("reset");
+    if (how === "reset") throw new Error(how);
     return out;
   };
   const connect = () => {
@@ -128,18 +134,19 @@ async function scenario(seed) {
   const make = (p) => { made += 1; madeFor.set(made, nonceOf(p)); return made; };
   const give = (answer, how) => { const n = madeFor.get(answer); if (!given.has(n)) given.set(n, new Map()); given.get(n).set(answer, how); };
 
-  const alone = new Set(); // payments a process couldn't claim: the store failed twice in a row
+  const alone = new Set(); // payments that a process gave out a hold on without the store's word
   async function boot() {
     const server = new x402ResourceServer(facilitator).register(BASE, new ExactEvmScheme());
     const store = redisAnswerStore("redis://127.0.0.1:1", { connect, log: { warn() {} } });
-    const failed = new Map(), claiming = Object.create(store, { claim: { value: async (name, ...rest) => {
-      try { const there = await store.claim(name, ...rest); failed.delete(name); return there; } catch (err) {
-        failed.set(name, (failed.get(name) ?? 0) + 1);
-        if (failed.get(name) >= 2) alone.add(name);
-        throw err;
-      }
-    } } });
-    const lock = createPaymentLock({ store: claiming, storeMs: SETTLE_MS, againMs: [3, 8, 20], log: { warn() {} } });
+    const asked = createPaymentLock({ store: Object.create(store, { claim: { value: async (...args) => {
+      const there = await store.claim(...args), call = taking.getStore();
+      if (call && !call.late) call.heard = true;
+      return there;
+    } } }), storeMs: SETTLE_MS, ...(storeFails ? { waitMs: LATE_MS } : {}), againMs: [1, 2, 4, 8].map((n) => n * LATE_MS), log: { warn() {} } });
+    const lock = { ...asked, take: (key, options) => {
+      const call = { heard: false, late: false };
+      return taking.run(call, async () => { const hold = await asked.take(key, options); call.late = true; if (!hold.refused && !call.heard) alone.add(key); return hold; });
+    } };
     const retry = createPaymentRetry({ rail, store, lock, settleMs: SETTLE_MS, now: Date.now, shareAgainMs: [3, 8, 20], service: "race", onLanded() {}, log: { warn() {}, error() {} } });
     retry.attach(server);
     const app = express();
@@ -152,7 +159,7 @@ async function scenario(seed) {
       res.json({ n: make(p) });
     });
     const http = await new Promise((ok) => { const h = app.listen(0, "127.0.0.1", () => ok(h)); });
-    return { http, server, retry, base: `http://127.0.0.1:${http.address().port}` };
+    return { http, server, retry, lock, base: `http://127.0.0.1:${http.address().port}` };
   }
   const processes = [await boot(), await boot()], all = [...processes];
   const challenge = JSON.parse(Buffer.from((await fetch(`${processes[0].base}/s/a`)).headers.get("payment-required"), "base64").toString());
@@ -188,6 +195,19 @@ async function scenario(seed) {
     note(proc, "mpp", p, null, success ? answer : "no"); count(`mpp ${success}`);
   }
 
+  // Over MPP's tempo method: the payment is on the chain already, so only the lock keeps it to one answer.
+  const early = `tempo 1 0x${seed}`;
+  let answers = 0;
+  async function tempo(proc) {
+    const hold = await proc.lock.take(early, { strict: true });
+    if (hold.refused) return hold.refused;
+    await (random() < 0.05 ? wait(SETTLE_MS * 1.2) : lag());
+    if (random() < 0.15) { hold.done(false); return "no answer made"; }
+    if (!(await hold.done(true))) return "not written down";
+    answers += 1;
+    return "answer";
+  }
+
   await sign(); await sign();
   const honest = random() < 0.4, jobs = [];
   for (let i = 0; i < 3 + random() * 8; i++) {
@@ -207,6 +227,7 @@ async function scenario(seed) {
   const often = await sign(), slowly = random() < 0.2;
   again.add(nonceOf(often));
   jobs.push(...Array.from({ length: 8 }, async () => { await wait(random() * (slowly ? 2 * SETTLE_MS : 25)); await (random() < 0.8 ? tool : mpp)(pick(processes), often, null); }));
+  jobs.push(...Array.from({ length: 6 }, async () => { await wait(random() * (slowly ? 2 * SETTLE_MS : 60)); count(`tempo ${await tempo(pick(processes))}`); }));
   await Promise.allSettled(jobs);
   await wait(120);
 
@@ -219,14 +240,18 @@ async function scenario(seed) {
     if (last.status === 200 || ENDED.includes(last.code)) break;
     await expire(payments.map(nonceOf));
   }
-  const bad = [];
+  const bad = [], till = Date.now() + 3 * SETTLE_MS;
+  while (!answers && Date.now() < till) { await tempo(pick(processes)); await wait(20); }
+  if (answers !== 1) bad.push(`a payment that was made before gave ${answers} answers`);
+  await wait(3 * LATE_MS); // what the store still does late
+  if (answers === 1 && (await tempo(processes[0])) === "answer") bad.push("a payment that was made before gave another answer later");
   if (last.status !== 200 && !ENDED.includes(last.code)) bad.push(`stuck: ${JSON.stringify(last)}`);
   if (honest) { count("honest buyers"); if (last.status !== 200) count("honest buyers whose payment landed without an answer to give"); }
   const times = [...landed].filter((n) => !again.has(n)).length;
   if (honest && !storeFails && times > 1) bad.push(`an honest buyer with one id paid ${times} times`);
   for (const [nonce, answers] of given) {
     const n = payments.findIndex((p) => nonceOf(p) === nonce);
-    if (answers.size > 1 && [...alone].some((name) => name.endsWith(keyOf(payments[n])))) count("two answers, the store failed at the claim");
+    if (answers.size > 1 && alone.has(keyOf(payments[n]))) count("two answers, one given without the store's word");
     else if (answers.size > 1) bad.push(`payment ${n} gave ${answers.size} answers: ${JSON.stringify([...answers])}`);
     if (!landed.has(nonce)) bad.push("an answer for a payment that never landed");
   }

@@ -15,6 +15,7 @@ const shared = (now = Date.now) => {
   for (const [name, f] of Object.entries(calls)) s[name] = async (...args) => { s.done.push(name); if (s.broken.has(name)) throw new Error("down"); return f(...args); };
   return s;
 };
+const strict = { strict: true };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 // What each of them hears, one after the other; a hold that was free is let go.
 const states = async (...locks) => {
@@ -82,7 +83,10 @@ test("work that takes longer than storeMs keeps its hold, for as long as it goes
   const slow = await a.take(KEY);
   for (let i = 0; i < 4; i++) { await pause(100); assert.deepEqual(await states(b), ["in_use"]); }
   await slow.done(true);
+  await pause(5);
+  const asked = store.done.length;
   await pause(200);
+  assert.equal(store.done.length, asked, "it has nothing more to say");
   assert.deepEqual(await states(b), ["used"], "and what it said last stays");
   await a.take("another");
   stopped = true;
@@ -157,12 +161,14 @@ test("a store that is full for the day still hears about a payment", async () =>
   await one.done(true);
   await pause(5);
   assert.deepEqual(await states(b), ["used"]);
+  const two = await a.take("another", { strict: true });
+  store.kept.clear();
+  assert.equal(await two.done(true), true);
 });
 
 test("strict: nothing without the store's word, at the start and at the end", async () => {
   const store = shared();
   const [a, b] = [1, 2].map(() => createPaymentLock({ store, log: quiet, againMs: [10] }));
-  const strict = { strict: true };
   store.broken = new Set(["claim"]);
   assert.equal((await a.take(KEY, strict)).refused, "unknown");
   store.broken = new Set();
@@ -179,7 +185,7 @@ test("strict: nothing without the store's word, at the start and at the end", as
 });
 
 test("strict: written down, but the store's answer got lost: no answer, and the same payment can go again right away", async () => {
-  const store = shared(), { claim, replace } = store, strict = { strict: true };
+  const store = shared(), { claim, replace } = store;
   let line = "good";
   const reset = () => { throw new Error("reset"); };
   store.replace = async (...args) => { if (line === "gone") reset(); const out = await replace(...args); if (line === "breaks") { line = "gone"; reset(); } return out; };
@@ -196,6 +202,157 @@ test("strict: written down, but the store's answer got lost: no answer, and the 
   await again.done(false);
   await pause(5);
   assert.deepEqual(await states(b), [null], "and that is heard elsewhere too");
+});
+
+// What a store does late: the call that comes when `next` is set waits until go() is called, and only then does its work.
+const late = (store, what) => {
+  const does = store[what];
+  let go;
+  const gate = new Promise((ok) => { go = ok; });
+  const s = { next: true, asked: false, go };
+  store[what] = async (...args) => { if (s.next) { s.next = false; s.asked = true; await gate; } return does(...args); };
+  return s;
+};
+const wordIn = (store) => [...store.kept.values()].map((e) => e.body.toString().split(" ")[0]);
+
+test("what the store does late never undoes the last word: used stays used", async () => {
+  // Its hold is gone from the store; the call that writes it anew comes in only while "used" is being written.
+  const store = shared(), a = createPaymentLock({ store, storeMs: 90, waitMs: 30, log: quiet, againMs: [] }), b = createPaymentLock({ store, log: quiet });
+  const one = await a.take(KEY, strict);
+  store.kept.clear();
+  const claim = late(store, "claim"), slow = store.claim;
+  while (!claim.asked) await pause(5);
+  await pause(40); // no longer waited for
+  store.claim = async (...args) => { claim.go(); await pause(5); return slow(...args); };
+  assert.equal(await one.done(true), true);
+  assert.deepEqual(wordIn(store), ["used"]);
+  // The same, with the call that writes over it.
+  const two = await a.take("another", strict), replace = late(store, "replace");
+  while (!replace.asked) await pause(5);
+  await pause(40);
+  assert.equal(await two.done(true), true);
+  replace.go();
+  await pause(10);
+  assert.deepEqual(wordIn(store), ["used", "used"]);
+  assert.equal((await b.take("another")).refused, "used");
+});
+
+test('strict: "used" that the store wrote too late, after no answer was given, goes away again', async () => {
+  const store = shared(), [a, b] = [1, 2].map(() => createPaymentLock({ store, waitMs: 30, log: quiet, againMs: [40, 40] }));
+  for (const same of [true, false]) {
+    const one = await a.take(KEY, strict);
+    store.kept.clear();
+    const claim = late(store, "claim");
+    assert.equal(await one.done(true), false);
+    claim.go();
+    await pause(5);
+    assert.deepEqual(wordIn(store), ["used"]);
+    if (!same) await pause(100);
+    const again = await (same ? a : b).take(KEY, strict);
+    assert.equal(again.refused, null, same ? "at once here" : "a little later elsewhere");
+    await again.done(false);
+    await pause(5);
+  }
+});
+
+test('strict: what was let go because the store was slow writes nothing more', async () => {
+  const store = shared(), a = createPaymentLock({ store, waitMs: 30, log: quiet, againMs: [40, 40] });
+  const one = await a.take(KEY, strict), replace = late(store, "replace");
+  assert.equal(await one.done(true), false);
+  await pause(5);
+  assert.equal(store.kept.size, 0, "let go");
+  replace.go();
+  await pause(5);
+  assert.equal(store.kept.size, 0, "and it stays free");
+  // A word that was on its way already, and lands after the one that was there went away.
+  const two = await a.take(KEY, strict), [[name, inUse]] = store.kept;
+  store.kept.clear();
+  const claim = late(store, "claim"), paid = two.done(true);
+  while (!claim.asked) await pause(1);
+  store.kept.set(name, inUse);
+  assert.equal(await paid, false);
+  await pause(5);
+  assert.equal(store.kept.size, 0);
+  claim.go();
+  await pause(5);
+  assert.deepEqual(wordIn(store), ["used"]);
+  await pause(100);
+  assert.equal(store.kept.size, 0, "looked for once more");
+});
+
+test("let go while the store is being told that it goes on: that is heard after it, not before", async () => {
+  const store = shared(), a = createPaymentLock({ store, storeMs: 60, log: quiet, againMs: [60_000] });
+  const one = await a.take(KEY);
+  store.kept.clear();
+  const claim = late(store, "claim");
+  while (!claim.asked) await pause(5);
+  await one.done(false);
+  await pause(5);
+  claim.go();
+  await pause(10);
+  assert.equal(store.kept.size, 0);
+});
+
+test("a payment sent again before the store heard that it was let go: taken over, by one", async () => {
+  for (const how of ["the reply gets lost", "another process was first"]) {
+    const store = shared(), { replace } = store, [a, b] = [1, 2].map(() => createPaymentLock({ store, log: quiet, againMs: [60_000] }));
+    const one = await a.take(KEY);
+    store.broken = new Set(["replace"]);
+    await one.done(false);
+    await pause(5);
+    store.broken = new Set();
+    let other = null;
+    store.replace = async (...args) => {
+      store.replace = replace;
+      if (how === "the reply gets lost") { await replace(...args); throw new Error("reset"); }
+      store.kept.clear();
+      other = await b.take(KEY);
+      return replace(...args);
+    };
+    const again = await a.take(KEY);
+    assert.equal(again.refused, other ? "in_use" : null, how);
+    await (other ?? again).done(false);
+    await pause(5);
+    assert.deepEqual(await states(a, b), [null, null], how);
+  }
+});
+
+test("a hold that was lost, and one that is told slowly", async () => {
+  // One call that fails is not the end of a hold: it is told three times as often as needed.
+  const store = shared(), { replace } = store, [a, b] = [1, 2].map(() => createPaymentLock({ store, storeMs: 300, log: quiet, againMs: [] }));
+  const one = await a.take(KEY);
+  store.replace = async () => { store.replace = replace; throw new Error("reset"); };
+  await pause(400);
+  assert.deepEqual(await states(b), ["in_use"]);
+  // It paid, whoever holds it by now.
+  store.kept.clear();
+  const other = await b.take(KEY);
+  assert.equal(other.refused, null);
+  await one.done(true);
+  await pause(5);
+  assert.deepEqual(wordIn(store), ["used"]);
+  // Slower than it is told: that doesn't add up to a queue.
+  const slow = shared(), was = slow.replace, c = createPaymentLock({ store: slow, storeMs: 30, log: quiet });
+  const two = await c.take(KEY, strict);
+  let calls = 0;
+  slow.replace = async (...args) => { calls++; await pause(30); return was(...args); };
+  await pause(200);
+  calls = 0;
+  await two.done(true);
+  assert.ok(calls <= 2, `${calls} calls before its last word was heard`);
+});
+
+test("memory: a hold that nobody ended doesn't take the next one's away, and the oldest go first when it is full", async () => {
+  let clock = 1_000_000;
+  const lock = createPaymentLock({ now: () => clock, stuckMs: 1000, max: 2, log: quiet });
+  const one = await lock.take(KEY);
+  clock += 1000;
+  assert.equal((await lock.take(KEY)).refused, null);
+  await one.done(false);
+  assert.equal((await lock.take(KEY)).refused, "in_use");
+  await lock.take("b");
+  await lock.take("c");
+  assert.deepEqual([(await lock.take("c")).refused, (await lock.take(KEY)).refused], ["in_use", null]);
 });
 
 test("up: not while the store refuses to write, and again when it does", async () => {
@@ -341,7 +498,10 @@ test('the key is what is signed, not what a sender can write around it', async (
   const group = [Buffer.from('fee').toString('base64'), Buffer.from('mine').toString('base64')];
   assert.equal(on('algorand:x', { paymentGroup: group, paymentIndex: 1 }), on('algorand:x', { paymentGroup: ['eHg=', group[1]], paymentIndex: 1, z: 1 }));
   assert.equal(on('xrpl:0', { signedTxBlob: 'ab12' }), on('xrpl:0', { signedTxBlob: 'AB12', z: 1 }));
-  assert.equal(on('ccd:x', { submittedTransaction: { hash: 'AA'.repeat(32) } }), on('ccd:x', { submittedTransaction: { hash: 'aa'.repeat(32), resource: 'z' } }));
+  // One that is on chain already: its hash is public, so with another ticket (or none) it is not the buyer's.
+  const sent = (hash, ticket, more) => on('ccd:x', { submittedTransaction: { hash: hash.repeat(32), ticket, ...more } });
+  assert.equal(sent('AA', 'mine'), sent('aa', 'mine', { resource: 'z' }));
+  assert.equal(new Set([sent('aa', 'mine'), sent('aa', 'Mine'), sent('aa'), sent('bb', 'mine')]).size, 4);
   const evm = (nonce) => ({ authorization: { from: '0xA', nonce } });
   const permit = (nonce) => ({ permit2Authorization: { from: '0xA', nonce } });
   assert.notEqual(on(POLYGON, evm('1')), on(POLYGON, evm('2')));

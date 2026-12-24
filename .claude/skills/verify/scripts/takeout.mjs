@@ -55,7 +55,8 @@ if (!wanted.length) { console.log("no piece has that in its name"); process.exit
 const dirs = Array.from({ length: Math.min(WORKERS, wanted.length) }, (_, n) => copyOfRepo(n));
 
 // First the code as it is: a test that fails by itself would "catch" everything.
-const files = [...new Set(wanted.map(([, file]) => TESTS[file]))];
+const testOf = ([, file, , , test]) => test ?? TESTS[file];
+const files = [...new Set(wanted.map(testOf))];
 const whole = await Promise.all(files.map((test) => failing(dirs[0], test)));
 whole.forEach((why, i) => { if (why) console.log(`${files[i]} fails with nothing taken out: ${why.test ?? why.ended}`); });
 if (whole.some(Boolean)) process.exit(1);
@@ -64,11 +65,11 @@ const count = { caught: 0, timedOut: 0, missed: 0, unclear: 0, changed: 0 };
 let next = 0;
 await Promise.all(dirs.map(async (dir) => {
   while (next < wanted.length) {
-    const [name, file, piece, instead] = wanted[next++];
+    const one = wanted[next++], [name, file, piece, instead] = one;
     const code = fs.readFileSync(path.join(repo, file), "utf8");
     if (code.split(piece).length !== 2) { count.changed++; console.log(`changed  ${name}: this code is no longer in ${file} exactly once`); continue; }
     fs.writeFileSync(path.join(dir, file), code.replace(piece, () => instead));
-    const by = await failing(dir, TESTS[file]);
+    const by = await failing(dir, testOf(one));
     fs.writeFileSync(path.join(dir, file), code);
     const what = !by ? "missed" : by.test ? "caught" : "unclear";
     count[what]++;

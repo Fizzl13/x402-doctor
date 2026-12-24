@@ -301,7 +301,7 @@ const tempoProcesses = async (t, n, options = {}) => {
 test('one Tempo transaction pays one answer, over all processes on one store and after a restart', async (t) => {
   let go;
   const wait = new Promise((resolve) => { go = resolve; });
-  const { all } = await tempoProcesses(t, 3, { work: () => wait });
+  const { store, all } = await tempoProcesses(t, 3, { work: () => wait });
   const [a, b, c] = await tempoPaid(...all);
   const first = a();
   while (!all[0].calls.handler) await new Promise((r) => setTimeout(r, 5));
@@ -309,7 +309,39 @@ test('one Tempo transaction pays one answer, over all processes on one store and
   go();
   assert.equal((await first).status, 200);
   for (const again of [a, b, c]) assert.match((await again()).detail, /already paid/);
+  // As long as that credential could still be sent, and no longer.
+  const left = [...store.kept.values()].find((e) => e.body.toString().startsWith('used')).until - Date.now();
+  assert.ok(left > 330_000 && left < 361_000, String(left));
   assert.equal(all.reduce((n, s) => n + s.calls.handler, 0), 1);
+});
+
+test('a Tempo hash is public: with another challenge it gets no answer, and does not keep the buyer waiting', async (t) => {
+  const s = await serveTempo(), { receipts } = s;
+  t.after(s.close);
+  const mine = await tempoChallenge(s.base), other = await tempoChallenge(s.base);
+  receipts.set(HASH, { status: '0x1', from: agent.address, logs: [transferLog({ memo: memoFor('doctor.test', mine.id) })] });
+  const send = (c, options) => fetch(`${s.base}/paid`, { headers: { authorization: tempoCredential(c, HASH, options) } });
+  // Someone else's request is still being looked up while the buyer's comes in.
+  const { get } = receipts;
+  let go, asked = 0;
+  const wait = new Promise((resolve) => { go = resolve; });
+  receipts.get = function (hash) { return asked++ ? get.call(this, hash) : wait.then(() => get.call(this, hash)); };
+  const theirs = send(other, { source: null });
+  while (!asked) await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await send(mine)).status, 200);
+  go();
+  const refused = await theirs;
+  assert.equal(refused.status, 402);
+  assert.match((await refused.json()).detail, /with the MPP memo for this challenge/);
+  assert.equal(s.calls.handler, 1);
+});
+
+test('no two 402s have the same challenge, also in the same moment', () => {
+  const mpp = createMppPay({ secret: 's', realm: 'doctor.test', recipient: PAY_TO, routes: { 'GET /paid': '$0.01' }, facilitator: {}, tempo: { recipient: TEMPO_PAY_TO }, lock: createPaymentLock(), now: () => 1_000_000 });
+  for (const method of ['evm', 'tempo']) {
+    const ids = Array.from({ length: 50 }, () => mpp.challengeFor('GET /paid', method).id);
+    assert.equal(new Set(ids).size, 50, method);
+  }
 });
 
 test('the store is away: tempo is not offered, and a payment that was made waits for it', async (t) => {

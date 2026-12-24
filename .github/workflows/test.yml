@@ -11,6 +11,14 @@ jobs:
     strategy:
       matrix:
         node: [22, 24]
+    # For test/answer-store-redis.test.js, which is skipped without one.
+    services:
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 2s --health-retries 15
+    env:
+      TEST_REDIS_URL: redis://127.0.0.1:6379
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
