@@ -124,9 +124,12 @@ function fakeRedis() {
     ttl: () => answer(1000),
     // Asked while it is away: node-redis keeps it for later. While it hangs, the answer comes later too.
     eval: (script, { keys: [k], arguments: [n] }) => {
-      const run = () => { const left = kept.get(k) + (/DECRBY/.test(script) ? -n : Number(n)); kept.set(k, left); return left; };
+      const run = () => {
+        if (/DECRBY/.test(script) && kept.get(k) < n) return -2 - kept.get(k);
+        const left = kept.get(k) + (/DECRBY/.test(script) ? -n : Number(n)); kept.set(k, left); return left;
+      };
       if (redis.up && redis.answers) return Promise.resolve(run());
-      return new Promise((resolve) => { redis.later.push(() => resolve(run())); if (!redis.up) resolve(1); });
+      return new Promise((resolve, reject) => { redis.later.push(() => resolve(run())); redis.breaks = () => reject(new Error('Socket closed unexpectedly')); });
     },
   });
   return redis;
@@ -168,7 +171,9 @@ test('no pack sale after the store went away either, nor while it is connected a
   assert.equal((await fetch(`${url}/api/v1/credits/1000`)).status, 402);
   redis.hangs = true; // while the buyer's payment is being checked
   const late = await buyPack();
-  assert.deepEqual([late.status, (await late.json()).error], [503, 'credits_unavailable']);
+  const said = await late.json();
+  assert.deepEqual([late.status, said.error], [503, 'credits_unavailable']);
+  assert.match(said.message, /^The credits could not be stored.*within 3 minutes.*frits@fizzl\.eu/);
   redis.hangs = false; redis.answers = true;
   redis.goes = true;
   const lost = await buyPack();
@@ -183,20 +188,21 @@ test('no pack sale after the store went away either, nor while it is connected a
 
 test('credits are given back also when the store went away meanwhile; before it was ever there, nothing was taken', async () => {
   const redis = fakeRedis();
-  const s = credits.redisStore('redis://127.0.0.1:1', { connect: redis.connect, log: quiet });
+  const s = credits.redisStore('redis://127.0.0.1:1', { connect: redis.connect, log: quiet, timeoutMs: 30 });
   await assert.rejects(s.refund('h', 5), /not connected/);
   await new Promise((resolve) => setImmediate(resolve));
   await s.issue('h', 10, 365);
   redis.up = false;
   await assert.rejects(s.take('h', 5), /not connected/);
-  await s.refund('h', 5);
+  await assert.rejects(s.refund('h', 5), /did not answer/); // nobody waits until it is back
   redis.later.forEach((send) => send());
   assert.equal([...redis.kept.values()][0], 15);
 });
 
 test('a store that hangs: nobody waits for it, and credits it takes after all are given back', async () => {
   const redis = fakeRedis();
-  const s = credits.redisStore('redis://127.0.0.1:1', { connect: redis.connect, log: quiet, timeoutMs: 30 });
+  const warned = [];
+  const s = credits.redisStore('redis://127.0.0.1:1', { connect: redis.connect, log: { log() {}, warn: (m) => warned.push(m) }, timeoutMs: 30 });
   await new Promise((resolve) => setImmediate(resolve));
   await s.issue('h', 10, 365);
   redis.answers = false;
@@ -209,6 +215,22 @@ test('a store that hangs: nobody waits for it, and credits it takes after all ar
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal((await s.balance('h')).credits, 10);
   assert.deepEqual(await s.take('h', 4), { ok: true, credits: 6 });
+  // Too few of them: nothing was taken, so nothing is given back.
+  redis.answers = false; redis.later = [];
+  await assert.rejects(s.take('h', 9), /did not answer/);
+  redis.answers = true;
+  redis.later.forEach((send) => send());
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal((await s.balance('h')).credits, 6);
+  assert.deepEqual(warned, []);
+  // The connection breaks before it said anything: that goes into the log.
+  redis.answers = false;
+  await assert.rejects(s.take('h', 1), /did not answer/);
+  redis.breaks();
+  await assert.rejects(s.refund('h', 1), /did not answer/);
+  redis.breaks();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(warned.join(), /1 of h: taken or not is unknown.*1 of h: given back or not is unknown/);
 });
 
 test('credits taken for a call that then fails are given back, and kept for one that succeeds', async () => {
