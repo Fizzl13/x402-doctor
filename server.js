@@ -613,7 +613,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       const fromIso = new Date(Date.now() - days * 86400000).toISOString();
       const knownText = await Promise.resolve().then(() => usageReader.readText('scripts/known.json')).catch(() => null);
       const kinds = { paid: paidOf, funnel: priceFunnel.visitorsOf, facilitator: facilitatorOf, products: productsOf };
-      const read = await Promise.resolve().then(() => usageReader.summarizeEach(kinds, { from: fromIso.slice(0, 10) })).catch((err) => ({ error: err.message }));
+      const read = await Promise.resolve().then(() => usageReader.summarizeEach(kinds, { from: fromIso, exact: ['funnel', 'facilitator'] })).catch((err) => ({ error: err.message }));
       const over = (key, sum) => {
         if (read.error) return { error: read.error };
         try { return sum(read.files[key]); } catch (err) { return { error: err.message }; }
@@ -633,9 +633,9 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       let trust = null;
       try { trust = trustIndex.summary(); } catch { /* not loaded yet */ }
       const events = data.events || [];
-      const languages = {};
+      const languages = Object.create(null);
       for (const e of events) if (e.agent && !languages[e.agent]) languages[e.agent] = languageOf(e.agent);
-      res.json({ ...data, payments, price_funnel: priceFunnelSummary, facilitator: facilitatorUsage, products: products.events || null, funnel: setupsFunnel(products.all || events), trust: trust && trust.by_protocol ? { by_protocol: trust.by_protocol } : null, languages, agent_kinds: agentKinds.kindsFor(events), agent_kinds_by_jev: agentKinds.enabled });
+      res.json({ ...data, unread_files: read.unread || 0, payments, price_funnel: priceFunnelSummary, facilitator: facilitatorUsage, products: products.events || null, funnel: setupsFunnel(products.all || events), trust: trust && trust.by_protocol ? { by_protocol: trust.by_protocol } : null, languages, agent_kinds: agentKinds.kindsFor(events), agent_kinds_by_jev: agentKinds.enabled });
     } catch (err) {
       res.status(502).json({ error: err.message });
     }

@@ -99,9 +99,9 @@
   .glass .tick { stroke: var(--grid); stroke-width: 1; stroke-dasharray: 2 5; }
   .glass text { font: 500 14px var(--body); fill: var(--text-soft); paint-order: stroke; stroke: #061413; stroke-width: 5px; }
   .glass text.name { font: 600 15px var(--head); fill: var(--text); }
-  .glass .b { cursor: pointer; transition: opacity .2s; }
+  .glass .b { pointer-events: none; transition: opacity .2s; }
   .glass .b > g { transform-box: fill-box; transform-origin: center; transition: transform .2s; }
-  .glass .b:hover > g { transform: scale(1.18); }
+  .glass .b.near > g { transform: scale(1.18); }
   .glass .way { fill: none; stroke: var(--mint); stroke-width: 1.5; stroke-opacity: .7; }
   .glass.pick .b { opacity: .16; }
   .glass.pick .b.on { opacity: 1; }
@@ -185,12 +185,12 @@
     .seg button { flex: 1; padding: 8px 4px; }
     .seg.legend-seg { width: auto; }
     /* One card per payer, payment or call */
-    #calls thead, #payCustomers thead, #payRecent thead { display: none; }
-    #calls, #calls tbody, #calls tr, #payCustomers, #payCustomers tbody, #payCustomers tr, #payRecent, #payRecent tbody, #payRecent tr { display: block; }
-    #calls tr, #payCustomers tr, #payRecent tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
-    #calls tr:last-child, #payCustomers tr:last-child, #payRecent tr:last-child { border-bottom: 0; }
-    #calls td, #payCustomers td, #payRecent td { display: inline-block; border: 0; padding: 2px 12px 2px 0; max-width: none; text-align: left; }
-    #calls td.mono, #payCustomers td:first-child { display: block; }
+    #callsTable thead, #payCustomers thead, #payRecent thead { display: none; }
+    #callsTable, #callsTable tbody, #callsTable tr, #payCustomers, #payCustomers tbody, #payCustomers tr, #payRecent, #payRecent tbody, #payRecent tr { display: block; }
+    #callsTable tr, #payCustomers tr, #payRecent tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+    #callsTable tr:last-child, #payCustomers tr:last-child, #payRecent tr:last-child { border-bottom: 0; }
+    #callsTable td, #payCustomers td, #payRecent td { display: inline-block; border: 0; padding: 2px 12px 2px 0; max-width: none; text-align: left; }
+    #callsTable td.mono, #payCustomers td:first-child { display: block; }
     #payCustomers tr[data-payer]:hover td, #payCustomers tr.on td { background: none; }
     #payCustomers tr.on { background: var(--mint-soft); box-shadow: -18px 0 0 var(--mint-soft), 18px 0 0 var(--mint-soft); }
   }
@@ -273,7 +273,7 @@
         <details open style="margin-top:0"><summary>Saw a price, never paid (most 402s first)</summary><div class="scroll"><table id="pfLookers"></table></div></details>
         <details><summary>What clients were quoted</summary><div class="scroll"><table id="pfRoutes"></table></div></details>
       </div>
-      <p class="note">Every caller that got a 402 in the range, per visitor (a keyed hash of the IP, so one agent on two machines counts twice). <b>Checkers</b> are indexers, directories, monitors and testers (the <code>monitor_agents</code> and <code>test_agents</code> lists in <code>scripts/known.json</code>): they read every price and almost never buy. <b>Browsers</b> are people opening a paid URL. <b>Clients</b> are the rest: code that could be a buying agent, though plain user agents such as <code>node</code> or <code>undici</code> are often scanners too. Our own wallets and workflows are left out.</p>
+      <p class="note">Every caller that got a 402 in the range, per visitor (a keyed hash of the IP, so one agent on two machines counts twice). <b>Checkers</b> are indexers, directories, monitors and testers (the <code>monitor_agents</code> and <code>test_agents</code> lists in <code>scripts/known.json</code>, and who paid from a wallet in its <code>test_payers</code>): they read every price and almost never buy. <b>Browsers</b> are people opening a paid URL. <b>Clients</b> are the rest: code that could be a buying agent, though plain user agents such as <code>node</code> or <code>undici</code> are often scanners too. Our own wallets and workflows are left out, but “What clients were quoted” counts per agent name, so a few of our own calls are in it.</p>
     </div>
   </section>
 
@@ -495,25 +495,26 @@
   const productCalls = () => state.data.products || state.data.events || [];
   const packageOf = (e) => { const p = PACKAGES.find((n) => String(e.agent || '').startsWith(n + '/')) || null; return p && !(PACKAGE_TESTS_UNTIL[p] && e.t <= PACKAGE_TESTS_UNTIL[p]) ? p : null; };
 
+  const clock = (at) => at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   async function load() {
     $('sub').textContent = 'Loading…';
     $('wrap').classList.add('loading');
-    const days = state.days;
+    const days = state.days, turn = state.turn = (state.turn || 0) + 1; // only the newest request counts
     let data;
     try {
       const res = await fetch(`/admin/usage/data?days=${days}`, { cache: 'no-store' });
       data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     } catch (err) {
-      if (days !== state.days) return; // another range was asked for meanwhile
+      if (turn !== state.turn) return;
       $('wrap').classList.remove('loading');
       state.failed = `Could not load the ${daysText(days)}: ${err.message}.`;
-      if (state.data) { state.failed += ` These are still the ${rangeText()}.`; state.days = state.shown; pressRange(); render(); return; }
-      $('sub').textContent = '';
+      if (state.data) { state.failed += days === state.shown ? ` These are the numbers of ${clock(state.loaded)}.` : ` These are still the ${rangeText()}.`; state.days = state.shown; pressRange(); render(); return; }
+      $('sub').textContent = $('payHeadline').textContent = $('pfHeadline').textContent = '';
       $('notice').replaceChildren(el('div', { className: 'notice err' }, state.failed));
       return;
     }
-    if (days !== state.days) return;
+    if (turn !== state.turn) return;
     $('wrap').classList.remove('loading');
     Object.assign(state, { data, shown: days, failed: null, loaded: new Date() });
     render();
@@ -541,8 +542,9 @@
     if (d.truncated) {
       warn.push(`Traffic and Calls show the newest ${d.events.length.toLocaleString()} calls, since ${shortTime(callsFrom())}. Money${d.products ? ', Products and Packages cover' : ' covers'} the ${rangeText()}.`);
     }
-    if (d.errors && d.errors.length) warn.push(`${d.errors.length} day file(s) could not be read.`);
-    $('sub').textContent = `Updated ${state.loaded.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}, from the private log ${d.repo}.${warn.length ? ' ' + warn.join(' ') : ''}`;
+    const unread = Math.max(d.unread_files || 0, (d.errors || []).length);
+    if (unread) warn.push(`${plural(unread, 'log file')} could not be read just now, so these numbers may be too low.`);
+    $('sub').textContent = `Updated ${clock(state.loaded)}, from the private log ${d.repo}.${warn.length ? ' ' + warn.join(' ') : ''}`;
 
     const events = filtered();
     renderPayments(d.payments);
@@ -680,7 +682,7 @@
       placeAll(mine, W);
       const up = Math.max(16, ...mine.map((b) => b.r - b.y)), down = Math.max(16, ...mine.map((b) => b.r + b.y));
       const y = top + 26 + up;
-      marks.push({ s, y, name: top + 17, ...(p.by_service.find((g) => g.key === s.id) ?? { payments: 0, usd: 0 }) });
+      marks.push({ s, y, name: top + 17, ...(p.by_service.find((g) => g.key === (s.id ?? '?')) ?? { payments: 0, usd: 0 }) });
       for (const b of mine) placed.push(Object.assign(b, { cy: y + b.y }));
       top = y + down + 10;
     }
@@ -706,16 +708,28 @@
         svgEl('circle', { cx: b.x, cy: b.cy, r, fill: `url(#lane-${b.lane})`, stroke: color(b.pay.service), 'stroke-width': 1.2 }),
         svgEl('ellipse', { cx: b.x - r * 0.32, cy: b.cy - r * 0.42, rx: r * 0.3, ry: r * 0.18, fill: '#fff', 'fill-opacity': .72, transform: `rotate(-32 ${b.x - r * 0.32} ${b.cy - r * 0.42})` }),
         ...(r > 8 ? [svgEl('path', { d: `M${b.x + r * 0.62},${b.cy + r * 0.3} A${r * 0.7},${r * 0.7} 0 0 1 ${b.x + r * 0.2},${b.cy + r * 0.66}`, fill: 'none', stroke: '#fff', 'stroke-opacity': .5, 'stroke-width': Math.max(1, r * 0.07), 'stroke-linecap': 'round' })] : []));
-      const g = svgEl('g', { class: 'b' }, svgEl('circle', { cx: b.x, cy: b.cy, r: Math.max(r, 11), fill: 'transparent' }), inner);
+      const g = b.g = svgEl('g', { class: 'b' }, inner);
       g.style.setProperty('--n', Math.round((i / placed.length) * 900));
       g.style.setProperty('--from', `${Math.round(H - b.cy)}px`);
       g.dataset.payer = b.pay.payer;
-      const show = (ev) => { tipBox(usd(b.pay.usd), [[nameOf(b.pay.service), b.pay.route || '', color(b.pay.service)], ['Payer', shortPayer(b.pay.payer)], ['Network', netName(b.pay.network || '–')], ['When', new Date(b.pay.t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })]]); placeTip(ev); };
-      g.addEventListener('pointerenter', show); g.addEventListener('pointermove', show); g.addEventListener('pointerleave', hideTip);
-      g.addEventListener('click', (ev) => { ev.stopPropagation(); pickPayer(b.pay.payer); });
+      b.show = (ev) => { tipBox(usd(b.pay.usd), [[nameOf(b.pay.service), b.pay.route || '', color(b.pay.service)], ['Payer', shortPayer(b.pay.payer)], ['Network', netName(b.pay.network || '–')], ['When', new Date(b.pay.t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })]]); placeTip(ev); };
       svg.append(g);
     });
-    svg.addEventListener('click', () => pickPayer(null));
+    // The mouse or a finger means the bubble it is on, or the nearest one within 11 px of its middle: small bubbles stand close.
+    const at = (ev) => {
+      const m = svg.getScreenCTM(), px = (ev.clientX - m.e) / m.a, py = (ev.clientY - m.f) / m.d;
+      let best = null, gap = Infinity;
+      for (const b of placed) { const d = Math.hypot(b.x - px, b.cy - py) - b.r; if (d < gap && d <= Math.max(0, 11 - b.r)) { gap = d; best = b; } }
+      return best;
+    };
+    let near = null;
+    const over = (b, ev) => {
+      if (b !== near) { near?.g.classList.remove('near'); b?.g.classList.add('near'); near = b; svg.style.cursor = b ? 'pointer' : ''; }
+      if (b) b.show(ev); else hideTip();
+    };
+    for (const type of ['pointerenter', 'pointerdown', 'pointermove']) svg.addEventListener(type, (ev) => over(at(ev), ev));
+    svg.addEventListener('pointerleave', (ev) => over(null, ev));
+    svg.addEventListener('click', (ev) => pickPayer(at(ev)?.pay.payer ?? null));
     if (fresh) svg.classList.add('fresh');
     state.bubbles = placed;
     box.replaceChildren(svg);

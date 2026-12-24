@@ -70,3 +70,18 @@ test('price funnel: a visitor that paid from one of our own wallets is ours, wha
   ]) }], { known: ours, fromIso: '2026-11-03T00:00:00Z' });
   assert.deepEqual([f.kinds.client.visitors, f.kinds.client.paid_visitors, f.own_left_out], [1, 1, 2]);
 });
+
+test('price funnel: a visitor that paid from a known test payer is a checker, not a buyer', () => {
+  const known = parseKnownAgents(JSON.stringify({ test_payers: { '0xTester': 'a tester' } })), event = { visitor: 'a', agent: 'node', service: 'doctor', route: 'preflight' };
+  const f = summarizeFunnel([{ service: 'doctor', date: '2026-11-03', summary: visitorsOf([{ ...event, quote: true }, { ...event, paid: true, payer: '0xtester' }]) }], { known, fromIso: '2026-11-03T00:00:00Z' });
+  assert.deepEqual([f.kinds.client.visitors, f.kinds.checker.paid_visitors], [0, 1]);
+});
+
+test('price funnel: an agent, a visitor or a route called "__proto__" is counted like any other and leaves nothing behind', () => {
+  const odd = visitorsOf(['__proto__', 'constructor'].flatMap((name) => [{ visitor: name, agent: name, service: name, route: name, quote: true, count: 3 }]));
+  const once = () => summarizeFunnel([{ service: 'doctor', date: '2026-11-03', summary: odd }], { known, fromIso: '2026-11-03T00:00:00Z' });
+  const first = JSON.stringify(once());
+  assert.equal(JSON.stringify(once()), first, 'the same the second time');
+  assert.equal(Object.keys(Object.prototype).length, 0);
+  assert.deepEqual([once().kinds.client, once().client_routes.length, once().lookers.map((l) => l.services)], [{ visitors: 2, quotes: 6, paid_visitors: 0, paid_pct: 0 }, 2, [['__proto__'], ['constructor']]]);
+});
