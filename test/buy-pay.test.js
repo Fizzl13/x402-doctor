@@ -108,7 +108,7 @@ test('pay: without a sanctions list that was read nothing is quoted or paid; onc
   const deps = { safeFetch: sellerFetch(state), sanctions, capUsd: 1, balance: async () => 5_000_000, budget: createBudget({ dailyUsd: 5 }),
     payFetch: async (url) => { notePayment({ name: 'payment-signature', value: 'signed' }); paid.push(url); return Response.json({ temp_c: 11 }); } };
   const target = { url: 'https://seller.test/w', method: 'GET' };
-  const none = (e) => e instanceof PayError && e.status === 503 && /sanctions list can't be read/.test(e.message) && !e.spent;
+  const none = (e) => e instanceof PayError && e.status === 503 && /no current OFAC sanctions list/.test(e.message) && !e.spent;
   const quote = await quoteFor(target, { ...deps, sanctions: null }); // from before, or another process
   const asked = state.asked;
   await assert.rejects(quoteFor(target, deps), none);
@@ -120,6 +120,11 @@ test('pay: without a sanctions list that was read nothing is quoted or paid; onc
   list = null; t += 2 * 3_600_000;
   assert.equal((await payUrl(quote, {}, deps)).delivered, true, 'the last list that was read');
   assert.equal(paid.length, 2);
+  // It can become too old between the question and the preflight.
+  let asks = 0;
+  const ended = { enabled: true, ready: async () => (asks++ ? null : {}), check: () => null, status: () => ({ enabled: true }) };
+  await assert.rejects(payUrl(quote, {}, { ...deps, sanctions: ended }), none);
+  assert.deepEqual([paid.length, asks > 1], [2, true]);
 });
 
 test('the server reads the sanctions list when it starts, before anybody asks', () => {

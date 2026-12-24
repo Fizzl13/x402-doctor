@@ -170,11 +170,16 @@ test('purchase: without a sanctions list that was read nobody is paid', async ()
   const sanctions = createSanctions({ env: {}, now: () => t, fetchImpl: async () => { if (!up) throw new Error('down'); return Response.json({ addresses: [{ address: PAY_TO, entries: [{ name: 'TEST', programs: ['X'] }] }] }); } });
   const err = await buy({ need: 'weather' }, { ...d, sanctions }).catch((e) => e);
   assert.ok(err instanceof BuyError);
-  assert.deepEqual([err.status, /sanctions list can't be read/.test(err.message), paid.length], [503, true, 0]);
+  assert.deepEqual([err.status, /no current OFAC sanctions list/.test(err.message), paid.length], [503, true, 0]);
   up = true; t += 61_000;
   // The list is there, and the seller's address is on it: refused by the preflight now.
   assert.match((await buy({ need: 'weather' }, { ...d, sanctions }).catch((e) => e)).attempts[0].why, /^no_go: .*payto_sanctioned/);
   assert.equal(paid.length, 0);
+  // It can become too old between the question and the preflight.
+  let asks = 0;
+  const ended = { enabled: true, ready: async () => (asks++ ? null : {}), check: () => null, status: () => ({ enabled: true }) };
+  const late = await buy({ need: 'weather' }, { ...d, sanctions: ended }).catch((e) => e);
+  assert.deepEqual([late.status, /no current OFAC sanctions list/.test(late.message), late.attempts.length, paid.length, asks > 1], [503, true, 1, 0, true]);
 });
 
 test('purchase: an empty day budget or wallet stops before paying; no candidates is a 404', async () => {

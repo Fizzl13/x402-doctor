@@ -1,6 +1,7 @@
 // Payer cluster check (lib/payer-cluster.js) against a simulated Base chain: no network.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { createSanctions } = require('../lib/sanctions');
 const { createPayerCluster, validateQuery, usdc, USDC_BASE, ZERO_ADDRESS } = require('../lib/payer-cluster');
 
 const LATEST = 40_000_000;
@@ -133,6 +134,21 @@ test('list on but not loadable: sanctions_screen unavailable and caution sanctio
   assert.equal(out.sanctions_screen, 'unavailable');
   assert.equal(out.verdict, 'caution');
   assert.ok(out.reasons.includes('sanctions_unavailable'));
+});
+
+test('an old list is named with its date, whatever it said; a fresh one is not', async () => {
+  const day = 86_400_000;
+  let t = NOW;
+  const sanctions = createSanctions({ list: { addresses: [{ address: FACTORY, entries: [{ name: 'TEST' }] }], checkedAt: new Date(NOW).toISOString() }, now: () => t, fetchImpl: async () => { throw new Error('down'); } });
+  const { cluster } = setup({ opts: { sanctions } });
+  const said = async (w) => { const r = await cluster.lookup(w); return [r.verdict === 'no_go', r.sanctions_screen, r.sanctions_list]; };
+  const old = { stale: true, checked_at: new Date(NOW).toISOString() };
+  assert.deepEqual(await said(W[0]), [true, 'done', undefined]);
+  t = NOW + 4 * day;
+  assert.deepEqual([await said(W[0]), await said(BIG)], [[true, 'done', old], [false, 'done', old]]);
+  t = NOW + 11 * day; // it clears nobody any more
+  const last = await said(BIG);
+  assert.deepEqual([(await said(W[0]))[0], last], [true, [false, 'unavailable', old]]);
 });
 
 test('screening off (SANCTIONS=off): sanctions_screen off, no caution for it', async () => {

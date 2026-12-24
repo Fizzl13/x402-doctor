@@ -10,6 +10,7 @@ const { ExactEvmScheme } = require('@x402/evm/exact/client');
 const { createSafeFetch } = require('../lib/safe-fetch');
 const { createSanctions } = require('../lib/sanctions');
 const { recordPayments } = require('../lib/spot-wallet');
+const { RETRY } = require('../lib/delivery-runner');
 const { selectCandidates, selectRetests, summarizeRetests, drawBlind, parseBlind, blindCandidate, runSpotBuy, classify, summarize, reasonOf, cacheRisk, exampleRequest, isoWeek, ownTarget, INDEX_PAYMENT, indexCapFor, staleRoutes, FORGE, forgeTargets, LIMITS, USER_AGENT } = require('../lib/spot-buy');
 
 const BASE = 'eip155:8453';
@@ -239,6 +240,30 @@ test('replay (attack II): the same payment sent once more after the paid answer;
   assert.equal(payments.last().name, 'payment-signature');
   const without = await runSpotBuy([await seller({ mode: 'deliver' })], opts);
   assert.equal(without.results[0].replay, undefined, 'no replay without the wallet\'s last payment');
+});
+
+test('the hard ceilings hold whatever the settings ask: 50 endpoints, $0.10 each, $5 a run, $0.50 for our own routes', async () => {
+  // Sellers that only answer 402, at the price in their address; a dry run, so nothing is paid.
+  const safeFetch = async (raw) => {
+    const url = new URL(raw), amount = url.searchParams.get('micro');
+    if (!amount) return { status: 404, headers: new Headers(), url: raw, text: '', redirects: [] };
+    const challenge = { x402Version: 2, resource: { url: raw, mimeType: 'application/json', description: 'x' }, accepts: [{ scheme: 'exact', network: BASE, amount, asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', payTo: '0x6B0F4651eD42893ab58139938175E4a69f175F25', maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } }] };
+    return { status: 402, headers: new Headers({ 'content-type': 'application/json', 'payment-required': Buffer.from(JSON.stringify(challenge)).toString('base64') }), url: raw, text: JSON.stringify(challenge), redirects: [] };
+  };
+  const ask = (n, micro, over = {}, host = 'seller.example') => runSpotBuy(Array.from({ length: n }, (_, i) => ({ url: `https://${host}/${i}?micro=${micro}`, host })), { safeFetch, capUsd: 1000, budgetUsd: 1000, lookup: async () => [{ address: '1.1.1.1', family: 4 }], ...over });
+  const counted = async (...args) => { const { results, summary } = await ask(...args); const by = {}; for (const r of results) by[r.result] = (by[r.result] ?? 0) + 1; return [by, summary.spent_usd]; };
+  assert.deepEqual(await counted(1, 100_000), [{ would_buy: 1 }, 0.1]);
+  assert.deepEqual(await counted(1, 100_001), [{ not_go_now: 1 }, 0]);
+  assert.deepEqual(await counted(60, 1000), [{ would_buy: 50 }, 0.05]);
+  const own = { ownRoutesOnly: true };
+  assert.deepEqual(await counted(12, 500_000, own, 'x402-doctor.fizzl.eu'), [{ would_buy: 10, over_budget: 2 }, 5]);
+  assert.deepEqual(await counted(1, 500_001, own, 'x402-doctor.fizzl.eu'), [{ not_go_now: 1 }, 0]);
+  assert.deepEqual(await counted(1, 1000, own), [{ not_own: 1 }, 0]);
+  // Without a list that can clear a seller the run stops there; a check that someone ordered stays in the queue.
+  const tooOld = { enabled: true, ready: async () => null, check: () => null };
+  assert.deepEqual(await counted(3, 1000, { sanctions: tooOld }), [{ unscreened: 1 }, 0]);
+  assert.deepEqual((await ask(3, 1000, { sanctions: tooOld })).summary.skipped_before_paying, { unscreened: 1 });
+  assert.deepEqual([RETRY.has('unscreened'), RETRY.has('wallet_empty'), RETRY.has('not_go_now')], [true, true, false]);
 });
 
 test('a dry run pays nothing and says what it would buy', async () => {

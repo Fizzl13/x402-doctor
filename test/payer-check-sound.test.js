@@ -313,6 +313,23 @@ test('payer-check.js: a check pings, then plays the verdict; a failed check stop
   assert.deepEqual(demo.calls, [['scan', true], ['verdict', 'caution']]);
 });
 
+test('payer-check.js says it when the sanctions list is old, and when there is no current one', async () => {
+  const W = '0x3A5dB87d8fCF46ccA13bd7155982A32e2e24b2b0';
+  const shown = async (more) => {
+    const p = fakePage({ answer: { address: W, verdict: 'caution', reasons: [], free_left: 2, ...more } });
+    p.els.address.value = W;
+    p.els.form.listeners.submit({ preventDefault() {} });
+    await flush(); await flush();
+    return p.els.result.innerHTML;
+  };
+  const old = { stale: true, checked_at: '2026-12-20T08:00:00.000Z' };
+  assert.match(await shown({ sanctions_screen: 'done', sanctions_list: old }), /screened \(OFAC SDN, an old list: 2026-12-20\)/);
+  assert.doesNotMatch(await shown({ sanctions_screen: 'done' }), /old list/);
+  const none = await shown({ reasons: ['sanctions_unavailable'], sanctions_screen: 'unavailable', sanctions_list: old });
+  assert.match(none, /There is no current sanctions list here right now, so nothing was screened/);
+  assert.match(none, /list unavailable/);
+});
+
 test('payer-check.js works without the sound script (it falls back to a silent stub)', async () => {
   const W = '0x3A5dB87d8fCF46ccA13bd7155982A32e2e24b2b0';
   const p = fakePage({ answer: { address: W, verdict: 'go', reasons: [], sanctions_screen: 'done', free_left: 2 }, noSound: true });

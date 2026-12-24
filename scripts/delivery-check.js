@@ -63,7 +63,7 @@ async function main() {
     });
     const r = results[0];
     console.log(`${job.id} ${r.result} ${r.price_usd ?? ''} ${job.url}`);
-    if (RETRY.has(r.result)) { console.log('wallet is out of funds: the rest stays queued'); break; }
+    if (RETRY.has(r.result)) { console.log(`${r.result}: this one and the rest stay queued`); break; }
     done.push(recordOf(job, r));
   }
 

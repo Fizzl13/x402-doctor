@@ -121,6 +121,11 @@ test('the day limit holds across sellers, and a failed build gives the amount ba
   const broken = createExecutiveSigner({ env: envFor(), rpc: { getLatestBlockhash: () => ({ send: async () => { throw new Error('down'); } }) }, ledger: ledger2, log: quiet, now: () => NOW });
   assert.equal((await broken.sign(req())).reason, 'build_failed');
   assert.equal(await ledger2.spent('2026-12-12'), 0n);
+  // A ledger that can't take it back: asked once, and the caller still gets its answer.
+  let asked = 0;
+  const deaf = { ...memoryLedger(), release: async () => { asked += 1; throw new Error('the store did not answer'); } };
+  const s3 = createExecutiveSigner({ env: envFor(), rpc: { getLatestBlockhash: () => ({ send: async () => { throw new Error('down'); } }) }, ledger: deaf, log: quiet, now: () => NOW });
+  assert.deepEqual([(await s3.sign(req())).reason, asked], ['build_failed', 1]);
 });
 
 function listen(app) {

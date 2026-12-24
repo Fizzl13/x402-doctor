@@ -136,9 +136,9 @@ test('Jev failing or a broken store never touch the reply; the record then says 
   assert.equal((await store.get('2026-12-12', d.key)).jev, null);
   const warnings = [];
   const broken = createDeliveryRecorder({ store: { put: async () => { throw new Error('redis gone'); }, day: async () => [] }, log: { warn: (m) => warnings.push(m) } });
-  assert.ok(broken.record(fakeReq(paymentHeader('0x0a')), OUT).key);
+  const { key } = broken.record(fakeReq(paymentHeader('0x0a')), OUT);
   await tick();
-  assert.match(warnings[0], /not recorded: redis gone/);
+  assert.match(warnings[0], new RegExp(`${key} of \\d{4}-\\d{2}-\\d{2} is not recorded: redis gone`));
 });
 
 test('Fizzl Pay end to end: the paid reply carries delivery, and its proof checks against the answer', async () => {

@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
-const { createDelivery, evidenceText, deliveryError, memoryStore, CAP_USD, DAILY_MAX, DELIVERY_EXAMPLE } = require('../lib/delivery-checks');
+const { createDelivery, evidenceText, deliveryError, memoryStore, redisStore, CAP_USD, DAILY_MAX, DELIVERY_EXAMPLE } = require('../lib/delivery-checks');
 const { jobsToRun, candidateOf, recordOf } = require('../lib/delivery-runner');
 const { createDeliveryResults } = require('../lib/delivery-results');
 const { createDispatcher } = require('../lib/delivery-dispatch');
@@ -56,6 +56,33 @@ async function app({ store, settle = true, done = {}, onSettled = null }) {
     const server = http.createServer(a).listen(0, '127.0.0.1', () => resolve({ url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() }));
   });
 }
+
+test('a check that was paid is never unknown because the store is away', async () => {
+  const store = memoryStore(), done = { bbbbbbbbbb: { url: 'https://b.example/y', result: 'delivered', date: '2026-12-24T10:00:00Z' } };
+  await store.add({ id: 'aaaaaaaaaa', url: 'https://a.example/x', method: null, price_usd: 0.02, queued_at: new Date().toISOString(), settled: true });
+  const { url, close } = await app({ store, done });
+  const ask = async (id) => { const r = await fetch(`${url}/api/v1/delivery-check/${id}`); return [r.status, (await r.json()).status]; };
+  const all = async () => [await ask('aaaaaaaaaa'), await ask('bbbbbbbbbb'), await ask('cccccccccc')];
+  try {
+    assert.deepEqual(await all(), [[200, 'queued'], [200, 'done'], [404, undefined]]);
+    store.ready = false;
+    assert.deepEqual(await all(), [[502, undefined], [200, 'done'], [502, undefined]]);
+    store.ready = true;
+    store.get = async () => { throw new Error('the store did not answer'); };
+    assert.deepEqual(await all(), [[502, undefined], [200, 'done'], [502, undefined]]);
+  } finally { close(); }
+  // No store that could come back: then it is unknown.
+  const without = await app({ store: redisStore('not a redis url'), done });
+  try { assert.deepEqual([await fetch(`${without.url}/api/v1/delivery-check/cccccccccc`).then((r) => r.status), await fetch(`${without.url}/api/v1/delivery-check/bbbbbbbbbb`).then((r) => r.status)], [404, 200]); } finally { without.close(); }
+});
+
+test('a payment that could not be written down is named in the log', async () => {
+  const store = { ...memoryStore(), update: async () => { throw new Error('connection lost'); } };
+  const said = [];
+  const d = createDelivery({ express, store, results: null, runPreflight: go(), onSettled: () => said.push('queued') });
+  await assert.rejects(d.settle({ id: 'aaaaaaaaaa' }, '0xabc'), /aaaaaaaaaa is paid \(0xabc\).*connection lost/);
+  assert.deepEqual(said, []);
+});
 
 test('a paid order queues the job; only a settled payment releases it to the queue; the status route follows it', async () => {
   const store = memoryStore();

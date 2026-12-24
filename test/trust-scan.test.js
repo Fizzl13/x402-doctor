@@ -7,6 +7,7 @@ const http = require('node:http');
 const { createSafeFetch } = require('../lib/safe-fetch');
 const { loadCatalog, politeFetch, retryAfterMs, scan, statusReport, mergeIndex, outageOf, trackRecord, summarize, interleave, loadCircleCatalog, USER_AGENT } = require('../lib/trust-scan');
 const { createTrustIndex } = require('../lib/trust-index');
+const { createSanctions } = require('../lib/sanctions');
 
 const BASE = 'eip155:8453';
 const USDC_BASE = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
@@ -547,6 +548,13 @@ test('trust index refresh: unchanged index (304) is not downloaded again, a chan
   reply = '304';
   await trust.refresh();
   assert.equal(seen.at(-1), '"v2"', 'the new ETag is used next time');
+});
+
+test('no endpoint waits for a sanctions list that is slow: the time would count as the seller\'s', async () => {
+  const seller = await listen((_req, res) => { res.writeHead(402, { 'content-type': 'application/json' }).end(JSON.stringify({ x402Version: 2, accepts: [{ scheme: 'exact', network: BASE, amount: '1000', asset: USDC_BASE, payTo: '0x1111111111111111111111111111111111111111', maxTimeoutSeconds: 60 }] })); });
+  const sanctions = createSanctions({ env: {}, fetchImpl: () => new Promise(() => {}) });
+  const results = await scan(Array.from({ length: 6 }, (_, i) => ({ key: `e${i}`, url: `${seller}/${i}`, method: 'GET' })), { safeFetch: createSafeFetch({ allowPrivate: true, timeoutMs: 2000 }), sanctions });
+  assert.ok(results.every((r) => r.ms < 1500), results.map((r) => r.ms).join());
 });
 
 test('trust summary: which sanctions list the latest scan screened against', async () => {
