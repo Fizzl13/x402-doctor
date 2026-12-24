@@ -64,7 +64,7 @@ that back.
 node $S/race.mjs                 # 20 s: random buyers, two or three processes on one store, a facilitator that loses its words: 0 wrong
 node $S/race.mjs lib 20 1 0.05   # the same from seed 1, with a store that fails or is late one time in twenty: 0 wrong
 node $S/reorg.mjs                # 15 s: a chain that takes back its last blocks; freedThenLanded must be 0
-node $S/takeout.mjs              # two minutes: takes 151 pieces out of the code one by one; a test must notice each (needs redis-server)
+node $S/takeout.mjs              # two minutes: takes 159 pieces out of the code one by one; a test must notice each (needs redis-server)
 ```
 
 The first two look for what nobody thought of; they don't find every mistake. `takeout.mjs` shows that the tests do find

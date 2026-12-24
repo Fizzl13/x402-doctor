@@ -608,6 +608,21 @@ test('XRPL: a t54 payment settles once; the same payment again is a duplicate (t
   assert.deepEqual(parallel.map((r) => r.success).sort(), [false, true], 'two at once: one settles');
 });
 
+test("XRPL: what can't be read as a payment, or would take long to read, reaches neither the library nor t54", async () => {
+  const { createXrplFacilitator } = require('../lib/xrpl-facilitator');
+  const reached = [];
+  const way = (name) => ({ scheme: 'exact', caipFamily: 'xrpl:*', getExtra: () => undefined, getSigners: () => [], verify: async () => (reached.push(`${name} verify`), { isValid: true, payer: 'r' }), settle: async () => (reached.push(`${name} settle`), { success: true, transaction: 'AB', network: 'xrpl:0' }) });
+  const fac = createXrplFacilitator({ wsUrl: 'wss://127.0.0.1:9', scheme: way('own'), t54: way('t54'), onLedger: async () => false });
+  const terms = { scheme: 'exact', network: 'xrpl:0' };
+  for (const invoice of [{}, { invoiceId: 'x' }]) {
+    const pay = (blob) => ({ x402Version: 2, accepted: terms, payload: { signedTxBlob: blob, ...invoice } });
+    for (const payment of ['zz', 'AB'.repeat(4001), 'EA'.repeat(3000), '', undefined].map(pay)) assert.deepEqual([(await fac.verify(payment, terms)).invalidReason, (await fac.settle(payment, terms)).errorReason], ['invalid_payload', 'invalid_payload']);
+    assert.deepEqual(reached, []);
+    assert.deepEqual([(await fac.verify(pay(xrplBlob(9)), terms)).isValid, (await fac.settle(pay(xrplBlob(9)), terms)).success], [true, true]);
+    assert.equal(reached.splice(0).length, 2);
+  }
+});
+
 // A t54 payment signed on testnet (13 Oct 2026) and the id the ledger gave it.
 const TESTNET_BLOB = '120000232FF676FC2401482F00201B01482F3F50118D33D3DD43B9E4F4C3360F499765BF00C90F302CB7AFB9545FA67F79DDFF9072614000000000004E2068400000000000000A7321ED17C5501C694D47A4944A4552C61EF6E164EDD54F86D4216CF9D6CB98F992542A74405456FA9362161C17565A68893F3CFCFA3623F56C48DA0047C67A1BB6CD30F5DCA5D3F046FE250901574F1A1256548346409ECFCD00D573766309F43445ED6C0F81147731F4DF42A63D35BB8A06341856FE28535F197083140C8A850AAB95254D89763620F3DEC18E86F471F4F9EA7D2A696368696D6F6B752D7369676E616C2E66697A7A6C2E657520474554202F7369676E616C2F3A70616972E1F1';
 const TESTNET_HASH = '1266EDE7843F07B65D172AB8C74F09A36F784CE499A3087E8E95C538DA3B1E46';

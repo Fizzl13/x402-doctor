@@ -1,7 +1,8 @@
 // payment-lock.js: one payment at a time, and one answer for it, in one process and over a store that several share.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createRequire } = require("node:module");
+const Module = require("node:module");
+const { createRequire } = Module;
 const { xdr, Address, Keypair, Contract, Account, TransactionBuilder, Networks, Operation } = require("@stellar/stellar-sdk");
 const { createPaymentLock, keyOf } = require("../lib/payment-lock");
 
@@ -512,6 +513,7 @@ test('the key is what is signed, not what a sender can write around it', async (
   assert.equal(on(POLYGON, permit('1')), on(POLYGON, { ...permit('1'), z: 1 }));
   assert.equal(on(POLYGON, permit('7')), on(POLYGON, permit('007')), 'a nonce is a number');
   assert.equal(on(POLYGON, evm(`0x${'ab'.repeat(32)}`)), on(POLYGON, evm(`0x${'AB'.repeat(32)}`)));
+  for (const nonce of [0, '', false]) assert.equal(on(POLYGON, { ...permit(nonce), z: 1 }), on(POLYGON, permit('0')), 'nought is a number too');
   for (const nonce of ['ab', '12']) assert.equal(on(POLYGON, evm(nonce.repeat(32))), on(POLYGON, evm(`0x${nonce.repeat(32)}`)), 'with or without 0x');
   const by = (from) => on(POLYGON, { authorization: { from, nonce: '1' } });
   assert.equal(by('AB'.repeat(20)), by(`0x${'ab'.repeat(20)}`));
@@ -523,7 +525,21 @@ test('the key is what is signed, not what a sender can write around it', async (
   assert.notEqual(on('ccd:x', { signedTransaction: { ...signed, header: { ...signed.header, nonce: 8 } } }), ccd);
   // Which one counts would be the facilitator's choice: refused, not guessed.
   const lock = createPaymentLock();
-  for (const [network, payload] of [[POLYGON, { ...evm('1'), ...permit('1') }], [POLYGON, evm('x')], ['ccd:x', { signedTransaction: signed, submittedTransaction: { hash: 'aa'.repeat(32) } }], ['ccd:x', { signedTransaction: {} }], ['ccd:x', { submittedTransaction: { hash: ['aa'.repeat(32)] } }], ['ccd:x', {}]]) assert.equal((await lock.take(on(network, payload))).refused, 'ambiguous', JSON.stringify(payload));
+  for (const [network, payload] of [[POLYGON, { ...evm('1'), ...permit('1') }], [POLYGON, evm('x')], [POLYGON, evm()], [POLYGON, permit(null)], [POLYGON, { authorization: 'x' }], ['ccd:x', { signedTransaction: signed, submittedTransaction: { hash: 'aa'.repeat(32) } }], ['ccd:x', { signedTransaction: {} }], ['ccd:x', { submittedTransaction: { hash: ['aa'.repeat(32)] } }], ['ccd:x', {}]]) assert.equal((await lock.take(on(network, payload))).refused, 'ambiguous', JSON.stringify(payload));
+});
+
+test("a network whose library isn't here: every payment on it is refused, and the log says so once", async (t) => {
+  const said = t.mock.method(console, 'error', () => {});
+  const resolve = Module._resolveFilename;
+  t.mock.method(Module, '_resolveFilename', (request, ...more) => {
+    if (request === '@x402/avm') throw Object.assign(new Error(`Cannot find module '${request}'\nRequire stack:`), { code: 'MODULE_NOT_FOUND' });
+    return resolve.call(Module, request, ...more);
+  });
+  const lock = createPaymentLock();
+  for (const n of [1, 2]) assert.equal((await lock.take(keyOf({ payload: { paymentGroup: [`eHg${n}`], paymentIndex: 0 } }, 'algorand:x'))).refused, 'ambiguous');
+  assert.deepEqual(said.mock.calls.map((c) => c.arguments), [["[payment-lock] refuses every payment on algorand: Cannot find module '@x402/avm'"]]);
+  // And one that nobody has heard of, whatever it is called, goes by its text.
+  assert.match(keyOf({ payload: { transaction: 'x' } }, 'constructor:x'), /^constructor:x:tx:/);
 });
 
 // The library a scheme reads its transactions with; null in a service that doesn't take payments on that network.
@@ -563,22 +579,40 @@ test("a Solana payment is known by its message, whoever filled the fee payer's s
     // Two signatures, the fee payer's first: before the message, or after it in version 1.
     const at = version === 1 ? own.length - 128 : 1;
     const other = (from, to) => { const b = Buffer.from(own).fill(9, from, to); assert.equal(read(b), read(own)); return { transaction: b.toString('base64') }; };
+    // How many signatures there are, in two bytes instead of one: read as the same by some.
+    const count = { transaction: Buffer.concat([Buffer.from([0x82, 0]), own.subarray(1)]).toString('base64') };
     assert.deepEqual([own[0], own.subarray(at, at + 64).every((x) => x === 0)], [version === 1 ? 0x81 : 2, true]);
-    await known('solana:x', { transaction: own.toString('base64') }, { 'more fields': { ...other(0, 0), authorization: { from: 'x', nonce: '1' } }, spaces: { transaction: `${own.toString('base64')} ` }, "the fee payer's": other(at, at + 64), "the payer's": other(at + 64, at + 128) }, { next: { transaction: (await signed(version, 'two')).toString('base64') }, longer: { transaction: Buffer.concat([own, Buffer.from('2')]).toString('base64') } });
+    await known('solana:x', { transaction: own.toString('base64') }, { ...(version !== 1 && { count }), 'more fields': { ...other(0, 0), authorization: { from: 'x', nonce: '1' } }, spaces: { transaction: `${own.toString('base64')} ` }, "the fee payer's": other(at, at + 64), "the payer's": other(at + 64, at + 128) }, { next: { transaction: (await signed(version, 'two')).toString('base64') }, longer: { transaction: Buffer.concat([own, Buffer.from('2')]).toString('base64') } });
     for (const part of [own.subarray(0, 1), own.subarray(0, 90), Buffer.concat([Buffer.from([version === 1 ? 0x81 : 0, 0]), own.subarray(2)])]) assert.equal((await createPaymentLock().take(keyOf({ payload: { transaction: part.toString('base64') } }, 'solana:x'))).refused, 'ambiguous', 'without a signature, or without a message');
   }
 });
 
-test('an XRPL payment is known by what is signed, in whatever order its fields come', async () => {
+test('an XRPL payment is known by what is signed, in whatever order its fields come', async (t) => {
   const { Wallet, verifySignature, encode, decode } = library('@x402/xrpl', 'xrpl');
+  // Lists in lists, and things that aren't objects in one, are turned down before the library reads them: each field, of a byte
+  // at least, is passed once.
+  const read = t.mock.method(library('@x402/xrpl', 'ripple-binary-codec/dist/serdes/binary-parser').BinaryParser.prototype, 'readField').mock;
+  for (const b of ['EA'.repeat(100), 'F9EA'.repeat(50), `F9${'F3F1'.repeat(50)}`, `F9${'2400000001'.repeat(20)}`]) {
+    read.resetCalls();
+    assert.match(keyOf({ payload: { signedTxBlob: b } }, 'xrpl:0'), /:ambiguous$/);
+    assert.ok(read.callCount() > 0 && read.callCount() <= b.length / 2, `${b.slice(0, 12)}: ${read.callCount()}`);
+  }
   for (const wallet of [Wallet.generate(), Wallet.generate('ecdsa-secp256k1')]) {
     const signed = (Sequence) => wallet.sign({ TransactionType: 'Payment', Account: wallet.address, Destination: 'r9xmBsRr8Ao7jRgjjxreMiAwGiCK2FGwqw', Amount: '1', Sequence, Fee: '12', LastLedgerSequence: 100 }).tx_blob;
     const blob = signed(5), at = blob.indexOf('7321'); // SigningPubKey: moved to the end
     const moved = blob.slice(0, at) + blob.slice(at + 70) + blob.slice(at, at + 70);
     assert.ok(verifySignature(moved), 'the signature still counts');
-    // One with so much in it that reading it takes long isn't read.
-    const long = (chars) => keyOf({ payload: { signedTxBlob: encode({ ...decode(blob), Memos: [{ Memo: { MemoData: 'AB'.repeat(chars / 2) } }] }) } }, 'xrpl:0');
-    assert.deepEqual([long(15_000), long(16_000)].map((k) => k.endsWith(':ambiguous')), [false, true]);
+    const refused = (b) => { assert.ok(decode(b)); return keyOf({ payload: { signedTxBlob: b } }, 'xrpl:0').endsWith(':ambiguous'); };
+    // Whatever a payment can have in it is read.
+    const RLUSD = { currency: '524C555344000000000000000000000000000000', issuer: 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De', value: '0.01' };
+    const Signer = { Account: wallet.address, SigningPubKey: wallet.publicKey, TxnSignature: 'AB'.repeat(64) };
+    const memo = (more) => ({ Memos: [{ Memo: { MemoData: 'AB', ...more } }, { Memo: { MemoType: 'CD' } }] });
+    for (const more of [memo(), { Signers: [{ Signer }, { Signer }], SigningPubKey: '' }, { Amount: RLUSD, SendMax: '10', Paths: [[{ account: wallet.address }, { currency: 'XRP' }], [{ currency: RLUSD.currency, issuer: RLUSD.issuer }]] }]) assert.equal(refused(encode({ ...decode(blob), ...more })), false, JSON.stringify(more));
+    // One that takes the library long, as it is long itself or has lists in lists, isn't.
+    const long = (chars) => refused(encode({ ...decode(blob), Memos: [{ Memo: { MemoData: 'AB'.repeat(chars / 2) } }] }));
+    assert.deepEqual([long(7_000), long(8_000)], [false, true]);
+    assert.ok(refused(encode({ ...decode(blob), ...memo(memo()) })));
+    for (const more of ['F9F3F1F1', 'F9EAF1E1F1', 'F9E1F1', 'E1']) assert.ok(refused(blob + more), more);
     await known('xrpl:0', { signedTxBlob: blob }, { small: { signedTxBlob: blob.toLowerCase(), z: 1 }, moved: { signedTxBlob: moved }, 'another signature': { signedTxBlob: encode({ ...decode(blob), TxnSignature: 'AB'.repeat(64) }) } }, { next: { signedTxBlob: signed(6) } });
   }
 });
