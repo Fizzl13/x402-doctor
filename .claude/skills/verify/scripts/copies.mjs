@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2).filter((a) => a !== "--write"), write = process.argv.includes("--write");
-if (args.length !== 2) { console.log("node copies.mjs [--write] <folder of presign-guard, or -> <folder of ichimoku-signal, or ->"); process.exit(2); }
+if (args.length !== 2 || args.every((a) => a === "-")) { console.log("node copies.mjs [--write] <folder of presign-guard, or -> <folder of ichimoku-signal, or ->"); process.exit(2); }
 const repo = fileURLToPath(new URL("../../../../", import.meta.url));
 const read = (file) => fs.readFileSync(path.join(repo, file), "utf8");
 const FILES = "payment-retry|payment-rail|answer-store|fizzl-vault";

@@ -3,7 +3,7 @@
 //   node pages.mjs <folder for the pictures> <url> [url...]      Behind a proxy it uses HTTPS_PROXY, but never for this machine
 //
 // Every page at 1280 and 390 pixels wide, to the bottom. Reported: errors in the page, sideways scrolling, pictures and files
-// that didn't load. Look at the pictures too: a page can be broken without an error. The visitor counter is not called,
+// that didn't load or couldn't be reached. Look at the pictures too: a page can be broken without an error. The visitor counter is not called,
 // so these visits don't count. Needs Playwright with Chromium.
 import fs from "node:fs";
 import path from "node:path";
@@ -15,10 +15,14 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 fs.mkdirSync(folder, { recursive: true });
 const proxy = process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: "127.0.0.1,localhost" } } : {};
 const browser = await chromium.launch(proxy);
+const COUNTER = /^https:\/\/wallet\.fizzl\.eu\/s\.js/; // the visitor counter
 let wrong = 0;
 async function look(context, url, width) {
   const page = await context.newPage(), found = [];
   page.on("pageerror", (err) => found.push(`error: ${err.message.slice(0, 160)}`));
+  page.on("requestfailed", (req) => { // not what the page or this script stopped by itself
+    if (!COUNTER.test(req.url()) && !(req.failure()?.errorText === "net::ERR_ABORTED" && ["media", "fetch", "xhr"].includes(req.resourceType()))) found.push(`${req.failure()?.errorText ?? "failed"} ${req.url().slice(0, 120)}`);
+  });
   page.on("response", (res) => { if (res.status() >= 400) found.push(`${res.status()} ${res.url().slice(0, 120)}`); });
   try {
     await page.goto(url, { waitUntil: "load", timeout: 30_000 });
@@ -39,7 +43,7 @@ async function look(context, url, width) {
 }
 for (const width of [1280, 390]) {
   const context = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 } });
-  await context.route("**/s.js*", (route) => (new URL(route.request().url()).hostname === "wallet.fizzl.eu" ? route.abort() : route.continue()));
+  await context.route(COUNTER, (route) => route.abort());
   const left = [...urls];
   await Promise.all([0, 1, 2].map(async () => { while (left.length) await look(context, left.shift(), width); })); // three pages at a time
   await context.close();

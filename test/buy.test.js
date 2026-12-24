@@ -20,8 +20,8 @@ const servers = [];
 test.after(() => servers.forEach((s) => s.close()));
 
 // A seller whose every path answers a 402 for amount (atomic USDC on Base) without a payment.
-// refusals: an array; with it the 402 names a refusal url on the seller and every POST there lands in it.
-function seller(amount = '2000', { refusals = null } = {}) {
+// other: an address the 402's body names and its header doesn't (a caution). refusals: an array; with it the 402 names a refusal url on the seller and every POST there lands in it.
+function seller(amount = '2000', { refusals = null, other = null } = {}) {
   return new Promise((resolve) => {
     const server = http.createServer(async (req, res) => {
       if (refusals && req.method === 'POST' && req.url === '/.well-known/x402-refusal') {
@@ -35,7 +35,7 @@ function seller(amount = '2000', { refusals = null } = {}) {
       res.statusCode = 402;
       res.setHeader('content-type', 'application/json');
       res.setHeader('PAYMENT-REQUIRED', Buffer.from(JSON.stringify(challenge)).toString('base64'));
-      res.end(JSON.stringify(challenge));
+      res.end(JSON.stringify(other ? { ...challenge, accepts: [{ ...challenge.accepts[0], payTo: other }] } : challenge));
     }).listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`));
     servers.push(server);
   });
@@ -151,6 +151,15 @@ test('purchase: nothing delivered is a 502 with the attempts; a seller above the
   assert.equal(err.attempts[0].step, 'preflight', 'the 402 now asks $0.02: no_go over the cap');
   assert.equal(err.attempts[1].why, 'HTTP 500');
   assert.equal(paid.length, 1);
+});
+
+test('purchase: only a seller that gets a "go" is paid, not one with a caution', async () => {
+  const odd = await seller('2000', { other: '0x2222222222222222222222222222222222222222' });
+  const good = await seller();
+  const { paid, d } = await deps({ results: [result(`${odd}/w`, { relevance: 0.99 }), result(`${good}/w`, { relevance: 0.9 })] });
+  const out = await buy({ need: 'weather amsterdam' }, d);
+  assert.deepEqual([out.attempts[0].step, out.attempts[0].why], ['preflight', 'caution: challenge_mismatch']);
+  assert.deepEqual(paid.map((p) => new URL(p.url).origin), [good]);
 });
 
 test('purchase: an empty day budget or wallet stops before paying; no candidates is a 404', async () => {

@@ -4,13 +4,15 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const dns = require('node:dns');
 const http = require('node:http');
+const net = require('node:net');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { declareDiscoveryExtension } = require('@x402/extensions/bazaar');
 const { diagnose, checkResource, checkAccepts, checkOpenApi, checkWellKnown, checkBazaarListing, checkPaywall, checkMerchant, checkBuilderCode, checkEvmPayTo } = require('../lib/diagnose');
 const { createBazaarIndex } = require('../lib/bazaar-index');
-const { createSafeFetch, guardedLookup } = require('../lib/safe-fetch');
+const { createSafeFetch, guardedLookup, MAX_BODY_BYTES } = require('../lib/safe-fetch');
 const { createApp } = require('../server');
 
 const BASE = 'eip155:8453';
@@ -1978,4 +1980,41 @@ test('the payout wallets of a long list are read once each, and not past the tim
   await checkEvmPayTo(accepts.slice(5), late, { evmRpcUrls: { [BASE]: rpc }, until: Date.now() + 100 });
   assert.ok(asked < 20, `asked ${asked}`);
   assert.equal(late.filter((c) => c.id === 'accepts-count' && c.unread).length, 1);
+});
+
+test('safeFetch: never inside, not by a name that points there nor by a redirect; 3 redirects, 2 MB, 8 seconds a hop', async (t) => {
+  let inside = 0;
+  const listen = (handler) => new Promise((resolve) => { const s = http.createServer(handler).listen(0, '127.0.0.1', () => resolve(s)); t.after(() => s.close()); });
+  const internal = await listen((_req, res) => { inside++; res.end('internal'); });
+  const front = await listen((req, res) => {
+    const hops = req.url.match(/^\/hop(\d)$/);
+    if (req.url === '/in') return res.writeHead(302, { location: `http://inside.example:${internal.address().port}/` }).end();
+    if (req.url === '/ip') return res.writeHead(302, { location: `http://127.0.0.1:${internal.address().port}/` }).end();
+    if (hops) return Number(hops[1]) ? res.writeHead(302, { location: `/hop${hops[1] - 1}` }).end() : res.end('there');
+    res.end(Buffer.alloc(req.url === '/big' ? MAX_BODY_BYTES + 1 : MAX_BODY_BYTES, 'a'));
+  });
+  // seller.example is a public address, which is led to the local server here; inside.example really points inside.
+  const connect = net.connect, limits = [];
+  t.mock.method(dns, 'lookup', (host, _options, cb) => cb(null, [{ address: host === 'seller.example' ? '93.184.215.14' : '127.0.0.1', family: 4 }]));
+  t.mock.method(net, 'connect', (o, ...rest) => {
+    if (o.host === 'seller.example') return connect({ ...o, host: '127.0.0.1', lookup: undefined }, ...rest);
+    if (net.isIP(o.host)) return connect(o, ...rest);
+    const socket = new net.Socket(); // as net does it: the lookup it was given, then the address that gives
+    (o.lookup ?? dns.lookup)(o.host, { all: true }, (err, found) => (err ? socket.destroy(err) : socket.connect({ host: found[0].address, port: o.port })));
+    return socket;
+  });
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, 'timeout', (ms) => { limits.push(ms); return timeout.call(AbortSignal, ms); });
+  const get = createSafeFetch(), at = `http://seller.example:${front.address().port}`;
+  await assert.rejects(get(`http://inside.example:${internal.address().port}/`), { code: 'EBLOCKED' });
+  await assert.rejects(get(`${at}/in`), { code: 'EBLOCKED' });
+  await assert.rejects(get(`${at}/ip`), { code: 'EBLOCKED' });
+  assert.equal(inside, 0);
+  assert.equal((await get(`${at}/hop3`)).text, 'there');
+  await assert.rejects(get(`${at}/hop4`), /more than 3 redirects/);
+  assert.equal(MAX_BODY_BYTES, 2 * 1024 * 1024);
+  const [whole, cut] = [await get(`${at}/`), await get(`${at}/big`)];
+  assert.deepEqual([whole.text.length, whole.truncated, cut.text.length, cut.truncated], [MAX_BODY_BYTES, false, MAX_BODY_BYTES, true]);
+  assert.deepEqual([...new Set(limits)], [8000]);
+  assert.equal(limits.length, 1 + 2 + 1 + 4 + 4 + 2, 'every hop has a limit');
 });

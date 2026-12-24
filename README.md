@@ -839,7 +839,7 @@ drafts), plus `reports/networks/<network>-latest.json`, the snapshot next week c
 
 ## Fizzl Buy (buy.fizzl.eu)
 
-Fizzl's fourth agent, from this repository (`buy-server.js`, `lib/buy/`), runs as its own Render service. An agent
+Fizzl's fourth agent, from this repository (`buy-server.js`, `lib/buy/`), runs as its own service on Railway. An agent
 says what it needs and the inkoper buys the right paid API for it: `POST /v1/buy {"need": "weather forecast for
 Amsterdam tomorrow"}`, $0.02 over x402 (USDC on Base or Solana), for services up to $0.01.
 

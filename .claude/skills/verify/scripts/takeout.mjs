@@ -4,7 +4,8 @@
 //
 //   node takeout.mjs [part of a piece's name]      all pieces: a minute or two, six at a time (they mostly wait)
 //
-// Nothing here touches the repository or the network. Exit code 1 when a piece was missed or is no longer in the code.
+// Nothing here touches the repository or the network. A piece counts as caught when a test fails, not when the test run hangs or
+// crashes ("unclear"). Exit code 1 when a piece was missed, is unclear or is no longer in the code.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -28,21 +29,21 @@ function copyOfRepo(n) {
   fs.symlinkSync(path.join(repo, "node_modules"), path.join(dir, "node_modules"));
   return dir;
 }
-// Runs one test file; stops at the first test that fails.
+// Runs one test file; stops at the first test that fails. { test: its name }, { ended: how the run ended without one }, or null.
 function failing(dir, test) {
   return new Promise((done) => {
     const env = { ...process.env, NODE_OPTIONS: `--import=${offline}` };
     delete env.NODE_TEST_CONTEXT;
     const run = spawn(process.execPath, ["--test", "--test-reporter=tap", "--test-timeout=8000", "--test-force-exit", test], { cwd: dir, env, detached: true });
     const stop = () => { try { process.kill(-run.pid, "SIGKILL"); } catch { /* it has ended */ } }; // the tests run in a process of their own
-    let out = "", first = null;
+    let out = "", first = null, hung = false;
     run.stdout.on("data", (c) => {
       out += c;
       first ??= out.match(/^\s*not ok \d+ - (.*)\n/m)?.[1] ?? null;
       if (first) stop();
     });
-    const late = setTimeout(() => { first ??= "the test run didn't end"; stop(); }, MOST_MS);
-    run.on("close", (code) => { clearTimeout(late); done(code === 0 ? null : first ?? `the test run ended with ${code}`); });
+    const late = setTimeout(() => { hung = true; stop(); }, MOST_MS);
+    run.on("close", (code) => { clearTimeout(late); done(first ? { test: first } : hung ? { ended: "the test run didn't end" } : code === 0 ? null : { ended: `the test run ended with ${code}` }); });
   });
 }
 
@@ -53,10 +54,10 @@ const dirs = Array.from({ length: Math.min(WORKERS, wanted.length) }, (_, n) => 
 // First the code as it is: a test that fails by itself would "catch" everything.
 const files = [...new Set(wanted.map(([, file]) => TESTS[file]))];
 const whole = await Promise.all(files.map((test) => failing(dirs[0], test)));
-whole.forEach((why, i) => { if (why) console.log(`${files[i]} fails with nothing taken out: ${why}`); });
+whole.forEach((why, i) => { if (why) console.log(`${files[i]} fails with nothing taken out: ${why.test ?? why.ended}`); });
 if (whole.some(Boolean)) process.exit(1);
 
-const count = { caught: 0, missed: 0, changed: 0 };
+const count = { caught: 0, missed: 0, unclear: 0, changed: 0 };
 let next = 0;
 await Promise.all(dirs.map(async (dir) => {
   while (next < wanted.length) {
@@ -66,9 +67,10 @@ await Promise.all(dirs.map(async (dir) => {
     fs.writeFileSync(path.join(dir, file), code.replace(piece, () => instead));
     const by = await failing(dir, TESTS[file]);
     fs.writeFileSync(path.join(dir, file), code);
-    count[by ? "caught" : "missed"]++;
-    console.log(by ? `caught   ${name}: ${by.slice(0, 110)}` : `missed   ${name}`);
+    const what = !by ? "missed" : by.test ? "caught" : "unclear";
+    count[what]++;
+    console.log(`${what.padEnd(8)} ${name}${by ? `: ${(by.test ?? by.ended).slice(0, 110)}` : ""}`);
   }
 }));
 console.log(JSON.stringify(count));
-process.exit(count.missed || count.changed ? 1 : 0);
+process.exit(count.missed || count.unclear || count.changed ? 1 : 0);

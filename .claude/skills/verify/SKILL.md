@@ -15,7 +15,7 @@ Commands run from the root of the repository, with Node 24 (`node -v`), after `n
 
 ```sh
 S=.claude/skills/verify/scripts
-OFF="--import=$PWD/$S/no-network.mjs"      # for NODE_OPTIONS: refuses every connection that leaves this machine
+OFF="--import=$PWD/$S/no-network.mjs"      # for NODE_OPTIONS: Node can't connect to anything outside this machine
 ```
 
 ## What to run
@@ -29,7 +29,8 @@ OFF="--import=$PWD/$S/no-network.mjs"      # for NODE_OPTIONS: refuses every con
 | a page, its script or its style | also `pages.mjs` on the server started here |
 | after a merge | "After the deploy" below |
 
-A long run goes in the background; independent ones run side by side (at most four at once on four cores).
+A long run goes in the background. Independent ones run side by side, but the whole test set and `takeout.mjs` (six test runs at a
+time) each want the computer for themselves.
 
 ## Before the pull request
 
@@ -66,8 +67,9 @@ node $S/takeout.mjs              # a minute or two: takes 69 pieces out of the c
 ```
 
 The first two look for what nobody thought of; they don't find every mistake. `takeout.mjs` shows that the tests do find
-the ones we know. It says `missed` for a rule without a test (write that test) and `changed` for a piece whose code is different
-now (bring `takeout-pieces.mjs` up to date in the same pull request). A new rule gets a piece.
+the ones we know. It says `missed` for a rule without a test (write that test), `unclear` when the tests hung or crashed instead of
+failing (find out why), and `changed` for a piece whose code is different now (bring `takeout-pieces.mjs` up to date in the
+same pull request). A new rule gets a piece.
 
 **The copies**: presign-guard and ichimoku-signal run the same three files. A change is made and reviewed here, copied, and
 goes live in all three.
@@ -79,7 +81,9 @@ node $S/copies.mjs --write ../presign-guard ../ichimoku-signal    # copy the cod
 
 What the services do with it (alerts, credits, MPP) has tests of its own there (`payment-id-server`): run their whole test sets.
 
-**Pages**, on the server started above or live. Look at the pictures as well: a page can be wrong without an error.
+**Pages**, on the server started above or live. Look at the pictures as well: a page can be wrong without an error. On the
+server without network the live numbers are missing, so there it always reports the 404 and 503 of `/api/trust/…` and
+`/api/v1/…`; anything else is new.
 
 ```sh
 node $S/pages.mjs /tmp/pages http://127.0.0.1:4491/ http://127.0.0.1:4491/trust
@@ -90,8 +94,9 @@ old answer.
 
 ## After the deploy
 
-A merge to `master` goes live by itself: Doctor on Render, Fizzl Buy on Railway, each in a few minutes. `uptime_s` in the
-health answers shows the restart. Then, without paying (behind a proxy with `NODE_USE_ENV_PROXY=1` in front):
+A merge to `master` goes live by itself: Doctor on Render, Fizzl Buy on Railway, each in a few minutes. It is the new
+version only when `uptime_s` in the health answer is less than the time since the merge. Then, without paying (behind a proxy
+with `NODE_USE_ENV_PROXY=1` in front):
 
 ```sh
 curl -s https://x402-doctor.fizzl.eu/api/health; curl -s https://buy.fizzl.eu/health
