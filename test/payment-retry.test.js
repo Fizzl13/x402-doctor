@@ -22,8 +22,9 @@ const chain = (says = { state: "open", until: Math.floor(Date.now() / 1000) + 30
   return rail;
 };
 // What lib/payment-rail.js says with an answer, and how that reads in X-Payment-Id-Check.
-const checked = (branch, verdict, observed) => ({ branch, verdict, network: BASE, block: 45_000_000, block_time: 1_800_000_000, margin_seconds: 60, observed_seconds: observed });
-const field = (branch, verdict, observed) => `branch=${branch}, verdict=${verdict}, network=${BASE}, block=45000000, block-time=1800000000, margin-seconds=60, observed-seconds=${observed}`;
+const byDate = (branch) => ["unused", "expired"].includes(branch);
+const checked = (branch, verdict, observed, block_time = 1_800_000_000) => ({ branch, verdict, network: BASE, block: 45_000_000, block_time, ...(byDate(branch) ? { valid_before: block_time - observed } : { event_block: 44_999_000, event_block_time: block_time - observed }), margin_rule: "more_than", margin_seconds: 60, observed_seconds: observed });
+const field = (branch, verdict, observed, time = 1_800_000_000) => `branch=${branch}, verdict=${verdict}, network=${BASE}, block=45000000, block-time=${time}, ${byDate(branch) ? `valid-before=${time - observed}` : `event-block=44999000, event-block-time=${time - observed}`}, margin-rule=more_than, margin-seconds=60, observed-seconds=${observed}`;
 const outside = new AsyncResource("another request"); // code run in it belongs to no request here
 // Redis as lib/answer-store.js offers it, shared by "processes".
 const shared = (now = Date.now) => {
@@ -38,7 +39,7 @@ const shared = (now = Date.now) => {
     del: async (k) => { kept.delete(k); },
   };
 };
-async function boot({ settleOk = () => true, onSettle = async () => {}, rail = chain(), store = null, service = "", hook = true, onLanded = null, onUnpaid = null, reason = "insufficient_funds", onServe = async () => {}, shareAgainMs, lookMs, settleMs, awayMs } = {}) {
+async function boot({ settleOk = () => true, onSettle = async () => {}, rail = chain(), store = null, service = "", hook = true, onLanded = null, onUnpaid = null, reason = "insufficient_funds", onServe = async () => {}, shareAgainMs, lookMs, settleMs, awayMs, log = { warn() {}, error() {} }, ...more } = {}) {
   let settled = 0, served = 0;
   const facilitator = {
     getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: "exact", network: BASE }], extensions: [], signers: {} }),
@@ -46,7 +47,7 @@ async function boot({ settleOk = () => true, onSettle = async () => {}, rail = c
     settle: async (payload) => (await onSettle(payload), settleOk(payload) ? (settled++, { success: true, transaction: `0x${String(settled).padStart(64, "0")}`, network: BASE, payer: payload.payload.authorization.from }) : { success: false, errorReason: reason, transaction: "", network: BASE }),
   };
   const server = new x402ResourceServer(facilitator).register(BASE, new ExactEvmScheme());
-  const retry = createPaymentRetry({ rail, store, service, onLanded, onUnpaid, shareAgainMs, lookMs, settleMs, awayMs, log: { warn() {}, error() {} } });
+  const retry = createPaymentRetry({ rail, store, service, onLanded, onUnpaid, shareAgainMs, lookMs, settleMs, awayMs, log, ...more });
   if (hook) retry.attach(server);
   const app = express();
   app.use(retry.middleware);
@@ -1162,6 +1163,239 @@ test("an answer given on a payment in the chain's last blocks says so, also when
     }
     assert.equal(s.rail.asked.length, 1);
   } finally { s.close(); }
+});
+
+// A payment that landed though nobody said so, and its answer given while the chain could still take it back: read at `clock`,
+// 4 s after it landed. at(ms): the same request again, that much later; its two headers.
+async function provisional(options = {}) {
+  const from = 1_800_000_000_000, tx = `0x${"ab".repeat(32)}`;
+  const s = { clock: from, tx, store: shared(() => s.clock), errors: [], decideBy: from / 1000 - 4 + 60 + 3600 };
+  const log = { warn() {}, error: (m) => s.errors.push(m) };
+  const process = (more = {}) => boot({ settleOk: () => false, reason: "unexpected_settle_error", store: s.store, now: () => s.clock, log, rail: chain({ state: "landed", tx, check: checked("this_payment", "paid_provisional", 4) }), ...options, ...more });
+  s.one = await process();
+  const url = `${s.one.base}/signal/BTC-USDT`;
+  const header = await pay(url, privateKeyToAccount(generatePrivateKey()), "pay_0123456789abcdef");
+  const ask = async (ms, at = s.one) => {
+    s.clock = from + ms;
+    const res = await get(`${at.base}/signal/BTC-USDT`, header);
+    return { status: res.status, n: (await res.json()).n, check: res.headers.get("x-payment-id-check"), recheck: res.headers.get("x-payment-id-recheck") };
+  };
+  assert.equal((await ask(0)).status, 402);
+  return Object.assign(s, { ask, another: process, first: { status: 200, n: 1, check: field("this_payment", "paid_provisional", 4) } });
+}
+
+test("an answer on a payment in the chain's last blocks is looked at again once they are settled: the first word stays, the second comes next to it", async () => {
+  const time = 1_800_000_070, confirmed = checked("this_payment", "paid", 74, time), gone = checked("expired", "free", 61, time);
+  const rest = (check) => field(check.branch, check.verdict, check.observed_seconds, time).replace(/verdict=\w+, /, "");
+  for (const [says, second, errors] of [
+    [{ state: "landed", tx: "0x1234", check: confirmed }, `verdict=paid_confirmed, ${rest(confirmed)}, transaction="0x1234"`, 0],
+    [{ state: "never", check: gone }, `verdict=settlement_vanished, ${rest(gone)}`, 1],
+  ]) {
+    const s = await provisional();
+    try {
+      const by = `, decide-by=${s.decideBy}`;
+      const pending = { ...s.first, recheck: `verdict=pending${by}` };
+      assert.deepEqual(await s.ask(1000), pending);
+      s.one.rail.says = says;
+      // 4 s of the 60 had gone by, and it must be more; 5 s more for a node that is behind.
+      assert.deepEqual(await s.ask(62_999), pending);
+      assert.equal(s.one.rail.asked.length, 1, "not asked too early");
+      const decided = { ...s.first, recheck: second + by };
+      assert.deepEqual(await s.ask(63_001), decided);
+      assert.equal(s.errors.length, errors, "somebody should know of an answer that nobody paid for");
+      // It is decided once: not asked again, whatever the chain says later, and the same at another process.
+      const two = await s.another({ rail: chain({ state: "unknown" }) });
+      try {
+        s.one.rail.says = two.rail.says;
+        for (const at of [s.one, two, two]) assert.deepEqual(await s.ask(5_000_000, at), decided);
+        assert.deepEqual([s.one.rail.asked.length, two.rail.asked.length, s.one.counts().served, two.counts().served], [2, 0, 1, 0]);
+      } finally { two.close(); }
+    } finally { s.one.close(); }
+  }
+});
+
+test("not decided yet: the recheck says pending until decide-by, and then unresolved for good", async () => {
+  const s = await provisional();
+  try {
+    const by = `, decide-by=${s.decideBy}`;
+    await s.ask(1000);
+    // Gone from the chain, but still valid: it may land again. And a node that doesn't answer; and one with doubt.
+    for (const [i, says] of [{ state: "open", until: 1_800_000_300, check: checked("unused", "held", 0) }, { state: "unknown" }, { state: "unknown", unclear: true }, { state: "landed", tx: s.tx, check: checked("this_payment", "paid_provisional", 20) }].entries()) {
+      s.one.rail.says = says;
+      assert.deepEqual(await s.ask(100_000 + i * 10_000), { ...s.first, recheck: `verdict=pending${by}` });
+      assert.equal(s.one.rail.asked.length, i + 2);
+    }
+    const last = s.decideBy * 1000 - 1_800_000_000_000;
+    assert.equal((await s.ask(last - 1)).recheck, `verdict=pending${by}`);
+    assert.equal((await s.ask(last)).recheck, `verdict=unresolved${by}`);
+    s.one.rail.says = { state: "landed", tx: s.tx, check: checked("this_payment", "paid", 5000) };
+    assert.deepEqual(await s.ask(last + 60_000), { ...s.first, recheck: `verdict=unresolved${by}` });
+    assert.deepEqual(s.errors, []);
+  } finally { s.one.close(); }
+});
+
+test("nobody asked before decide-by: the first who does still hears what the chain says", async () => {
+  const s = await provisional();
+  try {
+    await s.ask(1000);
+    s.one.rail.says = { state: "landed", tx: s.tx, check: checked("this_payment", "paid", 7300, 1_800_007_296) };
+    assert.match((await s.ask(7_300_000)).recheck, /^verdict=paid_confirmed, .* block-time=1800007296, /);
+  } finally { s.one.close(); }
+});
+
+test("two processes look again at the same moment and read something else: both say what was written down first", async () => {
+  const s = await provisional();
+  const two = await s.another({ rail: chain({ state: "never", check: checked("expired", "free", 61) }) });
+  try {
+    await s.ask(1000);
+    await s.ask(1000, two);
+    s.one.rail.says = { state: "landed", tx: s.tx, check: checked("this_payment", "paid", 74) };
+    // Neither finds the other's word yet.
+    const read = s.store.get;
+    let reads = 0, both;
+    const together = new Promise((resolve) => { both = resolve; });
+    s.store.get = async (name) => { if (name.includes("recheck ")) { if (++reads === 2) both(); await together; } return read(name); };
+    const [a, b] = await Promise.all([s.ask(70_000), s.ask(70_000, two)]);
+    assert.deepEqual([s.one.rail.asked.length, two.rail.asked.length], [2, 1]);
+    assert.equal(a.recheck, b.recheck);
+    assert.match(a.recheck, /^verdict=(paid_confirmed|settlement_vanished), /);
+  } finally { s.one.close(); two.close(); }
+});
+
+test("the store can't say what another process found: the answer comes without a word on the recheck, and later with it", async () => {
+  const s = await provisional();
+  const up = { get: s.store.get, claim: s.store.claim };
+  try {
+    await s.ask(1000);
+    s.one.rail.says = { state: "never", check: checked("expired", "free", 61) };
+    for (const broken of ["get", "claim"]) {
+      s.store[broken] = async () => { throw new Error("down"); };
+      assert.deepEqual(await s.ask(70_000), { ...s.first, recheck: null }, broken);
+      Object.assign(s.store, up);
+    }
+    assert.match((await s.ask(70_000)).recheck, /^verdict=settlement_vanished, /);
+    assert.equal(s.errors.length, 1);
+  } finally { s.one.close(); }
+});
+
+test("slow nodes don't hold up an answer that is there", async () => {
+  const s = await provisional({ lookMs: 50 });
+  try {
+    await s.ask(1000);
+    let end;
+    s.one.rail.outcome = () => new Promise((resolve) => { end = resolve; });
+    assert.equal((await s.ask(70_000)).recheck, `verdict=pending, decide-by=${s.decideBy}`);
+    end({ state: "never", check: checked("expired", "free", 61) });
+    assert.match((await s.ask(70_000)).recheck, /^verdict=settlement_vanished, /);
+  } finally { s.one.close(); }
+});
+
+test("the recheck happens by itself, and goes on until it is decided or its time is over", { timeout: 20_000 }, async () => {
+  const until = async (what) => { for (let i = 0; !what(); i++) { assert.ok(i < 400, "in time"); await new Promise((r) => setTimeout(r, 20)); } };
+  const tx = `0x${"ab".repeat(32)}`;
+  for (const how of ["vanished", "unresolved"]) {
+    const store = shared(), said = [];
+    const log = { warn: (m) => { if (!/away/.test(m)) said.push(m); }, error: (m) => said.push(m) };
+    // The store is away at the first look: that isn't the last one.
+    const read = store.get;
+    let away = 1;
+    store.get = async (k) => { if (k.startsWith("recheck ") && away-- > 0) throw new Error("away"); return read(k); };
+    // Exactly 60 s old, which isn't enough: a second later it is.
+    const s = await boot({ settleOk: () => false, reason: "unexpected_settle_error", store, log, lagMs: 0, recheckAgainMs: 20, decideMs: how === "vanished" ? 60_000 : 2000, rail: chain({ state: "landed", tx, check: checked("this_payment", "paid_provisional", 60, Math.floor(Date.now() / 1000)) }) });
+    try {
+      const url = `${s.base}/signal/BTC-USDT`;
+      const header = await pay(url, privateKeyToAccount(generatePrivateKey()), "pay_0123456789abcdef");
+      await get(url, header);
+      assert.equal((await get(url, header)).status, 200);
+      s.rail.says = { state: "open", until: 1, check: checked("unused", "held", 0) };
+      s.retry.forgetLooks();
+      const asked = s.rail.asked.length;
+      await until(() => s.rail.asked.length > asked);
+      assert.ok(away < 1);
+      if (how === "vanished") s.rail.says = { state: "never", check: checked("expired", "free", 61) };
+      // The chain is asked again 5 s after its last answer, so the deadline comes first in the other case.
+      await until(() => said.length);
+      assert.match(said[0], how === "vanished" ? /the chain took back \(0xabab/ : /isn't known whether the chain kept it/);
+      const records = [...store.kept.keys()].filter((k) => k.startsWith("recheck "));
+      assert.equal(records.length, 1);
+      assert.equal(JSON.parse(store.kept.get(records[0]).body).verdict, how === "vanished" ? "settlement_vanished" : "unresolved");
+    } finally { s.close(); }
+  }
+});
+
+test("nothing to look at again: a payment that was settled when it was read, or that the facilitator said was paid", async () => {
+  for (const settled of [true, false]) {
+    const s = await boot({ settleOk: () => settled, reason: "unexpected_settle_error", rail: chain({ state: "landed", tx: "0xabc", check: checked("this_payment", "paid", 61) }) });
+    try {
+      const url = `${s.base}/signal/BTC-USDT`;
+      const header = await pay(url, privateKeyToAccount(generatePrivateKey()), "pay_0123456789abcdef");
+      await get(url, header);
+      const again = await get(url, header);
+      assert.deepEqual([again.status, again.headers.get("x-payment-id-recheck")], [200, null]);
+    } finally { s.close(); }
+  }
+});
+
+test("a payment whose end nobody knows holds its id for a week; for a week after that a purchase says so, and then the id is forgotten", async () => {
+  const day = 86_400_000, from = 1_800_000_000_000;
+  for (const rail of [chain({ state: "unknown", unclear: true }), chain({ state: "open", until: 9_999_999_999 }), null]) {
+    let clock = from;
+    const store = shared(() => clock);
+    const start = () => boot({ settleOk: () => false, store, rail, now: () => clock });
+    const s = await start();
+    try {
+      const buyer = privateKeyToAccount(generatePrivateKey()), id = "pay_0123456789abcdef";
+      const ask = async (at, pair = "BTC-USDT") => { const url = `${at.base}/signal/${pair}`; const res = await get(url, await pay(url, buyer, id)); return [res.status, res.headers.get("x-payment-id-check"), await res.json()]; };
+      assert.deepEqual((await ask(s)).slice(0, 2), [402, null]);
+      clock = from + 7 * day - 1;
+      const [status, , body] = await ask(s);
+      assert.equal(status, 409);
+      if (body.held_until) assert.equal(body.held_until, new Date(from + 7 * day).toISOString());
+      const free = [402, `verdict=expired_unknown, held-until=${from / 1000 + 7 * 86_400}`];
+      clock = from + 14 * day - 1;
+      const asked = rail?.asked.length;
+      const two = await start();
+      try { assert.deepEqual((await ask(two, "ETH-USDT")).slice(0, 2), free, "another process, for another request"); } finally { two.close(); }
+      assert.equal(rail?.asked.length, asked, "the hold is over, whatever the chain would say");
+      // That one was sent too, and holds the id again: also here, where the first use was still known.
+      assert.equal((await ask(s))[0], 409);
+      clock += 14 * day;
+      assert.deepEqual((await ask(s)).slice(0, 2), [402, null], "forgotten");
+    } finally { s.close(); }
+  }
+});
+
+test("the week in which an id is held is over in the process that sent the payment too, also for another request", async () => {
+  let clock = 1_800_000_000_000;
+  const s = await boot({ settleOk: () => false, rail: null, now: () => clock });
+  try {
+    const buyer = privateKeyToAccount(generatePrivateKey());
+    const ask = async (pair) => { const url = `${s.base}/signal/${pair}`; const res = await get(url, await pay(url, buyer, "pay_0123456789abcdef")); return [res.status, res.headers.get("x-payment-id-check")]; };
+    await ask("BTC-USDT");
+    assert.deepEqual(await ask("ETH-USDT"), [409, null]);
+    clock += 7 * 86_400_000;
+    assert.deepEqual(await ask("ETH-USDT"), [402, "verdict=expired_unknown, held-until=1800604800"]);
+  } finally { s.close(); }
+});
+
+test("an id that was written down before there was a second week: its hold ends with it", async () => {
+  let clock = 1_800_000_000_000;
+  const store = shared(() => clock);
+  const s = await boot({ settleOk: () => false, store, rail: null, now: () => clock });
+  const buyer = privateKeyToAccount(generatePrivateKey());
+  const ask = async (at) => { const url = `${at.base}/signal/BTC-USDT`; const res = await get(url, await pay(url, buyer, "pay_0123456789abcdef")); return [res.status, res.headers.get("x-payment-id-check"), await res.json()]; };
+  try { await ask(s); } finally { s.close(); }
+  const [name] = [...store.kept.keys()].filter((k) => k.includes("id-use "));
+  const { held, ...old } = JSON.parse(store.kept.get(name).body);
+  store.kept.set(name, { ...store.kept.get(name), body: Buffer.from(JSON.stringify(old)), until: held });
+  const two = await boot({ settleOk: () => false, store, rail: null, now: () => clock });
+  try {
+    clock = held - 1;
+    const [status, , body] = await ask(two);
+    assert.deepEqual([status, body.held_until], [409, new Date(held).toISOString()]);
+    clock = held;
+    assert.deepEqual((await ask(two)).slice(0, 2), [402, null]);
+  } finally { two.close(); }
 });
 
 test("the chain is asked again about a payment in its last blocks, not about a settled one", async () => {

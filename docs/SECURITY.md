@@ -63,7 +63,8 @@ What a buyer sees is in the README ("One payment pays one answer"). In the code:
 |---|---|---|
 | An id belongs to one buyer and one request (route, query, body). The same id with another request is a 409: nothing is served, bought or settled. (A CCD transfer that is already on chain is a new purchase: a refusal would leave its buyer with neither the money nor an answer.) | `lib/payment-retry.js` | `payment-retry` |
 | The id, the payment and the answer are written down before the payment is sent, except an answer over 256 kB, and while the store is away only in memory. | `lib/payment-retry.js` (`onBeforeSettle`) | `payment-retry`, `answer-recovery` |
-| An id becomes free only when the payment was never sent, when the money was sent back, or when the chain shows that the payment didn't land and can't any more, for more than 60 seconds in the chain's own time. A facilitator's word is not enough. (After a week an id is forgotten: this service's own limit, not proof.) | `lib/payment-rail.js` | `payment-rail`, `payment-retry` |
+| An id becomes free only when the payment was never sent, when the money was sent back, or when the chain shows that the payment didn't land and can't any more, for more than 60 seconds in the chain's own time. A facilitator's word is not enough. (After a week an id is let go: this service's own limit, not proof. When nobody knew how its payment ended, a purchase with it says that for one more week: `expired_unknown`.) | `lib/payment-rail.js` | `payment-rail`, `payment-retry` |
+| An answer that was given while the chain could still take its payment back is looked at again after the margin. What comes of it is written down once, next to the first word, which never changes, and at the latest an hour after the margin it is no longer `pending`. | `lib/payment-retry.js` (`recheck`) | `payment-retry` |
 | Doubt frees nothing. No node, no store, a block without a time, an unknown network: a 409 that says so. | `lib/payment-rail.js`, `lib/payment-retry.js` | `payment-rail`, `payment-retry` |
 | Two processes on one working store send one payment for an id. | `lib/payment-retry.js`, `lib/answer-store.js` (`claim`) | `payment-retry` |
 | An answer is only given for the payment it was made for: every run has its own number, and the id, the payment and the answer carry it. | `lib/payment-retry.js` | `payment-retry` |
@@ -119,7 +120,10 @@ These three files and `lib/payment-lock.js` are copied to presign-guard and ichi
 ## What is not promised
 
 - The 60 seconds are a margin, the same on every network, not proof that a block is final. A payment that landed gets its
-  answer at once; if the chain takes that payment back later, the buyer keeps the answer and isn't charged.
+  answer at once; if the chain takes that payment back later, the buyer keeps the answer and isn't charged. It is looked at
+  again and written down (`settlement_vanished`), and that is all.
+- That second look happens in the process that gave the answer. When it stops before that, the look comes with the next request
+  for the answer; when nobody asks again within the day that the answer is kept, it doesn't come.
 - Only EVM payments (EIP-3009) can be looked up. On other networks an id whose payment has an unknown end stays held for a week.
 - A payment in CCD, and one over MPP's `tempo` method, is on the chain before the answer is made. When the answer after a
   Tempo payment fails, the same credential works again until its challenge ends (five minutes). CCD goes back by itself only

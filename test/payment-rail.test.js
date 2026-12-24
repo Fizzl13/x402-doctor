@@ -107,9 +107,30 @@ test("cancelled after it had expired: found too, and free once that is a minute 
 });
 
 test("check: where it was read, in the chain's own time", async () => {
-  const at = { network: NET, block: 5_000_000, margin_seconds: 60 };
-  assert.deepEqual((await node({ age: 361 }).ask()).check, { branch: "expired", verdict: "free", ...at, block_time: SENT + 361, observed_seconds: 61 });
-  assert.deepEqual((await node({ age: 60, used: true, tx: paidTx }).ask()).check, { branch: "this_payment", verdict: "paid_provisional", ...at, block_time: SENT + 60, observed_seconds: 50 });
+  const at = { network: NET, block: 5_000_000, margin_rule: "more_than", margin_seconds: 60 };
+  assert.deepEqual((await node({ age: 361 }).ask()).check, { branch: "expired", verdict: "free", ...at, block_time: SENT + 361, valid_before: SENT + 300, observed_seconds: 61 });
+  assert.deepEqual((await node({ age: 299 }).ask()).check, { branch: "unused", verdict: "held", ...at, block_time: SENT + 299, valid_before: SENT + 300, observed_seconds: 0 });
+  // The block of the event, a block every 2 s: 10 s after the payment was sent.
+  const event10 = { ...at, block_time: SENT + 60, event_block: 5_000_000 - 25, event_block_time: SENT + 10, observed_seconds: 50 };
+  assert.deepEqual((await node({ age: 60, used: true, tx: paidTx }).ask()).check, { branch: "this_payment", verdict: "paid_provisional", ...event10 });
+  assert.deepEqual((await node({ age: 60, used: true, tx: [event(CANCELED)] }).ask()).check, { branch: "cancelled", verdict: "pending_finality", ...event10 });
+  assert.deepEqual((await node({ age: 60, used: true, tx: [event(USED), transfer(OTHER, 10000)] }).ask()).check, { branch: "other_transfer", verdict: "pending_finality", ...event10 });
+  // "For ever" has more digits than a number in a structured header may have.
+  for (const [validBefore, there] of [[999_999_999_999_999, true], [1e15, false], [Number(2n ** 256n - 1n), false]]) assert.equal("valid_before" in (await node({ age: 60 }).ask({ ...terms, validBefore })).check, there);
+});
+
+test("check: whoever does the subtraction again gets observed_seconds, and the rule gives the verdict", async () => {
+  const seen = new Set();
+  for (const how of [{}, { used: true, tx: paidTx }, { used: true, tx: [event(CANCELED)] }, { used: true, tx: [event(USED), transfer(OTHER, 10000)] }]) for (const age of [10, 40, 69, 70, 71, 72, 200, 299, 300, 301, 359, 360, 361, 400]) {
+    const { check: c } = await node({ ...how, age }).ask();
+    const from = c.valid_before ?? c.event_block_time;
+    assert.equal(c.observed_seconds, Math.max(c.block_time - from, 0));
+    assert.equal(c.margin_rule, "more_than");
+    const over = c.block_time - from > c.margin_seconds;
+    assert.equal(c.verdict, c.branch === "this_payment" ? (over ? "paid" : "paid_provisional") : over ? "free" : c.branch === "unused" ? "held" : "pending_finality");
+    seen.add(c.verdict);
+  }
+  assert.equal(seen.size, 5);
 });
 
 test("unknown: whatever leaves doubt", async () => {
