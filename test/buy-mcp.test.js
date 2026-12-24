@@ -181,6 +181,23 @@ test('x402_buy: one payment buys one answer, also sent twice at once', async () 
   const third = await call();
   assert.match(third.content[0].text, /already used/);
   assert.doesNotMatch(second.content[0].text + third.content[0].text, /payment id/, 'MCP has no retry by id, so it does not promise one');
+  const http = await fetch(`${api}/v1/buy`, { method: 'POST', headers: { 'content-type': 'application/json', 'payment-signature': Buffer.from(JSON.stringify(payload)).toString('base64') }, body: JSON.stringify({ need }) });
+  assert.equal(http.status, 409, 'nor over HTTP');
+  assert.deepEqual([paid.length, state.settle], [1, 1]);
+  await c.close();
+});
+
+test('x402_buy: a payment that was not accepted is let go: well signed, it buys', async () => {
+  const c = await plainClient();
+  const need = 'current bitcoin price in usd';
+  const unpaid = await c.callTool({ name: 'x402_buy', arguments: { need } });
+  const payload = await payments().createPaymentPayload(unpaid.structuredContent ?? JSON.parse(unpaid.content[0].text));
+  const call = (signature) => c.callTool({ name: 'x402_buy', arguments: { need }, _meta: { 'x402/payment': { ...payload, payload: { ...payload.payload, signature } } } });
+  const another = await privateKeyToAccount(generatePrivateKey()).signMessage({ message: 'not this payment' });
+  assert.ok((await call(another)).isError);
+  assert.equal(paid.length, 0);
+  const good = await call(payload.payload.signature);
+  assert.ok(!good.isError, good.content[0].text);
   assert.deepEqual([paid.length, state.settle], [1, 1]);
   await c.close();
 });

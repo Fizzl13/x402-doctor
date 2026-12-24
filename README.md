@@ -869,8 +869,9 @@ that didn't answer 402.
 
 One payment buys one answer: x402 verifies a payment before the purchase and settles it after, so the same payment
 sent several times at once would otherwise run several purchases with the inkoper's money; a payment already in use is
-refused with a 409 (`lib/buy/once.js`). The day budget (`BUY_DAILY_USD`) survives a deploy: each purchase writes what
-it paid sellers into the usage log, and a new instance counts what the others spent today (`lib/buy/spent-log.js`).
+refused with a 409 (`lib/buy/once.js`), also when it is in use or used at x402 Doctor or in another process on the same
+store (`lib/payment-lock.js`). The day budget (`BUY_DAILY_USD`) survives a deploy: each purchase writes what it paid
+sellers into the usage log, and a new instance counts what the others spent today (`lib/buy/spent-log.js`).
 What Fizzl Pay paid sellers for purchases still open, or whose buyer's payment then did not settle or was stopped
 just before it was sent (another process was already being paid for the same payment id), stays under
 `PAY_UNSETTLED_USD` a day over all buyers together (default 2); above it, purchases get a 503 until payments settle or
@@ -1265,7 +1266,7 @@ are not counted as calls, and inputs are cut to 300 characters. Logging never de
 |---|---|---|
 | I-A Revert-grant | The answer is released before the payment is final, and the payment then fails | The answer is held until the settlement is confirmed: `@x402/express` buffers it, and the XRPL and Solana paths wait for a validated, successful transaction. A failed settlement answers 402, never the content. |
 | I-B Settlement preemption | Someone who sees the payment header submits the authorization first, so the server's own settlement fails | A protocol-level issue; the paper's fix is settlement bound to the facilitator. Here the payment header only travels over HTTPS and is never logged. |
-| II Replay | One payment buys several answers | Each payment is claimed once: EIP-3009 nonces on Base, a settlement cache keyed by the transaction on XRPL and Solana (an XRPL payment through t54 is also refused once its transaction is on the ledger, so a restart does not reopen it), and an MPP Tempo transfer must carry the memo of one challenge (valid for minutes) and is claimed by its hash. An XRPL payment's `InvoiceID` names this service, and credits are taken atomically. |
+| II Replay | One payment buys several answers | Each payment is claimed before it is sent, by what is signed, in the store that x402 Doctor and Fizzl Buy share, and stays used for a week once it paid for an answer (`lib/payment-lock.js`). Below that: EIP-3009 nonces on the EVM networks, a settlement cache keyed by the transaction on XRPL and Solana (an XRPL payment through t54 is also refused once its transaction is on the ledger, so a restart does not reopen it), and an MPP Tempo transfer must carry the memo of one challenge (valid for minutes) and is written down as used, by its hash, before the answer goes out. An XRPL payment's `InvoiceID` names this service, and credits are taken atomically. |
 | III Cache and header confusion | A shared cache (CDN, proxy) stores a paid answer and serves it to someone who did not pay | 402 challenges are `Cache-Control: no-store`; paid answers carry `private` (added by `@x402/express`) or `no-store`. |
 | IV Server selection | Fake or manipulated listings steer agents to the wrong seller | `openapi.json` carries an ownership proof signed by the payout wallet (x402scan), and the pre-payment check flags impersonation, bait, template farms and payout addresses on the OFAC list. |
 

@@ -13,7 +13,8 @@ const { createBuyApp, routesFor } = require('../buy-server');
 const { createQuotes } = require('../lib/buy/pay-url');
 const { createBudget } = require('../lib/buy/purchase');
 const { createPaymentRetry } = require('../lib/payment-retry');
-const { createOncePerPayment, createPaymentLocks } = require('../lib/buy/once');
+const { createOncePerPayment, paymentKey } = require('../lib/buy/once');
+const { createPaymentLock } = require('../lib/payment-lock');
 const { redisAnswerStore, seal, open, nameOf } = require('../lib/answer-store');
 const { createRail } = require('../lib/payment-rail');
 const { CONCORDIUM_MAINNET, ExactConcordiumScheme } = require('../lib/concordium-pay');
@@ -24,6 +25,7 @@ const PAY_TO = '0x1111111111111111111111111111111111111111';
 const OWNER = '45R4vB9JnXDUkYVNBrQE8yyg6o2qH32g7fX5N7i9yWxHxnFP7J';
 const TARGET = 'https://seller.test/w';
 const ID = 'pay_0123456789abcdef0123';
+const TICKET = 't'.repeat(24);
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
 const un = (s) => JSON.parse(Buffer.from(s, 'base64').toString());
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,12 +37,12 @@ const quiet = { warn() {}, log() {} };
 // The buy server. seller: { hold } a promise the seller waits for before it answers, { status } what it answers.
 async function shop({ store = null, retry, refunded = true, rail = { describe: createRail().describe, outcome: async () => ({ state: 'unknown' }) }, settle = null } = {}) {
   const seen = { bought: 0, settled: 0, refunds: 0, hashes: new Set() };
-  const seller = { hold: null, status: 200, refunded, body: (n) => JSON.stringify({ n }), type: 'application/json' };
+  const seller = { hold: null, checking: null, status: 200, refunded, body: (n) => JSON.stringify({ n }), type: 'application/json' };
   const rate = await listen((_q, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ microGTUPerEuro: { denominator: 35769558433, numerator: 12608753779068010496 } })); });
   const facilitator = {
     getSupported: async () => ({ kinds: [{ x402Version: 2, scheme: 'exact', network: BASE }, { x402Version: 2, scheme: 'exact', network: CONCORDIUM_MAINNET, extra: { feePayer: OWNER } }], extensions: [], signers: {} }),
-    // As ours does: a submitted transaction pays for one request.
-    verify: async (p) => { const h = p.payload.submittedTransaction?.hash; return h && seen.hashes.has(h) ? { isValid: false, invalidReason: 'invalid_payload' } : { isValid: true, payer: h ? OWNER : p.payload.authorization.from }; },
+    // As ours does: a submitted transaction pays for one request, of who has its ticket.
+    verify: async (p) => { await seller.checking?.(p); const h = p.payload.submittedTransaction?.hash; return h && (seen.hashes.has(h) || p.payload.submittedTransaction.ticket !== TICKET) ? { isValid: false, invalidReason: 'invalid_payload' } : { isValid: true, payer: h ? OWNER : p.payload.authorization.from }; },
     settle: async (p, r) => { if (settle) await settle(p, seen); const h = p.payload.submittedTransaction?.hash; if (h) seen.hashes.add(h); seen.settled++; return { success: true, transaction: h ?? `0x${String(seen.settled).padStart(64, '0')}`, network: r.network, payer: h ? OWNER : p.payload.authorization.from }; },
   };
   const env = { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO, XRPL_XRP: 'off', CONCORDIUM_PAY_TO: OWNER, CONCORDIUM_FACILITATOR_URL: 'https://ccd.test', CONCORDIUM_WALLET_PROXY: rate.url, CONCORDIUM_CCD: 'on', CONCORDIUM_TOKEN: 'off', DELIVERY_RECORDS: 'off' };
@@ -66,11 +68,11 @@ async function shop({ store = null, retry, refunded = true, rail = { describe: c
     seen, seller, url,
     close: () => { s.close(); rate.close(); },
     // A CCD transfer the buyer's wallet sent already; its hash is public on chain.
-    async ccd(hash = 'ab'.repeat(32), id = ID) {
+    async ccd(hash = 'ab'.repeat(32), id = ID, ticket = TICKET) {
       const c = await terms402();
       const accepted = c.accepts.find((a) => a.network === CONCORDIUM_MAINNET);
       assert.equal(accepted?.asset, 'CCD');
-      const p = { x402Version: 2, resource: c.resource, accepted, payload: { submittedTransaction: { hash, ticket: 't'.repeat(24) } }, extensions: { ...c.extensions } };
+      const p = { x402Version: 2, resource: c.resource, accepted, payload: { submittedTransaction: { hash, ticket } }, extensions: { ...c.extensions } };
       if (id) appendPaymentIdentifierToExtensions(p.extensions, id);
       return b64(p);
     },
@@ -120,6 +122,56 @@ for (const coin of ['ccd', 'usdc']) {
   });
 }
 
+test('one payment pays one answer at all services together: used or in use elsewhere, it pays no seller here, and the other way round', async () => {
+  const redis = fakeRedis();
+  const elsewhere = createPaymentLock({ store: redis.store() }); // another service, on the same store
+  const [one, two] = [await shop({ store: redis.store() }), await shop({ store: redis.store() })];
+  try {
+    for (const coin of ['usdc', 'ccd']) {
+      const [a, b] = coin === 'usdc' ? [await one.usdc(undefined, null), await one.usdc(undefined, null)] : [await one.ccd('ab'.repeat(32), null), await one.ccd('ef'.repeat(32), null)];
+      const before = one.seen.bought + two.seen.bought;
+      const hold = await elsewhere.take(paymentKey(a));
+      assert.equal(hold.refused, null);
+      const early = await one.send(a);
+      assert.deepEqual([early.status, /already in use/.test((await early.json()).error)], [409, true], coin);
+      await hold.done(true);
+      await wait(20);
+      for (const s of [one, two]) {
+        const late = await s.send(a);
+        assert.deepEqual([late.status, /already used/.test((await late.json()).error)], [409, true], coin);
+      }
+      assert.equal(one.seen.bought + two.seen.bought, before, 'no seller was paid');
+      // Here first: while the seller is still working, and after the answer.
+      const [busy, go] = holding();
+      one.seller.hold = busy;
+      const first = one.send(b);
+      await until(() => one.seen.bought + two.seen.bought === before + 1);
+      assert.equal((await two.send(b)).status, 409);
+      assert.equal((await elsewhere.take(paymentKey(b))).refused, 'in_use');
+      go();
+      assert.equal((await first).status, 200);
+      await wait(20);
+      assert.equal((await elsewhere.take(paymentKey(b))).refused, 'used');
+      const after = await shop({ store: redis.store() }); // after a restart
+      try { assert.deepEqual([(await after.send(b)).status, after.seen.bought], [409, 0]); } finally { after.close(); }
+      assert.equal(one.seen.bought + two.seen.bought, before + 1);
+    }
+  } finally { one.close(); two.close(); }
+});
+
+test('a purchase that failed lets its payment go: it buys at the other process', async () => {
+  const redis = fakeRedis();
+  const [one, two] = [await shop({ store: redis.store() }), await shop({ store: redis.store() })];
+  try {
+    const header = await one.usdc(undefined, null);
+    one.seller.status = 500;
+    assert.equal((await one.send(header)).status, 502);
+    await wait(20);
+    assert.equal((await two.send(header)).status, 200);
+    assert.deepEqual([one.seen.settled, two.seen.settled], [0, 1]);
+  } finally { one.close(); two.close(); }
+});
+
 test('ccd: the transaction hash alone, which anyone can read on chain, gets no answer; nor with another id', async () => {
   const s = await shop();
   try {
@@ -133,6 +185,21 @@ test('ccd: the transaction hash alone, which anyone can read on chain, gets no a
     const other = await s.send(await s.ccd('ef'.repeat(32)));
     assert.deepEqual((await other.json()).answer, { n: 2 });
     assert.deepEqual([s.seen.bought, s.seen.settled], [2, 2]);
+  } finally { s.close(); }
+});
+
+test('ccd: someone who only knows the hash does not keep the buyer waiting', async () => {
+  const s = await shop();
+  try {
+    const [checking, go] = holding();
+    let asked = 0;
+    s.seller.checking = (p) => { asked++; return p.payload.submittedTransaction.ticket === TICKET ? null : checking; };
+    const theirs = s.send(await s.ccd(undefined, null, 'guess'.repeat(5)));
+    await until(() => asked);
+    assert.equal((await s.send(await s.ccd())).status, 200);
+    go();
+    assert.equal((await theirs).status, 402);
+    assert.deepEqual([s.seen.bought, s.seen.settled], [1, 1]);
   } finally { s.close(); }
 });
 
@@ -167,7 +234,7 @@ test('ccd: a refund that failed is not kept: the same request tries it again', a
 });
 
 test('ccd: the buyer hung up while the store was still being asked: bought all the same, and there for the retry', async () => {
-  const store = { get: async () => { await wait(120); return null; }, put: async () => {}, claim: async () => null, del: async () => {} };
+  const store = { get: async () => { await wait(120); return null; }, put: async () => {}, claim: async () => null, replace: async () => true, del: async () => {} };
   const s = await shop({ store });
   try {
     const header = await s.ccd();
@@ -192,7 +259,7 @@ test('the largest answer a seller may give is kept too, in memory and in the sto
     Object.assign(one.seller, { body: () => text, type: 'text/plain' });
     for (let i = 0; i < 2; i++) assert.equal((await (await one.send(header)).json()).answer, text);
     assert.equal(one.seen.bought, 1);
-    await until(() => redis.data.size === 2);
+    await until(() => redis.data.size === 3);
   } finally { one.close(); }
   const two = await shop({ store: redis.store() });
   try { assert.equal((await (await two.send(header)).json()).answer, text); } finally { two.close(); }
@@ -358,7 +425,7 @@ test('a waiting retry whose buyer hung up starts nothing, and leaves its place t
 });
 
 test('two at once while the store is slow: one purchase', async () => {
-  const s = await shop({ store: { get: async () => { await wait(60); return null; }, put: async () => {}, claim: async () => null, del: async () => {} } });
+  const s = await shop({ store: { get: async () => { await wait(60); return null; }, put: async () => {}, claim: async () => null, replace: async () => true, del: async () => {} } });
   try {
     const header = await s.ccd();
     const all = await Promise.all([s.send(header), s.send(header), s.send(header)]);
@@ -384,7 +451,7 @@ test('ccd: "sent back earlier" is asked again each time, not kept anew for every
 // A Redis of our own: what is set, by name.
 const fakeRedis = () => {
   const data = new Map(); const ttl = new Map(); const counts = new Map();
-  const connect = () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: async (k) => data.get(k) ?? null, set: async (k, v, { EX, NX }) => { if (NX && data.has(k)) return null; data.set(k, v); ttl.set(k, EX); return 'OK'; }, del: async (k) => { ttl.delete(k); return Number(data.delete(k)); }, incrBy: async (k, n) => { counts.set(k, (counts.get(k) ?? 0) + n); return counts.get(k); }, expire: async (k, s) => { ttl.set(k, s); } }; };
+  const connect = () => { const on = {}; return { on: (e, f) => { on[e] = f; }, connect: async () => on.ready(), get: async (k) => data.get(k) ?? null, set: async (k, v, { EX, NX }) => { if (NX && data.has(k)) return null; data.set(k, v); ttl.set(k, EX); return 'OK'; }, del: async (k) => { ttl.delete(k); return Number(data.delete(k)); }, incrBy: async (k, n) => { counts.set(k, (counts.get(k) ?? 0) + n); return counts.get(k); }, expire: async (k, s) => { ttl.set(k, s); }, eval: async (_, { keys: [k], arguments: [was, next, s] }) => { if (data.get(k) !== was) return 0; if (next) { data.set(k, next); ttl.set(k, Number(s)); } else { data.delete(k); ttl.delete(k); } return 1; } }; };
   return { data, ttl, counts, store: (o) => redisAnswerStore('redis://127.0.0.1:6379', { connect, log: quiet, ...o }) };
 };
 
@@ -395,7 +462,8 @@ test('the answer survives a restart; Redis holds neither the answer nor the id i
   try {
     header = await one.ccd();
     assert.equal((await one.send(header)).status, 200);
-    await until(() => redis.data.size === 2); // the answer, and what its id was used for
+    // The answer, what its id was used for, and that its payment is used.
+    await until(() => redis.data.size === 3 && [...redis.data.keys()].every((name) => redis.ttl.get(name) > 80_000));
   } finally { one.close(); }
   for (const [name, value] of redis.data) {
     assert.match(name, /^fizzl-answers:[0-9a-f]{64}$/);
@@ -403,7 +471,7 @@ test('the answer survives a restart; Redis holds neither the answer nor the id i
     for (const secret of [ID, '"answer"', 'seller.test', 'ab'.repeat(8)]) assert.ok(!raw.includes(secret), secret);
   }
   const days = [...redis.data.keys()].map((name) => redis.ttl.get(name) / 86_400).sort((a, b) => a - b);
-  assert.ok(days[0] > 0.99 && days[0] <= 1 && days[1] > 6.99 && days[1] <= 7, `the answer a day, the id a week: ${days}`);
+  assert.ok(days[0] > 0.99 && days[0] <= 1 && days[1] > 6.99 && days[2] <= 7, `the answer a day, the id and the payment a week: ${days}`);
   const two = await shop({ store: redis.store() });
   try {
     const again = await two.send(header);
@@ -506,6 +574,52 @@ test('the store writes a payment id only once, and keeps ids apart from the byte
   assert.equal((await store.claim('sent', entry('yours'), { always: true })).body.toString(), 'mine');
   await store.claim('an-id-of-the-buyer', entry('words'), { always: true });
   assert.ok(![...redis.data].flat().some((x) => /an-id-of-the-buyer|words/.test(x)), 'Redis has neither the id nor what was written');
+});
+
+test('claim: null only when it is written, also when what was there goes away meanwhile', async () => {
+  const redis = fakeRedis();
+  const store = redis.store();
+  await until(() => store.ready);
+  const entry = (text) => ({ status: 0, headers: {}, body: Buffer.from(text), until: Date.now() + 60_000 });
+  const said = async (key) => (await store.get(key))?.body.toString() ?? null;
+  assert.equal(await store.claim('payment', entry('first')), null);
+  // Its owner lets go between "there is something" and reading it.
+  const has = redis.data.has.bind(redis.data);
+  let times = 1;
+  redis.data.has = (k) => { const was = has(k); if (was && times > 0) { times -= 1; redis.data.delete(k); } return was; };
+  assert.equal(await store.claim('payment', entry('second')), null);
+  assert.equal(await said('payment'), 'second');
+  // Again and again: then it says so, and claims nothing.
+  redis.data.has = () => true;
+  redis.data.clear();
+  await assert.rejects(store.claim('payment', entry('third')), /came and went/);
+  assert.equal(await said('payment'), null);
+});
+
+test('replace: only what is still there as it was read, and it stays within the day', async () => {
+  const redis = fakeRedis();
+  const store = redis.store();
+  await until(() => store.ready);
+  const entry = (text, seconds = 60) => ({ status: 0, headers: {}, body: Buffer.from(text), until: Date.now() + seconds * 1000 });
+  const said = async (key) => (await store.get(key))?.body.toString() ?? null;
+  const is = (text) => (found) => found.body.toString() === text;
+  assert.equal(await store.replace('x', () => true, entry('new')), false, 'nothing there');
+  await store.claim('x', entry('old'));
+  const before = new Map(redis.counts);
+  assert.equal(await store.replace('x', is('another'), entry('new')), false);
+  assert.equal(await said('x'), 'old');
+  assert.equal(await store.replace('x', is('old'), entry('new', 500)), true);
+  assert.equal(await said('x'), 'new');
+  assert.deepEqual([[...redis.ttl.values()].includes(500), redis.counts], [true, before]);
+  // Another process writes between reading and replacing.
+  const late = store.replace('x', (found) => { redis.data.set([...redis.data.keys()][0], 'theirs'); return is('new')(found); }, null);
+  assert.equal(await late, false);
+  assert.deepEqual([...redis.data.values()], ['theirs']);
+  redis.data.clear();
+  await store.claim('x', entry('old'));
+  assert.equal(await store.replace('x', is('old'), null), true);
+  assert.equal(redis.data.size, 0);
+  assert.deepEqual([...redis.counts.values()], [0], 'and what went away does not count');
 });
 
 test('the same id with another request: a payment still to be settled is refused, a CCD transfer already on chain is a new purchase', async () => {
@@ -672,11 +786,11 @@ test('memory: expired answers go by themselves, whatever their order; over the t
 });
 
 test('the lock: ends with the work, not with the hang-up; a request that never ends counts as used', async () => {
-  const locks = createPaymentLocks();
+  const lock = createPaymentLock();
   let finish = null;
   const express = require('express');
   const app = express();
-  app.use(createOncePerPayment({ paths: ['/p', '/never'], locks, stuckMs: 60 }));
+  app.use(createOncePerPayment({ paths: ['/p', '/never'], lock, stuckMs: 60 }));
   app.post('/p', (_req, res) => { finish = (status) => res.status(status).json({}); });
   app.post('/never', () => {});
   const s = await listen(app);
@@ -687,7 +801,7 @@ test('the lock: ends with the work, not with the hang-up; a request that never e
     await hangUp('/p', pay('0x1'));
     assert.match(await again(pay('0x1')), /already in use/, 'hung up, still running');
     finish(502);
-    assert.equal(locks.take(`${BASE}:${PAY_TO}:1`), null, 'failed: free again');
+    assert.equal((await lock.take(`${BASE}:${PAY_TO.toLowerCase()}:1`)).refused, null, 'failed: free again');
     await hangUp('/p', pay('0x2'));
     finish(200);
     assert.match(await again(pay('0x2')), /already used.*repeat it exactly, with the same id/);

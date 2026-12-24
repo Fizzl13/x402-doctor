@@ -48,7 +48,8 @@ Each one with the code that keeps it and the test files that try it. The words c
 |---|---|---|
 | Over x402 and MPP's `evm` method only an answer that succeeded is settled: a 4xx or 5xx costs the buyer nothing. Credits and vault credit are given back. (With CCD on Concordium and MPP's `tempo` method the payment comes first, see "What is not promised".) | `lib/paid-api.js`, `lib/mpp-pay.js`, `lib/credits.js`, `lib/fizzl-vault.js` | `paid-api`, `mpp-pay`, `credits`, `fizzl-vault` |
 | The answer leaves after the settlement is confirmed. If the settlement fails, or nobody can say how it ended, the buyer gets no answer. | `@x402/express`, `lib/mpp-pay.js` | `payment-retry`, `mpp-pay` |
-| One signed x402 payment with a payment id buys one answer, also when it is sent again over MPP. (Without an id that rests on the facilitator and the chain, which takes an authorization only once.) Fizzl Buy and Fizzl Pay also refuse any payment that is in use or used, over HTTP and MCP, each process with a list of its own. A payment is known by what is signed, never by what a sender can write around it. | `lib/buy/once.js`, `lib/payment-retry.js`, `lib/payment-rail.js`, `lib/mpp-pay.js` | `buy-pay-guards`, `payment-retry`, `payment-rail`, `mpp-pay` |
+| One signed payment pays one answer: with a payment id or without, over x402 (HTTP or MCP) or MPP, in every process of x402 Doctor, Fizzl Buy and Fizzl Pay on the same store. It is claimed before it is sent, and stays claimed while the work on it goes on, for 15 minutes at most; meanwhile, and for a week after it paid for an answer, it isn't sent again. One that gave no answer is free again. Fizzl Buy and Fizzl Pay claim it earlier, before a seller is paid, and look again before they send it; there a payment whose request still runs after those 15 minutes counts as used, as a seller may have been paid for it. A payment is known by what is signed, never by what a sender can write around it, and one that is on the chain already is claimed only with what its buyer alone has: the 402 it paid (Tempo) or its ticket (Concordium). | `lib/payment-lock.js`, `lib/answer-store.js` (`claim`, `replace`), `lib/payment-retry.js`, `lib/mpp-pay.js`, `lib/buy/once.js` | `payment-lock`, `payment-retry`, `mpp-pay`, `answer-recovery`, `buy-mcp` |
+| A Tempo payment was made before the request, so nothing is given for it without the store's word: it is claimed first, and written down as used before the answer goes out. It pays the one 402 that its memo names, and no two 402s are the same. While the store is away, or doesn't take what is written to it, `tempo` isn't offered (the second is asked at a 402, once in five minutes: who gets a 402 while it is being asked may still see it). | `lib/mpp-pay.js`, `lib/payment-lock.js` (`strict`) | `mpp-pay`, `payment-lock` |
 | Credit only counts when the store has it. For each pack the store is asked first, and when it doesn't answer, or can't keep the pack, no pack is sold and nothing is settled. | `lib/credits.js` | `credits` |
 | Vault credit is given only over a payment that settled, in dollars the paywall compared with its own price. | `lib/fizzl-vault.js` | `fizzl-vault`, `buy-pay-guards` |
 | No request waits longer than two seconds for each question to the shared store. What the store still takes after that goes back, and what a buyer is owed is written down once the store is back. (Not when the process stops in between, or the connection breaks before the store answers: then only the log knows.) | `lib/fizzl-vault.js`, `lib/credits.js`, `lib/pass-perks.js`, `lib/delivery-checks.js`, `lib/delivery-store.js`, `lib/executive-signer.js` | `store-limits`, `credits` |
@@ -69,7 +70,7 @@ What a buyer sees is in the README ("One payment pays one answer"). In the code:
 | Stored answers are encrypted with a key made from the buyer's id, and the id itself is not stored. | `lib/answer-store.js` | `answer-recovery` |
 | A store that is down doesn't stop purchases for long, and doubt is no permission: for the first minute an id this process doesn't know is refused ("try again in a few seconds"); after that its own memory decides. | `lib/payment-retry.js`, `lib/answer-store.js` | `payment-retry`, `answer-recovery` |
 
-These three files are copied to presign-guard and ichimoku-signal: change them here, and copy them with the `verify` skill
+These three files and `lib/payment-lock.js` are copied to presign-guard and ichimoku-signal: change them here, and copy them with the `verify` skill
 (`.claude/skills/verify`).
 
 ### Fizzl's own wallet
@@ -125,8 +126,17 @@ These three files are copied to presign-guard and ichimoku-signal: change them h
   for a failed Fizzl Pay call; for another paid call nothing here sends it back by itself.
 - An id proves that a retry is the buyer's, so an id that is easy to guess protects less. Clients should pick a random one.
 - Someone who sees a signed payment can send it to the chain first. The payment then still goes to the seller it was signed for.
-- When the store stays away, a restart forgets which ids were used. A signed EIP-3009 payment is still taken only once: the
-  chain sees to that.
+- While the store is away, and when it answers late (after about two seconds) or fails twice in a row as a payment is claimed,
+  each process decides from its own memory (except for Tempo), and a restart forgets which ids and payments were used. A
+  signed EIP-3009 payment is still taken only once: the chain sees to that. Without a store set up, that memory is all there
+  is, for Tempo too.
+- A process that stops while it works on a payment leaves it claimed: another request with that payment is refused for up to
+  2 minutes. One that stands still for longer than that loses its claim, and another process may take the payment.
+- That a payment is used is written to the store as its answer goes out, and tried again for about an hour; only a Tempo payment
+  waits for it. If the process stops in that same moment, or the store stays away longer, the other processes know that payment
+  only by what the facilitator and the chain say.
+- A Tempo challenge that was given out just before the store went away can still be paid. That payment is only of use when the
+  store is back before the challenge ends.
 - A preflight says what was found at that moment. An endpoint can change after it.
 
 ## Changing this code

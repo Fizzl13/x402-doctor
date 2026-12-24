@@ -26,7 +26,6 @@ const { ExactEvmScheme: ExactEvmServer } = require('@x402/evm/exact/server');
 const { x402ResourceServer, paymentMiddleware } = require('@x402/express');
 const { createQuotes, quoteFor, payUrl } = require('../lib/buy/pay-url');
 const { createBudget, buy } = require('../lib/buy/purchase');
-const { keyOf, createPaymentLocks } = require('../lib/buy/once');
 const { createSpotWallet, notePayment, withinTerms, withPayment } = require('../lib/spot-wallet');
 const { createPassVerifier } = require('../lib/fizzl-pass');
 const { memoryVault, usdOf, paidOf, paidUsdOf } = require('../lib/fizzl-vault');
@@ -203,54 +202,6 @@ test('pay: one payment buys once, on every spelling of the path, and the log cou
     assert.equal(got.length, 1, `${path}: the seller is paid once`);
   }
   assert.equal((await s.logged()).filter((e) => e?.route === 'pay' && e.input.spent_usd === 1).length, 4, 'each purchase is in the log the day budget is restored from');
-});
-
-test('once: the key is what is signed, not what a sender can write around it', () => {
-  const on = (network, payload) => keyOf({ x402Version: 2, accepted: { network }, payload });
-  const tx = Buffer.concat([Buffer.from([2]), Buffer.alloc(64), Buffer.alloc(64, 7), Buffer.from('the message')]);
-  const other = Buffer.concat([Buffer.from([2]), Buffer.alloc(64, 9), Buffer.alloc(64, 7), Buffer.from('the message')]);
-  const sol = on('solana:x', { transaction: tx.toString('base64') });
-  assert.equal(on('solana:x', { transaction: tx.toString('base64'), authorization: { from: 'x', nonce: '1' } }), sol, 'an extra field');
-  assert.equal(on('solana:x', { transaction: other.toString('base64') }), sol, "the fee payer's slot");
-  assert.equal(on('solana:x', { transaction: `${tx.toString('base64')} ` }), sol, 'spelling');
-  assert.notEqual(on('solana:x', { transaction: Buffer.concat([tx, Buffer.from('2')]).toString('base64') }), sol);
-  const group = [Buffer.from('fee').toString('base64'), Buffer.from('mine').toString('base64')];
-  assert.equal(on('algorand:x', { paymentGroup: group, paymentIndex: 1 }), on('algorand:x', { paymentGroup: ['eHg=', group[1]], paymentIndex: 1, z: 1 }));
-  assert.equal(on('xrpl:0', { signedTxBlob: 'ab12' }), on('xrpl:0', { signedTxBlob: 'AB12', z: 1 }));
-  assert.equal(on('ccd:x', { submittedTransaction: { hash: 'AA'.repeat(32) } }), on('ccd:x', { submittedTransaction: { hash: 'aa'.repeat(32), resource: 'z' } }));
-  const evm = (nonce) => ({ authorization: { from: '0xA', nonce } });
-  const permit = (nonce) => ({ permit2Authorization: { from: '0xA', nonce } });
-  assert.notEqual(on(POLYGON, evm('1')), on(POLYGON, evm('2')));
-  assert.equal(on(POLYGON, permit('1')), on(POLYGON, { ...permit('1'), z: 1 }));
-  assert.equal(on(POLYGON, permit('7')), on(POLYGON, permit('007')), 'a nonce is a number');
-  assert.equal(on(POLYGON, evm(`0x${'ab'.repeat(32)}`)), on(POLYGON, evm(`0x${'AB'.repeat(32)}`)));
-  // Concordium's signed transaction: an object, or its JSON as text, with anything around it.
-  const signed = { version: 1, header: { sender: '4xCCD', nonce: 7, expiry: 1 }, payload: { amount: '1' } };
-  const ccd = on('ccd:x', { signedTransaction: signed });
-  for (const same of [{ signedTransaction: { ...signed, z: 1 } }, { transaction: JSON.stringify(signed) }, { transaction: ` ${JSON.stringify(signed, null, 1)}` }, { signedTransaction: { ...signed, header: { ...signed.header, nonce: '07' } } }]) assert.equal(on('ccd:x', same), ccd, JSON.stringify(same));
-  assert.notEqual(on('ccd:x', { signedTransaction: { ...signed, header: { ...signed.header, nonce: 8 } } }), ccd);
-  // Which one counts would be the facilitator's choice: refused, not guessed.
-  const locks = createPaymentLocks();
-  for (const [network, payload] of [[POLYGON, { ...evm('1'), ...permit('1') }], [POLYGON, evm('x')], ['ccd:x', { signedTransaction: signed, submittedTransaction: { hash: 'aa'.repeat(32) } }], ['ccd:x', { signedTransaction: {} }], ['ccd:x', {}]]) assert.equal(locks.take(on(network, payload)), 'ambiguous', JSON.stringify(payload));
-});
-
-test('once: a Stellar payment is known by the nonce in its signed authorization', () => {
-  const { xdr, Address, Keypair, Contract, Account, TransactionBuilder, Networks, Operation } = require('@stellar/stellar-sdk');
-  const payer = Keypair.random().publicKey();
-  const contract = new Contract('CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75');
-  const build = (nonce, sourceKey, times = 1) => {
-    const fn = xdr.HostFunction.hostFunctionTypeInvokeContract(new xdr.InvokeContractArgs({ contractAddress: contract.address().toScAddress(), functionName: 'transfer', args: [] }));
-    const auth = Array.from({ length: times }, () => new xdr.SorobanAuthorizationEntry({
-      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(new xdr.SorobanAddressCredentials({ address: new Address(payer).toScAddress(), nonce: xdr.Int64.fromString(nonce), signatureExpirationLedger: 5, signature: xdr.ScVal.scvVoid() })),
-      rootInvocation: new xdr.SorobanAuthorizedInvocation({ function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(new xdr.InvokeContractArgs({ contractAddress: contract.address().toScAddress(), functionName: 'transfer', args: [] })), subInvocations: [] }),
-    }));
-    return new TransactionBuilder(new Account(sourceKey, '1'), { fee: '100', networkPassphrase: Networks.PUBLIC }).addOperation(Operation.invokeHostFunction({ func: fn, auth })).setTimeout(60).build().toXDR();
-  };
-  const key = (transaction) => keyOf({ accepted: { network: 'stellar:pubnet' }, payload: { transaction } });
-  const [a, b] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
-  assert.equal(key(build('7', a)), key(build('7', b)), 'another wrapper around the same authorization');
-  assert.notEqual(key(build('7', a)), key(build('8', a)));
-  assert.equal(createPaymentLocks().take(key(build('7', a, 2))), 'ambiguous', 'more than one authorization');
 });
 
 test('pay: the day budget holds when many calls come in at once', async () => {
