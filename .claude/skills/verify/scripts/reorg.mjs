@@ -1,10 +1,13 @@
-// A chain that takes back its last blocks: is a payment id ever called free while its payment still lands?
+// A chain that takes back its last blocks: is a payment id ever called free while its payment still lands? And does the second
+// look at a payment in those last blocks (paid_provisional) ever say something else than what the chain ends up with?
 //
 //   node reorg.mjs [folder with payment-rail.js] [seconds] [seed]      default: this repository's lib, 15 seconds
 //
-// Each round is one payment. A cancellation or another transfer uses its authorization; often the chain takes that block
-// back within the margin (60 s), and then the payment itself may land. payment-rail.js is asked again and again until it
-// says "never" (the id is free) or "landed". freedThenLanded must be 0. Nothing leaves this machine: the node is played here.
+// Each round is one payment. A cancellation, another transfer or the payment itself uses its authorization; often the chain
+// takes that block back within the margin (60 s), and then the payment may land (again). payment-rail.js is asked again and
+// again until it says "never" (the id is free) or "landed"; after a landed one that is still provisional it goes on when the
+// margin has passed, as payment-retry.js does, until it says "never" (vanished) or paid (confirmed). freedThenLanded,
+// vanishedThenLanded, confirmedThenGone and undecided must be 0. Nothing leaves this machine: the node is played here.
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -24,16 +27,17 @@ const random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return s
 const upTo = (n) => Math.floor(random() * n);
 
 const SENT = 1_800_000_000, FIRST_BLOCK = SENT - 10_000, VALID_BEFORE = SENT + 300, MARGIN = 60; // a block every 2 s
-const count = { rounds: 0, free: 0, held: 0, landed: 0, freedThenLanded: 0 };
+const count = { rounds: 0, free: 0, held: 0, landed: 0, freedThenLanded: 0, vanished: 0, vanishedThenLanded: 0, confirmed: 0, confirmedThenGone: 0, undecided: 0 };
 const end = Date.now() + seconds * 1000;
 while (Date.now() < end) {
   count.rounds++;
   const x = random();
-  const kind = x < 0.5 ? "cancel" : x < 0.8 ? "other" : null; // what uses the authorization first, if anything
+  const kind = x < 0.35 ? "cancel" : x < 0.55 ? "other" : x < 0.85 ? "paid" : null; // what uses the authorization first, if anything
   const at = SENT + upTo(280);
   const takenBack = kind && random() < 0.7 ? at + upTo(MARGIN) : null;
   const landsAt = takenBack !== null && random() < 0.8 ? takenBack + 1 + upTo(Math.max(1, VALID_BEFORE - takenBack - 1)) : null;
   const lands = landsAt !== null && landsAt < VALID_BEFORE;
+  const stays = lands || (kind === "paid" && takenBack === null); // what the chain ends up with
   let t = SENT; // the time on the chain, and on this service's clock
   const chain = () => {
     if (lands && t >= landsAt) return { kind: "paid", at: landsAt };
@@ -53,13 +57,25 @@ while (Date.now() < end) {
   };
   const rail = createRail({ rpcs: { x: ["https://node.invalid"] }, now: () => t * 1000, maxPerMinute: 1e9, maxPerPayer: 1e9, log: { warn() {} }, fetchImpl: node });
   const payment = { network: "x", asset: USDC, from: PAYER, to: SELLER, value: "10000", nonce: NONCE, validBefore: VALID_BEFORE };
-  for (t = SENT + 1; t < VALID_BEFORE + 120; t += 3 + upTo(25)) {
-    const { state } = await rail.outcome(payment, SENT * 1000);
+  let provisional = false, over = false;
+  for (t = SENT + 1; !over && t < VALID_BEFORE + 180; t += 3 + upTo(25)) {
+    const { state, check } = await rail.outcome(payment, SENT * 1000);
     if (state === "open") count.held++;
-    if (state === "landed") { count.landed++; break; }
-    if (state === "never") { count.free++; if (lands && landsAt >= t) count.freedThenLanded++; break; }
+    if (state === "never") {
+      over = true;
+      if (provisional) { count.vanished++; if (stays) count.vanishedThenLanded++; }
+      else { count.free++; if (lands && landsAt >= t) count.freedThenLanded++; }
+    }
+    if (state === "landed") {
+      if (!provisional) count.landed++;
+      over = check.verdict === "paid";
+      if (over) { count.confirmed++; if (!stays) count.confirmedThenGone++; }
+      else if (!provisional) { provisional = true; t += check.margin_seconds - check.observed_seconds + 6; }
+    }
   }
+  if (!over) count.undecided++;
 }
 console.log(`seed ${started}`, JSON.stringify(count));
 // All kinds must have come by, or the run proves nothing.
-process.exit(count.freedThenLanded || !count.free || !count.held || !count.landed ? 1 : 0);
+const { free, held, landed, vanished, confirmed } = count;
+process.exit(count.freedThenLanded || count.vanishedThenLanded || count.confirmedThenGone || count.undecided || ![free, held, landed, vanished, confirmed].every(Boolean) ? 1 : 0);
