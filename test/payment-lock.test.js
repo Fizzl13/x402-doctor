@@ -1,6 +1,7 @@
 // payment-lock.js: one payment at a time, and one answer for it, in one process and over a store that several share.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { createRequire } = require("node:module");
 const { xdr, Address, Keypair, Contract, Account, TransactionBuilder, Networks, Operation } = require("@stellar/stellar-sdk");
 const { createPaymentLock, keyOf } = require("../lib/payment-lock");
 
@@ -508,9 +509,6 @@ test('the key is what is signed, not what a sender can write around it', async (
   assert.equal(on('solana:x', { transaction: other.toString('base64') }), sol, "the fee payer's slot");
   assert.equal(on('solana:x', { transaction: `${tx.toString('base64')} ` }), sol, 'spelling');
   assert.notEqual(on('solana:x', { transaction: Buffer.concat([tx, Buffer.from('2')]).toString('base64') }), sol);
-  const group = [Buffer.from('fee').toString('base64'), Buffer.from('mine').toString('base64')];
-  assert.equal(on('algorand:x', { paymentGroup: group, paymentIndex: 1 }), on('algorand:x', { paymentGroup: ['eHg=', group[1]], paymentIndex: 1, z: 1 }));
-  assert.equal(on('xrpl:0', { signedTxBlob: 'ab12' }), on('xrpl:0', { signedTxBlob: 'AB12', z: 1 }));
   // One that is on chain already: its hash is public, so with another ticket (or none) it is not the buyer's.
   const sent = (hash, ticket, more) => on('ccd:x', { submittedTransaction: { hash: hash.repeat(32), ticket, ...more } });
   assert.equal(sent('AA', 'mine'), sent('aa', 'mine', { resource: 'z' }));
@@ -533,6 +531,60 @@ test('the key is what is signed, not what a sender can write around it', async (
   // Which one counts would be the facilitator's choice: refused, not guessed.
   const lock = createPaymentLock();
   for (const [network, payload] of [[POLYGON, { ...evm('1'), ...permit('1') }], [POLYGON, evm('x')], ['ccd:x', { signedTransaction: signed, submittedTransaction: { hash: 'aa'.repeat(32) } }], ['ccd:x', { signedTransaction: {} }], ['ccd:x', {}]]) assert.equal((await lock.take(on(network, payload))).refused, 'ambiguous', JSON.stringify(payload));
+});
+
+// The library a scheme reads its transactions with; null in a service that doesn't take payments on that network.
+function library(scheme, name) {
+  const here = createRequire(__filename);
+  let at;
+  try { at = here.resolve(scheme); } catch { return null; }
+  return createRequire(at)(name);
+}
+// Each payment below is really signed, and each other form of it is one that its scheme's library reads as the same transaction.
+async function known(network, payload, same, others) {
+  const key = (p) => keyOf({ x402Version: 2, accepted: { network }, payload: p });
+  const own = key(payload);
+  assert.match(own, new RegExp(`^${network}:tx:[0-9a-f]{64}$`));
+  for (const [what, p] of Object.entries(same)) assert.equal(key(p), own, what);
+  for (const [what, p] of Object.entries(others)) assert.notEqual(key(p), own, what);
+  // What the library can't read, nobody can settle: refused, and not known by its text.
+  const lock = createPaymentLock();
+  const field = Object.keys(payload)[0];
+  for (const value of ['zz', 'eHg=', '12', ['eHg='], { a: 1 }, 7]) assert.equal((await lock.take(key({ ...payload, [field]: value }))).refused, 'ambiguous', JSON.stringify(value));
+}
+
+test('an XRPL payment is known by what is signed, in whatever order its fields come', async () => {
+  const { Wallet, verifySignature } = library('@x402/xrpl', 'xrpl');
+  for (const wallet of [Wallet.generate(), Wallet.generate('ecdsa-secp256k1')]) {
+    const signed = (Sequence) => wallet.sign({ TransactionType: 'Payment', Account: wallet.address, Destination: 'r9xmBsRr8Ao7jRgjjxreMiAwGiCK2FGwqw', Amount: '1', Sequence, Fee: '12', LastLedgerSequence: 100 }).tx_blob;
+    const blob = signed(5), at = blob.indexOf('7321'); // SigningPubKey: moved to the end
+    const moved = blob.slice(0, at) + blob.slice(at + 70) + blob.slice(at, at + 70);
+    assert.ok(verifySignature(moved), 'the signature still counts');
+    await known('xrpl:0', { signedTxBlob: blob }, { small: { signedTxBlob: blob.toLowerCase(), z: 1 }, moved: { signedTxBlob: moved } }, { next: { signedTxBlob: signed(6) } });
+  }
+});
+
+test("an Algorand payment is known by the payer's own transaction in the group", async () => {
+  const { Transaction, encodeSignedTransaction, decodeSignedTransaction } = library('@x402/avm', '@algorandfoundation/algokit-utils/transact');
+  const { Address } = library('@x402/avm', '@algorandfoundation/algokit-utils/common');
+  const address = (n) => new Address(new Uint8Array(32).fill(n));
+  const signed = (n) => Buffer.from(encodeSignedTransaction({ sig: new Uint8Array(64).fill(9), txn: new Transaction({ type: 'axfer', sender: address(1), fee: 0n, firstValid: 1000n, lastValid: 1100n, genesisHash: new Uint8Array(32).fill(3), assetTransfer: { assetId: 31566704n, amount: 10000n, receiver: address(n) } }) }));
+  // { sig, txn } written as { txn, sig }: one byte for the map, five and 64 for the signature.
+  const own = signed(2), moved = Buffer.concat([own.subarray(0, 1), own.subarray(1 + 6 + 64), own.subarray(1, 1 + 6 + 64)]);
+  assert.equal(decodeSignedTransaction(new Uint8Array(moved)).txn.txId(), decodeSignedTransaction(new Uint8Array(own)).txn.txId());
+  const pay = (mine, first = 'eHg=') => ({ paymentGroup: [first, mine.toString('base64')], paymentIndex: 1 });
+  await known('algorand:x', pay(own), { 'another fee payer': { ...pay(own, 'eXk='), z: 1 }, moved: pay(moved) }, { 'someone else is paid': pay(signed(4)) });
+});
+
+test('a NEAR payment is known by what is signed', async () => {
+  const near = library('@x402/near', '@near-js/transactions');
+  const publicKey = near && library('@x402/near', '@near-js/crypto').KeyPair.fromRandom('ed25519').getPublicKey();
+  const signed = (nonce, more = []) => {
+    const delegateAction = near.buildDelegateAction({ senderId: 'buyer.near', receiverId: 'usdc.near', actions: [near.actionCreators.functionCall('ft_transfer', Buffer.from('{}'), 1n, 1n)], nonce, maxBlockHeight: 9n, publicKey });
+    return { signedDelegateAction: Buffer.concat([near.encodeSignedDelegate({ delegateAction, signature: new near.Signature({ keyType: 0, data: new Uint8Array(64).fill(9) }) }), Buffer.from(more)]).toString('base64') };
+  };
+  if (near) await known('near:mainnet', signed(1n), { more: { ...signed(1n, [0, 1]), z: 1 } }, { next: signed(2n) });
+  else assert.equal((await createPaymentLock().take(keyOf({ payload: { signedDelegateAction: 'eHg=' } }, 'near:mainnet'))).refused, 'ambiguous');
 });
 
 test('a Stellar payment is known by the nonce in its signed authorization', async () => {

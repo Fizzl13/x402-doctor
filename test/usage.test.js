@@ -563,7 +563,12 @@ test('paymentConfig: RLUSD on the XRP Ledger in production (CDP), off in tests, 
   assert.equal(usdOf({ network: 'xrpl:0', asset: '524C555344000000000000000000000000000000', amount: '0.001' }), 0.001);
 });
 
-test('XRPL: a t54 payment settles once; the same signed blob again is a duplicate (t54\'s /settle is idempotent), a failed settle can be retried', async () => {
+// A really signed XRPL payment, another one for each number.
+const xrpl = require('xrpl');
+const xrplWallet = xrpl.Wallet.generate();
+const xrplBlob = (n) => xrplWallet.sign({ TransactionType: 'Payment', Account: xrplWallet.address, Destination: 'r9xmBsRr8Ao7jRgjjxreMiAwGiCK2FGwqw', Amount: '1', Sequence: n, Fee: '12', LastLedgerSequence: 100 }).tx_blob;
+
+test('XRPL: a t54 payment settles once; the same payment again is a duplicate (t54\'s /settle is idempotent), in whatever form it comes, and a failed settle can be retried', async () => {
   const { createXrplFacilitator } = require('../lib/xrpl-facilitator');
   let t = 0;
   let fail = false;
@@ -571,18 +576,23 @@ test('XRPL: a t54 payment settles once; the same signed blob again is a duplicat
   const t54 = { verify: async () => ({ isValid: true }), settle: async (p) => { settled.push(p.payload.signedTxBlob); return fail ? { success: false, errorReason: 'tefPAST_SEQ' } : { success: true, transaction: 'ABC' }; } };
   const fac = createXrplFacilitator({ wsUrl: 'wss://127.0.0.1:9', t54, now: () => t });
   const pay = (blob) => ({ x402Version: 2, accepted: { network: 'xrpl:0' }, payload: { signedTxBlob: blob, invoiceId: 'x402-doctor.fizzl.eu' } });
-  assert.equal((await fac.settle(pay('AA'), {})).success, true);
-  const again = await fac.settle(pay('AA'), {});
-  assert.deepEqual([again.success, again.errorReason], [false, 'duplicate_settlement'], 'a replayed blob buys nothing');
-  assert.deepEqual(settled, ['AA'], 'the replay never reaches t54');
-  assert.equal((await fac.settle(pay('BB'), {})).success, true, 'another payment settles');
+  const [AA, BB, CC, DD] = [1, 2, 3, 4].map(xrplBlob);
+  assert.equal((await fac.settle(pay(AA), {})).success, true);
+  const at = AA.indexOf('7321'), moved = AA.slice(0, at) + AA.slice(at + 70) + AA.slice(at, at + 70); // its SigningPubKey at the end
+  for (const blob of [AA, AA.toLowerCase(), moved]) {
+    const again = await fac.settle(pay(blob), {});
+    assert.deepEqual([again.success, again.errorReason], [false, 'duplicate_settlement'], 'a replayed payment buys nothing');
+  }
+  for (const what of ['zz', undefined]) assert.deepEqual([(await fac.settle(pay(what), {})).errorReason, (await fac.verify(pay(what), {})).invalidReason], ['invalid_payload', 'invalid_payload']);
+  assert.deepEqual(settled, [AA], 'the replay never reaches t54');
+  assert.equal((await fac.settle(pay(BB), {})).success, true, 'another payment settles');
   fail = true;
-  assert.equal((await fac.settle(pay('CC'), {})).success, false);
+  assert.equal((await fac.settle(pay(CC), {})).success, false);
   fail = false;
-  assert.equal((await fac.settle(pay('CC'), {})).success, true, 'a failed settle frees the blob for a retry');
+  assert.equal((await fac.settle(pay(CC), {})).success, true, 'a failed settle frees the blob for a retry');
   t += 8 * 24 * 3600 * 1000;
-  assert.equal((await fac.settle(pay('AA'), {})).success, true, 'after a week the claim is gone');
-  const parallel = await Promise.all([fac.settle(pay('DD'), {}), fac.settle(pay('DD'), {})]);
+  assert.equal((await fac.settle(pay(AA), {})).success, true, 'after a week the claim is gone');
+  const parallel = await Promise.all([fac.settle(pay(DD), {}), fac.settle(pay(DD), {})]);
   assert.deepEqual(parallel.map((r) => r.success).sort(), [false, true], 'two at once: one settles');
 });
 
@@ -593,24 +603,27 @@ const TESTNET_HASH = '1266EDE7843F07B65D172AB8C74F09A36F784CE499A3087E8E95C538DA
 test('XRPL: a t54 payment whose transaction is already on the ledger is a replay, even after a restart; a failed settle may still be retried', async () => {
   const { createXrplFacilitator, txHash } = require('../lib/xrpl-facilitator');
   assert.equal(txHash(TESTNET_BLOB), TESTNET_HASH, 'the id is SHA-512Half of TXN\\0 + the blob');
-  const onLedger = new Set(['OLD']);
+  const at = TESTNET_BLOB.indexOf('7321');
+  assert.equal(txHash(TESTNET_BLOB.slice(0, at) + TESTNET_BLOB.slice(at + 70) + TESTNET_BLOB.slice(at, at + 70)), TESTNET_HASH, 'as the ledger writes it');
+  const [OLD, NEW] = [1, 2].map(xrplBlob);
+  const onLedger = new Set([OLD]);
   const asked = [];
   const verified = [];
   let fail = false;
   const t54 = { verify: async (p) => (verified.push(p.payload.signedTxBlob), { isValid: true }), settle: async () => (fail ? { success: false, errorReason: 'timeout' } : { success: true, transaction: 'ABC' }) };
   const fac = createXrplFacilitator({ wsUrl: 'wss://127.0.0.1:9', t54, onLedger: async (blob) => (asked.push(blob), onLedger.has(blob)) });
   const pay = (blob) => ({ x402Version: 2, accepted: { network: 'xrpl:0' }, payload: { signedTxBlob: blob, invoiceId: 'x402-doctor.fizzl.eu' } });
-  assert.deepEqual(await fac.verify(pay('OLD'), {}), { isValid: false, invalidReason: 'duplicate_settlement', payer: '' }, 'a fresh process still refuses an old payment');
-  assert.equal((await fac.verify(pay('NEW'), {})).isValid, true);
-  assert.deepEqual(verified, ['NEW'], 'the replay never reaches t54');
+  assert.deepEqual(await fac.verify(pay(OLD), {}), { isValid: false, invalidReason: 'duplicate_settlement', payer: '' }, 'a fresh process still refuses an old payment');
+  assert.equal((await fac.verify(pay(NEW), {})).isValid, true);
+  assert.deepEqual(verified, [NEW], 'the replay never reaches t54');
   fail = true;
-  assert.equal((await fac.settle(pay('NEW'), {})).success, false);
-  onLedger.add('NEW');
+  assert.equal((await fac.settle(pay(NEW), {})).success, false);
+  onLedger.add(NEW);
   fail = false;
   asked.length = 0;
-  assert.equal((await fac.verify(pay('NEW'), {})).isValid, true, 't54 may have submitted it before the failure: the retry goes on');
+  assert.equal((await fac.verify(pay(NEW), {})).isValid, true, 't54 may have submitted it before the failure: the retry goes on');
   assert.deepEqual(asked, [], 'no ledger lookup for a retry');
-  assert.equal((await fac.settle(pay('NEW'), {})).success, true);
+  assert.equal((await fac.settle(pay(NEW), {})).success, true);
 });
 
 test('XRPL: the ledger lookup asks rippled for the transaction by id; not found or no answer lets the payment through', async () => {
@@ -634,8 +647,8 @@ test('XRPL: the ledger lookup asks rippled for the transaction by id; not found 
   try {
     const fac = createXrplFacilitator({ wsUrl: 'wss://127.0.0.1:9', rpcUrl, t54 });
     assert.equal((await fac.verify(pay(TESTNET_BLOB), {})).invalidReason, 'duplicate_settlement');
-    assert.equal((await fac.verify(pay('1200'), {})).isValid, true);
-    assert.deepEqual(seen, [['tx', TESTNET_HASH], ['tx', txHash('1200')]]);
+    assert.equal((await fac.verify(pay(xrplBlob(1)), {})).isValid, true);
+    assert.deepEqual(seen, [['tx', TESTNET_HASH], ['tx', txHash(xrplBlob(1))]]);
   } finally {
     srv.close();
   }
@@ -648,8 +661,9 @@ test('XRPL: t54-format payments go to t54, accepts carry the x402 SourceTag', as
   const calls = [];
   const t54 = { verify: async () => (calls.push('t54 verify'), { isValid: true }), settle: async () => (calls.push('t54 settle'), { success: true }) };
   const fac = createXrplFacilitator({ wsUrl: 'wss://127.0.0.1:9', t54 });
-  await fac.verify({ x402Version: 2, payload: { signedTxBlob: 'AB', invoiceId: 'x' } }, {});
-  await fac.settle({ x402Version: 2, payload: { signedTxBlob: 'AB', invoiceId: 'x' } }, {});
+  const t54Payment = { x402Version: 2, payload: { signedTxBlob: TESTNET_BLOB, invoiceId: 'x' } };
+  await fac.verify(t54Payment, {});
+  await fac.settle(t54Payment, {});
   assert.deepEqual(calls, ['t54 verify', 't54 settle']);
   const { paymentConfig } = require('../lib/paid-api');
   const x = paymentConfig({ AGENT_PAYOUT_WALLET: '0x6B0F4651eD42893ab58139938175E4a69f175F25', XRPL_PAY_TO: 'r9xmBsRr8Ao7jRgjjxreMiAwGiCK2FGwqw' }).accepts.find((a) => a.network === 'xrpl:0');

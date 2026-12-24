@@ -119,9 +119,15 @@ test('a buyer\'s signed delegate for $0.01 verifies and settles over HTTP throug
     assert.equal(out.transaction, 'NearTx1');
     assert.equal(r.headers.get('x-facilitator-billing'), 'free');
     assert.equal(t.state.submitted[0].relayerId, RELAYER);
-    const again = await (await t.s.post('/facilitator/settle', pay)).json();
-    assert.equal(again.success, false);
-    assert.equal(again.errorReason, 'duplicate_settlement', 'the same payment does not settle twice');
+    const as = (signedDelegateAction) => ({ ...pay, paymentPayload: { ...pay.paymentPayload, payload: { signedDelegateAction } } });
+    const signed = pay.paymentPayload.payload.signedDelegateAction;
+    const reasons = [];
+    for (const b of [pay, as(` ${signed}`), as(Buffer.concat([Buffer.from(signed, 'base64'), Buffer.alloc(2)]).toString('base64'))]) {
+      const again = await (await t.s.post('/facilitator/settle', b)).json();
+      assert.equal(again.success, false);
+      reasons.push(again.errorReason);
+    }
+    assert.deepEqual(reasons, Array(3).fill('duplicate_settlement'), 'the same payment does not settle twice, in whatever form it comes');
     assert.equal(t.state.submitted.length, 1);
     assert.equal(t.svc.status().near.settled, 1);
   } finally { t.close(); }

@@ -22,7 +22,7 @@ function esm(text, { source }) {
   let out = text.replace(/^(['"])use strict\1;\n\n?/gm, "")
     .replace(/^const (\{[^}]*\}|\w+) = require\(['"]([^'"]+)['"]\);/gm, (_, names, from) => `import ${names.trim().replace(/(\w+): (\w+)/g, "$1 as $2")} from "${source && from.startsWith("./") ? `${from}.js` : from}";`)
     .replace(/\{ createClient: connect \} : require\(['"]redis['"]\)/g, '{ createClient: connect } : await import("redis")')
-    .replace(/require\(['"]node:crypto['"]\)\./g, "crypto.")
+    .replace(/require\(['"]node:crypto['"]\)\./g, "crypto.").replaceAll("createRequire(__filename)", "createRequire(import.meta.url)")
     .replace(/^module\.exports = (\{.*\});$/gm, "export $1;");
   return without(out, /require\(|module\.exports/, "a line that is still CommonJS");
 }
