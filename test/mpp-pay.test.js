@@ -219,12 +219,12 @@ const transferLog = ({ from = agent.address, to = TEMPO_PAY_TO, amount = 10000n,
   address: token.toLowerCase(), topics: [TOPIC, pad(from), pad(to), memo], data: `0x${amount.toString(16).padStart(64, '0')}`,
 });
 
-function serveTempo({ status = 200, rpcDown = false, sendRaw = null, lock = createPaymentLock(), receipts = new Map(), work = null } = {}) {
+function serveTempo({ status = 200, rpcDown = false, sendRaw = null, waitMs = 0, lock = createPaymentLock(), receipts = new Map(), work = null } = {}) {
   const calls = { x402: 0, handler: 0 };
   const mpp = createMppPay({
     secret: 'test-secret', realm: 'doctor.test', recipient: PAY_TO, routes: { 'GET /paid': '$0.01' },
     facilitator: { async verify() { return { isValid: true }; }, async settle() { return { success: true, transaction: '0xabc' }; } },
-    tempo: { recipient: TEMPO_PAY_TO, getReceipt: async (hash) => { if (rpcDown) throw new Error('down'); return receipts.get(hash) || null; }, ...(sendRaw ? { sendRaw: (raw) => sendRaw(raw, receipts), waitMs: 0 } : {}) },
+    tempo: { recipient: TEMPO_PAY_TO, getReceipt: async (hash) => { if (rpcDown) throw new Error('down'); return receipts.get(hash) || null; }, ...(sendRaw ? { sendRaw: (raw) => sendRaw(raw, receipts), waitMs } : {}) },
     lock, log: quiet,
   });
   const app = express();
@@ -531,4 +531,27 @@ test('pull mode: a refused broadcast is a payment error, unless the transaction 
   assert.match((await res.json()).detail, /Tempo refused the transaction: insufficient funds/);
   onChain = true;
   assert.equal((await fetch(`${s.base}/paid`, { headers: { authorization: auth } })).status, 200);
+});
+
+test('pull mode: a transaction that the node has already, and that is in no block yet, is waited for; the buyer never hears that it was refused', async (t) => {
+  let land = null, sent = 0;
+  const said = ['already known', 'transaction already imported', 'known transaction: 0xabc'];
+  const s = await serveTempo({ waitMs: 20, sendRaw: async (raw, receipts) => {
+    land = () => receipts.set(keccak256(raw).toLowerCase(), { status: '0x1', from: agent.address, logs: [transferLog({ memo: memoFor('doctor.test', s.cid) })] });
+    if (sent++) throw new RpcRefused(said[sent - 2]);
+  } });
+  t.after(s.close);
+  const c = await tempoChallenge(s.base);
+  s.cid = c.id;
+  const auth = tempoCredential(c, null, { type: 'transaction', signature: await signedTempoTx({ memo: memoFor('doctor.test', c.id) }) });
+  const send = () => fetch(`${s.base}/paid`, { headers: { authorization: auth } });
+  for (let i = 0; i < 3; i++) {
+    const res = await send();
+    assert.equal(res.status, 402);
+    assert.match((await res.json()).detail, /isn't on .* \(yet\)\. Send the same credential again/);
+  }
+  const last = send(); // lands while the last one waits for it
+  setTimeout(() => land(), 5);
+  assert.equal((await last).status, 200);
+  assert.deepEqual([sent, s.calls.handler], [4, 1]);
 });
