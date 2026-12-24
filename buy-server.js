@@ -88,6 +88,7 @@ const { createFiller } = require('./lib/buy/fill');
 const { buy, createBudget, BuyError, MAX_TRIES } = require('./lib/buy/purchase');
 const { createOncePerPayment, canonicalPath, keyOf, payloadOf, REFUSED } = require('./lib/buy/once');
 const { createPaymentLock } = require('./lib/payment-lock');
+const { createVerdictEvidence } = require('./lib/verdict-evidence');
 const { createPayerGate, REFUSED: UNPAID } = require('./lib/buy/payer-gate');
 const { PayError, targetOf, urlShape, createQuotes, quoteFor, sealKeyOf, payUrl, FEE_SHARE, FEE_MIN_USD } = require('./lib/buy/pay-url');
 const { CONCORDIUM_MAINNET, concordiumPayTo, concordiumFacilitatorClient, ExactConcordiumScheme, atomic6, tokenOff } = require('./lib/concordium-pay');
@@ -420,6 +421,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // Pay together (lib/payment-lock.js).
   const answerStore = deps.answerStore !== undefined ? deps.answerStore : (env.CREDITS_REDIS_URL ? redisAnswerStore(env.CREDITS_REDIS_URL) : null);
   const lock = deps.paymentLock ?? createPaymentLock({ store: answerStore });
+  const evidence = createVerdictEvidence({ store: answerStore, service: 'fizzl-buy' }); // of what is said about earlier payments
   const strikes = deps.strikes ?? createStrikes();
   // Fizzl Pay's own strikes: an endpoint it paid that then did not deliver (the seller refused the payment, answered
   // an error or nothing) is not paid again for STRIKE hours, for anyone: the next agent would pay the same failure
@@ -574,7 +576,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   app.use(bazaarAliases({ '/v1/find-and-buy-api': BUY_ROUTE }));
   app.set('trust proxy', Number(env.TRUST_PROXY_HOPS) || 1);
   app.disable('x-powered-by');
-  app.get('/health', (_req, res) => res.json({ ok: true, wallet: wallet ? wallet.address : null, filler: filler.enabled, answer_check: Boolean(answerCheck?.enabled), spent_today_usd: budget.spent(), sanctions: sanctions.status(), memory: memoryOf(), uptime_s: Math.round(process.uptime()) }));
+  app.get('/health', (_req, res) => res.json({ ok: true, wallet: wallet ? wallet.address : null, filler: filler.enabled, answer_check: Boolean(answerCheck?.enabled), spent_today_usd: budget.spent(), sanctions: sanctions.status(), payment_verdicts: evidence.status(), memory: memoryOf(), uptime_s: Math.round(process.uptime()) }));
   // Fizzl Pay's public numbers per day (lib/buy/pay-stats.js), from the usage log; open to any page (read-only).
   const payStats = deps.payStats ?? createPayStats({ env });
   app.get('/v1/delivery-proof', deliveries.proof);
@@ -916,8 +918,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // given free only when the chain says the money didn't move and no longer can (lib/payment-rail.js).
   const used = createUsedIds({ store: answerStore, rail: deps.rail ?? createRail(), lock });
   if (resourceServer) used.attach(resourceServer);
-  app.use(BUY_ROUTE, express.json({ limit: '16kb' }), (deps.paymentRetry ?? createPaymentRetry({ store: answerStore, used })).middleware);
-  app.use(PAY_ROUTE, express.json({ limit: '64kb' }), (deps.payRetry ?? createPaymentRetry({ store: answerStore, maxBytes: PAY_ANSWER_BYTES, used })).middleware);
+  app.use(BUY_ROUTE, express.json({ limit: '16kb' }), (deps.paymentRetry ?? createPaymentRetry({ store: answerStore, used, evidence })).middleware);
+  app.use(PAY_ROUTE, express.json({ limit: '64kb' }), (deps.payRetry ?? createPaymentRetry({ store: answerStore, maxBytes: PAY_ANSWER_BYTES, used, evidence })).middleware);
   app.use(deps.oncePerPayment ?? createOncePerPayment({ paths: [BUY_ROUTE, PAY_ROUTE], lock }));
   // Fizzl Pay, before its 402: the endpoint named, checked and quoted (a preflight that must say go, a USDC price on
   // Base within the cap). The 402 asks that quote; nothing is asked for an endpoint Fizzl won't pay.

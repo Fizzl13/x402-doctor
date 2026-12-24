@@ -945,6 +945,27 @@ X-Payment-Id-Recheck: verdict=paid_confirmed, branch=this_payment, network=eip15
 end. The first word that isn't `pending` is written down, and it stays that. The header is missing when nobody can say just
 now: this service's store can't be asked, or `decide-by` has passed and a look at the chain was cut short. Ask again then.
 
+**Has this verdict ever been seen for real?** Some of these words have so far only been brought about in the tests. So next to
+each verdict, in both headers and in `check`, goes how often this service found it before:
+
+```
+evidence=test_only, live-count=0, live-scope=x402-doctor, verdict-version=1, live-since=1798135200, live-as-of=1798140000
+```
+
+- `evidence`: `test_only` (the tests bring it about, and this service never found it for a real payment before this one),
+  `live_observed` (it did), or `unknown` (the count can't be read just now). `live_observed` always comes with a `live-count`
+  of 1 or more and `test_only` always with `live-count=0`; `unknown` has no count. An answer without `evidence` says nothing
+  about it: read that as `unknown`, not as 0.
+- `live-count`: of how many earlier payments it was found. The payment that the answer is about isn't in it, and keeps the
+  count it got the first time, so the same request asked again hears the same.
+- `live-scope`: whose count it is, by service (`x402-doctor`, `fizzl-buy`, `presign-guard`, `ichimoku-signal`): all networks,
+  branches and buyers together, this service's own test purchases too.
+- `verdict-version`: the version of what that one word means. When the meaning changes the version goes up, and the count
+  starts at 0 again. `live-since` and `live-as-of` are the seconds between which was counted. Nothing from before 24 December
+  2026 is in it.
+- The counts of all verdicts at once: `payment_verdicts` in https://x402-doctor.fizzl.eu/api/health and
+  https://buy.fizzl.eu/health.
+
 An id stays with its purchase for a week. For a payment this can't read (`not_readable`, `chain_unclear`), that week is this
 service's own limit, not proof that the payment failed: the refusal gives its end as `held_until`. After it the id is free,
 and for one more week a purchase with it says so: `X-Payment-Id-Check: verdict=expired_unknown, held-until=1800604800`. That
