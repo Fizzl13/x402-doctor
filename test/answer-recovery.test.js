@@ -159,6 +159,21 @@ test('one payment pays one answer at all services together: used or in use elsew
   } finally { one.close(); two.close(); }
 });
 
+test('Fizzl Pay: its own settlement failed, and another service took the payment since: that one has it, so no new one is asked for', async () => {
+  const redis = fakeRedis(), store = redis.store(), elsewhere = createPaymentLock({ store: redis.store() });
+  let failed = false, there = null, header;
+  // Taken as soon as it is free, before the answer here goes out.
+  const get = async (key) => { if (failed && !there) { there = elsewhere.take(paymentKey(header)); await there; } return store.get(key); };
+  const s = await shop({ store: { ...store, get, get ready() { return store.ready; } }, settle: async () => { failed = true; throw new Error('timed out'); } });
+  try {
+    header = await s.usdc(undefined, null);
+    const no = await s.send(header), { code, error } = await no.json();
+    assert.equal((await there).refused, null);
+    assert.deepEqual([no.status, code, no.headers.get('retry-after'), no.headers.get('payment-required')], [409, 'payment_in_use', '10', null]);
+    assert.match(error, /for this request failed, or it isn't known how that ended/);
+  } finally { s.close(); }
+});
+
 test('a purchase that failed lets its payment go: it buys at the other process', async () => {
   const redis = fakeRedis();
   const [one, two] = [await shop({ store: redis.store() }), await shop({ store: redis.store() })];

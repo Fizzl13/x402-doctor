@@ -661,6 +661,29 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   app.get('/llms.txt', (req, res, next) => pagesWithCount.llms(req, res, next));
   app.use(express.static(path.join(__dirname, 'public')));
 
+  // Intentionally broken x402 endpoint for demos and videos: a price written
+  // as dollars instead of atomic units, and a Solana option without a fee
+  // payer. It always answers 402 and never accepts or settles a payment, so it
+  // stands before the paid routes and their refusals.
+  app.all('/demo/broken', (req, res) => {
+    const resourceUrl = `${req.protocol}://${req.get('host')}/demo/broken`;
+    const challenge = {
+      x402Version: 2,
+      error: 'Payment required',
+      resource: { url: resourceUrl, description: 'Intentionally broken x402 endpoint for demos (never accepts payment)', mimeType: 'application/json' },
+      accepts: [
+        // Mistake 1: "0.01" is dollars; x402 amounts are atomic units ("10000" = $0.01 USDC).
+        { scheme: 'exact', network: 'eip155:8453', amount: '0.01', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', payTo: DEMO_PAY_TO_BASE, maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } },
+        // Mistake 2: no extra.feePayer, so Solana clients cannot build the transaction.
+        { scheme: 'exact', network: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', amount: '10000', asset: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', payTo: DEMO_PAY_TO_SOLANA, maxTimeoutSeconds: 60, extra: {} },
+      ],
+    };
+    res.set('X-Demo', 'intentionally broken x402 endpoint; never accepts payment');
+    res.set('Cache-Control', 'no-store');
+    res.set('PAYMENT-REQUIRED', Buffer.from(JSON.stringify(challenge)).toString('base64'));
+    res.status(402).json(challenge);
+  });
+
   // Paid agent API (x402). The web page below stays free and rate-limited.
   app.use(paidApi);
   // The facilitator for Solana and NEAR, open to any seller (lib/facilitator-service.js). Each network is off
@@ -1160,27 +1183,6 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   app.media = media;
   app.trustIndex = trustIndex;
 
-  // Intentionally broken x402 endpoint for demos and videos: a price written
-  // as dollars instead of atomic units, and a Solana option without a fee
-  // payer. It always answers 402 and never accepts or settles a payment.
-  app.all('/demo/broken', (req, res) => {
-    const resourceUrl = `${req.protocol}://${req.get('host')}/demo/broken`;
-    const challenge = {
-      x402Version: 2,
-      error: 'Payment required',
-      resource: { url: resourceUrl, description: 'Intentionally broken x402 endpoint for demos (never accepts payment)', mimeType: 'application/json' },
-      accepts: [
-        // Mistake 1: "0.01" is dollars; x402 amounts are atomic units ("10000" = $0.01 USDC).
-        { scheme: 'exact', network: 'eip155:8453', amount: '0.01', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', payTo: DEMO_PAY_TO_BASE, maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } },
-        // Mistake 2: no extra.feePayer, so Solana clients cannot build the transaction.
-        { scheme: 'exact', network: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', amount: '10000', asset: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', payTo: DEMO_PAY_TO_SOLANA, maxTimeoutSeconds: 60, extra: {} },
-      ],
-    };
-    res.set('X-Demo', 'intentionally broken x402 endpoint; never accepts payment');
-    res.set('Cache-Control', 'no-store');
-    res.set('PAYMENT-REQUIRED', Buffer.from(JSON.stringify(challenge)).toString('base64'));
-    res.status(402).json(challenge);
-  });
   // The Trust Index as a star map for atlas.fizzl.eu (free, public data): ~2 MB of JSON, ~0.15 MB gzipped. Built
   // once per scan and kept only gzipped.
   // Each seller also carries the settled calls the CDP Bazaar counted for it over 30 days (quality.l30DaysTotalCalls;

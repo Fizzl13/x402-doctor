@@ -963,8 +963,9 @@ A payment that paid already, sent to a paid route again without its id or with a
 `payment_already_used`, before the facilitator is asked and any work is done, for a week, at every service on the same store.
 While another request is using it, it gets a 409 `payment_in_use` (or `payment_id_in_use`: the id is being paid for with
 another payment). Not a new 402: a client that only looks at the status would sign a second payment for that. Lost the answer?
-Repeat the first request exactly, with its id. A paid MCP tool has no status; there the same words are the reason in its payment
-requirement (`error`), and `x402_buy` says it in its error text. Over MPP a refusal is always a 402 with a new challenge.
+Repeat the first request exactly, with its id. A paid MCP tool has no status; there `payment_already_used` is the reason in its
+payment requirement (`error`), and one that is in use only ends in `Settlement failed`; `x402_buy` says both in its error text.
+Over MPP a refusal is always a 402 with a new challenge.
 
 The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
 with the same transaction, and its hash alone, which is public on chain, gets no answer. Without an id there is no way
