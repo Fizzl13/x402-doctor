@@ -959,10 +959,12 @@ one's is stopped. An authorization that was also sent for another request, over 
 store gets no answer from the chain's word alone, and neither does one the facilitator had refused in so many words. x402
 Doctor's own paid routes work the same way, with the same store.
 
-A payment that paid already, sent again with another id or without one, gets a 409 `payment_already_used` before any work is
-done for it, for a week, at every service on the same store. Not a new 402: a client that only looks at the status would
-sign a second payment for that. Lost the answer? Repeat the first request exactly, with its id. A paid MCP tool has no status;
-there the same words are the reason in its payment requirement (`error`).
+A payment that paid already, sent to a paid route again without its id or with another one, gets a 409
+`payment_already_used`, before the facilitator is asked and any work is done, for a week, at every service on the same store.
+While another request is using it, it gets a 409 `payment_in_use` (or `payment_id_in_use`: the id is being paid for with
+another payment). Not a new 402: a client that only looks at the status would sign a second payment for that. Lost the answer?
+Repeat the first request exactly, with its id. A paid MCP tool has no status; there the same words are the reason in its payment
+requirement (`error`), and `x402_buy` says it in its error text. Over MPP a refusal is always a 402 with a new challenge.
 
 The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
 with the same transaction, and its hash alone, which is public on chain, gets no answer. Without an id there is no way

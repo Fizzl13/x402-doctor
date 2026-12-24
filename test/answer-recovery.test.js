@@ -808,5 +808,7 @@ test('the lock: ends with the work, not with the hang-up; a request that never e
     await hangUp('/never', pay('0x3'));
     await wait(60);
     assert.match(await again(pay('0x3')), /already used/);
+    const odd = await fetch(`${s.url}/p`, { method: 'POST', headers: { 'payment-signature': b64({ accepted: { network: { toString: 1, valueOf: 1 } }, payload: { authorization: { from: PAY_TO, nonce: '0x4' } } }) } });
+    assert.deepEqual([odd.status, /cannot be read/.test((await odd.json()).error)], [409, true], 'made to break the reader');
   } finally { s.close(); }
 });

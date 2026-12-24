@@ -437,12 +437,16 @@ test('server: one payment buys one answer; the day budget counts the other insta
   while (calls === 0) await new Promise((r) => setTimeout(r, 5));
   const second = await post(pay);
   assert.equal(second.status, 409, 'the same payment while the first request runs');
-  assert.match((await second.json()).error, /already in use/);
+  const busy = await second.json();
+  assert.match(busy.error, /already in use/);
+  assert.equal(busy.code, 'payment_in_use');
   release();
   assert.equal((await first).status, 200);
   const third = await post(pay);
   assert.equal(third.status, 409, 'and after it bought');
-  assert.match((await third.json()).error, /already used/);
+  const used = await third.json();
+  assert.match(used.error, /already used/);
+  assert.equal(used.code, 'payment_already_used');
   assert.equal(calls, 1, 'one seller payment');
 
   const health = await (await fetch(`${base}/health`)).json();

@@ -199,7 +199,7 @@ test('one authorization sent over MPP and, with a payment id, over x402: one ans
     const one = fetch(url, { headers: { authorization: mpp } });
     await until(() => d.seen.settling === 1);
     const two = await fetch(url, { headers: { 'payment-signature': x402 } });
-    assert.deepEqual([(await one).status, two.status], [200, 402]);
+    assert.deepEqual([(await one).status, two.status, (await two.json()).code], [200, 409, 'payment_in_use']);
     const again = await fetch(url, { headers: { 'payment-signature': x402 } });
     assert.deepEqual([again.status, (await again.json()).code], [409, 'payment_already_used']);
     assert.equal(d.seen.settling, 1, 'never sent a second time');

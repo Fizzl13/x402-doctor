@@ -517,10 +517,10 @@ test('pull mode: nothing that pays the wrong recipient, amount, token, chain or 
 });
 
 test('pull mode: a refused broadcast is a payment error, unless the transaction is already on chain', async (t) => {
-  let onChain = false;
+  let onChain = false, why = 'insufficient funds for fee';
   const s = await serveTempo({ sendRaw: async (raw, receipts) => {
     if (onChain) { receipts.set(keccak256(raw).toLowerCase(), { status: '0x1', from: agent.address, logs: [transferLog({ memo: memoFor('doctor.test', s.cid) })] }); }
-    throw new RpcRefused(onChain ? 'already known' : 'insufficient funds for fee');
+    throw new RpcRefused(onChain ? 'already known' : why);
   } });
   t.after(s.close);
   const c = await tempoChallenge(s.base);
@@ -529,6 +529,8 @@ test('pull mode: a refused broadcast is a payment error, unless the transaction 
   const res = await fetch(`${s.base}/paid`, { headers: { authorization: auth } });
   assert.equal(res.status, 402);
   assert.match((await res.json()).detail, /Tempo refused the transaction: insufficient funds/);
+  why = 'unknown transaction type'; // not "known transaction"
+  assert.match((await (await fetch(`${s.base}/paid`, { headers: { authorization: auth } })).json()).detail, /Tempo refused the transaction: unknown transaction type/);
   onChain = true;
   assert.equal((await fetch(`${s.base}/paid`, { headers: { authorization: auth } })).status, 200);
 });

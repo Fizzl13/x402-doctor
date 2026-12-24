@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { createUsageLog, paymentOf, attemptedNetwork, mcpToolCall, mcpPayment, agentOf } = require('../lib/usage-log');
+const { notAgain } = require('../lib/payment-retry');
 const { createUsageReader } = require('../lib/usage-reader');
 const { createApp } = require('../server');
 const { setupsFunnel } = require('../lib/usage-funnel');
@@ -201,11 +202,14 @@ test('middleware: a refused x402 payment logs the reason from the 402, with URLs
   app.get('/verify', (_req, res) => res.set('PAYMENT-REQUIRED', b64({ x402Version: 2, error: 'insufficient_funds', accepts: [] })).status(402).json({}));
   // Settlement failed: PAYMENT-RESPONSE's errorReason, here an RPC error naming a keyed URL.
   app.get('/settle', (_req, res) => res.set('PAYMENT-RESPONSE', b64({ success: false, errorReason: 'request to https://rpc.example/v2/SECRETKEY failed\nstack…' })).status(402).json({}));
+  // Not sent because of another request: the 402 goes out as a 409 (lib/payment-retry.js).
+  app.get('/again', (_req, res) => { notAgain(res); res.set('PAYMENT-RESPONSE', b64({ success: false, errorReason: 'payment_in_use' })).status(402).json({}); });
   const { server, base } = await listen(app);
   const pay = { 'payment-signature': b64({ x402Version: 2 }) };
   await fetch(`${base}/verify`, { headers: pay });
   await fetch(`${base}/settle`, { headers: pay });
   await fetch(`${base}/verify`); // no payment offered: no reason, just the price
+  await fetch(`${base}/again`, { headers: pay });
   await new Promise((r) => setTimeout(r, 30));
   await usageLog.flush();
   server.close();
@@ -214,6 +218,7 @@ test('middleware: a refused x402 payment logs the reason from the 402, with URLs
   assert.deepEqual([lines[1].payment_failed, lines[1].reason], [true, 'request to <url> failed']);
   assert.equal(lines[1].protocol, undefined);
   assert.deepEqual([lines[2].payment_failed, lines[2].reason], [undefined, undefined]);
+  assert.deepEqual([lines[3].status, lines[3].quote, lines[3].paid, lines[3].payment_failed, lines[3].reason], [409, undefined, false, true, 'payment_in_use']);
 });
 
 test('agentOf: a short caller label, never the full User-Agent', () => {
