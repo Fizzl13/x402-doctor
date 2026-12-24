@@ -24,9 +24,11 @@ on:
 permissions:
   contents: read
 
-# The same wallet as the spot-buy: never both at once (what left the wallet is counted).
+# Live it uses the wallet of the spot-buy, so never both at once: what left the wallet is counted. GitHub lets one run wait for its
+# turn, and the newest one gets that place. So when this one is cancelled before it began (the delivery check starts every ten
+# minutes), nothing was paid: start it again. A dry run waits for nothing and takes nobody's place.
 concurrency:
-  group: spot-buy
+  group: ${{ github.event.inputs.dry_run == 'false' && 'spot-buy' || format('live-payments-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
