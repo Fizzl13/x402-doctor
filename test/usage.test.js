@@ -770,6 +770,23 @@ test('usage reader: load and summarizeAll at the same time download each day fil
   assert.equal(gh.calls.filter((c) => c.includes('/git/blobs/')).length, 2, 'one download per file');
 });
 
+test('usage page: payments, prices, the facilitator and products come over the whole range, and each log file is downloaded once for them', async () => {
+  const gh = fakeGitHub();
+  const now = Date.now(), t = (daysAgo) => new Date(now - daysAgo * 864e5).toISOString(), lines = (...events) => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
+  gh.setFile(`events/buy/${t(9).slice(0, 10)}.jsonl`, lines({ t: t(9), service: 'buy', route: 'x402_buy', status: 200, paid: true, usd: 0.02, payer: 'rCustomer', network: 'xrpl' }));
+  gh.setFile(`events/ichimoku/${t(8).slice(0, 10)}.jsonl`, lines({ t: t(8), service: 'ichimoku', route: 'setups_preview', status: 200, visitor: 'v1' }, { t: t(7.99), service: 'ichimoku', route: 'setups', status: 402, quote: true, visitor: 'v1' }));
+  const reader = createUsageReader({ env: { USAGE_LOG_TOKEN: 't' }, fetchFn: gh.fetchFn });
+  // The call list stops at the newest calls: here it holds none of these.
+  const usageReader = { ...reader, load: async ({ days }) => ({ configured: true, repo: 'r', days, truncated: true, events: [] }) };
+  const { base, server } = await listen(createApp({ env: { ADMIN_PASSWORD: 'pw' }, trustIndex: trustStub, usageReader }));
+  const data = await (await fetch(`${base}/admin/usage/data?days=30`, { headers: { authorization: `Basic ${Buffer.from('me:pw').toString('base64')}` } })).json();
+  server.close();
+  assert.deepEqual([data.payments.totals.range.outside.payments, data.payments.outside.length, data.price_funnel.error, data.facilitator.error], [1, 1, undefined, undefined]);
+  assert.deepEqual(data.products.map((e) => e.route), ['setups_preview', 'x402_buy']);
+  assert.deepEqual([data.funnel.preview_visitors, data.funnel.saw_price], [1, 1]);
+  assert.equal(gh.calls.filter((c) => c.includes('/git/blobs/')).length, 2, 'one download per file');
+});
+
 test('whyOf: the caution and no_go reason codes of a preflight for the usage log, not the info lines', () => {
   const { whyOf } = require('../server');
   assert.equal(whyOf({ verdict: 'caution', reasons: [{ level: 'info', code: 'onchain_payments' }, { level: 'caution', code: 'price_high' }, { level: 'caution', code: 'lure' }] }), 'caution:price_high, caution:lure');
