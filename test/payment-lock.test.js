@@ -607,12 +607,12 @@ test('an XRPL payment is known by what is signed, in whatever order its fields c
     const RLUSD = { currency: '524C555344000000000000000000000000000000', issuer: 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De', value: '0.01' };
     const Signer = { Account: wallet.address, SigningPubKey: wallet.publicKey, TxnSignature: 'AB'.repeat(64) };
     const memo = (more) => ({ Memos: [{ Memo: { MemoData: 'AB', ...more } }, { Memo: { MemoType: 'CD' } }] });
-    for (const more of [memo(), { Signers: [{ Signer }, { Signer }], SigningPubKey: '' }, { Amount: RLUSD, SendMax: '10', Paths: [[{ account: wallet.address }, { currency: 'XRP' }], [{ currency: RLUSD.currency, issuer: RLUSD.issuer }]] }]) assert.equal(refused(encode({ ...decode(blob), ...more })), false, JSON.stringify(more));
+    for (const more of [memo(), { Signers: [{ Signer }, { Signer }], SigningPubKey: '' }, { SponsorSignature: { Signers: [{ Signer }], SigningPubKey: '' } }, { Amount: RLUSD, SendMax: '10', Paths: [[{ account: wallet.address }, { currency: 'XRP' }], [{ currency: RLUSD.currency, issuer: RLUSD.issuer }]] }]) assert.equal(refused(encode({ ...decode(blob), ...more })), false, JSON.stringify(more));
     // One that takes the library long, as it is long itself or has lists in lists, isn't.
     const long = (chars) => refused(encode({ ...decode(blob), Memos: [{ Memo: { MemoData: 'AB'.repeat(chars / 2) } }] }));
     assert.deepEqual([long(7_000), long(8_000)], [false, true]);
     assert.ok(refused(encode({ ...decode(blob), ...memo(memo()) })));
-    for (const more of ['F9F3F1F1', 'F9EAF1E1F1', 'F9E1F1', 'E1']) assert.ok(refused(blob + more), more);
+    for (const more of ['F9F3F1F1', 'F9EAF1E1F1', 'F9E1F1', 'E1', 'F9EA8100E1F1']) assert.ok(refused(blob + more), more);
     await known('xrpl:0', { signedTxBlob: blob }, { small: { signedTxBlob: blob.toLowerCase(), z: 1 }, moved: { signedTxBlob: moved }, 'another signature': { signedTxBlob: encode({ ...decode(blob), TxnSignature: 'AB'.repeat(64) }) } }, { next: { signedTxBlob: signed(6) } });
   }
 });
