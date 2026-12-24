@@ -58,6 +58,17 @@ test('summarizePayments: today, 7 days and the range per kind; one row per outsi
   assert.deepEqual(s.totals.range.partner, { payments: 1, usd: 0.5, payers: 1 }, 'a partner call is counted apart');
   assert.deepEqual(s.outside.map((p) => [p.t, p.service, p.usd, p.payer]), [['2026-11-03T09:00:00Z', 'ichimoku', 0.01, 'rCust'], ['2026-10-30T09:00:00Z', 'presign', 0.01, 'rCust']], 'every payment by a customer, nobody else');
   assert.equal(s.recent[0].kind, 'own', 'newest first, ours labelled');
+  assert.deepEqual(s.by_service, [{ key: 'ichimoku', usd: 0.01, payments: 1, payers: 1 }, { key: 'presign', usd: 0.01, payments: 1, payers: 1 }]);
+  assert.deepEqual(s.by_network.map((g) => g.key).sort(), ['base', 'xrpl']);
+});
+
+test('summarizePayments: the picture gets the newest 1,000 payments, the totals per service and network count all of them', () => {
+  const now = Date.parse('2026-11-03T21:00:00Z');
+  const many = Array.from({ length: 1200 }, (_, i) => ({ t: new Date(now - i * 60_000).toISOString(), service: i % 3 ? 'buy' : 'stopped', route: 'r', paid: true, usd: 0.01, network: i % 2 ? 'base' : 'xrpl', payer: `r${i % 40}` }));
+  const s = summarizePayments([{ summary: paidOf(many) }], { known, fromIso: '2026-10-04T21:00:00Z', now });
+  assert.deepEqual([s.outside.length, s.totals.range.outside.payments, s.outside[0].t], [1000, 1200, new Date(now).toISOString()]);
+  assert.deepEqual(s.by_service, [{ key: 'buy', usd: 8, payments: 800, payers: 40 }, { key: 'stopped', usd: 4, payments: 400, payers: 40 }], 'a service that was stopped counts as well');
+  assert.equal(s.by_network.reduce((n, g) => n + g.payments, 0), 1200);
 });
 
 test('usage reader: summarizeAll keeps one cache per key and can start at a day; readText reads a repo file', async () => {

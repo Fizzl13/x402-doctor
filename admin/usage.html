@@ -273,7 +273,7 @@
         <details open style="margin-top:0"><summary>Saw a price, never paid (most 402s first)</summary><div class="scroll"><table id="pfLookers"></table></div></details>
         <details><summary>What clients were quoted</summary><div class="scroll"><table id="pfRoutes"></table></div></details>
       </div>
-      <p class="note">Every caller that got a 402 in the range, per visitor (a keyed hash of the IP, so one agent on two machines counts twice). <b>Checkers</b> are indexers, directories, monitors and testers (the <code>monitor_agents</code> and <code>test_agents</code> lists in <code>scripts/known.json</code>): they read every price and almost never buy. <b>Browsers</b> are people opening a paid URL. <b>Clients</b> are the rest: code that could be a buying agent, though plain user agents such as <code>node</code> or <code>undici</code> are often scanners too. Our own workflows are left out.</p>
+      <p class="note">Every caller that got a 402 in the range, per visitor (a keyed hash of the IP, so one agent on two machines counts twice). <b>Checkers</b> are indexers, directories, monitors and testers (the <code>monitor_agents</code> and <code>test_agents</code> lists in <code>scripts/known.json</code>): they read every price and almost never buy. <b>Browsers</b> are people opening a paid URL. <b>Clients</b> are the rest: code that could be a buying agent, though plain user agents such as <code>node</code> or <code>undici</code> are often scanners too. Our own wallets and workflows are left out.</p>
     </div>
   </section>
 
@@ -379,7 +379,7 @@
   <section class="tab" id="tab-packages" aria-label="Packages" hidden>
     <div class="block">
       <h2>Use of our packages</h2>
-      <div class="tiles" id="packages" style="margin-top:14px"></div>
+      <div class="tiles" id="packageTiles" style="margin-top:14px"></div>
       <p class="note" id="packagesNote"></p>
     </div>
     <div class="block">
@@ -396,7 +396,7 @@
   <section class="tab" id="tab-calls" aria-label="Calls" hidden>
     <div class="block">
       <h2>Recent calls</h2>
-      <div class="panel" style="margin-top:14px"><div class="scroll"><table id="calls"></table></div><button class="ghost" id="more" type="button" style="margin-top:14px;display:none">Show more</button></div>
+      <div class="panel" style="margin-top:14px"><div class="scroll"><table id="callsTable"></table></div><button class="ghost" id="more" type="button" style="margin-top:14px;display:none">Show more</button></div>
     </div>
   </section>
 </div>
@@ -411,7 +411,8 @@
     { id: 'exam', name: 'Agent exam' }, // exam.fizzl.eu, logged since 8 Nov 2026
   ];
   const NAME = Object.fromEntries(SERVICES.map((s) => [s.id, s.name]));
-  const color = (id) => `var(--s-${id}, var(--text-soft))`;
+  const nameOf = (id) => NAME[id] || 'Other'; // a service that was stopped: its old payments still count
+  const color = (id) => (NAME[id] ? `var(--s-${id})` : 'var(--text-soft)');
   const $ = (id) => document.getElementById(id);
   const el = (tag, props = {}, ...kids) => {
     const n = Object.assign(document.createElement(tag), props);
@@ -469,7 +470,8 @@
     return e.route || 'call';
   }
 
-  const state = { days: 30, services: new Set(SERVICES.map((s) => s.id)), paidOnly: false, pkgOnly: false, hideBots: true, data: null, rows: 25, tab: 'money', payer: null, bubbles: [] };
+  // days: the range asked for; shown: the range of the numbers on the page, which can be another one while it loads.
+  const state = { days: 30, shown: 30, failed: null, services: new Set(SERVICES.map((s) => s.id)), paidOnly: false, pkgOnly: false, hideBots: true, data: null, rows: 25, tab: 'money', payer: null, bubbles: [] };
   // Calls made by our packages (npm and PyPI): they send "user-agent: <package>/<version>", logged as the agent.
   const PACKAGES = ['x402-safe-fetch', 'presign-guard-wallet', 'presign-guard-wallet-mcp', 'presign-guard-agentkit', 'presign-guard-ai-sdk', 'fizzl-langchain', 'presign-guard-solana-agent-kit', 'plugin-fizzl', 'presign-guard-payer-screen', 'fizzl-py'];
   // Our own tests of the AI SDK and Python packages (6 Oct 2026) and the LangChain.js tools (8 Oct 2026) are not use.
@@ -489,7 +491,7 @@
   // Purchases, sittings, sign-ins and calls from our packages come over the whole range (lib/usage-products.js).
   const shortTime = (t) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   // Where the call list starts: the newest 20,000 calls, which can be less than the range.
-  const callsFrom = () => (state.data.truncated && state.data.events.length ? Date.parse(state.data.events[state.data.events.length - 1].t) : Date.now() - state.days * 864e5);
+  const callsFrom = () => (state.data.truncated && state.data.events.length ? Date.parse(state.data.events[state.data.events.length - 1].t) : Date.now() - state.shown * 864e5);
   const productCalls = () => state.data.products || state.data.events || [];
   const packageOf = (e) => { const p = PACKAGES.find((n) => String(e.agent || '').startsWith(n + '/')) || null; return p && !(PACKAGE_TESTS_UNTIL[p] && e.t <= PACKAGE_TESTS_UNTIL[p]) ? p : null; };
 
@@ -505,13 +507,15 @@
     } catch (err) {
       if (days !== state.days) return; // another range was asked for meanwhile
       $('wrap').classList.remove('loading');
+      state.failed = `Could not load the ${daysText(days)}: ${err.message}.`;
+      if (state.data) { state.failed += ` These are still the ${rangeText()}.`; state.days = state.shown; pressRange(); render(); return; }
       $('sub').textContent = '';
-      $('notice').replaceChildren(el('div', { className: 'notice err' }, `Could not load the usage log: ${err.message}`));
+      $('notice').replaceChildren(el('div', { className: 'notice err' }, state.failed));
       return;
     }
     if (days !== state.days) return;
     $('wrap').classList.remove('loading');
-    state.data = data;
+    Object.assign(state, { data, shown: days, failed: null, loaded: new Date() });
     render();
     if (!state.downloads) loadDownloads();
   }
@@ -526,10 +530,10 @@
 
   function render() {
     const d = state.data;
-    $('notice').replaceChildren();
+    $('notice').replaceChildren(...(state.failed ? [el('div', { className: 'notice err' }, state.failed)] : []));
     if (!d.configured) {
       $('sub').textContent = '';
-      $('notice').replaceChildren(el('div', { className: 'notice' },
+      $('notice').append(el('div', { className: 'notice' },
         el('strong', { textContent: 'The usage log is not connected yet. ' }),
         'Set USAGE_LOG_TOKEN (and USAGE_LOG_REPO if the repo is not Fizzl13/usage-log) on this service and on each service that should be counted.'));
     }
@@ -538,7 +542,7 @@
       warn.push(`Traffic and Calls show the newest ${d.events.length.toLocaleString()} calls, since ${shortTime(callsFrom())}. Money${d.products ? ', Products and Packages cover' : ' covers'} the ${rangeText()}.`);
     }
     if (d.errors && d.errors.length) warn.push(`${d.errors.length} day file(s) could not be read.`);
-    $('sub').textContent = `Updated ${new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}, from the private log ${d.repo}.${warn.length ? ' ' + warn.join(' ') : ''}`;
+    $('sub').textContent = `Updated ${state.loaded.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}, from the private log ${d.repo}.${warn.length ? ' ' + warn.join(' ') : ''}`;
 
     const events = filtered();
     renderPayments(d.payments);
@@ -564,7 +568,8 @@
   // Any long address (EVM, Solana, XRPL, Stellar, Algorand): its first 6 and last 4 characters.
   const shortPayer = (s) => { s = String(s || ''); return s.length > 16 && !/\s/.test(s) ? `${s.slice(0, 6)}…${s.slice(-4)}` : s; };
   const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-  const rangeText = () => (state.days === 1 ? 'last 24 hours' : `last ${state.days} days`);
+  const daysText = (n) => (n === 1 ? 'last 24 hours' : `last ${n} days`);
+  const rangeText = () => daysText(state.shown);
   const KIND = { outside: 'customer', own: 'ours', test: 'test', partner: 'partner' };
   function renderPayments(p) {
     const tile = (k, v, dd, hl) => el('div', { className: 'tile' + (hl ? ' hl' : '') }, el('div', { className: 'k', textContent: k }), el('div', { className: 'v', textContent: v }), el('div', { className: 'd', textContent: dd }));
@@ -587,26 +592,20 @@
       : '';
     $('payTiles').replaceChildren(
       tile('Today (UTC)', usd(t.today.outside.usd), `${plural(t.today.outside.payments, 'payment')} · ${plural(t.today.outside.payers, 'customer')}`, t.today.outside.payments > 0),
-      ...(state.days > 7 ? [tile('Last 7 days', usd(t.d7.outside.usd), `${plural(t.d7.outside.payments, 'payment')} · ${plural(t.d7.outside.payers, 'customer')}`)] : []),
-      tile('Ours and tests', usd(t.range.own.usd + t.range.test.usd), `${plural(t.range.own.payments + t.range.test.payments, 'payment')}, not revenue`),
+      ...(state.shown > 7 ? [tile('Last 7 days', usd(t.d7.outside.usd), `${plural(t.d7.outside.payments, 'payment')} · ${plural(t.d7.outside.payers, 'customer')}`)] : []),
+      tile('Ours and tests', usd(t.range.own.usd + t.range.test.usd), `${plural(t.range.own.payments + t.range.test.payments, 'payment')}, not revenue${t.today.own.payments + t.today.test.payments ? ` · ${(t.today.own.payments + t.today.test.payments).toLocaleString()} today` : ''}`),
       tile('With a partner key', usd(partner.usd), `${plural(partner.payments, 'call')} at list price, paid by the partner later`),
     );
-    const per = (keyOf) => {
-      const m = new Map();
-      for (const x of p.outside || []) { const k = keyOf(x); const g = m.get(k) || { usd: 0, n: 0, payers: new Set() }; g.usd += x.usd; g.n++; g.payers.add(x.payer); m.set(k, g); }
-      return [...m].sort((a, b) => b[1].usd - a[1].usd);
-    };
-    const bars = (id, groups, colorOf) => hbars(id, groups.map(([k, g]) => ({
-      label: k, color: colorOf(k), parts: [g.usd], value: usd(g.usd), n: g.n,
-      tip: [['Paid', usd(g.usd), colorOf(k)], ['Payments', g.n.toLocaleString()], ['Customers', g.payers.size.toLocaleString()]],
+    const bars = (id, groups, nameOf, colorOf) => hbars(id, groups.map((g) => ({
+      label: nameOf(g.key), color: colorOf(g.key), parts: [g.usd], value: usd(g.usd), n: g.payments,
+      tip: [['Paid', usd(g.usd), colorOf(g.key)], ['Payments', g.payments.toLocaleString()], ['Customers', g.payers.toLocaleString()]],
     })), [{ label: 'Paid', color: 'var(--v1)' }], { note: (x) => `${x.n}×` });
-    const idOf = Object.fromEntries(SERVICES.map((s) => [s.name, s.id]));
-    bars('payServices', per((x) => NAME[x.service] || x.service), (k) => color(idOf[k]));
-    bars('payNetworks', per((x) => netName(x.network || '?')), () => 'var(--v1)');
+    bars('payServices', p.by_service, nameOf, color);
+    bars('payNetworks', p.by_network, (id) => (id === '?' ? 'Not recorded' : netName(id)), () => 'var(--v1)');
 
     const th = (...cols) => el('thead', {}, el('tr', {}, ...cols.map(([c, num]) => el('th', { className: num ? 'num' : '', textContent: c }))));
     const td = (text, cls = '') => el('td', { className: cls, textContent: text });
-    const svc = (id) => el('span', { className: 'svcname' }, swatch(id), NAME[id] || id);
+    const svc = (id) => el('span', { className: 'svcname', title: String(id) }, swatch(id), nameOf(id));
     if (!p.customers.length) {
       $('payCustomers').replaceChildren(el('tbody', {}, el('tr', {}, el('td', { className: 'empty', textContent: `No payments from others in the ${rangeText()}.` }))));
     } else {
@@ -632,67 +631,86 @@
   }
 
   // The picture at the top: a line per service, and on it one glass bubble per payment from a customer, at its time and with
-  // its amount as the size. Bubbles that would touch move up or down.
+  // its amount as the size. Bubbles never touch: one that has no room at its time goes next to it.
   const SVG = 'http://www.w3.org/2000/svg';
   const svgEl = (tag, attrs = {}, ...kids) => { const n = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); n.append(...kids); return n; };
+  const GAP = 1.5, WIDE = .45; // between two bubbles; how far one may go sideways, as a part of how far up or down
+  // Gives every bubble of one line (its time as x, its full size) a free place as near to its time as there is, so a busy day
+  // becomes a cluster. Where very many come together all of the line are smaller.
+  function placeAll(line, W) {
+    let most = 0;
+    for (let i = 0, j = 0; i < line.length; i++) { while (line[i].at - line[j].at > 40) j++; most = Math.max(most, i - j + 1); }
+    const scale = Math.max(.35, Math.min(1, Math.sqrt(40 / most)));
+    for (const b of line) b.r = Math.max(2, b.full * scale);
+    const size = 2 * Math.max(0, ...line.map((b) => b.r)) + GAP, cells = new Map(); // the bubbles by where they are, to look only at the ones near
+    const cell = (x, y, i = 0, j = 0) => (Math.floor(x / size) + i) * 1e5 + Math.floor(y / size) + j;
+    const free = (x, y, r) => {
+      for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const o of cells.get(cell(x, y, i, j)) || []) if ((o.x - x) ** 2 + (o.y - y) ** 2 < (o.r + r + GAP) ** 2) return false;
+      return true;
+    };
+    for (const b of line) {
+      for (let far = 0, found = false; !found; far += 1.5) {
+        const n = far ? Math.max(8, Math.ceil(far)) : 1;
+        for (let k = 0; k < n && !found; k++) {
+          const turn = Math.PI * (.5 + (2 * k) / n), x = Math.min(W - b.r, Math.max(b.r, b.at + far * WIDE * Math.cos(turn))), y = far * Math.sin(turn);
+          if (free(x, y, b.r)) { found = true; Object.assign(b, { x, y }); }
+        }
+      }
+      const c = cell(b.x, b.y);
+      if (!cells.has(c)) cells.set(c, []);
+      cells.get(c).push(b);
+    }
+  }
   function renderGlass(fresh = false) {
     const box = $('payPic'), p = state.data && state.data.payments;
     if (!p || p.error || !box.clientWidth) return;
     const list = (p.outside || []).slice().reverse(); // oldest first
-    const lanes = SERVICES.filter((s) => list.some((x) => x.service === s.id));
+    // Our services, and any other that was paid in this range (one that was stopped since).
+    const others = [...new Set(list.map((x) => x.service))].filter((id) => !NAME[id]).map((id) => ({ id, name: nameOf(id) }));
+    const lanes = [...SERVICES.filter((s) => list.some((x) => x.service === s.id)), ...others];
     if (!lanes.length) lanes.push(...SERVICES);
     const css = getComputedStyle(box), W = Math.floor(box.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
-    const to = Date.now(), from = to - state.days * 864e5, edge = 30;
+    const to = Date.now(), from = to - state.shown * 864e5, edge = 30;
     const x = (t) => edge + (W - 2 * edge) * Math.min(1, Math.max(0, (Date.parse(t) - from) / (to - from)));
-    const most = list.length > 250 ? 14 : 28;
-    const rOf = (v) => Math.min(most, 4.5 + 48 * Math.sqrt(v) * (most / 28));
+    const full = (v) => Math.min(28, 4.5 + 48 * Math.sqrt(v));
     let top = 0;
     const placed = [], marks = [];
-    for (const s of lanes) {
-      const mine = [];
-      for (const pay of list) {
-        if (pay.service !== s.id) continue;
-        const b = { pay, x: x(pay.t), r: rOf(pay.usd), y: 0 };
-        // The free place nearest to the line.
-        const near = mine.filter((o) => Math.abs(o.x - b.x) < o.r + b.r + 1.5);
-        const free = (y) => near.every((o) => (o.x - b.x) ** 2 + (o.y - y) ** 2 >= (o.r + b.r + 1.5) ** 2);
-        const tries = near.flatMap((o) => { const d = Math.sqrt(Math.max(0, (o.r + b.r + 1.6) ** 2 - (o.x - b.x) ** 2)); return [o.y + d, o.y - d]; }).sort((m, n) => Math.abs(m) - Math.abs(n));
-        b.y = free(0) ? 0 : tries.find((y) => Math.abs(y) < 260 && free(y)) ?? 0;
-        mine.push(b);
-      }
+    for (const [n, s] of lanes.entries()) {
+      const mine = list.filter((pay) => pay.service === s.id).map((pay) => ({ pay, lane: n, at: x(pay.t), full: full(pay.usd) }));
+      placeAll(mine, W);
       const up = Math.max(16, ...mine.map((b) => b.r - b.y)), down = Math.max(16, ...mine.map((b) => b.r + b.y));
       const y = top + 26 + up;
-      marks.push({ s, y, name: top + 17, n: mine.length, usd: mine.reduce((a, b) => a + b.pay.usd, 0) });
+      marks.push({ s, y, name: top + 17, ...(p.by_service.find((g) => g.key === s.id) ?? { payments: 0, usd: 0 }) });
       for (const b of mine) placed.push(Object.assign(b, { cy: y + b.y }));
       top = y + down + 10;
     }
     const H = Math.ceil(top + 26);
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'glass', role: 'img', 'aria-label': `${list.length} payments from customers in the ${rangeText()}, per service and by time. The table "Who paid" holds the same payments.` });
-    svg.append(svgEl('defs', {}, ...SERVICES.map((s) => svgEl('radialGradient', { id: `g-${s.id}`, cx: '50%', cy: '50%', r: '50%' },
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'glass', role: 'img', 'aria-label': `${plural(list.length, 'payment')} from customers in the ${rangeText()}, per service and by time. The table "Who paid" holds the same payments.` });
+    svg.append(svgEl('defs', {}, ...lanes.map((s, n) => svgEl('radialGradient', { id: `lane-${n}`, cx: '50%', cy: '50%', r: '50%' },
       svgEl('stop', { offset: '0', 'stop-color': color(s.id), 'stop-opacity': '.12' }), svgEl('stop', { offset: '.68', 'stop-color': color(s.id), 'stop-opacity': '.3' }), svgEl('stop', { offset: '1', 'stop-color': color(s.id), 'stop-opacity': '.95' })))));
     svg.append(svgEl('path', { class: 'way', d: '' })); // the payments of one payer, in order
     // Three or five moments, the last one now.
     const steps = W < 460 ? 2 : 4;
     for (let i = 0; i <= steps; i++) {
       const at = from + ((to - from) * i) / steps, px = x(new Date(at).toISOString());
-      const label = i === steps ? 'now' : state.days === 1 ? new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+      const label = i === steps ? 'now' : state.shown === 1 ? new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
       svg.append(svgEl('line', { class: 'tick', x1: px, x2: px, y1: 24, y2: H - 24 }), svgEl('text', { x: i === 0 ? px - edge + 2 : i === steps ? px + edge - 2 : px, y: H - 6, 'text-anchor': i === 0 ? 'start' : i === steps ? 'end' : 'middle' }, label));
     }
     for (const m of marks) {
       svg.append(svgEl('line', { class: 'lane', x1: 0, x2: W, y1: m.y, y2: m.y }), svgEl('text', { class: 'name', x: 2, y: m.name }, m.s.name),
-        svgEl('text', { x: W - 2, y: m.name, 'text-anchor': 'end' }, m.n ? `${plural(m.n, 'payment')} · ${usd(m.usd)}` : 'nothing yet'));
+        svgEl('text', { x: W - 2, y: m.name, 'text-anchor': 'end' }, m.payments ? `${plural(m.payments, 'payment')} · ${usd(m.usd)}` : 'nothing yet'));
     }
     placed.sort((a, b) => a.x - b.x).forEach((b, i) => {
       const { r } = b;
       const inner = svgEl('g', {},
-        svgEl('circle', { cx: b.x, cy: b.cy, r, fill: `url(#g-${b.pay.service})`, stroke: color(b.pay.service), 'stroke-width': 1.2 }),
+        svgEl('circle', { cx: b.x, cy: b.cy, r, fill: `url(#lane-${b.lane})`, stroke: color(b.pay.service), 'stroke-width': 1.2 }),
         svgEl('ellipse', { cx: b.x - r * 0.32, cy: b.cy - r * 0.42, rx: r * 0.3, ry: r * 0.18, fill: '#fff', 'fill-opacity': .72, transform: `rotate(-32 ${b.x - r * 0.32} ${b.cy - r * 0.42})` }),
         ...(r > 8 ? [svgEl('path', { d: `M${b.x + r * 0.62},${b.cy + r * 0.3} A${r * 0.7},${r * 0.7} 0 0 1 ${b.x + r * 0.2},${b.cy + r * 0.66}`, fill: 'none', stroke: '#fff', 'stroke-opacity': .5, 'stroke-width': Math.max(1, r * 0.07), 'stroke-linecap': 'round' })] : []));
       const g = svgEl('g', { class: 'b' }, svgEl('circle', { cx: b.x, cy: b.cy, r: Math.max(r, 11), fill: 'transparent' }), inner);
       g.style.setProperty('--n', Math.round((i / placed.length) * 900));
       g.style.setProperty('--from', `${Math.round(H - b.cy)}px`);
       g.dataset.payer = b.pay.payer;
-      const show = (ev) => { tipBox(usd(b.pay.usd), [[NAME[b.pay.service] || b.pay.service, b.pay.route || '', color(b.pay.service)], ['Payer', shortPayer(b.pay.payer)], ['Network', netName(b.pay.network || '–')], ['When', new Date(b.pay.t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })]]); placeTip(ev); };
+      const show = (ev) => { tipBox(usd(b.pay.usd), [[nameOf(b.pay.service), b.pay.route || '', color(b.pay.service)], ['Payer', shortPayer(b.pay.payer)], ['Network', netName(b.pay.network || '–')], ['When', new Date(b.pay.t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })]]); placeTip(ev); };
       g.addEventListener('pointerenter', show); g.addEventListener('pointermove', show); g.addEventListener('pointerleave', hideTip);
       g.addEventListener('click', (ev) => { ev.stopPropagation(); pickPayer(b.pay.payer); });
       svg.append(g);
@@ -718,8 +736,8 @@
     svg.querySelector('.way').setAttribute('d', own.map((b, i) => { if (!i) return `M${b.x},${b.cy}`; const a = own[i - 1], mid = (a.x + b.x) / 2; return `C${mid},${a.cy} ${mid},${b.cy} ${b.x},${b.cy}`; }).join(' '));
     for (const tr of $('payCustomers').querySelectorAll('tr[data-payer]')) { const on = tr.dataset.payer === who; tr.classList.toggle('on', on); tr.querySelector('.who').setAttribute('aria-pressed', String(on)); }
     const c = who && p.customers.find((x) => x.payer === who);
-    $('payHint').replaceChildren(...(c ? [el('b', { textContent: shortPayer(c.payer) }), `: ${plural(c.payments, 'payment')}, ${usd(c.usd)}, on ${plural(c.days, 'day')}. Select it again to let go.`]
-      : own.length || !state.bubbles.length ? [] : ['Each bubble is one payment; a bigger one paid more. Select one to see everything that customer bought.']));
+    $('payHint').replaceChildren(...(c ? [el('b', { textContent: shortPayer(c.payer) }), `: ${plural(c.payments, 'payment')}, ${usd(c.usd)}, on ${plural(c.days, 'day')}, the first ${shortTime(c.first)}. Select it again to let go.`]
+      : own.length || !state.bubbles.length ? [] : [`Each bubble is one payment, as near to its time as it fits; a bigger one paid more. Select one to see everything that customer bought.${p.totals.range.outside.payments > state.bubbles.length ? ` These are the newest ${state.bubbles.length.toLocaleString()} of ${p.totals.range.outside.payments.toLocaleString()} payments; the other numbers count all of them.` : ''}`]));
   }
 
   // Who saw a price and who paid (server-side summary, lib/price-funnel.js).
@@ -734,7 +752,7 @@
       return;
     }
     const k = f.kinds;
-    const range = state.days === 1 ? 'last 24 h' : `last ${state.days} days`;
+    const range = rangeText();
     const all = k.client.visitors + k.browser.visitors + k.checker.visitors;
     const paid = k.client.paid_visitors + k.browser.paid_visitors + k.checker.paid_visitors;
     $('pfHeadline').textContent = `${all.toLocaleString()} callers saw a price in the ${range}; ${paid.toLocaleString()} of them paid (${all ? Math.round((paid / all) * 1000) / 10 : 0}%).`;
@@ -769,7 +787,7 @@
     $('facSub').textContent = `${fpText} Today (since the last restart): ${live.settled || 0} settled, ${live.refused || 0} refused, cap ${live.daily_max ?? '–'} a day, ${live.free_per_day ?? '–'} free per payTo. ${nrText}${actText}`;
     if (f.error) { $('facHeadline').textContent = 'Could not be counted'; clear(); $('facTiles').replaceChildren(el('p', { className: 'note', textContent: f.error })); return; }
     const st = f.settles;
-    const range = state.days === 1 ? 'last 24 h' : `last ${state.days} days`;
+    const range = rangeText();
     $('facHeadline').textContent = st.ok || st.refused
       ? `${st.ok.toLocaleString()} settles in the ${range} (${usd(st.usd)} from buyers to sellers); ${f.outside_settled.toLocaleString()} of them for ${f.outside_sellers} outside seller${f.outside_sellers === 1 ? '' : 's'}.`
       : `No settles yet in the ${range}.`;
@@ -833,7 +851,7 @@
     });
     const outcomes = productCalls().filter((e) => e.route === 'outcome');
     tiles.push(tile('Outcome reports', outcomes.length.toLocaleString(), outcomes.length ? `${outcomes.filter((e) => e.input && e.input.outcome !== 'paid_ok').length} failed payments reported` : 'from x402-safe-fetch shareOutcomes'));
-    $('packages').replaceChildren(...tiles);
+    $('packageTiles').replaceChildren(...tiles);
     $('packagesNote').textContent = 'Installs are not visible: a package shows up here from its first call. "Free" = the free quick check presign-guard-ai-sdk, fizzl-langchain and fizzl (fizzl-py) fall back to without payment. Tick "Our packages only" on the Calls tab to see just these calls.';
   }
 
@@ -866,7 +884,7 @@
       const track = el('div', { className: 'track', tabIndex: 0 });
       const total = r.parts.reduce((a, b) => a + b, 0);
       track.style.width = `${Math.max(1, (total / max) * 100)}%`;
-      r.parts.forEach((v, i) => { if (!v) return; const seg = el('div', { className: 'seg' }); seg.style.flex = `${v} 0 0`; seg.style.background = r.color || keys[i].color; track.append(seg); });
+      r.parts.forEach((v, i) => { if (!v) return; const seg = el('div', { className: 'seg' }); seg.style.flex = `${v / total} 0 0`; seg.style.background = r.color || keys[i].color; track.append(seg); });
       track.setAttribute('aria-label', `${r.label}: ${r.parts.length === 1 ? r.value : r.parts.map((v, i) => `${keys[i].label} ${v}`).join(', ')}`);
       const show = (ev) => { tipBox(r.label, r.tip || r.parts.map((v, i) => [keys[i].label, v.toLocaleString(), keys[i].color])); placeTip(ev); };
       track.addEventListener('mousemove', show); track.addEventListener('focus', show);
@@ -1017,7 +1035,7 @@
     ]), 3);
     const use = new Map();
     for (const e of ev) {
-      if (e.route.startsWith('exam ')) continue;
+      if (!e.route || e.route.startsWith('exam ')) continue;
       const what = e.route === 'page' ? `page: ${e.input?.page || '?'}` : e.route === 'mcp' ? `MCP: ${e.input?.tool || '?'}` : e.route === 'badge' ? `badge${e.input?.style ? ` (${e.input.style})` : ''}` : e.route === 'demo' ? `live demo: ${e.input?.agent || '?'}` : e.route;
       if (!use.has(what)) use.set(what, { n: 0, v: new Set(), last: e.t });
       const r = use.get(what);
@@ -1336,17 +1354,12 @@
         el('td', { className: 'mono' }, e.feedback ? `“${String(e.feedback.message || '').slice(0, 300)}”${e.feedback.contact ? ` · ${e.feedback.contact}` : ''}` : summary(e.result) || '–', status),
         el('td', { className: 'nowrap' }, pay));
     });
-    $('calls').replaceChildren(el('thead', {}, head), el('tbody', {}, ...(rows.length ? rows : [el('tr', {}, el('td', { colSpan: 7, className: 'empty', textContent: 'No calls in this range yet.' }))])));
+    $('callsTable').replaceChildren(el('thead', {}, head), el('tbody', {}, ...(rows.length ? rows : [el('tr', {}, el('td', { colSpan: 7, className: 'empty', textContent: 'No calls in this range yet.' }))])));
   }
 
   // Filters: range (reloads), services and paid-only (re-render only).
-  for (const b of $('range').querySelectorAll('button')) {
-    b.addEventListener('click', () => {
-      for (const x of $('range').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b));
-      state.days = Number(b.dataset.days);
-      load();
-    });
-  }
+  function pressRange() { for (const b of $('range').querySelectorAll('button')) b.setAttribute('aria-pressed', String(Number(b.dataset.days) === state.days)); }
+  for (const b of $('range').querySelectorAll('button')) b.addEventListener('click', () => { state.days = Number(b.dataset.days); pressRange(); load(); });
   $('chips').replaceChildren(...SERVICES.map((s) => {
     const c = el('button', { type: 'button', className: 'chip' }, swatch(s.id), s.name);
     c.setAttribute('aria-pressed', 'true');

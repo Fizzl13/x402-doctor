@@ -609,23 +609,24 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     try {
       const data = await usageReader.load({ days });
       // Over the whole range, from small per-file summaries: the event list above stops at the newest 20,000 calls (about a
-      // day). All four at the same time: a log file is then downloaded once for all of them (lib/usage-reader.js).
+      // day). A log file is downloaded once for all four.
       const fromIso = new Date(Date.now() - days * 86400000).toISOString();
       const knownText = await Promise.resolve().then(() => usageReader.readText('scripts/known.json')).catch(() => null);
-      const over = async (summarize, key, sum) => {
-        try { return sum((await usageReader.summarizeAll(summarize, { key, from: fromIso.slice(0, 10) })).files); } catch (err) { return { error: err.message }; }
+      const kinds = { paid: paidOf, funnel: priceFunnel.visitorsOf, facilitator: facilitatorOf, products: productsOf };
+      const read = await Promise.resolve().then(() => usageReader.summarizeEach(kinds, { from: fromIso.slice(0, 10) })).catch((err) => ({ error: err.message }));
+      const over = (key, sum) => {
+        if (read.error) return { error: read.error };
+        try { return sum(read.files[key]); } catch (err) { return { error: err.message }; }
       };
-      const [payments, priceFunnelSummary, facilitatorSummary, products] = await Promise.all([
-        over(paidOf, 'paid', (files) => summarizePayments(files, { known: parseKnown(knownText), fromIso })),
-        // Who saw a price (a 402) and who paid afterwards, per visitor (lib/price-funnel.js).
-        over(priceFunnel.visitorsOf, 'funnel', (files) => priceFunnel.summarizeFunnel(files, { known: priceFunnel.parseKnownAgents(knownText), fromIso })),
-        // The facilitator for sellers (lib/facilitator-usage.js): settles per network, sellers, refusals; below, the fee payer's
-        // SOL, the NEAR relayer's NEAR and the NEAR Builders Activity reports.
-        over(facilitatorOf, 'facilitator', (files) => summarizeFacilitator(files, { known: parseKnown(knownText), fromIso })),
-        // Purchases, exam sittings, sign-ins, setups and calls from our packages (lib/usage-products.js). Without them the page
-        // shows those from the newest calls, and says so.
-        over(productsOf, 'products', (files) => productCalls(files, { fromIso })),
-      ]);
+      const payments = over('paid', (files) => summarizePayments(files, { known: parseKnown(knownText), fromIso }));
+      // Who saw a price (a 402) and who paid afterwards, per visitor (lib/price-funnel.js).
+      const priceFunnelSummary = over('funnel', (files) => priceFunnel.summarizeFunnel(files, { known: priceFunnel.parseKnownAgents(knownText), fromIso }));
+      // The facilitator for sellers (lib/facilitator-usage.js): settles per network, sellers, refusals; below, the fee payer's
+      // SOL, the NEAR relayer's NEAR and the NEAR Builders Activity reports.
+      const facilitatorSummary = over('facilitator', (files) => summarizeFacilitator(files, { known: parseKnown(knownText), fromIso }));
+      // Purchases, exam sittings, sign-ins, setups and calls from our packages (lib/usage-products.js). Without them the page
+      // shows those from the newest calls, and says so.
+      const products = over('products', (files) => productCalls(files, { fromIso }));
       const feePayer = await Promise.resolve().then(() => facilitatorService.feePayerBalance()).catch((err) => ({ error: err.message }));
       const nearRelayer = await Promise.resolve().then(() => facilitatorService.relayerBalance?.()).catch((err) => ({ error: err.message }));
       const facilitatorUsage = { ...facilitatorSummary, live: facilitatorService.status(), fee_payer: feePayer, near_relayer: nearRelayer ?? null };

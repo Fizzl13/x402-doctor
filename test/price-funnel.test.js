@@ -57,3 +57,16 @@ test('price funnel: visitors are merged across files and split by kind, with the
   assert.deepEqual(f.lookers[1].services, ['doctor']);
   assert.deepEqual(f.client_routes, [{ route: 'doctor preflight', quotes: 1 }, { route: 'doctor diagnose', quotes: 3 }].sort((a, b) => b.quotes - a.quotes));
 });
+
+test('price funnel: a visitor that paid from one of our own wallets is ours, whatever its agent is called', () => {
+  const ours = parseKnownAgents(JSON.stringify({ own_wallets: ['0x6B0F4651eD42893ab58139938175E4a69f175F25'] }));
+  const f = summarizeFunnel([{ service: 'doctor', date: '2026-11-03', summary: visitorsOf([
+    { visitor: 'a', agent: 'node', service: 'doctor', route: 'preflight', quote: true },
+    { visitor: 'a', agent: 'node', service: 'doctor', route: 'preflight', paid: true, payer: '0x4998D0F55E97598E1711faC4EB196EC318d8e08c' }, // Fizzl Buy's wallet (lib/own-payers.js)
+    { visitor: 'b', agent: 'node', service: 'doctor', route: 'preflight', quote: true },
+    { visitor: 'b', agent: 'node', service: 'doctor', route: 'preflight', paid: true, payer: '0x6b0f4651ed42893ab58139938175e4a69f175f25' }, // a wallet of known.json
+    { visitor: 'c', agent: 'node', service: 'doctor', route: 'preflight', quote: true },
+    { visitor: 'c', agent: 'node', service: 'doctor', route: 'preflight', paid: true, payer: '0xabc' },
+  ]) }], { known: ours, fromIso: '2026-11-03T00:00:00Z' });
+  assert.deepEqual([f.kinds.client.visitors, f.kinds.client.paid_visitors, f.own_left_out], [1, 1, 2]);
+});

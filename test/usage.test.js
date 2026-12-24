@@ -340,7 +340,7 @@ test('admin pages: 404 without ADMIN_PASSWORD, 401 without the password, data wi
   assert.equal(data.facilitator.fee_payer, null);
   assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="facilitatorPanel"/);
   assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="funnel"/);
-  assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="packages"[\s\S]*id="pkgOnly"|id="pkgOnly"[\s\S]*id="packages"/);
+  assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="pkgOnly"[\s\S]*id="packageTiles"/);
   assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="hideBots" checked/);
   open.server.close();
 });
@@ -770,6 +770,26 @@ test('usage reader: load and summarizeAll at the same time download each day fil
   assert.equal(gh.calls.filter((c) => c.includes('/git/blobs/')).length, 2, 'one download per file');
 });
 
+test('usage reader: summarizeEach makes every kind from one list of files and one download per file, however slow; a kind that fails is left out', async () => {
+  const blobs = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`s${i}`, `{"t":"2026-09-2${i}T09:00:00.000Z","service":"doctor"}\n`]));
+  let trees = 0, downloads = 0, turn = 0;
+  const fetchFn = async (url) => {
+    await new Promise((ok) => setTimeout(ok, [1, 12, 5, 20, 3][turn++ % 5])); // never in step
+    if (url.includes('/git/trees/')) { trees++; return Response.json({ tree: Object.keys(blobs).map((sha, i) => ({ type: 'blob', path: `events/doctor/2026-09-2${i}.jsonl`, sha })) }); }
+    downloads++;
+    return new Response(blobs[url.split('/').pop()]);
+  };
+  const reader = createUsageReader({ env: { USAGE_LOG_TOKEN: 't' }, fetchFn });
+  const kinds = { n: (events) => events.length, first: (events) => events[0].t.slice(0, 10), odd: (events, { date }) => { if (Number(date.slice(-1)) % 2) throw new Error('no'); return date; } };
+  const { configured, files } = await reader.summarizeEach(kinds, { from: '2026-09-22' });
+  const of = (key) => files[key].map((f) => f.summary).sort();
+  assert.deepEqual([configured, of('n').length, of('first')[0], of('odd')], [true, 7, '2026-09-22', ['2026-09-22', '2026-09-24', '2026-09-26', '2026-09-28']]);
+  assert.deepEqual([trees, downloads], [1, 7]);
+  assert.deepEqual((await reader.summarizeAll(kinds.n, { key: 'n' })).files.length, 9, 'the same summaries by their own name');
+  assert.equal(downloads, 9, 'only the two older files were new');
+  assert.deepEqual(await createUsageReader({ env: {}, fetchFn }).summarizeEach(kinds), { configured: false, files: { n: [], first: [], odd: [] } });
+});
+
 test('usage page: payments, prices, the facilitator and products come over the whole range, and each log file is downloaded once for them', async () => {
   const gh = fakeGitHub();
   const now = Date.now(), t = (daysAgo) => new Date(now - daysAgo * 864e5).toISOString(), lines = (...events) => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
@@ -785,6 +805,7 @@ test('usage page: payments, prices, the facilitator and products come over the w
   assert.deepEqual(data.products.map((e) => e.route), ['setups_preview', 'x402_buy']);
   assert.deepEqual([data.funnel.preview_visitors, data.funnel.saw_price], [1, 1]);
   assert.equal(gh.calls.filter((c) => c.includes('/git/blobs/')).length, 2, 'one download per file');
+  assert.equal(gh.calls.filter((c) => c.includes('/git/trees/')).length, 1, 'and one list of files for all four');
 });
 
 test('whyOf: the caution and no_go reason codes of a preflight for the usage log, not the info lines', () => {
