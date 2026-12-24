@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
-const { createDelivery, evidenceText, deliveryError, memoryStore, CAP_USD, DAILY_MAX, DELIVERY_EXAMPLE } = require('../lib/delivery-checks');
+const { createDelivery, evidenceText, deliveryError, memoryStore, redisStore, CAP_USD, DAILY_MAX, DELIVERY_EXAMPLE } = require('../lib/delivery-checks');
 const { jobsToRun, candidateOf, recordOf } = require('../lib/delivery-runner');
 const { createDeliveryResults } = require('../lib/delivery-results');
 const { createDispatcher } = require('../lib/delivery-dispatch');
@@ -71,6 +71,9 @@ test('a check that was paid is never unknown because the store is away', async (
     store.get = async () => { throw new Error('the store did not answer'); };
     assert.deepEqual(await all(), [[502, undefined], [200, 'done'], [502, undefined]]);
   } finally { close(); }
+  // No store that could come back: then it is unknown.
+  const without = await app({ store: redisStore('not a redis url'), done });
+  try { assert.deepEqual([await fetch(`${without.url}/api/v1/delivery-check/cccccccccc`).then((r) => r.status), await fetch(`${without.url}/api/v1/delivery-check/bbbbbbbbbb`).then((r) => r.status)], [404, 200]); } finally { without.close(); }
 });
 
 test('a payment that could not be written down is named in the log', async () => {

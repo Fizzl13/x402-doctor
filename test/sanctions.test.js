@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { createSafeFetch } = require('../lib/safe-fetch');
 const { preflight } = require('../lib/preflight');
-const { createSanctions, canScreen, addressKey } = require('../lib/sanctions');
+const { createSanctions, canScreen, addressKey, listNote } = require('../lib/sanctions');
 const { scan, summarize, mergeIndex } = require('../lib/trust-scan');
 const { scanShare } = require('../scripts/trust-scan');
 
@@ -139,6 +139,7 @@ test('a list that nobody could refresh for days says so, and after ten days it c
   let t = start, up = true;
   const s = createSanctions({ env: {}, now: () => t, fetchImpl: async () => (up ? Response.json({ ...LIST, checkedAt: new Date(t - day).toISOString() }) : new Response('', { status: 503 })) });
   const url = await seller([option(CLEAN)]), listed = await seller([option(LISTED)]);
+  assert.equal('stale' in listNote(await s.ready()), false);
   const sanctionsOf = (r) => r.not_checked.filter((n) => n.check === 'sanctions').map((n) => n.because);
   let r = await run(url, s);
   assert.deepEqual([r.signals.sanctions.stale, sanctionsOf(r), s.status().stale], [undefined, [], undefined]);
@@ -148,6 +149,8 @@ test('a list that nobody could refresh for days says so, and after ten days it c
   r = await run(url, s);
   assert.deepEqual([r.signals.sanctions.stale, r.signals.sanctions.checked_at, r.signals.sanctions.screened, sanctionsOf(r), r.checks_complete], [true, new Date(start - day).toISOString(), 1, ['unavailable'], false]);
   assert.deepEqual([await canScreen(s), s.status().stale, s.check(CLEAN).listed], [true, true, false]);
+  const note = listNote(await s.ready());
+  assert.deepEqual([note.stale, note.checked_at, note.addresses], [true, new Date(start - day).toISOString(), LIST.addresses.length]);
   t = start + 9 * day + 1;
   assert.deepEqual([await canScreen(s), s.check(CLEAN), s.check(LISTED).listed], [false, null, true]);
   assert.deepEqual((await run(url, s)).signals.sanctions, { list: 'OFAC SDN', unavailable: true });
@@ -167,6 +170,13 @@ test('a list that nobody could refresh for days says so, and after ten days it c
   t += 61_000;
   assert.equal(await canScreen(s), true, 'the next list counts again');
   assert.equal(s.check(CLEAN).listed, false);
+  // An older one than the one here (another copy answered) doesn't take its place.
+  let at = t - day, listed2 = LIST.addresses;
+  const u = createSanctions({ env: {}, now: () => t, fetchImpl: async () => Response.json({ ...LIST, addresses: listed2, checkedAt: new Date(at).toISOString() }) });
+  await u.ready();
+  at -= 10 * day; listed2 = [{ address: CLEAN }]; t += 2 * 3_600_000;
+  await u.ready(); await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual([await canScreen(u), u.check(CLEAN).listed, u.status().stale], [true, false, undefined]);
   // Without a time, or with one that is still to come, it counts from when it was read.
   for (const checkedAt of [undefined, 'soon', new Date(t + 30 * day).toISOString()]) assert.equal(createSanctions({ list: { ...LIST, checkedAt }, now: () => t }).status().checked_at, new Date(t).toISOString());
 });

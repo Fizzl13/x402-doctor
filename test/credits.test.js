@@ -195,8 +195,21 @@ test('credits are given back also when the store went away meanwhile; before it 
   redis.up = false;
   await assert.rejects(s.take('h', 5), /not connected/);
   await assert.rejects(s.refund('h', 5), /did not answer/); // nobody waits until it is back
-  redis.later.forEach((send) => send());
+  assert.equal(redis.later.length, 0, 'not sent before the connection works');
+  redis.up = true;
+  for (const end = Date.now() + 5000; [...redis.kept.values()][0] !== 15 && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal([...redis.kept.values()][0], 15);
+});
+
+test('connected, and not yet able to do what is asked: no packs until it is', async () => {
+  const redis = fakeRedis(), said = ['NOAUTH Authentication required.', 'LOADING Redis is loading the dataset in memory'];
+  const warned = [], connect = () => { const c = redis.connect(); const { ping } = c; c.ping = () => (said.length ? Promise.reject(new Error(said.shift())) : ping()); return c; };
+  const s = credits.redisStore('redis://127.0.0.1:1', { connect, log: { log() {}, warn: (m) => warned.push(m) }, timeoutMs: 50, pingAgainMs: 20 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([s.ready, await s.up(), warned.length], [false, false, 1]);
+  assert.match(warned[0], /off until redis answers: NOAUTH/);
+  for (const end = Date.now() + 5000; !s.ready && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual([s.ready, await s.up(), warned.length], [true, true, 1]);
 });
 
 test('a store that hangs: nobody waits for it, and credits it takes after all are given back', async () => {
@@ -230,7 +243,7 @@ test('a store that hangs: nobody waits for it, and credits it takes after all ar
   await assert.rejects(s.refund('h', 1), /did not answer/);
   redis.breaks();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.match(warned.join(), /1 of h: taken or not is unknown.*1 of h: given back or not is unknown/);
+  assert.match(warned.join(), /1 of h: taken or not is unknown.*1 of h that come back: done or not is unknown/);
 });
 
 test('credits taken for a call that then fails are given back, and kept for one that succeeds', async () => {

@@ -30,7 +30,7 @@
     small_funding_from_busy_wallet: ['caution', (r) => `It got just ${r.funder.funding.amount} USDC from a wallet that has sent ${fmt(r.funder.sent_txs)} transactions: how wallet factories hand out fresh wallets.`],
     funder_very_busy: ['caution', (r) => `The funder has sent ${fmt(r.funder.sent_txs)} transactions: an exchange hot wallet or a large wallet factory. The chain alone can't tell which.`],
     wallet_new: ['caution', 'It got its USDC less than a day ago.'],
-    sanctions_unavailable: ['caution', "The sanctions list couldn't be loaded just now, so nothing was screened."],
+    sanctions_unavailable: ['caution', 'There is no current sanctions list here right now, so nothing was screened.'],
     funder_is_contract: ['go', 'Funded by a contract (a bridge, relayer or app). Many honest wallets share one, so it says little about an operator.'],
     funder_is_mint: ['go', "The USDC was minted into it: bridged in, for example with Circle's CCTP."],
     funding_unknown: ['go', (r) => r.note || 'Nothing to follow.'],

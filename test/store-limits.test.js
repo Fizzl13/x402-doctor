@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { redisVault, createVault } = require('../lib/fizzl-vault');
 const { redisPerks, createPassPerks } = require('../lib/pass-perks');
-const { redisStore } = require('../lib/delivery-checks');
+const { redisStore, memoryStore } = require('../lib/delivery-checks');
 const { redisLedger } = require('../lib/executive-signer');
 const { redisDeliveryStore } = require('../lib/delivery-store');
 
@@ -13,6 +13,7 @@ const DAY = '2026-12-12', TX = 'ab'.repeat(32), KEY = `fzp:${'1'.repeat(64)}`;
 const lines = [];
 const log = { log() {}, warn: (line) => lines.push(line) };
 const turn = () => new Promise((ok) => setImmediate(ok));
+const until = async (f) => { while (!f()) await new Promise((ok) => setTimeout(ok, 5)); };
 
 // A Redis client that keeps every question until the test answers it (as one does whose server says nothing any more).
 function silent() {
@@ -22,8 +23,8 @@ function silent() {
   return { client, calls, connect: () => client, away: (yes) => { own.isReady = !yes; } };
 }
 async function all() {
-  const r = silent(), url = 'redis://localhost:6379', options = { connect: r.connect, log, answerMs: 40 };
-  const stores = { vault: redisVault(url, options), perks: redisPerks(() => r.client, { answerMs: 40, log }), checks: redisStore(url, options), ledger: redisLedger(url, options), deliveries: redisDeliveryStore(url, options) };
+  const r = silent(), url = 'redis://localhost:6379', options = { connect: r.connect, log, answerMs: 40, againMs: [5, 5] };
+  const stores = { vault: redisVault(url, options), perks: redisPerks(() => r.client, { answerMs: 40, againMs: [5, 5], log }), checks: redisStore(url, options), ledger: redisLedger(url, options), deliveries: redisDeliveryStore(url, options) };
   await turn();
   return { r, ...stores };
 }
@@ -97,43 +98,59 @@ test('what the store took too late goes back, once; what it refused does not', {
   assert.equal(r.calls.length, 1);
 });
 
-test('credit and records that a buyer is owed are kept while the store is away for a moment', { timeout: 10_000 }, async () => {
-  const { r, vault: store, deliveries, checks } = await all();
+// What a buyer is owed, per store: how it is asked for, the questions it takes, and what is said when it can't be known.
+const OWED = {
+  credit: { ask: (s) => s.vault.credit(WALLET, 5, 0), calls: ['eval'], line: /credit of 5 for 0x11111111/ },
+  'credit that comes back': { ask: (s) => s.vault.refund(WALLET, 5, 0), calls: ['eval'], line: /refund of 5 for 0x11111111/ },
+  'a free check that comes back': { ask: (s) => s.perks.giveBack('k'), calls: ['eval'], line: /free check that comes back/ },
+  'a paid check': { ask: (s) => s.checks.update('a', { settled: true }), calls: ['get', 'set'], line: /check a/, same: true },
+  'a delivery record': { ask: (s) => s.deliveries.put({ day: DAY, tx: TX }, KEY), calls: ['hSet', 'expire', 'set'], line: new RegExp(`record ${KEY}`), same: true },
+};
+const says = { eval: '7', get: '{"id":"a"}', set: 'OK', hSet: 1, expire: 1 };
+// Answers what is asked until n questions were.
+async function answers(r, n) {
+  for (let i = 0; i < n; i++) { await until(() => r.calls.length > i); r.calls[i].ok(says[r.calls[i].name]); }
+  await turn();
+  return r.calls.map((c) => c.name);
+}
+
+test('what a buyer is owed waits for a store that works, and is then written down once', { timeout: 10_000 }, async () => {
+  for (const [what, { ask, calls, line }] of Object.entries(OWED)) {
+    const s = await all();
+    s.r.away(true);
+    lines.length = 0;
+    const asked = ask(s).catch((err) => err);
+    await new Promise((ok) => setTimeout(ok, 60)); // longer than a request waits
+    assert.deepEqual([s.r.calls.length, lines.length], [0, 1], `${what}: node-redis would send it with its first words, and lose it when those fail`);
+    assert.match(lines[0], line);
+    assert.match(lines[0], /waits until the store is back/);
+    s.r.away(false);
+    assert.deepEqual(await answers(s.r, calls.length), calls, what);
+    await asked;
+  }
+  // The job as it was, with its time in the queue.
+  const { r, checks } = await all();
+  const marked = checks.update('a', { settled: true });
+  await answers(r, 2);
+  await marked;
+  assert.deepEqual([JSON.parse(r.calls[1].args[1]), r.calls[1].args[2]], [{ id: 'a', settled: true }, { KEEPTTL: true }]);
+});
+
+test('a request that is owed something goes on while the store is away', { timeout: 10_000 }, async () => {
+  const { r, vault: store } = await all();
   const pass = { fromRequest: async () => ({ tier: 'gold', wallets: [WALLET] }) };
   const vault = createVault({ store, pass, log, fetchImpl: async () => { throw new Error('no network'); } });
   r.away(true);
   const given = vault.creditSettled({ payer: WALLET, usd: 1, req: { headers: {} } });
-  while (!r.calls.length) await turn();
-  assert.deepEqual(r.calls[0].args[1].arguments.slice(2), ['credit'], 'asked: node-redis sends it when Redis is back');
-  r.calls[0].ok('100000');
-  assert.ok((await given) > 0);
+  given.catch(() => {});
   assert.equal(await vault.take({ headers: { 'x-fizzl-pass': 'x' } }, 0.01), null, 'nothing is taken from a store that is away');
   let passed = 0;
   const res = { end() {} }, { end } = res;
   vault.creditBack()({ headers: {} }, res, () => { passed += 1; });
   assert.deepEqual([passed, res.end === end], [1, false], 'and a call that is paid now is credited after it');
-
-  r.calls.length = 0;
-  const kept = deliveries.put({ day: DAY, tx: null }, KEY);
-  assert.equal(r.calls[0].name, 'hSet');
-  r.calls[0].ok(1); await turn(); r.calls[1].ok(1);
-  await kept;
-  r.calls.length = 0;
-  const marked = checks.update('a', { settled: true });
-  assert.equal(r.calls[0].name, 'get');
-  r.calls[0].ok('{"id":"a"}'); await turn();
-  assert.deepEqual([r.calls[1].name, JSON.parse(r.calls[1].args[1])], ['set', { id: 'a', settled: true }]);
-  await new Promise((ok) => setTimeout(ok, 80)); // longer than a request waits
-  r.calls[1].ok('OK');
-  await marked;
-
-  // A free check that didn't go through comes back as well.
-  const s = await all();
-  s.r.away(true);
-  const back = s.perks.giveBack('k');
-  assert.match(s.r.calls[0].args[0], /DECR/);
-  s.r.calls[0].ok(1);
-  await back;
+  r.away(false);
+  await until(() => r.calls.length);
+  assert.deepEqual(r.calls[0].args[1].arguments.slice(2), ['credit']);
 });
 
 test('a process that starts while the store is away keeps what a buyer is owed as well', { timeout: 10_000 }, async () => {
@@ -146,39 +163,60 @@ test('a process that starts while the store is away keeps what a buyer is owed a
   assert.deepEqual([vault.ready, checks.ready, deliveries.ready], [false, false, false]);
   const owed = [vault.credit(WALLET, 5, 0), checks.update('a', { settled: true }), deliveries.put({ day: DAY, tx: null }, KEY)];
   for (const p of owed) p.catch(() => {});
-  assert.deepEqual(r.calls.map((c) => c.name), ['eval', 'get', 'hSet']);
+  await turn();
+  assert.equal(r.calls.length, 0);
+  r.away(false);
+  await until(() => r.calls.length === 3);
+  assert.deepEqual(r.calls.map((c) => c.name).sort(), ['eval', 'get', 'hSet']);
 });
 
-test('a connection that breaks: what may be written twice is, and of the rest the log says whose it was', { timeout: 10_000 }, async () => {
-  const { r, vault, perks, checks, deliveries } = await all();
-  const broken = () => { const c = r.calls.at(-1); c.no(new Error('Socket closed')); return turn(); };
-  const marked = checks.update('a', { settled: true });
-  await broken();
-  assert.deepEqual(r.calls.map((c) => c.name), ['get', 'get']);
-  r.calls[1].ok(null);
-  await marked;
-  r.calls.length = 0;
-  const kept = deliveries.put({ day: DAY, tx: null }, KEY);
-  kept.catch(() => {});
-  await broken();
-  assert.deepEqual(r.calls.map((c) => c.name), ['hSet', 'hSet']);
-  await broken(); // and not for ever
-  await assert.rejects(kept, /Socket closed/);
-  assert.equal(r.calls.length, 2);
+test('a store that says no did nothing, and is asked again; a connection that breaks: only what may be written twice', { timeout: 10_000 }, async () => {
+  for (const [what, { ask, calls, line, same }] of Object.entries(OWED)) {
+    for (const [message, again] of [['LOADING Redis is loading the dataset in memory', true], ['NOAUTH Authentication required.', true], ['Socket closed unexpectedly', Boolean(same)]]) {
+      const s = await all(), no = async (i) => { await until(() => s.r.calls.length > i); s.r.calls[i].no(new Error(message)); };
+      lines.length = 0;
+      const asked = ask(s).catch((err) => err);
+      await no(0);
+      if (again) { // and not for ever
+        await no(1); await no(2);
+      }
+      assert.equal((await asked).message, message, what);
+      await new Promise((ok) => setTimeout(ok, 20));
+      assert.equal(s.r.calls.length, again ? 3 : 1, `${what}: ${message}`);
+      if (!same) { assert.match(lines.at(-1), line); assert.ok(lines.at(-1).includes(again ? `not done (${message})` : `done or not is unknown (${message})`), lines.at(-1)); }
+      if (!again) continue;
+      const t = await all(), later = ask(t).catch((err) => err);
+      t.r.calls[0].no(new Error(message));
+      await until(() => t.r.calls.length === 2);
+      t.r.calls.shift();
+      assert.deepEqual(await answers(t.r, calls.length), calls, `${what}: at the second time`);
+      await later;
+    }
+  }
+});
 
-  lines.length = 0;
-  for (const ask of [() => vault.credit(WALLET, 5, 0), () => vault.take([WALLET], 6), () => perks.use('k', 3), () => perks.giveBack('k')]) {
-    r.calls.length = 0;
+test('what was taken from a buyer when the connection broke: the log says whose it was', { timeout: 10_000 }, async () => {
+  const { r, vault, perks } = await all();
+  for (const [ask, line] of [[() => vault.take([WALLET], 6), /6 of 0x11111111/], [() => perks.use('k', 3), /a free check/]]) {
+    r.calls.length = lines.length = 0;
     const said = ask();
     said.catch(() => {});
-    await broken();
+    r.calls[0].no(new Error('Socket closed'));
     await assert.rejects(said, /Socket closed/);
     await turn();
     assert.equal(r.calls.length, 1, 'once');
+    assert.match(lines[0], line);
+    assert.match(lines[0], /unknown \(Socket closed\)/);
   }
-  assert.deepEqual(lines.map((l) => /unknown \(Socket closed\)/.test(l)), [true, true, true, true]);
-  assert.match(lines[0], /credit of 5 for 0x11111111/);
-  assert.match(lines[1], /6 of 0x11111111/);
+});
+
+test('a paid check that the store lost is said, not passed over', { timeout: 10_000 }, async () => {
+  const { r, checks } = await all();
+  const marked = checks.update('a', { settled: true });
+  r.calls[0].ok(null);
+  await assert.rejects(marked, /does not have it any more/);
+  assert.equal(r.calls.length, 1);
+  await assert.rejects(memoryStore().update('a', { settled: true }), /does not have it any more/);
 });
 
 test('the free checks that a pass has left are unknown while the store is away, not all there', async () => {
