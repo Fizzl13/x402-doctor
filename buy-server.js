@@ -887,6 +887,9 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // Fizzl Buy's icon (a shopping cart, in the style of the other Fizzl agents; source scripts/buy-icon.html).
   app.get('/icon.png', (_req, res) => res.set('cache-control', 'public, max-age=86400').sendFile(path.join(__dirname, 'public-buy', 'icon.png')));
   app.get('/favicon.ico', (_req, res) => res.set('cache-control', 'public, max-age=86400').type('image/png').sendFile(path.join(__dirname, 'public-buy', 'favicon.png')));
+  // For search engines: the two pages, and nothing kept from anyone.
+  app.get('/robots.txt', (_req, res) => res.type('text/plain').send(`User-agent: *\nAllow: /\n\nSitemap: ${publicUrl}/sitemap.xml\n`));
+  app.get('/sitemap.xml', (_req, res) => res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${['/', PAY_ROUTE].map((p) => `  <url><loc>${publicUrl}${p}</loc></url>`).join('\n')}\n</urlset>\n`));
   app.get('/', (req, res) => {
     if (req.accepts(['html', 'json']) === 'json') return res.json({ name: 'Fizzl Buy', description: routes[`POST ${BUY_ROUTE}`].description, buy: `POST ${publicUrl}${BUY_ROUTE}`, pick: `GET ${publicUrl}/v1/pick?need=…`, mcp: `${publicUrl}/mcp`, price_usd: PRICE_USD, cap_usd: CAP_USD });
     res.type('html').send(fs.readFileSync(path.join(__dirname, 'public-buy', 'index.html'), 'utf8').replace('{{networks}}', payText));
