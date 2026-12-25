@@ -930,13 +930,15 @@ X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8
   address that you pay from. An id can have more than one signature, each with a nonce of its own, and the chain says
   something else about each of them. So look at the nonce before you take a verdict to be about the payment you have in mind.
   Both are written in lower case here; an address in a 402 may not be, so compare without case.
-- Looking it up yourself: `authorizationState(payer, nonce)` on `asset`. `false` means that the payment failed only at a block
-  whose time is more than 60 seconds after its `validBefore`; before that it can still land, so don't pay again yet. `true`
-  means that the nonce is used, not that the payment landed: look at the transaction with its `AuthorizationUsed` or
-  `AuthorizationCanceled` event, and in that one for the `Transfer` of this amount to this `payTo`.
-- If you don't know which nonce you mean, hold: don't count the payment as failed. That ends when every payment you may have
-  signed for this purchase is more than 60 seconds past its `validBefore`, and none of the `AuthorizationUsed` events of your
-  address on `asset` since then belongs to it.
+- Sending the same request with the same id again is the safe way: this service knows which payment it sent, and asks the chain
+  first. When you look it up yourself, use `authorizationState(payer, nonce)` on `asset` with the same margin, in the chain's
+  own time, and don't pay again before it has passed. `false`: that payment failed only at a block whose time is more than 60
+  seconds after its `validBefore`; before that it can still land. `true`: its nonce is used, and the transaction that used it
+  says for what. It paid when the log right after its `AuthorizationUsed` is the `Transfer` of this amount to this `payTo`. A
+  cancellation (`AuthorizationCanceled`) or another transfer means that it failed only once that block is more than 60 seconds
+  old; until then the chain can still take it back.
+- If you don't know which nonce you mean, hold: don't count the payment as failed. That ends when every payment that you may
+  have signed for this purchase is known to have failed, each looked up as above, or when the answer to the same id says so.
 - `block-tag`, `block` and `block-time`: where the chain was read. `latest` is the node's last block, not a finalized one;
   that is what the margin below is for. What the verdict rests on is there too: for `unused` and `expired` the payment's own
   `validBefore` (`valid-before`; left out when it is longer than 15 digits), for the others the block that used or cancelled
