@@ -1014,8 +1014,9 @@ reason, gets a 402. The first answer over HTTP is x402's own 402 with the facili
 in it to sign.
 
 **A Concordium payment that your wallet sent already** (`submittedTransaction`) buys once it is final on the chain. Until then
-the answer is a 402 with the facilitator's reason, and new terms like in every 402 (over MCP: an error with `accepts`), and so it
-is when the facilitator doesn't answer: repeat the same request with the same payment, and don't sign a new one for it.
+the answer is a 402 with the facilitator's reason, and new terms like in every 402 (over MCP: an error with `accepts`). When the
+facilitator can't be asked it is that too, or a 502 without terms. Repeat the same request with the same payment, and don't sign
+a new one for it.
 
 **How long that is remembered** goes along with every answer over HTTP to a request of which the x402 payment was looked at (not
 when the request itself is wrong), in seconds, and with a refusal also in its JSON as `retention` (`used_payment_seconds`, `payment_id_seconds`, `answer_seconds`):
