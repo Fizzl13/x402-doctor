@@ -270,6 +270,10 @@ test('server: free pick with its limit, the purchase, bad input, no wallet, disc
   assert.equal(wellKnown.resources[0].url, 'https://buy.test/v1/buy');
   assert.deepEqual(await (await fetch(`${base}/.well-known/x402.json`)).json(), wellKnown, 'the same list under the .json name');
   assert.match(await (await fetch(`${base}/llms.txt`)).text(), /POST https:\/\/buy\.test\/v1\/buy/);
+  assert.match(await (await fetch(`${base}/robots.txt`)).text(), /^Allow: \/\n\nSitemap: https:\/\/buy\.test\/sitemap\.xml$/m);
+  const map = await fetch(`${base}/sitemap.xml`);
+  assert.match(map.headers.get('content-type'), /^application\/xml/);
+  assert.deepEqual((await map.text()).match(/<loc>[^<]+/g), ['<loc>https://buy.test/', '<loc>https://buy.test/v1/pay']);
   const skill = await fetch(`${base}/skill.md`);
   assert.match(skill.headers.get('content-type'), /text\/markdown/);
   assert.match(await skill.text(), /^---\nname: fizzl-buy\n[\s\S]*POST https:\/\/buy\.test\/v1\/buy/);
