@@ -915,7 +915,7 @@ looks on chain (`lib/payment-rail.js`, read-only, free public nodes: the EIP-300
 | not readable: every network but the EVM ones | once that request is over, the same payment may be sent again (a chain takes it only once); any other gets a 409 `payment_unknown` (`reason: not_readable`): look in your wallet, and use a new id if the first did not go through |
 
 An answer that rests on what the chain said about an earlier payment says how it was read, in the header `X-Payment-Id-Check`,
-and a refusal also in its JSON as `check`. On a new purchase it says on what the id was freed, also in words (`note`). `payment_unknown` has neither:
+and a refusal also in its JSON as `check`. On a new purchase it says on what the id was freed, also in words (`note`). `payment_unknown` has no `check`:
 there is no verdict to show. When it is about an earlier payment that can be read on chain (`chain_not_read`,
 `chain_unclear`), its JSON has `earlier_payment` (`network`, `asset`, `nonce`, and `valid_before` unless it is longer than 15
 digits), so that you can look it up yourself, as below.
@@ -931,15 +931,14 @@ X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8
   something else about each of them. So look at the nonce before you take a verdict to be about the payment you have in mind.
   Both are written in lower case here; an address in a 402 may not be, so compare without case.
 - `nonce-sent`: the nonce of the payment in this very request, next to `nonce`, the one that was read. When the two differ, you
-  signed again, and the verdict is about the earlier signature, not about the one you just sent. A kept answer that comes with this
-  header has the nonce of whoever asks for it now: that payment is not sent, and PAYMENT-RESPONSE names the transaction that
-  paid. A kept answer for which nothing was read on chain has no such header. Left out when the payment in this
-  request has no nonce that can be read.
-- `note`: only with `free` and `expired_unknown`, for the request that gets the id. With `free` it says what became of the
-  earlier payment: that it can't go through any more, and why (it ran out unused, it was cancelled, or its nonce went to another
-  transfer). That is the verdict in words, no more than the fields next to it show. An answer that this request paid for adds that its payment
-  is not a second one. With `expired_unknown` it says that this service never found out, and the payment may be a second one. Every other
-  verdict has no note: nothing there says that signing again is safe.
+  signed again, and the verdict is about the earlier signature, not about the one you just sent. A kept answer that has this
+  header names the nonce of whoever asks for it now: that payment is not sent, and PAYMENT-RESPONSE names the transaction that
+  paid. Left out when the payment in this request has no nonce of 64 hex digits.
+- `note`: only with `free` and `expired_unknown`, for a request that gets the id. With `free` it says that the payment with that nonce
+  can't go through any more, and why: it ran out unused, it was cancelled, or its nonce went to another transfer. With
+  `expired_unknown` it says that this service never found out and that you should look it up. It is about that one payment. It doesn't
+  say that signing again is safe: you may have signed more than two payments for one id, and the one in this request can fail too.
+  Every other verdict has no note.
 - Within a week of the first payment, sending the same request with the same id again, from the same address, is the safe way
   over plain HTTP (over MCP and MPP a new signature is a new purchase): this service knows which payment it sent and doesn't charge for another one while that one may have paid. After that week the
   id is free and a new signature is charged: look the first payment up yourself.
