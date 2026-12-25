@@ -526,7 +526,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     const record = onchain.enabled ? await onchain.load() : null;
     const found = await candidatesFor(need, { capUsd: CAP_USD, fetch: searchFetch, strikes, refusals, region, regions: region ? await regions.get() : null, onchain: record });
     // A purchase tries the first MAX_TRIES that aren't held back; those are asked their price now (lib/buy/live-price.js).
-    // One that asks more than the cap is not what would be bought, so it is named apart, with its price.
+    // One that asks more than the cap for its example is named apart: no price to promise, but a purchase does ask it
+    // again with the buyer's own request, and buys it when that costs less.
     const asked = await Promise.all(found.filter((c) => !c.held).slice(0, MAX_TRIES).map(priced));
     const candidates = asked.filter((c) => c.price_usd <= CAP_USD);
     const tooDear = asked.filter((c) => c.price_usd > CAP_USD);
@@ -540,7 +541,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       ...(held.length ? { held_back: held.map((c) => ({ url: c.url, why: c.held, onchain: c.onchain })) } : {}),
       ...(record ? { onchain_record: record.error ? { read: false, why: record.error } : { read: true, cluster: record.cluster } } : {}),
       buy: { method: 'POST', url: `${publicUrl}${BUY_ROUTE}`, body: { need, ...(region ? { region } : {}) }, price_usd: PRICE_USD, note: `Buys the pick (or the next one when it doesn't deliver) and returns the answer; nothing is charged when none delivers.` },
-      ...(candidates.length ? (typeof candidates[0].relevance === 'number' ? {} : { note: NOT_RANKED }) : tooDear.length ? { note: `The services that answer this ask more than $${CAP_USD} now, the most Fizzl Buy pays a seller. Try other words.` } : held.length ? { note: 'Every service that answers this is held back by its on-chain record (paid without delivering). Try other words.' } : { note: region === 'eu' ? 'No paid API that declares an EU hosting region answers this within $0.01. Most sellers declare none yet: a seller declares it in its /.well-known/x402 ("hosting_region": "EU") or its OpenAPI (info["x-hosting-region"]).' : 'No paid API with a good track record answers this within $0.01. Try other words.' }),
+      ...(candidates.length ? (typeof candidates[0].relevance === 'number' ? {} : { note: NOT_RANKED }) : tooDear.length ? { note: `The services that answer this ask more than $${CAP_USD} now for their example request, and that is the most Fizzl Buy pays a seller. Your own request can cost less: a purchase asks them again, and nothing is charged when none delivers. Or try other words.` } : held.length ? { note: 'Every service that answers this is held back by its on-chain record (paid without delivering). Try other words.' } : { note: region === 'eu' ? 'No paid API that declares an EU hosting region answers this within $0.01. Most sellers declare none yet: a seller declares it in its /.well-known/x402 ("hosting_region": "EU") or its OpenAPI (info["x-hosting-region"]).' : 'No paid API with a good track record answers this within $0.01. Try other words.' }),
     };
   }
   // region: only "eu" (sellers that declare an EU or EEA hosting region), or nothing.
@@ -685,7 +686,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     need: z.string().optional(),
     pick: opt(SERVICE).describe('The paid API Fizzl would buy, or null when none fits'),
     alternatives: z.array(SERVICE).optional().describe('The next ones it tries when the pick does not deliver'),
-    over_price: z.array(ANY).optional().describe('Services left out because they ask more now than Fizzl Buy pays a seller'),
+    over_price: z.array(ANY).optional().describe('Services that ask more now, for their example request, than Fizzl Buy pays a seller. A purchase asks them again with your own request'),
     buy: opt(obj({ method: z.string().optional(), url: z.string().optional(), price_usd: opt(z.number()) })).describe('How to buy it in one call'),
     note: z.string().optional(),
   });

@@ -33,12 +33,16 @@ test('the price in a 402: USDC on Base by an ordinary payment, the lowest one', 
   assert.equal(await askedOnBase(in402([option('2000')])), 0.002);
   assert.equal(await askedOnBase(in402([option('5000'), option('2000'), option('1', { network: 'eip155:137' })])), 0.002);
   assert.equal(await askedOnBase(in402([{ ...option(undefined), network: 'base', maxAmountRequired: '3000' }], { header: false, version: 1 })), 0.003, 'x402 v1, in the body');
+  assert.equal(await askedOnBase(in402([option('100', { payTo: '0x123' }), option('9000')])), 0.009, 'an option nobody can pay is no price');
   for (const [why, res] of [
     ['no 402', in402([option('2000')], { status: 200 })],
     ['another network', in402([option('2000', { network: 'eip155:137' })])],
     ['another token', in402([option('2000', { asset: PAY_TO })])],
     ['another scheme', in402([option('2000', { scheme: 'upto' })])],
     ['a Circle Gateway balance', in402([option('2000', { extra: { name: 'GatewayWalletBatched', version: '1', verifyingContract: PAY_TO } })])],
+    ['no payout address', in402([option('2000', { payTo: undefined })])],
+    ['a payout address that is none', in402([option('2000', { payTo: '0x123' })])],
+    ['no token name to sign with', in402([option('2000', { extra: undefined })])],
     ['free', in402([option('0')])],
     ['not a number', in402([option('cheap')])],
     ['no options', in402([])],
@@ -114,7 +118,7 @@ test('GET /v1/pick: the price asked now; a service over the cap now is named apa
 
   const none = await start(['/a']);
   assert.equal(none.pick, null);
-  assert.match(none.note, /ask more than \$0\.01 now/);
+  assert.match(none.note, /ask more than \$0\.01 now for their example request.*a purchase asks them again/);
   assert.equal('over_price' in await start(['/b']), false);
 });
 
@@ -122,7 +126,12 @@ test('search: x.com in a need is the social network, unless it is the website it
   assert.equal(searchQuery('search posts on x.com about bitcoin'), 'search posts on X (Twitter) about bitcoin');
   assert.equal(searchQuery('latest posts from https://x.com/'), 'latest posts from X (Twitter)');
   assert.equal(searchQuery('posts on twitter.com.'), 'posts on X (Twitter).');
+  assert.equal(searchQuery('latest posts from x.com/elonmusk about AI'), 'latest posts from X (Twitter) about AI');
+  assert.equal(searchQuery('posts on "x.com?lang=en"'), 'posts on X (Twitter)');
   assert.equal(searchQuery('is x.com up'), 'is the website up');
+  assert.equal(searchQuery('WHOIS info on x.com'), 'WHOIS info on the website');
+  assert.equal(searchQuery('DNS records from x.com'), 'DNS records from the website');
+  assert.equal(searchQuery('check the SSL certificate on twitter.com'), 'check the SSL certificate on the website');
   assert.equal(searchQuery('the text of the page on x.com/solana'), 'the text of the page on the website');
   assert.equal(searchQuery('read the news on xx.com'), 'read the news on the website');
 });
