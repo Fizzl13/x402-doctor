@@ -3,6 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createPageMeta, trustDescription } = require('../lib/page-meta');
 const { createApp } = require('../server.js');
+const fs = require('node:fs');
+const path = require('node:path');
 
 test('adds preview tags from the page title and description, escaped; leaves pages that have them', () => {
   const pages = {
@@ -15,7 +17,7 @@ test('adds preview tags from the page title and description, escaped; leaves pag
   assert.match(a, /<meta property="og:description" content="Own text">/);
   assert.match(a, /<meta property="og:url" content="https:\/\/doc.test\/a">/);
   assert.match(a, /<meta name="twitter:card" content="summary_large_image">/);
-  assert.match(a, /og:image" content="https:\/\/doc.test\/og.jpg"/);
+  assert.match(a, /og:image" content="https:\/\/doc.test\/og.jpg\?v=2"/);
   assert.ok(a.indexOf('og:title') < a.indexOf('</head>'));
   assert.match(m.render('a', { description: 'Fresh "numbers" <today>' }), /og:description" content="Fresh &quot;numbers&quot; &lt;today&gt;"/);
   assert.equal(m.render('b'), pages.b);
@@ -163,4 +165,50 @@ test('GET / fills the card on the server; without a scan the placeholder stays a
     assert.match(html, want);
     assert.match(html, /id="diagnoseBtn"/);
   }
+});
+
+test('a page that names its own picture keeps it, once, also for Twitter', () => {
+  const m = createPageMeta({ origin: 'https://doc.test', read: () => '<head><title>T</title>\n<meta property="og:image" content="https://doc.test/media/og/t.jpg?v=1&amp;x=2">\n<meta property="og:image:width" content="1200"></head>' });
+  const html = m.render('t');
+  assert.equal(html.match(/property="og:image" /g).length, 1);
+  assert.equal(html.match(/og:image:width/g).length, 1);
+  assert.match(html, /name="twitter:image" content="https:\/\/doc.test\/media\/og\/t.jpg\?v=1&amp;x=2"/);
+  assert.match(html, /property="og:title" content="T"/);
+});
+
+// The width and height in a JPEG's frame header.
+function jpegSize(file) {
+  const b = fs.readFileSync(file);
+  for (let i = 2; b[i] === 0xff; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+  return null;
+}
+
+test('every page shows a picture of its own when it is shared, and the file is there, 1200 by 630', async (t) => {
+  const app = createApp({ env: {}, trustIndex: { lookup: async () => null, seller: async () => ({ resources: 0 }), summary: () => null, refresh: async () => {} }, status: { snapshot: async () => ({}) } });
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  t.after(() => server.close());
+  const root = path.join(__dirname, '..');
+  const ROUTES = { index: '/', 'trust-city': '/trust/city' };
+  for (const n of ['agent-wallet', 'concordium-agent', 'concordium-kit', 'concordium-payto', 'concordium-proof']) ROUTES[n] = `/${n}.html`;
+  const pages = fs.readdirSync(path.join(root, 'public')).filter((f) => f.endsWith('.html')).map((f) => f.slice(0, -5));
+  assert.ok(pages.length >= 20);
+  const seen = new Set();
+  const check = (name, html, origin, folder) => {
+    const of = (attr, key) => [...html.matchAll(new RegExp(`<meta ${attr}="${key}" content="([^"]+)">`, 'g'))].map((x) => x[1]);
+    const [image, more] = of('property', 'og:image');
+    assert.ok(image && !more, `${name}: one og:image`);
+    assert.ok(image.startsWith(`${origin}/`), `${name}: ${image}`);
+    assert.deepEqual(of('name', 'twitter:image'), [image], name);
+    assert.deepEqual(of('name', 'twitter:card'), ['summary_large_image'], name);
+    for (const key of ['og:title', 'og:description', 'og:url', 'og:image:width', 'og:image:height']) assert.equal(of('property', key).length, 1, `${name}: ${key}`);
+    assert.deepEqual(jpegSize(path.join(root, folder, new URL(image).pathname)), [1200, 630], name);
+    assert.ok(!seen.has(image), `${name} shares its picture with another page`);
+    seen.add(image);
+  };
+  for (const name of pages) {
+    const r = await fetch(`http://127.0.0.1:${server.address().port}${ROUTES[name] || `/${name}`}`);
+    assert.equal(r.status, 200, name);
+    check(name, await r.text(), 'https://x402-doctor.fizzl.eu', 'public');
+  }
+  for (const f of ['index.html', 'pay.html']) check(f, fs.readFileSync(path.join(root, 'public-buy', f), 'utf8'), 'https://buy.fizzl.eu', 'public-buy');
 });
