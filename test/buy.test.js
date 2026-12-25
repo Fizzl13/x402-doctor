@@ -4,6 +4,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const { notePayment } = require('../lib/spot-wallet');
 const { candidatesFor, searchQuery, leftOut } = require('../lib/buy/search');
 const { createFiller, requestOf } = require('../lib/buy/fill');
@@ -191,6 +193,39 @@ test('purchase: an empty day budget or wallet stops before paying; no candidates
   assert.match((await buy({ need: 'weather' }, spent.d).catch((e) => e)).message, /budget for today/);
   const none = await deps({ results: [] });
   assert.equal((await buy({ need: 'weather' }, none.d).catch((e) => e)).status, 404);
+});
+
+test('server: a pick that was found on words alone says so, over HTTP and MCP; one that was judged does not', async () => {
+  const a = await seller(), b = await seller();
+  const noLog = { middleware: () => (_req, _res, next) => next() };
+  const start = async (results) => {
+    const { d } = await deps({ results });
+    const app = createBuyApp({ env: { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO }, deps: { fetch: d.fetch, safeFetch: d.safeFetch, sanctions: null, trustIndex: null, lure: null, answerCheck: d.answerCheck, filler: { enabled: true, fill: d.fill }, wallet: null, usageLog: noLog, signer: null } });
+    const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+    servers.push(server);
+    return `http://127.0.0.1:${server.address().port}`;
+  };
+  const both = async (base) => {
+    const http = await (await fetch(`${base}/v1/pick?need=geocode%20an%20address`)).json();
+    const c = new Client({ name: 'agent', version: '1.0.0' });
+    await c.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+    const { tools } = await c.listTools(); // the client checks each answer against the tool's output schema
+    assert.ok(tools.find((t) => t.name === 'x402_pick').outputSchema.properties.pick);
+    const mcp = (await c.callTool({ name: 'x402_pick', arguments: { need: 'geocode an address' } })).structuredContent;
+    await c.close();
+    assert.deepEqual(mcp, http);
+    return http;
+  };
+  const words = await both(await start([result(`${a}/address-parse`, { relevance: null }), result(`${b}/geocode`, { relevance: null })]));
+  assert.deepEqual([words.pick.url, words.pick.relevance], [`${a}/address-parse`, null]);
+  assert.match(words.note, /couldn't be judged just now \(relevance is null\).*can be the wrong service.*ask again in a minute/);
+  const judged = await both(await start([result(`${a}/address-parse`, { relevance: 0.65 }), result(`${b}/geocode`, { relevance: 0.99 })]));
+  assert.deepEqual([judged.pick.url, judged.pick.relevance, 'note' in judged], [`${b}/geocode`, 0.99, false]);
+  // Some were judged, but not the one that is left to pick.
+  const left = await both(await start([result(`${b}/geocode`, { relevance: 0.99, usd: 0.5 }), result(`${a}/address-parse`, { relevance: null })]));
+  assert.match(left.note, /relevance is null/);
+  // Nothing found stays the other note.
+  assert.match((await both(await start([]))).note, /^No paid API with a good track record/);
 });
 
 test('server: free pick with its limit, the purchase, bad input, no wallet, discovery and MCP', async () => {

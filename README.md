@@ -855,7 +855,8 @@ says what it needs and the inkoper buys the right paid API for it: `POST /v1/buy
 Amsterdam tomorrow"}`, $0.02 over x402 (USDC on Base, Solana and other networks: the 402 lists them), for services up to $0.01.
 
 1. **Pick** (`lib/buy/search.js`): the wallet server's ranked search of the whole Bazaar, kept to sellers payable in
-   USDC on Base within the cap and payable on at least 80% of 3 or more days x402 Doctor checked.
+   USDC on Base within the cap and payable on at least 80% of 3 or more days x402 Doctor checked. When the ranking by
+   meaning doesn't answer, the order of the keyword search stays, `relevance` is null and the free pick says so in `note`.
 2. **Fill in** (`lib/buy/fill.js`): Claude answers the seller's input from the need (the keys of its Bazaar example,
    path parameters into the path).
 3. **Check and buy** (`lib/buy/purchase.js`): a fresh preflight must say go (OFAC payout screen, track record,
