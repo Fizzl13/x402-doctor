@@ -930,12 +930,12 @@ X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8
   address that you pay from. An id can have more than one signature, each with a nonce of its own, and the chain says
   something else about each of them. So look at the nonce before you take a verdict to be about the payment you have in mind.
   Both are written in lower case here; an address in a 402 may not be, so compare without case.
-- Within a week of the first payment, sending the same request with the same id again, from the same address, is the safe way:
-  this service knows which payment it sent and doesn't charge for another one while that one may have paid. After that week the
+- Within a week of the first payment, sending the same request with the same id again, from the same address, is the safe way
+  over plain HTTP (over MCP and MPP a new signature is a new purchase): this service knows which payment it sent and doesn't charge for another one while that one may have paid. After that week the
   id is free and a new signature is charged: look the first payment up yourself.
 - Looking it up yourself: `authorizationState(payer, nonce)` on `asset`, read at the same block as the time you compare with
-  and with the same margin, in the chain's own time. Don't pay again before that has passed. `false`: that payment failed only
-  at a block whose time is more than 60 seconds after its `validBefore`; before that it can still land. `true`: its nonce is
+  and with the same margin, in the chain's own time. Don't pay again before that has passed. `false` proves that the payment
+  failed only at a block whose time is more than 60 seconds after its `validBefore`; before that it can still land. `true`: its nonce is
   used, and the transaction that used it says for what. It paid when the log right after its `AuthorizationUsed` is the
   `Transfer` of this amount to this `payTo`. A cancellation (`AuthorizationCanceled`) or another transfer means that it failed
   only once that block is more than 60 seconds old; until then the chain can still take it back.
