@@ -309,8 +309,9 @@ test('server: free pick with its limit, the purchase, bad input, no wallet, disc
   assert.match(home, /over x402 \(USDC on Base\), for services/);
   assert.doesNotMatch(home, /\{\{networks\}\}/);
   assert.match(home, /href="https:\/\/fizzl\.eu\/terms\/">Terms<\/a>/);
-  // The page's pictures are served, and the folder holds nothing else.
-  assert.deepEqual(require('fs').readdirSync(require('path').join(__dirname, '../public-buy/media')).filter((f) => !f.endsWith('.webp')), []);
+  // The page's pictures and the two share pictures are served, and the folder holds nothing else.
+  assert.deepEqual(require('fs').readdirSync(require('path').join(__dirname, '../public-buy/media')).filter((f) => !f.endsWith('.webp')), ['og-buy.jpg', 'og-pay.jpg']);
+  for (const f of ['og-buy.jpg', 'og-pay.jpg']) assert.equal((await fetch(`${base}/media/${f}`)).headers.get('content-type'), 'image/jpeg');
   for (const src of [...home.matchAll(/<img src="(\/[^"]+)"/g)].map((m) => m[1])) {
     const img = await fetch(`${base}${src}`);
     assert.equal(img.status, 200, src);
