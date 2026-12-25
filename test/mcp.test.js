@@ -90,7 +90,7 @@ test.before(async () => {
     json(res, challenge);
   });
 
-  const env = { AGENT_PAYOUT_WALLET: PAY_TO_BASE, AGENT_PAYOUT_WALLET_SOLANA: PAY_TO_SOLANA, FACILITATOR_URL: facilitatorUrl, RECEIPT_SIGNER_SECRET: 'mcp-test-secret-that-is-long-enough-0123' };
+  const env = { AGENT_PAYOUT_WALLET: PAY_TO_BASE, AGENT_PAYOUT_WALLET_SOLANA: PAY_TO_SOLANA, FACILITATOR_URL: facilitatorUrl, XRPL_PAY_TO: 'r9xmBsRr8Ao7jRgjjxreMiAwGiCK2FGwqw', RECEIPT_SIGNER_SECRET: 'mcp-test-secret-that-is-long-enough-0123' };
   const trustIndex = {
     lookup: async (u) => (u.startsWith(targetUrl) ? { days_checked: 5, days_payable: 1, payable_ratio: 0.2, history: 'nnngn', last: 'n', streak: 1 } : null),
     refresh: () => Promise.resolve(),
@@ -157,6 +157,10 @@ test('mcp: a free quick check, six paid tools with their prices, the free paymen
   assert.equal(price('x402_preflight').protocol, 'x402');
   assert.ok(price('x402_preflight').networks.includes('eip155:8453'), JSON.stringify(price('x402_preflight')));
   assert.equal(price('x402_preflight').payment_meta_key, 'x402/payment');
+  for (const t of tools.filter((x) => price(x.name).paid)) {
+    assert.deepEqual(price(t.name).networks.filter((n) => n.startsWith('xrpl:')), [], `${t.name}: the XRP Ledger is paid over HTTP only`);
+    assert.doesNotMatch(t.description, /RLUSD|XRP/, t.name);
+  }
   assert.deepEqual(price('x402_quick_check'), { paid: false, amount_usd: 0 });
   assert.equal(price('feedback').paid, false);
   await client.close();

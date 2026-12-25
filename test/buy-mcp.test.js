@@ -107,7 +107,8 @@ test('x402_buy: listed next to the free pick; unpaid it asks $0.02 and buys noth
   const { tools } = await c.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), ['feedback', 'x402_buy', 'x402_pick']);
   const buyTool = tools.find((t) => t.name === 'x402_buy');
-  assert.match(buyTool.description, /\$0\.02 via x402 in USDC on Base,/, 'the XRP Ledger is paid over HTTP only');
+  assert.match(buyTool.description, /\$0\.02 via x402 in USDC on Base,/);
+  assert.doesNotMatch(buyTool.description, /RLUSD|XRP/, 'the XRP Ledger is paid over HTTP only');
   assert.equal(buyTool.annotations.destructiveHint, false);
   // Output schemas and server instructions, for clients and MCP directories that read tools/list and initialize.
   for (const t of tools) assert.equal(t.outputSchema?.type, 'object', t.name);

@@ -4,6 +4,7 @@ const http = require('node:http');
 const express = require('express');
 const { keccak256, stringToHex, getAddress } = require('viem');
 const { privateKeyToAccount } = require('viem/accounts');
+const { VerifyError } = require('@x402/core/types');
 const { createMppPay, unlessMppPaid, atomicUsdc, BASE_USDC, RpcRefused } = require('../lib/mpp-pay');
 const { createPaymentLock } = require('../lib/payment-lock');
 const { createPaymentRetry } = require('../lib/payment-retry');
@@ -290,14 +291,14 @@ test('an evm payment that another request took while this one was being answered
 });
 
 test('an evm payment that the facilitator calls used: a 409; one that it refuses for good: its reason, and a new challenge', async (t) => {
-  const used = 'invalid_exact_evm_nonce_already_used';
-  for (const [options, detail] of [[{ verify: { isValid: false, invalidReason: used } }, /It was not sent again/], [{ settle: { success: false, errorReason: used } }, /^Settling this payment for this request failed/]]) {
+  const used = 'invalid_exact_evm_nonce_already_used', httpError = (invalidReason, invalidMessage) => ({ verify: async () => { throw new VerifyError(400, { isValid: false, invalidReason, invalidMessage }); } });
+  for (const [options, detail] of [[{ verify: { isValid: false, invalidReason: used } }, /It was not sent again/], [httpError(used, 'authorization is used'), /It was not sent again/], [{ settle: { success: false, errorReason: used } }, /^Settling this payment for this request failed/]]) {
     const s = await serve({ retry: evmRetry(), ...options }); t.after(s.close);
     const no = await send(s, await signed(s));
     assert.match((await no.clone().json()).detail, detail);
     assert.deepEqual(await refused(no), [409, 'payment_already_used', 'used_on_chain', null]);
   }
-  for (const options of [{ verify: { isValid: false, invalidReason: 'insufficient_funds' } }, { settle: { success: false, errorReason: 'insufficient_funds' } }]) {
+  for (const options of [{ verify: { isValid: false, invalidReason: 'insufficient_funds' } }, httpError('insufficient_funds'), { settle: { success: false, errorReason: 'insufficient_funds' } }]) {
     const s = await serve({ retry: evmRetry(), ...options }); t.after(s.close);
     const auth = await signed(s);
     for (let i = 0; i < 2; i++) {
