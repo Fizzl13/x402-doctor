@@ -1,7 +1,7 @@
 // A still of /trust/city as the page draws it now, from the page's own code and a saved atlas.
 //   node media/city/still.js atlas.json out.png [width height] [angle distance height target]
 // angle in degrees, distance and height in city radii, target in units above the ground. Needs playwright-core or playwright
-// (NODE_PATH may say where); CHROME_CHANNEL=chrome takes the Chrome of the machine. Nothing but this folder is loaded.
+// (NODE_PATH may say where); CHROME_CHANNEL=chrome takes the Chrome of the machine. Only public/ and the atlas are loaded.
 const http = require("http"), fs = require("fs"), path = require("path");
 let chromium;
 try { ({ chromium } = require("playwright-core")); } catch { ({ chromium } = require("playwright")); }
@@ -25,7 +25,7 @@ const server = http.createServer((q, r) => {
   if (u === "/api/trust/atlas") body = fs.readFileSync(atlas);
   else if (u === "/trust-city.js") body = city;
   else {
-    const f = path.join(pub, u === "/trust/city" ? "trust-city.html" : path.normalize(u));
+    const f = path.join(pub, u === "/trust/city" ? "trust-city.html" : path.normalize("/" + u));
     if (fs.existsSync(f) && fs.statSync(f).isFile()) body = fs.readFileSync(f);
   }
   r.writeHead(body === null ? 404 : 200, { "content-type": u === "/trust/city" ? "text/html" : u.startsWith("/api/") ? "application/json" : types[path.extname(u)] || "application/octet-stream" });
@@ -39,6 +39,9 @@ const server = http.createServer((q, r) => {
     const page = await browser.newPage({ viewport: { width: Number(width), height: Number(height) }, reducedMotion: "reduce" });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    // three.js only writes to the console when a shader doesn't compile, and leaves out what it should draw (all towers, say).
+    // The fonts of the page are blocked below; that is the one message to expect.
+    page.on("console", (m) => { if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) errors.push(m.text().slice(0, 300)); });
     await page.route((u) => u.hostname !== "127.0.0.1", (r) => r.abort());
     await page.goto(`http://127.0.0.1:${server.address().port}/trust/city?quality=high`);
     await page.addStyleTag({ content: css });
@@ -53,10 +56,11 @@ const server = http.createServer((q, r) => {
     }, view);
     // Three pictures later the new camera, size and glow are all in it, however slow the machine is.
     await page.evaluate(() => new Promise((done) => { let n = 3; const next = () => (n-- ? requestAnimationFrame(next) : done()); next(); }));
-    const png = await page.screenshot({ path: out, timeout: 120_000 });
+    const png = await page.screenshot({ timeout: 120_000 });
     if (errors.length) throw new Error(`the page reported: ${errors.join(" | ")}`);
-    // The empty night behind it takes less than half a byte a dot, the city almost two.
+    // At 1920x1080 the empty night takes about 0.6 byte a dot, the city 1.4.
     if (png.length < Number(width) * Number(height)) throw new Error(`only ${png.length} bytes: that is no picture of the city`);
+    fs.writeFileSync(out, png);
     console.log(`${out}: ${width}x${height}, ${png.length} bytes`);
   } finally {
     await browser.close();

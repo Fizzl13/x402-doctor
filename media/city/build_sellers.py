@@ -1,4 +1,4 @@
-# Today's Trust Index as sellers.json for city_hd.py: [[site, [go, caution, no_go, unreachable]], ...], biggest first.
+# Today's Trust Index as sellers.json for week_card.py and city_hd.py: [[site, [go, caution, no_go, unreachable]], ...], biggest first.
 # Reads the free atlas (x402-doctor /api/trust/atlas): each endpoint's history ends with today's verdict
 # (g/c/n/x, '-' = not scanned today); sellers with more endpoints than the atlas lists have exact daily counts
 # in seller_days.   python3 build_sellers.py atlas.json sellers.json
