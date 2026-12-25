@@ -331,7 +331,8 @@ const row = (label, value, small, cls = '') => {
   if (small) { const s = document.createElement('small'); s.textContent = small; b.append(s); }
   r.append(a, b); return r;
 };
-const usd = (x) => (x > 0 && x < 0.0001 ? `$${Number(x).toFixed(9).replace(/0+$/, '')}` : `$${Number(x).toFixed(4).replace(/0{1,2}$/, '')}`);
+// A price under a cent in full ($0.00015), others with at least two decimals.
+const usd = (x) => `$${Number(x).toFixed(x < 0.01 ? 9 : 4).replace(/(\.\d\d\d*?)0+$/, '$1')}`;
 const short = (t, n) => (t.length > n ? `${t.slice(0, n).replace(/\s+\S*$/, '')}…` : t);
 let run = 0;
 async function pick(need) {

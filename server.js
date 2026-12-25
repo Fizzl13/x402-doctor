@@ -651,6 +651,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // number written into the file that goes stale. pagesWithCount is set further down, with the other pages.
   app.get(['/', '/index.html'], (req, res, next) => (req.hostname === 'status.fizzl.eu' && req.path === '/' ? res.sendFile(path.join(__dirname, 'public', 'status.html')) : pagesWithCount.home(req, res, next)));
   app.get('/llms.txt', (req, res, next) => pagesWithCount.llms(req, res, next));
+  // Pictures and the 3D library: a week in the browser, so a picture that changes gets a new address (?v=2) in the pages that show it.
+  for (const dir of ['media', 'vendor']) app.use(`/${dir}`, express.static(path.join(__dirname, 'public', dir), { maxAge: '7d', index: false }));
   app.use(express.static(path.join(__dirname, 'public')));
 
   // Intentionally broken x402 endpoint for demos and videos: a price written

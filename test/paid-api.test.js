@@ -593,6 +593,14 @@ test('/demo/broken: always 402, broken on purpose (decimal amount, missing Solan
   assert.equal(byId['resource-url'].status, 'pass');
 });
 
+test('pictures and the 3D library stay in the browser for a week, pages do not', async () => {
+  for (const [file, kept] of [['/media/net-planet.webp', true], ['/vendor/three.min.js', true], ['/trust.html', false]]) {
+    const res = await fetch(`${api}${file}`);
+    assert.equal(res.status, 200, file);
+    assert.equal(res.headers.get('cache-control').includes('max-age=604800'), kept, file);
+  }
+});
+
 test('/media: redirects to GitHub until the file is cached, then serves it with byte ranges', async () => {
   const { createMediaCache } = require('../lib/media');
   const os = require('os');
