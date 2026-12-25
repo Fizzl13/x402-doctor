@@ -866,7 +866,11 @@ Amsterdam tomorrow"}`, $0.02 over x402 (USDC on Base, Solana and other networks:
    answer moves on to the next candidate, at most three. When none delivers the answer is an error and the agent's
    own payment is not settled.
 
-`GET /v1/pick?need=…` and the MCP tool `x402_pick` (free, 10 an hour) say what would be bought and why; the MCP tool
+`GET /v1/pick?need=…` and the MCP tool `x402_pick` (free, 10 an hour) say what would be bought and why. Each service in
+the pick is first asked its price, with one unpaid request that holds its own example input (`lib/buy/live-price.js`):
+`price_from` is then `"seller"`, and `"listing"` when it gave no price within five seconds. A price can depend on the
+request, so a purchase can cost the inkoper something else (never more than the cap). Services that ask more than the cap
+now are named in `over_price`. The MCP tool
 `x402_buy` buys, paid inside the call ($0.02 over x402, `_meta["x402/payment"]`, the networks of the HTTP route except the
 XRP Ledger, and the same lock against one payment used twice). The MCP server
 (`https://buy.fizzl.eu/mcp`) is in the official MCP registry as `io.github.Fizzl13/fizzl-buy` (`server.buy.json`,
