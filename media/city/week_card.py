@@ -1,7 +1,7 @@
 # The weekly Trust City card: today's still with a caption bar, and the post text that goes with it.
 #   python3 week_card.py atlas.json sellers.json still.png trust-city-week.jpg post.txt
 # The numbers are today's verdicts from the atlas (day_totals: [go, caution, no_go, unreachable] per day, oldest
-# first), compared with the same day a week ago. ffmpeg draws the caption (fonts-inter).
+# first), compared with the same day a week ago. ffmpeg draws the caption (fonts-ibm-plex, the site's own font).
 import json, subprocess, sys
 from datetime import date
 
@@ -22,7 +22,7 @@ def change(now, before):
     d = now - before
     return " (same as last week)" if d == 0 else f" ({'+' if d > 0 else '−'}{abs(d):,} since last week)"
 
-FONT = "/usr/share/fonts/opentype/inter"
+FONT = "/usr/share/fonts/truetype/ibm-plex"
 def esc(s):  # drawtext text escaping
     return s.replace("\\", "\\\\").replace(":", "\\:").replace("'", "’").replace("%", "\\%")
 
@@ -30,10 +30,10 @@ title = esc(f"x402 Trust City · week of {label}")
 sub = esc(f"{sellers:,} sellers · {paid:,} paid endpoints · {red:,} a careful agent won't pay")
 vf = (
     "scale=1920:1080,"
-    "drawbox=x=0:y=ih-220:w=iw:h=220:color=0x020708@0.62:t=fill,"
-    f"drawtext=fontfile={FONT}/Inter-SemiBold.otf:text='{title}':fontcolor=0xe8f5f0:fontsize=56:x=72:y=h-180,"
-    f"drawtext=fontfile={FONT}/Inter-Regular.otf:text='{sub}':fontcolor=0xa8b5b2:fontsize=33:x=72:y=h-96,"
-    f"drawtext=fontfile={FONT}/Inter-Medium.otf:text='x402-doctor.fizzl.eu/trust/city':fontcolor=0x61f5c3:fontsize=30:x=w-tw-72:y=h-96"
+    "drawbox=x=0:y=ih-220:w=iw:h=220:color=0x020708@0.78:t=fill,"
+    f"drawtext=fontfile={FONT}/IBMPlexSansCondensed-SemiBold.ttf:text='{title}':fontcolor=0xe8f5f0:fontsize=64:x=72:y=h-186,"
+    f"drawtext=fontfile={FONT}/IBMPlexSans-Regular.ttf:text='{sub}':fontcolor=0xa8b5b2:fontsize=33:x=72:y=h-96,"
+    f"drawtext=fontfile={FONT}/IBMPlexSans-Medium.ttf:text='x402-doctor.fizzl.eu/trust/city':fontcolor=0x61f5c3:fontsize=30:x=w-tw-72:y=h-96"
 )
 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", still, "-vf", vf, "-q:v", "3", out_jpg], check=True)
 
