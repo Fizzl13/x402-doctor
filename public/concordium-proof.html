@@ -254,7 +254,7 @@ function phoneWallet(network, projectId) {
   return {
     where: 'the Concordium app',
     async connect() {
-      const SignClient = await loadScript('/vendor/concordium-wc.js', 'WalletConnectSignClient');
+      const SignClient = await loadScript('/vendor/concordium-wc.js?v=1', 'WalletConnectSignClient');
       const away = 'WalletConnect can\'t be reached right now, so the Concordium app can\'t be asked. Try again in a minute.';
       client = await within(20000, SignClient.init({ projectId, telemetryEnabled: false, metadata: { name: 'x402 Doctor', description: 'Prove who stands behind your seller or agent', url: location.origin, icons: [`${location.origin}/icon.png`] } }), away);
       client.on('session_request_sent', (e) => { requestId = e?.id ?? null; });
