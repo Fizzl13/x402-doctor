@@ -931,14 +931,15 @@ X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8
   something else about each of them. So look at the nonce before you take a verdict to be about the payment you have in mind.
   Both are written in lower case here; an address in a 402 may not be, so compare without case.
 - `nonce-sent`: the nonce of the payment in this very request, next to `nonce`, the one that was read. When the two differ, you
-  signed again, and the verdict is about the earlier signature, not about the one you just sent. A kept answer that has this
-  header names the nonce of whoever asks for it now: that payment is not sent, and PAYMENT-RESPONSE names the transaction that
-  paid. Left out when the payment in this request has no nonce of 64 hex digits.
-- `note`: only with `free` and `expired_unknown`, for a request that gets the id. With `free` it says that the payment with that nonce
+  signed again, and the verdict is about the earlier signature, not about the one you just sent. An answer can also be one that was
+  made for another request with this id: a kept answer, or a failure that this request waited for. It then names the nonce of
+  whoever hears it now, and that payment isn't sent for it; which payment paid is in PAYMENT-RESPONSE. Left out when the payment in
+  this request has no nonce of 64 hex digits.
+- `note`: only with `free` and `expired_unknown`, for a request that gets the id. With `free` it says that the payment that was read
   can't go through any more, and why: it ran out unused, it was cancelled, or its nonce went to another transfer. With
   `expired_unknown` it says that this service never found out and that you should look it up. It is about that one payment. It doesn't
-  say that signing again is safe: you may have signed more than two payments for one id, and the one in this request can fail too.
-  Every other verdict has no note.
+  say that signing again is safe: you may have signed more than two payments for one id, a nonce that ran out can be signed again with
+  a later end, and the payment in this request can fail too. Every other verdict has no note.
 - Within a week of the first payment, sending the same request with the same id again, from the same address, is the safe way
   over plain HTTP (over MCP and MPP a new signature is a new purchase): this service knows which payment it sent and doesn't charge for another one while that one may have paid. After that week the
   id is free and a new signature is charged: look the first payment up yourself.

@@ -85,13 +85,12 @@ async function pay(url, account, id, validBefore) {
 const ask = (url, header) => fetch(url, { headers: { "payment-signature": header } });
 // What each reading of the chain has next to it, checked here for every test, and left out of what the tests compare: the nonce of
 // the payment in this very request, and for the request that got the id what became of the payment that was read, in words.
-const FATES = {
-  expired: "ran out unused, so it can't go through any more",
-  cancelled: "was cancelled before it was used, so it can't go through any more",
-  other_transfer: "can't go through any more: its nonce went to another transfer",
-};
-const noteFor = (verdict, branch, nonce) => ({
-  free: `The payment with nonce ${nonce} ${FATES[branch]}. This says nothing about any other payment.`,
+const noteFor = (verdict, branch, nonce, end) => ({
+  free: `The payment with nonce ${nonce}${{
+    expired: ` and valid-before ${end} ran out unused, so it can't go through any more. This says nothing about any other payment, also not about one with the same nonce.`,
+    cancelled: " was cancelled before it was used, so it can't go through any more. This says nothing about any other payment.",
+    other_transfer: " can't go through any more: its nonce went to another transfer. This says nothing about any other payment.",
+  }[branch]}`,
   expired_unknown: `This service never found out whether ${nonce ? `the payment with nonce ${nonce}` : "the earlier payment with this id"} went through, and it still can if it hasn't run out. Look it up before you sign another one.`,
 })[verdict];
 const get = async (url, header) => {
@@ -100,7 +99,7 @@ const get = async (url, header) => {
   const nonce = nonceIn(header).toLowerCase(), verdict = /(?:^|, )verdict=(\w+)/.exec(field)[1];
   const [, read, note, sent] = /^(.*?)(?:, note="([^"\\]*)")?, nonce-sent="(0x[0-9a-f]{64})"$/.exec(field) ?? assert.fail(`no nonce-sent at the end: ${field}`);
   assert.equal(sent, nonce, "the nonce of this request");
-  assert.equal(note, noteFor(verdict, /^branch=(\w+)/.exec(field)?.[1], /, nonce="([^"]*)"/.exec(field)?.[1]), field);
+  assert.equal(note, noteFor(verdict, /^branch=(\w+)/.exec(field)?.[1], /, nonce="([^"]*)"/.exec(field)?.[1], /, valid-before=(\d+)/.exec(field)?.[1]), field);
   const headers = new Headers(res.headers);
   headers.set("x-payment-id-check", read);
   let body = await res.text();
@@ -1885,7 +1884,7 @@ test("the id is free: the answer names both payments, the one that was read and 
     const first = await sign();
     assert.equal((await ask(url, first)).status, 402);
     s.rail.outcome = async ({ nonce }) => ({ state: "never", check: { ...checked("expired", "free", 70), nonce } });
-    const says = (nonce) => `${field("expired", "free", 70).replace(FIRST, nonceIn(first))}, note="${noteFor("free", "expired", nonceIn(first))}"${nonce ? `, nonce-sent="${nonce}"` : ""}`;
+    const says = (nonce) => `${field("expired", "free", 70).replace(FIRST, nonceIn(first))}, note="${noteFor("free", "expired", nonceIn(first), 1_799_999_930)}"${nonce ? `, nonce-sent="${nonce}"` : ""}`;
     settles = true;
     const second = await sign(), third = await sign();
     for (const header of [second, third, second]) {
@@ -1893,6 +1892,22 @@ test("the id is free: the answer names both payments, the one that was read and 
       assert.deepEqual([r.status, r.headers.get("x-payment-id-check")], [200, says(nonceIn(header))], "each hears its own nonce");
     }
     assert.equal(s.counts().settled, 1, "one payment, one answer");
+  } finally { s.close(); }
+});
+
+test("the buyer signs the same nonce again with a later end: the note is about the one that ran out, by its own end", async () => {
+  // Both under one nonce, so that at most one can go through: the second still can, also when its settling fails here.
+  const s = await boot({ settleOk: () => false, reason: "unexpected_settle_error" });
+  try {
+    const url = `${s.base}/signal/BTC-USDT`, buyer = privateKeyToAccount(generatePrivateKey()), first = await pay(url, buyer, "pay_0123456789abcdef");
+    assert.equal((await ask(url, first)).status, 402);
+    s.rail.outcome = async ({ nonce, validBefore }) => ({ state: "never", check: { ...checked("expired", "free", 70, validBefore + 70), nonce } });
+    const again = JSON.parse(Buffer.from(first, "base64"));
+    again.payload.authorization.validBefore = String(endIn(first) + 300);
+    const r = await ask(url, Buffer.from(JSON.stringify(again)).toString("base64")), says = r.headers.get("x-payment-id-check");
+    assert.equal(r.status, 402);
+    assert.ok(says.endsWith(`note="${noteFor("free", "expired", nonceIn(first), endIn(first))}", nonce-sent="${nonceIn(first)}"`), says);
+    assert.match(says, new RegExp(`valid-before ${endIn(first)} ran out unused.*also not about one with the same nonce`));
   } finally { s.close(); }
 });
 
@@ -1924,7 +1939,7 @@ test("whatever a buyer writes in his payment, the header repeats nothing but his
       s.rail.says = { state: "never", check: checked("expired", "free", 70) };
       s.retry.forgetLooks();
       const [free, then] = await heard(bad);
-      assert.equal(then, `${field("expired", "free", 70)}, note="${noteFor("free", "expired", FIRST)}"${sent}`, `free ${i}`);
+      assert.equal(then, `${field("expired", "free", 70)}, note="${noteFor("free", "expired", FIRST, 1_799_999_930)}"${sent}`, `free ${i}`);
       assert.ok([400, 402, 409].includes(free), `free ${i}: ${free}`);
       s.retry.forgetLooks();
       settles = true;
