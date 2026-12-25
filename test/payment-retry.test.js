@@ -82,7 +82,38 @@ async function pay(url, account, id, validBefore) {
   if (id) appendPaymentIdentifierToExtensions(payload.extensions, id);
   return Buffer.from(JSON.stringify(payload)).toString("base64");
 }
-const get = (url, header) => fetch(url, { headers: { "payment-signature": header } });
+const ask = (url, header) => fetch(url, { headers: { "payment-signature": header } });
+// What each reading of the chain has next to it, checked here for every test, and left out of what the tests compare: the nonce of
+// the payment in this very request, and for the request that got the id what became of the earlier payment, in words.
+const PAST = "can't go through any more.";
+const FATES = {
+  expired: `Your earlier payment with this id ran out unused and ${PAST}`,
+  cancelled: `Your earlier payment with this id was cancelled before it was used and ${PAST}`,
+  other_transfer: `The nonce of your earlier payment with this id was used for another transfer, so that payment ${PAST}`,
+};
+const UNKNOWN = "This service never found out whether your earlier payment with this id went through. Look it up before you sign another one.";
+const noteFor = (verdict, branch, paid) => ({
+  free: `${FATES[branch]}${paid ? " So the payment for this answer is not a second one." : ""}`,
+  expired_unknown: `${UNKNOWN}${paid ? " The payment for this answer may be a second one." : ""}`,
+})[verdict];
+const get = async (url, header) => {
+  const res = await ask(url, header), field = res.headers.get("x-payment-id-check");
+  if (field === null) return res;
+  const nonce = nonceIn(header).toLowerCase(), verdict = /(?:^|, )verdict=(\w+)/.exec(field)[1];
+  const [, read, note, sent] = /^(.*?)(?:, note="([^"\\]*)")?, nonce-sent="(0x[0-9a-f]{64})"$/.exec(field) ?? assert.fail(`no nonce-sent at the end: ${field}`);
+  assert.equal(sent, nonce, "the nonce of this request");
+  assert.equal(note, noteFor(verdict, /^branch=(\w+)/.exec(field)?.[1], res.status === 200), field);
+  const headers = new Headers(res.headers);
+  headers.set("x-payment-id-check", read);
+  let body = await res.text();
+  const says = res.status === 409 && JSON.parse(body);
+  if (says?.check) {
+    assert.equal(says.check.nonce_sent, nonce);
+    delete says.check.nonce_sent;
+    body = JSON.stringify(says);
+  }
+  return new Response(body, { status: res.status, headers });
+};
 const whyOf = (res) => JSON.parse(Buffer.from(res.headers.get("payment-response"), "base64").toString()).errorReason;
 
 test("the 402 declares payment-identifier (optional)", async () => {
@@ -1845,6 +1876,31 @@ test("freed for a request that then failed: the next one with that id is told on
     broken = false;
     const next = await ask();
     for (const [r, status] of [[failed, 502], [next, 200]]) assert.deepEqual([r.status, r.headers.get("x-payment-id-check")], [status, field("expired", "free", 70)]);
+  } finally { s.close(); }
+});
+
+test("the id is free: the answer names both payments, the one that was read and the one in this request, whichever request hears it", async () => {
+  let settles = false;
+  const s = await boot({ settleOk: () => settles });
+  try {
+    const url = `${s.base}/signal/BTC-USDT`, buyer = privateKeyToAccount(generatePrivateKey()), sign = () => pay(url, buyer, "pay_0123456789abcdef");
+    const first = await sign();
+    assert.equal((await ask(url, first)).status, 402);
+    s.rail.outcome = async ({ nonce }) => ({ state: "never", check: { ...checked("expired", "free", 70), nonce } });
+    const says = (note, nonce) => `${field("expired", "free", 70).replace(FIRST, nonceIn(first))}, note="${note}"${nonce ? `, nonce-sent="${nonce}"` : ""}`;
+    // A nonce that can't be read is not repeated, and nobody can write in the header with it.
+    const odd = (nonce) => { const p = JSON.parse(Buffer.from(first, "base64")); p.payload.authorization.nonce = nonce; return Buffer.from(JSON.stringify(p)).toString("base64"); };
+    for (const nonce of ["0x12", `${FIRST}", verdict="paid`, 7, null]) {
+      const r = await ask(url, odd(nonce));
+      assert.deepEqual([r.status >= 400, r.headers.get("x-payment-id-check")], [true, says(FATES.expired)], String(nonce));
+    }
+    settles = true;
+    const second = await sign(), third = await sign(), bought = noteFor("free", "expired", true);
+    for (const header of [second, third, second]) {
+      const r = await ask(url, header);
+      assert.deepEqual([r.status, r.headers.get("x-payment-id-check")], [200, says(bought, nonceIn(header))], "each hears its own nonce");
+    }
+    assert.equal(s.counts().settled, 1, "one payment, one answer");
   } finally { s.close(); }
 });
 
