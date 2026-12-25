@@ -86,6 +86,7 @@ const { candidatesFor } = require('./lib/buy/search');
 const { createRegions } = require('./lib/buy/regions');
 const { refusalFor } = require('./lib/buy/refuse');
 const { createFiller } = require('./lib/buy/fill');
+const { createLivePrices } = require('./lib/buy/live-price');
 const { buy, createBudget, BuyError, MAX_TRIES } = require('./lib/buy/purchase');
 const { createOncePerPayment, canonicalPath, keyOf, endOf, payloadOf, REFUSED, CODES } = require('./lib/buy/once');
 const { createPaymentLock } = require('./lib/payment-lock');
@@ -368,6 +369,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   const publicUrl = (env.PUBLIC_URL || 'https://buy.fizzl.eu').replace(/\/+$/, '');
   const safeFetch = deps.safeFetch ?? createSafeFetch({ allowPrivate: false, timeoutMs: 15000 });
   const searchFetch = deps.fetch ?? globalThis.fetch;
+  const priced = createLivePrices({ safeFetch });
   const sanctions = deps.sanctions ?? createSanctions({ env });
   if (sanctions.enabled) sanctions.ready().catch(() => null); // read at the start: nobody is paid before there is a list (canScreen)
   const trustIndex = deps.trustIndex ?? createTrustReader();
@@ -523,17 +525,23 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   async function pickFor(need, region = null) {
     const record = onchain.enabled ? await onchain.load() : null;
     const found = await candidatesFor(need, { capUsd: CAP_USD, fetch: searchFetch, strikes, refusals, region, regions: region ? await regions.get() : null, onchain: record });
-    const candidates = found.filter((c) => !c.held);
+    // A purchase tries the first MAX_TRIES that aren't held back; those are asked their price now (lib/buy/live-price.js).
+    // One that asks more than the cap for its example is named apart: no price to promise, but a purchase does ask it
+    // again with the buyer's own request, and buys it when that costs less.
+    const asked = await Promise.all(found.filter((c) => !c.held).slice(0, MAX_TRIES).map(priced));
+    const candidates = asked.filter((c) => c.price_usd <= CAP_USD);
+    const tooDear = asked.filter((c) => c.price_usd > CAP_USD);
     const held = found.filter((c) => c.held);
     return {
       need,
       ...(region ? { region } : {}),
       pick: candidates[0] ?? null,
-      alternatives: candidates.slice(1, MAX_TRIES),
+      alternatives: candidates.slice(1),
+      ...(tooDear.length ? { over_price: tooDear.map((c) => ({ url: c.url, price_usd: c.price_usd })) } : {}),
       ...(held.length ? { held_back: held.map((c) => ({ url: c.url, why: c.held, onchain: c.onchain })) } : {}),
       ...(record ? { onchain_record: record.error ? { read: false, why: record.error } : { read: true, cluster: record.cluster } } : {}),
-      buy: { method: 'POST', url: `${publicUrl}${BUY_ROUTE}`, body: { need, ...(region ? { region } : {}) }, price_usd: PRICE_USD, note: `Buys the pick (or the next one when it doesn't deliver) and returns the answer; nothing is charged when none delivers.` },
-      ...(candidates.length ? (typeof candidates[0].relevance === 'number' ? {} : { note: NOT_RANKED }) : held.length ? { note: 'Every service that answers this is held back by its on-chain record (paid without delivering). Try other words.' } : { note: region === 'eu' ? 'No paid API that declares an EU hosting region answers this within $0.01. Most sellers declare none yet: a seller declares it in its /.well-known/x402 ("hosting_region": "EU") or its OpenAPI (info["x-hosting-region"]).' : 'No paid API with a good track record answers this within $0.01. Try other words.' }),
+      buy: { method: 'POST', url: `${publicUrl}${BUY_ROUTE}`, body: { need, ...(region ? { region } : {}) }, price_usd: PRICE_USD, note: tooDear.length ? "Asks these services for your own request, best match first, the ones in over_price included, and returns the first good answer from one that asks no more than the cap; nothing is charged when none delivers." : `Buys the pick (or the next one when it doesn't deliver) and returns the answer; nothing is charged when none delivers.` },
+      ...(candidates.length ? (typeof candidates[0].relevance === 'number' ? {} : { note: NOT_RANKED }) : tooDear.length ? { note: `The services that answer this ask more than $${CAP_USD} now for their example request, and that is the most Fizzl Buy pays a seller. Your own request can cost less: a purchase asks for that, and nothing is charged when none delivers. Or try other words.` } : held.length ? { note: 'Every service that answers this is held back by its on-chain record (paid without delivering). Try other words.' } : { note: region === 'eu' ? 'No paid API that declares an EU hosting region answers this within $0.01. Most sellers declare none yet: a seller declares it in its /.well-known/x402 ("hosting_region": "EU") or its OpenAPI (info["x-hosting-region"]).' : 'No paid API with a good track record answers this within $0.01. Try other words.' }),
     };
   }
   // region: only "eu" (sellers that declare an EU or EEA hosting region), or nothing.
@@ -668,7 +676,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     description: opt(z.string()),
     example: z.unknown().optional(),
     example_in: opt(z.string()).describe('"query" for URL parameters, "body" for a JSON body'),
-    price_usd: opt(z.number()),
+    price_usd: opt(z.number()).describe('What the seller asks, in dollars on Base'),
+    price_from: opt(z.string()).describe('"seller": asked in the last ten minutes with the example input, so another request can cost something else. "listing": the seller gave no price just now, and this is what its listing says'),
     relevance: opt(z.number()).describe('How well it does what you asked, 0 to 1; null when that could not be judged and it was found on words alone'),
     track_record: opt(ANY),
     record: opt(ANY),
@@ -677,6 +686,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     need: z.string().optional(),
     pick: opt(SERVICE).describe('The paid API Fizzl would buy, or null when none fits'),
     alternatives: z.array(SERVICE).optional().describe('The next ones it tries when the pick does not deliver'),
+    over_price: z.array(ANY).optional().describe('Services that ask more now, for their example request, than Fizzl Buy pays a seller. A purchase that gets to them asks again with your own request'),
     buy: opt(obj({ method: z.string().optional(), url: z.string().optional(), price_usd: opt(z.number()) })).describe('How to buy it in one call'),
     note: z.string().optional(),
   });

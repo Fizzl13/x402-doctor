@@ -365,7 +365,7 @@ async function pick(need) {
     row('Pick', new URL(p.url).host, short(String(p.description || ''), 110)),
     ...(rec.days ? [row('Track record', `payable on ${rec.payableDays} of ${rec.days} days checked`)] : []),
     ...(typeof p.relevance === 'number' ? [] : [row('Check first', 'Found on words alone', "it couldn't be judged just now whether it does what you ask")]),
-    row("Seller's price", `${usd(p.price_usd)}, included`),
+    row("Seller's price", `${usd(p.price_usd)}, included`, p.price_from === 'listing' ? 'from its listing: it gave no price just now' : ''),
     ...(d.alternatives?.length ? [row('Backup', `${d.alternatives.length} more if it doesn't deliver`)] : []),
     row('Your agent pays', usd(d.buy.price_usd), 'one fixed price, only for a real answer', 'r-total'),
   );
