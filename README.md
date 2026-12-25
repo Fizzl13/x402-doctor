@@ -914,19 +914,26 @@ looks on chain (`lib/payment-rail.js`, read-only, free public nodes: the EIP-300
 | a node answers, but what it shows leaves doubt | a 409 `payment_unknown` (`reason: chain_unclear`) with `Retry-After`: send it again; if this stays, look in your wallet, and use a new id if the first did not go through |
 | not readable: every network but the EVM ones | once that request is over, the same payment may be sent again (a chain takes it only once); any other gets a 409 `payment_unknown` (`reason: not_readable`): look in your wallet, and use a new id if the first did not go through |
 
-An answer that rests on what the chain said about an earlier payment says how it was read, in the header
-`X-Payment-Id-Check`, and a refusal also in its JSON as `check`. On a new purchase it says on what the id was freed.
-`payment_unknown` has neither: there is no verdict to show.
+An answer that rests on what the chain said about an earlier payment says how it was read, in the header `X-Payment-Id-Check`,
+and a refusal also in its JSON as `check`. On a new purchase it says on what the id was freed. `payment_unknown` has neither:
+there is no verdict to show. When it is about an earlier payment that can be read on chain (`chain_not_read`,
+`chain_unclear`), its JSON has `earlier_payment` (`network`, `asset`, `nonce`), so that you can look it up yourself.
 
 ```
-X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8453, block=45000000, block-time=1800000000, event-block=44999993, event-block-time=1799999986, margin-rule=more_than, margin-seconds=60, observed-seconds=14
+X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8453, asset="0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", nonce="0x…", block-tag=latest, block=45000000, block-time=1800000000, event-block=44999993, event-block-time=1799999986, margin-rule=more_than, margin-seconds=60, observed-seconds=14
 ```
 
 - `branch`: `unused`, `expired`, `cancelled`, `other_transfer` or `this_payment`; `verdict`: `held`, `pending_finality`,
   `free`, `paid` or `paid_provisional`.
-- `block` and `block-time`: where the chain was read. What the verdict rests on is there too: for `unused` and `expired`
-  the payment's own `validBefore` (`valid-before`; left out when it is longer than 15 digits), for the others the block
-  that used or cancelled the authorization (`event-block` and `event-block-time`).
+- `network`, `asset` and `nonce`: which authorization was read, on which token contract. The payer is left out: it is the
+  address that you pay from. An id can have more than one signature, each with a nonce of its own, and the chain says
+  something else about each of them. So look at the nonce before you take a verdict to be about the payment you have in mind,
+  and look that one up when you check it yourself: `authorizationState(payer, nonce)` on `asset`. If you don't know which
+  nonce you mean, hold: don't count the payment as failed.
+- `block-tag`, `block` and `block-time`: where the chain was read. `latest` is the node's last block, not a finalized one;
+  that is what the margin below is for. What the verdict rests on is there too: for `unused` and `expired` the payment's own
+  `validBefore` (`valid-before`; left out when it is longer than 15 digits), for the others the block that used or cancelled
+  the authorization (`event-block` and `event-block-time`).
 - `observed-seconds`: `block-time` minus `valid-before` or `event-block-time`, and 0 while `validBefore` is still ahead. All
   of these are the chain's own times. `margin-rule=more_than`: `free` and `paid` need more than `margin-seconds`, so 60 is
   not enough and 61 is. This service's own clock only decides which nodes are believed (not one whose last block is more
@@ -940,7 +947,7 @@ that: then with the next request for the answer). The first header stays as it w
 and as long as the answer is kept (a day) the same request finds a second one next to it, `X-Payment-Id-Recheck`:
 
 ```
-X-Payment-Id-Recheck: verdict=paid_confirmed, branch=this_payment, network=eip155:8453, block=45000040, block-time=1800000080, event-block=44999993, event-block-time=1799999986, margin-rule=more_than, margin-seconds=60, observed-seconds=94, transaction="0x…", decide-by=1800003646
+X-Payment-Id-Recheck: verdict=paid_confirmed, branch=this_payment, network=eip155:8453, asset="0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", nonce="0x…", block-tag=latest, block=45000040, block-time=1800000080, event-block=44999993, event-block-time=1799999986, margin-rule=more_than, margin-seconds=60, observed-seconds=94, transaction="0x…", decide-by=1800003646
 ```
 
 | `verdict` | What it says |
@@ -984,17 +991,18 @@ evidence=test_only, live-count=0, live-scope=x402-doctor, verdict-version=1, liv
 
 An id stays with its purchase for a week. For a payment this can't read (`not_readable`, `chain_unclear`), that week is this
 service's own limit, not proof that the payment failed: the refusal gives its end as `held_until`. After it the id is free,
-and for one more week a purchase with it says so: `X-Payment-Id-Check: verdict=expired_unknown, held-until=1800604800`. That
-is what this service had found out by `held-until`, not what the chain shows: nobody sent the request again in that week, or
-nobody could say how the payment ended. When it was found out in time, there is no such word later (unless this service's
-store couldn't write that down and nobody sent the request again), and neither when the store can't be asked just then. After
-that week the id is forgotten. An answer is kept for a day; after that, or when it was too large to keep, the same request
-gets a 409 `already_paid`. One payment pays one answer: every request that works for an id has a number of
-its own, and the id, the payment and the answer are written down under that number, so an answer is given only for the
-payment it was made for. Two processes next to each other (a new version going live) send one payment for an id: the other
-one's is stopped. An authorization that was also sent for another request, over MPP, or to another Fizzl service on the same
-store gets no answer from the chain's word alone, and neither does one the facilitator had refused in so many words. x402
-Doctor's own paid routes work the same way, with the same store.
+and for one more week a purchase with it says so: `X-Payment-Id-Check: verdict=expired_unknown, held-until=1800604800`, with
+the `network`, `asset` and `nonce` of the payment it was held for when the chain can be asked about it. That is what this
+service had found out by `held-until`, not what the chain shows: nobody sent the request again in that week, or nobody could
+say how the payment ended. When it was found out in time, there is no such word later (unless this service's store couldn't
+write that down and nobody sent the request again), and neither when the store can't be asked just then. After that week the
+id is forgotten. An answer is kept for a day; after that, or when it was too large to keep, the same request gets a 409
+`already_paid`. One payment pays one answer: every request that works for an id has a number of its own, and the id, the
+payment and the answer are written down under that number, so an answer is given only for the payment it was made for. Two
+processes next to each other (a new version going live) send one payment for an id: the other one's is stopped. An
+authorization that was also sent for another request, over MPP, or to another Fizzl service on the same store gets no answer
+from the chain's word alone, and neither does one the facilitator had refused in so many words. x402 Doctor's own paid routes
+work the same way, with the same store.
 
 **When a payment isn't taken.** A payment that may have paid already is refused with a 409, and not with a new 402: a client
 that only looks at the status would sign a second payment for that. When this service knows it already, it says so before the
