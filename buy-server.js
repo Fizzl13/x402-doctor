@@ -540,8 +540,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       ...(tooDear.length ? { over_price: tooDear.map((c) => ({ url: c.url, price_usd: c.price_usd })) } : {}),
       ...(held.length ? { held_back: held.map((c) => ({ url: c.url, why: c.held, onchain: c.onchain })) } : {}),
       ...(record ? { onchain_record: record.error ? { read: false, why: record.error } : { read: true, cluster: record.cluster } } : {}),
-      buy: { method: 'POST', url: `${publicUrl}${BUY_ROUTE}`, body: { need, ...(region ? { region } : {}) }, price_usd: PRICE_USD, note: `Buys the pick (or the next one when it doesn't deliver) and returns the answer; nothing is charged when none delivers.` },
-      ...(candidates.length ? (typeof candidates[0].relevance === 'number' ? {} : { note: NOT_RANKED }) : tooDear.length ? { note: `The services that answer this ask more than $${CAP_USD} now for their example request, and that is the most Fizzl Buy pays a seller. Your own request can cost less: a purchase asks them again, and nothing is charged when none delivers. Or try other words.` } : held.length ? { note: 'Every service that answers this is held back by its on-chain record (paid without delivering). Try other words.' } : { note: region === 'eu' ? 'No paid API that declares an EU hosting region answers this within $0.01. Most sellers declare none yet: a seller declares it in its /.well-known/x402 ("hosting_region": "EU") or its OpenAPI (info["x-hosting-region"]).' : 'No paid API with a good track record answers this within $0.01. Try other words.' }),
+      buy: { method: 'POST', url: `${publicUrl}${BUY_ROUTE}`, body: { need, ...(region ? { region } : {}) }, price_usd: PRICE_USD, note: tooDear.length ? "Asks these services for your own request, best match first, the ones in over_price included, and returns the first good answer from one that asks no more than the cap; nothing is charged when none delivers." : `Buys the pick (or the next one when it doesn't deliver) and returns the answer; nothing is charged when none delivers.` },
+      ...(candidates.length ? (typeof candidates[0].relevance === 'number' ? {} : { note: NOT_RANKED }) : tooDear.length ? { note: `The services that answer this ask more than $${CAP_USD} now for their example request, and that is the most Fizzl Buy pays a seller. Your own request can cost less: a purchase asks for that, and nothing is charged when none delivers. Or try other words.` } : held.length ? { note: 'Every service that answers this is held back by its on-chain record (paid without delivering). Try other words.' } : { note: region === 'eu' ? 'No paid API that declares an EU hosting region answers this within $0.01. Most sellers declare none yet: a seller declares it in its /.well-known/x402 ("hosting_region": "EU") or its OpenAPI (info["x-hosting-region"]).' : 'No paid API with a good track record answers this within $0.01. Try other words.' }),
     };
   }
   // region: only "eu" (sellers that declare an EU or EEA hosting region), or nothing.
@@ -686,7 +686,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     need: z.string().optional(),
     pick: opt(SERVICE).describe('The paid API Fizzl would buy, or null when none fits'),
     alternatives: z.array(SERVICE).optional().describe('The next ones it tries when the pick does not deliver'),
-    over_price: z.array(ANY).optional().describe('Services that ask more now, for their example request, than Fizzl Buy pays a seller. A purchase asks them again with your own request'),
+    over_price: z.array(ANY).optional().describe('Services that ask more now, for their example request, than Fizzl Buy pays a seller. A purchase that gets to them asks again with your own request'),
     buy: opt(obj({ method: z.string().optional(), url: z.string().optional(), price_usd: opt(z.number()) })).describe('How to buy it in one call'),
     note: z.string().optional(),
   });

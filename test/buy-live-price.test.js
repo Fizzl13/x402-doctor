@@ -114,12 +114,15 @@ test('GET /v1/pick: the price asked now; a service over the cap now is named apa
   assert.deepEqual([out.pick.url, out.pick.price_usd, out.pick.price_from], [`${url}/b`, 0.002, 'seller']);
   assert.deepEqual(out.alternatives.map((c) => [c.url, c.price_usd]), [[`${url}/c`, 0.003]], 'a purchase tries three, the one over the cap included');
   assert.deepEqual(out.over_price, [{ url: `${url}/a`, price_usd: 0.03 }]);
+  assert.match(out.buy.note, /the ones in over_price included/);
   assert.deepEqual(asked.sort(), ['/a', '/b', '/c'], 'only what a purchase would try is asked');
 
   const none = await start(['/a']);
   assert.equal(none.pick, null);
-  assert.match(none.note, /ask more than \$0\.01 now for their example request.*a purchase asks them again/);
-  assert.equal('over_price' in await start(['/b']), false);
+  assert.match(none.note, /ask more than \$0\.01 now for their example request.*a purchase asks for that/);
+  const fine = await start(['/b']);
+  assert.equal('over_price' in fine, false);
+  assert.match(fine.buy.note, /^Buys the pick/);
 });
 
 test('search: x.com in a need is the social network, unless it is the website itself', () => {
@@ -128,6 +131,9 @@ test('search: x.com in a need is the social network, unless it is the website it
   assert.equal(searchQuery('posts on twitter.com.'), 'posts on X (Twitter).');
   assert.equal(searchQuery('latest posts from x.com/elonmusk about AI'), 'latest posts from X (Twitter) about AI');
   assert.equal(searchQuery('posts on "x.com?lang=en"'), 'posts on X (Twitter)');
+  assert.equal(searchQuery('posts on x.com about SEO'), 'posts on X (Twitter) about SEO');
+  assert.equal(searchQuery('a screenshot of a post on x.com'), 'a screenshot of a post on X (Twitter)');
+  assert.equal(searchQuery('subdomains from x.com'), 'subdomains from the website');
   assert.equal(searchQuery('is x.com up'), 'is the website up');
   assert.equal(searchQuery('WHOIS info on x.com'), 'WHOIS info on the website');
   assert.equal(searchQuery('DNS records from x.com'), 'DNS records from the website');

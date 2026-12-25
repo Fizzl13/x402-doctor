@@ -870,7 +870,7 @@ Amsterdam tomorrow"}`, $0.02 over x402 (USDC on Base, Solana and other networks:
 the pick is first asked its price, with one unpaid request that holds its own example input (`lib/buy/live-price.js`):
 `price_from` is then `"seller"`, and `"listing"` when it gave no price within five seconds. A price can depend on the
 request, so a purchase can cost the inkoper something else (never more than the cap). Services that ask more than the cap
-for their example are named in `over_price`; a purchase asks them again with the filled-in request, in the same order. The
+for their example are named in `over_price`; a purchase that gets to them asks again with the filled-in request. The
 MCP tool
 `x402_buy` buys, paid inside the call ($0.02 over x402, `_meta["x402/payment"]`, the networks of the HTTP route except the
 XRP Ledger, and the same lock against one payment used twice). The MCP server
