@@ -917,7 +917,8 @@ looks on chain (`lib/payment-rail.js`, read-only, free public nodes: the EIP-300
 An answer that rests on what the chain said about an earlier payment says how it was read, in the header `X-Payment-Id-Check`,
 and a refusal also in its JSON as `check`. On a new purchase it says on what the id was freed. `payment_unknown` has neither:
 there is no verdict to show. When it is about an earlier payment that can be read on chain (`chain_not_read`,
-`chain_unclear`), its JSON has `earlier_payment` (`network`, `asset`, `nonce`), so that you can look it up yourself.
+`chain_unclear`), its JSON has `earlier_payment` (`network`, `asset`, `nonce`, and `valid_before` unless it is longer than 15
+digits), so that you can look it up yourself, as below.
 
 ```
 X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8453, asset="0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", nonce="0x…", block-tag=latest, block=45000000, block-time=1800000000, event-block=44999993, event-block-time=1799999986, margin-rule=more_than, margin-seconds=60, observed-seconds=14
@@ -927,9 +928,15 @@ X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8
   `free`, `paid` or `paid_provisional`.
 - `network`, `asset` and `nonce`: which authorization was read, on which token contract. The payer is left out: it is the
   address that you pay from. An id can have more than one signature, each with a nonce of its own, and the chain says
-  something else about each of them. So look at the nonce before you take a verdict to be about the payment you have in mind,
-  and look that one up when you check it yourself: `authorizationState(payer, nonce)` on `asset`. If you don't know which
-  nonce you mean, hold: don't count the payment as failed.
+  something else about each of them. So look at the nonce before you take a verdict to be about the payment you have in mind.
+  Both are written in lower case here; an address in a 402 may not be, so compare without case.
+- Looking it up yourself: `authorizationState(payer, nonce)` on `asset`. `false` means that the payment failed only at a block
+  whose time is more than 60 seconds after its `validBefore`; before that it can still land, so don't pay again yet. `true`
+  means that the nonce is used, not that the payment landed: look at the transaction with its `AuthorizationUsed` or
+  `AuthorizationCanceled` event, and in that one for the `Transfer` of this amount to this `payTo`.
+- If you don't know which nonce you mean, hold: don't count the payment as failed. That ends when every payment you may have
+  signed for this purchase is more than 60 seconds past its `validBefore`, and none of the `AuthorizationUsed` events of your
+  address on `asset` since then belongs to it.
 - `block-tag`, `block` and `block-time`: where the chain was read. `latest` is the node's last block, not a finalized one;
   that is what the margin below is for. What the verdict rests on is there too: for `unused` and `expired` the payment's own
   `validBefore` (`valid-before`; left out when it is longer than 15 digits), for the others the block that used or cancelled
@@ -952,10 +959,10 @@ X-Payment-Id-Recheck: verdict=paid_confirmed, branch=this_payment, network=eip15
 
 | `verdict` | What it says |
 | --- | --- |
-| `pending` | not looked at again yet, or neither of the next two shown yet; never after `decide-by` |
+| `pending` | (names no payment: it is about the one in the first header) not looked at again yet, or neither of the next two shown yet; never after `decide-by` |
 | `paid_confirmed` | the payment is there, for longer than the margin; `transaction` is the one it is in now |
 | `settlement_vanished` | it isn't, and it can't land any more. The buyer keeps the answer |
-| `unresolved` | after `decide-by` a full look showed neither: no node answered, what they showed left doubt, or the payment was gone but could still land (`validBefore` more than an hour ahead) |
+| `unresolved` | (names none either) after `decide-by` a full look showed neither: no node answered, what they showed left doubt, or the payment was gone but could still land (`validBefore` more than an hour ahead) |
 
 `decide-by` is an hour after the margin's end (the first header's `event-block-time` + 60 + 3600), so a `pending` has an
 end. The first word that isn't `pending` is written down, and it stays that. The header is missing when nobody can say just
@@ -992,7 +999,7 @@ evidence=test_only, live-count=0, live-scope=x402-doctor, verdict-version=1, liv
 An id stays with its purchase for a week. For a payment this can't read (`not_readable`, `chain_unclear`), that week is this
 service's own limit, not proof that the payment failed: the refusal gives its end as `held_until`. After it the id is free,
 and for one more week a purchase with it says so: `X-Payment-Id-Check: verdict=expired_unknown, held-until=1800604800`, with
-the `network`, `asset` and `nonce` of the payment it was held for when the chain can be asked about it. That is what this
+the `network`, `asset`, `nonce` and `valid-before` of the payment it was held for when the chain can be asked about it. That is what this
 service had found out by `held-until`, not what the chain shows: nobody sent the request again in that week, or nobody could
 say how the payment ended. When it was found out in time, there is no such word later (unless this service's store couldn't
 write that down and nobody sent the request again), and neither when the store can't be asked just then. After that week the

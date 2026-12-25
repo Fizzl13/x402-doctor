@@ -30,7 +30,8 @@ const chain = (says = { state: "open", until: Math.floor(Date.now() / 1000) + 30
 const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", FIRST = `0x${"0a".repeat(32)}`;
 // The nonce that a payment header (pay) carries, and how the payment that it is reads in a header.
 const nonceIn = (header) => JSON.parse(Buffer.from(header, "base64")).payload.authorization.nonce;
-const named = (header) => `network=${BASE}, asset="${USDC}", nonce="${nonceIn(header)}"`;
+const endIn = (header) => Number(JSON.parse(Buffer.from(header, "base64")).payload.authorization.validBefore);
+const named = (header) => `network=${BASE}, asset="${USDC}", nonce="${nonceIn(header)}", valid-before=${endIn(header)}`;
 const byDate = (branch) => ["unused", "expired"].includes(branch);
 const checked = (branch, verdict, observed, block_time = 1_800_000_000) => ({ branch, verdict, network: BASE, asset: USDC, nonce: FIRST, block_tag: "latest", block: 45_000_000, block_time, ...(byDate(branch) ? { valid_before: block_time - observed } : { event_block: 44_999_000, event_block_time: block_time - observed }), margin_rule: "more_than", margin_seconds: 60, observed_seconds: observed });
 const field = (branch, verdict, observed, time = 1_800_000_000) => `branch=${branch}, verdict=${verdict}, network=${BASE}, asset="${USDC}", nonce="${FIRST}", block-tag=latest, block=45000000, block-time=${time}, ${byDate(branch) ? `valid-before=${time - observed}` : `event-block=44999000, event-block-time=${time - observed}`}, margin-rule=more_than, margin-seconds=60, observed-seconds=${observed}`;
@@ -1904,7 +1905,7 @@ test("nobody can say how the earlier payment ended: the refusal names that payme
       // The same payment, another one with the same id, and that one at another process.
       for (const [at, header] of [[s, first], [s, second], [two, second]]) {
         const r = await get(`${at.base}/signal/BTC-USDT`, header), body = await r.json();
-        assert.deepEqual([r.status, body.reason, body.earlier_payment, r.headers.get("x-payment-id-check")], [409, reason, { network: BASE, asset: USDC, nonce: nonceIn(first) }, null]);
+        assert.deepEqual([r.status, body.reason, body.earlier_payment, r.headers.get("x-payment-id-check")], [409, reason, { network: BASE, asset: USDC, nonce: nonceIn(first), valid_before: endIn(first) }, null]);
         assert.ok(!JSON.stringify(body).toLowerCase().includes(buyer.address.slice(2).toLowerCase()), "the buyer knows his own address");
       }
       assert.equal(two.counts().settled, 0);

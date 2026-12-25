@@ -1,7 +1,7 @@
 // lib/payment-rail.js: what the chain says of one payment, against a node made of plain objects.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createRail, describePayment, authorizationOf } = require("../lib/payment-rail");
+const { createRail, describePayment, lookUp, authorizationOf } = require("../lib/payment-rail");
 
 const NET = "eip155:8453";
 const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
@@ -132,6 +132,11 @@ test("check: names the authorization that was read, by its own nonce", async () 
     assert.equal(Number(call[1]), c.block, "at the block that it names");
     assert.equal(one.seen.find(([, method]) => method === "eth_getBlockByNumber")[2][0], c.block_tag);
   }
+});
+
+test("what somebody needs to look a payment up himself: its names and its end, and neither the payer nor an endless number", () => {
+  assert.deepEqual(lookUp({ ...terms, nonce: NONCE, validBefore: 999_999_999_999_999 }), { network: NET, asset: USDC, nonce: NONCE, valid_before: 999_999_999_999_999 });
+  assert.deepEqual(lookUp({ ...terms, nonce: NONCE, validBefore: 1e15 }), { network: NET, asset: USDC, nonce: NONCE });
 });
 
 test("check: whoever does the subtraction again gets observed_seconds, and the rule gives the verdict", async () => {
