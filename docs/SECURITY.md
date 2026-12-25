@@ -133,9 +133,10 @@ These files and `lib/payment-lock.js` are copied to presign-guard and ichimoku-s
   for a failed Fizzl Pay call; for another paid call nothing here sends it back by itself.
 - A Concordium payment that the buyer's wallet sent before the request (`submittedTransaction`) has to be final on the chain
   before it buys, which takes some seconds. Until then the answer is x402's own 402 with the facilitator's reason, and so it is
-  when the facilitator refuses it for another reason: buyers repeat the same request on it until it is taken. That 402 asks for
-  the payment again, as every 402 does, so a client that signs whenever it sees one can pay twice. Repeat the same payment, and
-  look it up on the chain before you sign a new one. (One that paid for an answer here is refused with a 409 like any other.)
+  when the facilitator refuses it for another reason or can't be reached (one that times out gives a 502 without terms): buyers
+  repeat the same request on it until it is taken. That 402 (over MCP, also after a time-out: an error with `accepts`) asks for the
+  payment again, as every 402 does, so a client that signs whenever it sees one can pay twice. Repeat the same payment, and look
+  it up on the chain before you sign a new one. (One that paid for an answer here is refused with a 409 like any other.)
 - When a payment runs out is read on the EVM networks and in Concordium's signed transactions. On the others a used payment is known
   for a week after its use, and after that the facilitator and the chain have to refuse it. The same goes for a payment that is
   good for longer than a year, a year and a week after its use.

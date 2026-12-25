@@ -852,7 +852,7 @@ drafts), plus `reports/networks/<network>-latest.json`, the snapshot next week c
 
 Fizzl's fourth agent, from this repository (`buy-server.js`, `lib/buy/`), runs as its own service on Railway. An agent
 says what it needs and the inkoper buys the right paid API for it: `POST /v1/buy {"need": "weather forecast for
-Amsterdam tomorrow"}`, $0.02 over x402 (USDC on Base or Solana), for services up to $0.01.
+Amsterdam tomorrow"}`, $0.02 over x402 (USDC on Base, Solana and other networks: the 402 lists them), for services up to $0.01.
 
 1. **Pick** (`lib/buy/search.js`): the wallet server's ranked search of the whole Bazaar, kept to sellers payable in
    USDC on Base within the cap and payable on at least 80% of 3 or more days x402 Doctor checked.
@@ -866,8 +866,8 @@ Amsterdam tomorrow"}`, $0.02 over x402 (USDC on Base or Solana), for services up
    own payment is not settled.
 
 `GET /v1/pick?need=…` and the MCP tool `x402_pick` (free, 10 an hour) say what would be bought and why; the MCP tool
-`x402_buy` buys, paid inside the call ($0.02 over x402, `_meta["x402/payment"]`, the same networks as the HTTP route, and
-the same lock against one payment used twice). The MCP server
+`x402_buy` buys, paid inside the call ($0.02 over x402, `_meta["x402/payment"]`, the networks of the HTTP route except the
+XRP Ledger, and the same lock against one payment used twice). The MCP server
 (`https://buy.fizzl.eu/mcp`) is in the official MCP registry as `io.github.Fizzl13/fizzl-buy` (`server.buy.json`,
 published with the Publish to MCP registry workflow, server `fizzl-buy`). In the ERC-8004 Identity Registry on Base it
 is agent #988891.
@@ -1014,8 +1014,9 @@ reason, gets a 402. The first answer over HTTP is x402's own 402 with the facili
 in it to sign.
 
 **A Concordium payment that your wallet sent already** (`submittedTransaction`) buys once it is final on the chain. Until then
-the answer is a 402 with the facilitator's reason, and new terms like in every 402: repeat the same request with the same payment,
-and don't sign a new one for it.
+the answer is a 402 with the facilitator's reason, and new terms like in every 402 (over MCP: an error with `accepts`). When the
+facilitator can't be asked it is that too, or a 502 without terms. Repeat the same request with the same payment, and don't sign
+a new one for it.
 
 **How long that is remembered** goes along with every answer over HTTP to a request of which the x402 payment was looked at (not
 when the request itself is wrong), in seconds, and with a refusal also in its JSON as `retention` (`used_payment_seconds`, `payment_id_seconds`, `answer_seconds`):
@@ -1108,7 +1109,7 @@ The marketplace is [`.claude-plugin/marketplace.json`](.claude-plugin/marketplac
 | `verify_receipt` | free | Whether a paid answer's signed receipt is valid and for which request, as `POST /api/v1/verify` (see Signed verdicts) |
 | `feedback` | free | Report a bug or a missing feature, as `POST /feedback` (below) |
 
-The paid tools are paid inside the MCP call with the x402 MCP transport (`_meta["x402/payment"]`), on Base or Solana, at the same prices and to the same payout wallets as the HTTP routes. Invalid input is refused before payment, and a failed call is not charged. A delivery check ordered over MCP is queued only once its payment settled, like the HTTP route.
+The paid tools are paid inside the MCP call with the x402 MCP transport (`_meta["x402/payment"]`), on the networks of the HTTP routes except the XRP Ledger, at the same prices and to the same payout wallets as the HTTP routes. Invalid input is refused before payment, and a failed call is not charged. A delivery check ordered over MCP is queued only once its payment settled, like the HTTP route.
 
 ## Verified by Concordium
 
