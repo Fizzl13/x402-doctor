@@ -173,7 +173,7 @@
   .r-sep { border-top: 1.5px dashed #a9bdb5; margin: 10px 0; }
   .r-total { border-top: 1.5px dashed #a9bdb5; margin-top: 10px; padding-top: 16px; align-items: baseline; }
   .r-total > span:last-child { font: 700 30px/1 var(--head); text-align: right; }
-  .r-total > span:last-child small { font: 400 13px/1.4 var(--mono); margin-top: 6px; }
+  .r-total > span:last-child small { font: 400 13px/1.4 var(--mono); margin-top: 6px; text-wrap: balance; }
   @media (max-width: 480px) { .receipt { padding-inline: 20px; } .r-row { grid-template-columns: 6.6em minmax(0, 1fr); } }
   .steps { list-style: none; counter-reset: s; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 28px 32px; }
   .steps li { counter-increment: s; border-top: 2px solid var(--mint-line); padding-top: 16px; }
@@ -245,8 +245,8 @@
           <div class="r-row"><span>Need</span><span>weather forecast for Amsterdam</span></div>
           <div class="r-row"><span>Pick</span><span>a weather forecast API<small>9 days ahead, for any city</small></span></div>
           <div class="r-row"><span>Track record</span><span>payable on 27 of 27 days checked</span></div>
-          <div class="r-row"><span>Its price</span><span>$0.001</span></div>
-          <div class="r-row r-total"><span>Your agent pays</span><span>$0.02<small>only for a real answer</small></span></div>
+          <div class="r-row"><span>Seller's price</span><span>$0.001, included</span></div>
+          <div class="r-row r-total"><span>Your agent pays</span><span>$0.02<small>one fixed price, only for a real answer</small></span></div>
         </div>
       </div>
     </div>
@@ -362,9 +362,9 @@ async function pick(need) {
     row('Pick', new URL(p.url).host, short(String(p.description || ''), 110)),
     ...(rec.days ? [row('Track record', `payable on ${rec.payableDays} of ${rec.days} days checked`)] : []),
     ...(typeof p.relevance === 'number' ? [] : [row('Check first', 'Found on words alone', "it couldn't be judged just now whether it does what you ask")]),
-    row('Its price', usd(p.price_usd)),
+    row("Seller's price", `${usd(p.price_usd)}, included`),
     ...(d.alternatives?.length ? [row('Backup', `${d.alternatives.length} more if it doesn't deliver`)] : []),
-    row('Your agent pays', usd(d.buy.price_usd), 'only for a real answer', 'r-total'),
+    row('Your agent pays', usd(d.buy.price_usd), 'one fixed price, only for a real answer', 'r-total'),
   );
 }
 $('form').addEventListener('submit', (e) => { e.preventDefault(); const need = $('need').value.trim(); if (need.length >= 3) pick(need); });
