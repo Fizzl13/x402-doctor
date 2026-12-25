@@ -102,6 +102,8 @@ const SOLANA = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
 const PRICE_USD = 0.02;
 const CAP_USD = 0.01;
 const FREE_PER_HOUR = 10;
+// With a pick that has no relevance (lib/buy/search.js): it was found on the words of the need alone.
+const NOT_RANKED = "This pick shares words with your need, but whether it does what you ask couldn't be judged just now (relevance is null), so it can be the wrong service. Read its description first, or ask again in a minute.";
 const BUY_ROUTE = '/v1/buy';
 // Fizzl Pay (lib/buy/pay-url.js): any x402 endpoint that takes USDC on Base, paid with the agent's own chain.
 const PAY_ROUTE = '/v1/pay';
@@ -531,7 +533,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       ...(held.length ? { held_back: held.map((c) => ({ url: c.url, why: c.held, onchain: c.onchain })) } : {}),
       ...(record ? { onchain_record: record.error ? { read: false, why: record.error } : { read: true, cluster: record.cluster } } : {}),
       buy: { method: 'POST', url: `${publicUrl}${BUY_ROUTE}`, body: { need, ...(region ? { region } : {}) }, price_usd: PRICE_USD, note: `Buys the pick (or the next one when it doesn't deliver) and returns the answer; nothing is charged when none delivers.` },
-      ...(candidates.length ? {} : held.length ? { note: 'Every service that answers this is held back by its on-chain record (paid without delivering). Try other words.' } : { note: region === 'eu' ? 'No paid API that declares an EU hosting region answers this within $0.01. Most sellers declare none yet: a seller declares it in its /.well-known/x402 ("hosting_region": "EU") or its OpenAPI (info["x-hosting-region"]).' : 'No paid API with a good track record answers this within $0.01. Try other words.' }),
+      ...(candidates.length ? (typeof candidates[0].relevance === 'number' ? {} : { note: NOT_RANKED }) : held.length ? { note: 'Every service that answers this is held back by its on-chain record (paid without delivering). Try other words.' } : { note: region === 'eu' ? 'No paid API that declares an EU hosting region answers this within $0.01. Most sellers declare none yet: a seller declares it in its /.well-known/x402 ("hosting_region": "EU") or its OpenAPI (info["x-hosting-region"]).' : 'No paid API with a good track record answers this within $0.01. Try other words.' }),
     };
   }
   // region: only "eu" (sellers that declare an EU or EEA hosting region), or nothing.
@@ -667,6 +669,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
     example: z.unknown().optional(),
     example_in: opt(z.string()).describe('"query" for URL parameters, "body" for a JSON body'),
     price_usd: opt(z.number()),
+    relevance: opt(z.number()).describe('How well it does what you asked, 0 to 1; null when that could not be judged and it was found on words alone'),
     track_record: opt(ANY),
     record: opt(ANY),
   });

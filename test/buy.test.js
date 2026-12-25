@@ -4,6 +4,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const { notePayment } = require('../lib/spot-wallet');
 const { candidatesFor, searchQuery, leftOut } = require('../lib/buy/search');
 const { createFiller, requestOf } = require('../lib/buy/fill');
@@ -54,6 +56,7 @@ test('search: a web or e-mail address in the need is searched as the kind of thi
   assert.equal(searchQuery('weather in St. Louis tomorrow'), 'weather in St. Louis tomorrow', 'a dot in a name is not an address');
   const calls = [];
   await candidatesFor('is google.com up', { capUsd: 0.01, fetch: searchFetch([], calls) });
+  assert.equal(new URL(calls[0]).searchParams.get('net'), 'Base', 'a name the search knows');
   assert.match(calls[0], /q=is\+the\+website\+up&/);
 });
 
@@ -72,7 +75,7 @@ test('search: only what may be bought, best first; the search URL carries the ne
   ], calls) });
   assert.deepEqual(out.map((c) => c.url), ['https://c.test/w', 'https://b.test/w', 'https://a.test/w']);
   assert.deepEqual(out[0], { url: 'https://c.test/w', method: 'GET', description: 'weather at https://c.test/w', example: { place: 'London', days: 3 }, example_in: 'query', price_usd: 0.003, relevance: 0.99, record: { days: 30, payableDays: 30, ratio: 1 } });
-  assert.match(calls[0], /q=weather\+amsterdam&max=0\.01&net=eip155%3A8453/);
+  assert.match(calls[0], /q=weather\+amsterdam&max=0\.01&net=Base/);
   assert.equal(leftOut(result('https://d.test/w', { usd: 0.02 }), 0.01), 'price $0.02 above the cap of $0.01');
   await assert.rejects(candidatesFor('x', { capUsd: 0.01, fetch: async () => new Response('', { status: 500 }) }), (e) => e.status === 503);
   // A slow or failing search gets one more try; a 4xx doesn't; after two failures a 503 that says what happened.
@@ -191,6 +194,39 @@ test('purchase: an empty day budget or wallet stops before paying; no candidates
   assert.match((await buy({ need: 'weather' }, spent.d).catch((e) => e)).message, /budget for today/);
   const none = await deps({ results: [] });
   assert.equal((await buy({ need: 'weather' }, none.d).catch((e) => e)).status, 404);
+});
+
+test('server: a pick that was found on words alone says so, over HTTP and MCP; one that was judged does not', async () => {
+  const a = await seller(), b = await seller();
+  const noLog = { middleware: () => (_req, _res, next) => next() };
+  const start = async (results) => {
+    const { d } = await deps({ results });
+    const app = createBuyApp({ env: { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO }, deps: { fetch: d.fetch, safeFetch: d.safeFetch, sanctions: null, trustIndex: null, lure: null, answerCheck: d.answerCheck, filler: { enabled: true, fill: d.fill }, wallet: null, usageLog: noLog, signer: null } });
+    const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+    servers.push(server);
+    return `http://127.0.0.1:${server.address().port}`;
+  };
+  const both = async (base) => {
+    const http = await (await fetch(`${base}/v1/pick?need=geocode%20an%20address`)).json();
+    const c = new Client({ name: 'agent', version: '1.0.0' });
+    await c.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+    const { tools } = await c.listTools(); // the client checks each answer against the tool's output schema
+    assert.ok(tools.find((t) => t.name === 'x402_pick').outputSchema.properties.pick);
+    const mcp = (await c.callTool({ name: 'x402_pick', arguments: { need: 'geocode an address' } })).structuredContent;
+    await c.close();
+    assert.deepEqual(mcp, http);
+    return http;
+  };
+  const words = await both(await start([result(`${a}/address-parse`, { relevance: null }), result(`${b}/geocode`, { relevance: null })]));
+  assert.deepEqual([words.pick.url, words.pick.relevance], [`${a}/address-parse`, null]);
+  assert.match(words.note, /couldn't be judged just now \(relevance is null\).*can be the wrong service.*ask again in a minute/);
+  const judged = await both(await start([result(`${a}/address-parse`, { relevance: 0.65 }), result(`${b}/geocode`, { relevance: 0.99 })]));
+  assert.deepEqual([judged.pick.url, judged.pick.relevance, 'note' in judged], [`${b}/geocode`, 0.99, false]);
+  // Some were judged, but not the one that is left to pick.
+  const left = await both(await start([result(`${b}/geocode`, { relevance: 0.99, usd: 0.5 }), result(`${a}/address-parse`, { relevance: null })]));
+  assert.match(left.note, /relevance is null/);
+  // Nothing found stays the other note.
+  assert.match((await both(await start([]))).note, /^No paid API with a good track record/);
 });
 
 test('server: free pick with its limit, the purchase, bad input, no wallet, discovery and MCP', async () => {
@@ -494,10 +530,16 @@ test('search: without relevance (ranking by meaning failed) the keyword order st
   assert.equal(out[0].relevance, null);
   assert.equal(warned.length, 1);
   assert.match(warned[0], /without relevance/);
+  // A single match without relevance is a ranking that failed too.
+  await candidatesFor('weather', { capUsd: 0.01, fetch: searchFetch(results.slice(0, 1)), log: { warn: (m) => warned.push(m) } });
+  assert.equal(warned.length, 2);
+  // Some were judged: those first, and between the others the keyword order, not the price.
+  const partly = await candidatesFor('weather', { capUsd: 0.01, fetch: searchFetch([...results, result('https://judged.test/w', { relevance: 0.7, usd: 0.01 })]), log: { warn: (m) => warned.push(m) } });
+  assert.deepEqual(partly.map((c) => new URL(c.url).host), ['judged.test', 'weather.test', 'sky.test', 'date-math.test']);
   // Ranked results still go by relevance, then the price, and log nothing.
   const ranked = await candidatesFor('weather', { capUsd: 0.01, fetch: searchFetch([result('https://a.test/w', { relevance: 0.6, usd: 0.001 }), result('https://b.test/w', { relevance: 0.95 })]), log: { warn: (m) => warned.push(m) } });
   assert.deepEqual(ranked.map((c) => new URL(c.url).host), ['b.test', 'a.test']);
-  assert.equal(warned.length, 1);
+  assert.equal(warned.length, 2);
 });
 
 test('purchase: a seller that was paid and gave no usable answer gets a strike; one that fails before payment does not', async () => {
