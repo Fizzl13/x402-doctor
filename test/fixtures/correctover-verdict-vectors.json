@@ -1,0 +1,23 @@
+{
+  "about": "Correctover fixed vectors, minimal public subset adapted to x402 Doctor's signed-verdict shape (lib/receipt.js). These are the published three-state vectors (allowed / blocked / undecidable); the full corpus is NOT included. Provenance is pinned below; every vector re-derives offline.",
+  "source": {
+    "provided_by": "Guigui Wang (Correctover)",
+    "public_repos": [
+      "https://github.com/DSHCorrectover/x402-frozen-fixture (frozen test-network fixture, sha256 e774951e49654c6a65f133b2ba3dec6a3015dd7db57431ea95bb8b4a07bde922)",
+      "https://github.com/x402-foundation/x402 PR #4921 independent replay",
+      "https://github.com/DSHCorrectover/amep-crosswalk v0.1 (three-state vocabulary: PASS->preserved, BLOCK->violated, REVIEW->unresolved)"
+    ],
+    "scope": "published vectors only; no private corpus, no 229k census subset, no divergence set"
+  },
+  "canonical_input": {
+    "route": "GET /api/v1/preflight",
+    "input": { "url": "https://seller.example/api/paid", "max_usd": "0.05" }
+  },
+  "vectors": [
+    { "id": "CV1-canonical-bytes", "expect": "bytes-stable", "note": "canonical JSON re-serializes deterministically; digest recompute must agree (same class as our sha256-anchored fixtures)" },
+    { "id": "CV2-verdict-flip", "expect": "blocked", "note": "signed receipt, verdict flipped in transit: signature breaks" },
+    { "id": "CV3-input-mismatch", "expect": "blocked", "note": "valid signature, different request input: input_matches=false; a valid signature is not authorization for another request" },
+    { "id": "CV4-stranger-signer", "expect": "blocked", "note": "signature mathematically valid but signer not among known Doctor signers: reject" },
+    { "id": "CV5-unsigned-verdict", "expect": "undecidable", "note": "verdict body with no receipt: nobody can prove who produced it; the tool must surface that gap, not silently pass - three-state discipline incl. undecidable" }
+  ]
+}
