@@ -96,6 +96,27 @@ test('Concordium seller, destinations and badge: their largest valid request is 
   for (const [route, size] of [['seller', 17], ['destinations', 33], ['badge', 17]]) assert.equal((await post(`/api/v1/concordium/${route}`, { x: 'x'.repeat(size * KB) })).status, 413, route);
 });
 
+test('the rate limit comes before the body: an oversized request over the limit is a 429', async (t) => {
+  const max = 10; // trust batch has a limit of its own, 10 a minute; three of the routes allow six times this
+  const post = await start(t, { rateLimit: { windowMs: 60_000, max } });
+  const auth = { authorization: 'Bearer yes' };
+  const large = 'x'.repeat(65 * KB);
+  for (const [route, times] of [['/api/diagnose', 1], ['/api/settlement', 1], ['/api/trust/batch', 1], ['/api/v1/executive/sign', 1], ['/api/v1/concordium/seller', 6], ['/api/v1/concordium/destinations', 1], ['/api/v1/concordium/badge', 6]]) {
+    for (let i = 0; i < max * times; i++) await post(route, {}, auth);
+    assert.equal((await post(route, { x: large }, auth)).status, 429, route);
+  }
+});
+
+test('JSON nested thousands deep is refused, not an internal error', async (t) => {
+  const post = await start(t);
+  const deep = '['.repeat(20_000) + ']'.repeat(20_000);
+  const diagnose = await post('/api/diagnose', `{"url":"https://a.example/paid","body":${deep}}`);
+  assert.deepEqual([diagnose.status, diagnose.json.error], [400, 'body is nested too deeply']);
+  const batch = await post('/api/trust/batch', `{"urls":[${deep},{"toString":1,"valueOf":1},"https://a.example/paid"]}`);
+  assert.equal(batch.status, 200);
+  assert.deepEqual(batch.json.results.map((r) => r.error ?? r.found), ['not a valid URL', 'not a valid URL', false]);
+});
+
 test('every other route keeps the 4 kB limit', async (t) => {
   const post = await start(t);
   for (const route of ['/api/trust/submit', '/api/payer-check', '/api/v1/concordium/cards']) assert.equal((await post(route, { url: 'x'.repeat(5 * KB) })).status, 413, route);

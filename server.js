@@ -261,7 +261,7 @@ function describeDoctorCall(req, _res, body) {
   }
   if (req.method === 'POST' && req.path === '/api/trust/batch') {
     const urls = Array.isArray(req.body && req.body.urls) ? req.body.urls : [];
-    return { route: 'trust batch', via: 'api', input: { count: urls.length, hosts: [...new Set(urls.map(hostOf).filter(Boolean))].slice(0, 10) }, result: { status: _res.statusCode, found: b.found, error: b.error } };
+    return { route: 'trust batch', via: 'api', input: { count: req.body ? urls.length : null, hosts: [...new Set(urls.map(hostOf).filter(Boolean))].slice(0, 10) }, result: { status: _res.statusCode, found: b.found, error: b.error } };
   }
   if (req.method === 'GET' && req.path === PREFLIGHT_ROUTE) {
     return { route: 'preflight', via: 'api', input: { url: req.query.url, max_usd: req.query.max_usd, network: req.query.network, client: req.query.client }, result: { verdict: b.verdict, why: whyOf(b), error: b.error } };
@@ -976,11 +976,12 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     let days = null;
     let updated = null;
     const results = await Promise.all(urls.map(async (target) => {
+      if (typeof target !== 'string') return { url: null, error: 'not a valid URL' };
       let href;
       try {
-        href = new URL(String(target)).href;
+        href = new URL(target).href;
       } catch {
-        return { url: String(target).slice(0, 300), error: 'not a valid URL' };
+        return { url: target.slice(0, 300), error: 'not a valid URL' };
       }
       const record = await trustIndex.lookup(href, { waitMs: 5000 });
       if (!record) return { url: href, found: false };
