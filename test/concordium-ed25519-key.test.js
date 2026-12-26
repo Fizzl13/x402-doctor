@@ -121,7 +121,8 @@ test('cis8-sign.mjs signs only CIS-8 bytes for the payTo given, with that payTo\
     assert.match(ok.out, new RegExp(`bind ${payTo} \\(${ns}\\) to Concordium account \\S+ on mainnet, CIS-8 contract <10081,0>`));
     const sig = ok.out.trim().split('\n').pop();
     assert.equal(sig, sign(seed, bytes), `${ns}: the raw ed25519 signature`);
-    assert.ok(!ok.out.includes(secretOf(seed).split(' ')[0] + (ns.startsWith('stellar') ? '' : ' ')), 'the secret is not echoed');
+    // two words of a mnemonic: one alone can be a word of the message itself ("account")
+    assert.ok(!ok.out.includes(secretOf(seed).split(' ').slice(0, 2).join(' ')), 'the secret is not echoed');
     assert.match(run([payTo, bytes.toString('hex')], secretOf(crypto.randomBytes(32))).err, /this secret is the key of .*nothing signed/);
   }
   const seed = crypto.randomBytes(32), hex = pubOf(seed).toString('hex');

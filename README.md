@@ -353,7 +353,9 @@ HTTP, for any language). Pass `stack=` when the guess is wrong. Node snippets us
 the same for @x402/express, /next and /hono; lines that only apply to Express say so.
 
 Recipes (`lib/recipes.js`, one test each in `test/recipes.test.js`): no 402 at all (200 before the paywall, auth or
-validation first, 404/405, unreachable), v1 or invalid challenge, wrong header name, no body mirror, no accepts,
+validation first, a rate limit before the 402, 404/405, a retired route (410), an address that keeps redirecting,
+unreachable, or the hosting itself answering for an app it switched off, no longer has or cannot reach: Vercel, Render,
+Railway, Cloudflare), v1 or invalid challenge, wrong header name, no body mirror, no accepts,
 scheme, legacy network names, invalid payTo (spots quotes, spaces, the wrong chain), USDC asset, decimal amounts,
 Solana fee payer, EIP-712 domain, http resource URL behind a proxy, resource URL and metadata, Bazaar declaration and
 example, Solana payout token account, Phantom on PayAI, testnet paywall on mainnet, and openapi.json. Anything
