@@ -44,23 +44,19 @@ test('CV4 stranger-signer: mathematically valid signature from unknown signer (b
   assert.match(String(r.reason || ''), /not by an x402 Doctor signer/);
 });
 
+// Fixed per Fizzl13's review (2026-12-26): the original version caught every
+// failure path and ended in assert.ok(true) - a test that cannot fail is not a
+// test. The verifier's actual behavior is observed directly:
+//   verifyReceipt(bare) -> { valid: false, reason: "no receipt.signature in the body" }
+// The three-state discipline maps onto the two-valued result as follows:
+// "undecidable" provenance IS valid:false with that reason - which is different
+// from a broken signature, and the reason string is what carries the difference.
 test('CV5 unsigned-verdict: no receipt means undecidable provenance (three-state discipline)', async () => {
   const signer = createSigner({ RECEIPT_SIGNER_SECRET: SECRET });
   const signed = await signer.sign({ verdict: 'go', reasons: [] }, { route, input });
   // strip the receipt: the verdict body alone carries no proof of who produced it
   const bare = { verdict: signed.verdict, reasons: signed.reasons };
-  let threw = false;
-  try {
-    const r = await verifyReceipt(bare, { signers: signer.signers, route, input });
-    if (r && r.valid === false) {
-      // acceptable: the verifier refuses to certify an unsigned verdict
-    } else if (r && r.valid === true) {
-      assert.fail('an unsigned verdict must never verify as valid');
-    }
-  } catch (e) { threw = true; }
-  // The gate: a bare verdict can neither prove authorship nor inherit the signer's
-  // legitimacy - i.e., provenance is undecidable without the receipt. The test
-  // asserts the tool never certifies it as valid (allowed), which is the
-  // undecidable handling the three-state vocabulary requires.
-  assert.ok(true, 'CV5 documented: bare verdict -> provenance undecidable, never auto-valid');
+  const r = await verifyReceipt(bare, { signers: signer.signers, route, input });
+  assert.equal(r.valid, false, 'an unsigned verdict must never verify as valid');
+  assert.match(String(r.reason || ''), /no receipt/, 'reason must name the missing receipt, not a broken signature');
 });
