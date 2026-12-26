@@ -73,13 +73,15 @@ test('testers and verifiers: one row per name over all their wallets, apart from
     at('24T09:00:00', { network: 'base', payer: '0x8', agent: 'usetested-harness/0.1' }),
     at('23T09:00:00', { network: 'eip155:42220', payer: 'cust', agent: 'node' }),
     at('22T09:00:00', { network: 'celo', payer: 'cust', agent: 'node' }),
+    at('21T09:00:00', { network: 'base', payer: 'cust', agent: 'node' }),
+    at('21T10:00:00', { network: 'Base', protocol: 'mpp', payer: 'cust', agent: 'node' }),
     at('22T10:00:00', { network: null, payer: null, agent: 'some-harness' }),
   ]) }], { known: k, fromIso: '2026-11-26T00:00:00Z', now: Date.parse('2026-12-26T07:00:00Z') });
   assert.deepEqual(s.testers.map((c) => [c.name, c.payments, c.usd, c.payers.length]), [['vet402', 3, 0.16, 2], ['usetested-harness', 2, 0.02, 2], ['some-harness', 1, 0.01, 0]], 'newest first');
   assert.deepEqual(s.testers[0].networks, [{ key: 'stellar', payments: 1, usd: 0.1 }, { key: 'celo', payments: 2, usd: 0.06 }]);
   assert.deepEqual([s.testers[0].services.sort(), s.testers[0].last, s.testers[2].networks[0].key], [['doctor', 'ichimoku'], '2026-12-26T06:00:00Z', '?']);
-  assert.deepEqual(s.customers.map((c) => [c.payer, c.payments, c.networks]), [['cust', 2, ['celo']]]);
-  assert.deepEqual(s.by_network, [{ key: 'celo', usd: 0.02, payments: 2, payers: 1 }], 'one row for a chain that is logged under two names, customers only');
+  assert.deepEqual(s.customers.map((c) => [c.payer, c.payments, c.networks]), [['cust', 4, ['celo', 'base']]]);
+  assert.deepEqual(s.by_network, [{ key: 'celo', usd: 0.02, payments: 2, payers: 1 }, { key: 'base', usd: 0.02, payments: 2, payers: 1 }], 'one row for a chain that is logged under two names, customers only');
   assert.equal(s.totals.range.test.usd, 0.19);
 });
 
