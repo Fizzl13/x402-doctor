@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { preflight } = require('../lib/preflight');
+const { repairedBuyerProof } = require('../lib/concordium-proof');
 const { diagnose } = require('../lib/diagnose');
 const { createSafeFetch } = require('../lib/safe-fetch');
 const { isConcordiumAddress, familyOf, NETWORKS } = require('../lib/networks');
@@ -117,6 +118,25 @@ test('diagnose: extra.buyerProof is an info line (what the buyer must prove, and
     assert.match(w2.message, said);
     assert.match(w2.hint, /GB, not UK/);
   }
+  // What the facilitator refuses is never passed over: not a list, or an empty one.
+  for (const wrong of ['adult', [], {}, { facts: 'adult' }, { facts: [] }, true, 0]) {
+    const w = await ask(wrong);
+    assert.equal(w.status, 'warn', JSON.stringify(wrong));
+    assert.match(w.message, /no Concordium facilitator checks/);
+  }
+  const long = await ask([{ residenceIn: Array(900).fill('UK') }, ...Array.from({ length: 50 }, (_, i) => `fact-${i}`)]);
+  assert.ok(long.message.length < 700, String(long.message.length));
+  assert.match(long.message, /, 46 more, which/);
+  // The code to paste keeps the rule about countries; it never quietly sells to everybody.
+  for (const [want, better] of [
+    [['adult', { residenceIn: ['UK', 'DE'] }], ['adult', { residenceIn: ['DE'] }]],
+    [['adult', { residenceIn: ['UK'] }], ['adult', { residenceIn: ['<two-letter country code>'] }]],
+    [{ facts: ['adult'], residenceIn: ['AT'] }, ['adult', { residenceIn: ['AT'] }]],
+    [['eu-residence', { residenceIn: ['AT', 'CH'] }], [{ residenceIn: ['AT'] }]],
+    [['outside-embargo', { residenceIn: ['AT', 'IR'] }], [{ residenceIn: ['AT'] }]],
+    [[{ residenceIn: ['AT', 'DE'] }, { residenceIn: ['DE', 'SE'] }], [{ residenceIn: ['DE'] }]],
+    [['rich'], ['adult']], [{ residenceIn: 'AT' }, [{ residenceIn: ['AT'] }]], [[null, 7], ['adult']],
+  ]) assert.deepEqual(repairedBuyerProof(want), better, JSON.stringify(want));
   for (const other of ['eu-residence', 'outside-embargo', { residenceIn: ['DE'] }]) {
     const w3 = await ask([other, { residenceIn: ['AT'] }]);
     assert.equal(w3.status, 'warn');
