@@ -369,7 +369,7 @@ shop behaved at that moment; it is a check, not a guarantee.
   over 2 MB can't be judged.
 - **How it runs**: like the delivery check, in GitHub Actions ([`pay-once.yml`](.github/workflows/pay-once.yml)) with the spot-buy
   wallet; no wallet key on the server. A paid order whose shop is not ready any more, or asks more than when
-  it was ordered, waits a day and then ends as `not_run`.
+  it was ordered, waits, and ends as `not_run` when that is still so a day later.
 
 ### Prepaid credits: `GET /api/v1/credits/1000`
 

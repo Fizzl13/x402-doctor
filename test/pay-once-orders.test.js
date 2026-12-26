@@ -29,7 +29,7 @@ function shopFetch({ amount = "10000", file = true, declares = true } = {}) {
   };
   return { state, safeFetch };
 }
-async function service({ shop = shopFetch(), store = memoryStore(), results = null, verdict = "go", open = true } = {}) {
+async function service({ shop = shopFetch(), store = memoryStore(), results = null, verdict = "go", open = true, listed = [] } = {}) {
   const seen = { settled: 0, amounts: [], started: 0, fails: false };
   const facilitator = await listen(async (req, res) => {
     let raw = ""; for await (const c of req) raw += c;
@@ -43,7 +43,7 @@ async function service({ shop = shopFetch(), store = memoryStore(), results = nu
   });
   const router = createPaidApi({
     safeFetch: shop.safeFetch, env: { ...(open && { PAY_ONCE_ORDERS: "on" }), AGENT_PAYOUT_WALLET: OURS, DOCTOR_FACILITATOR_URL: facilitator.url, FACILITATOR_URL: facilitator.url, DOCTOR_WARM_BAZAAR_INDEX: "0" }, creditStore: null, answerStore: undefined,
-    bazaarIndex: { lookup: async () => null }, trustIndex: { lookup: async () => null, refresh: async () => {}, summary: () => null }, sanctions: { check: async () => (verdict === "go" ? { sanctioned: false } : { sanctioned: true }), ready: async () => true, isSanctioned: async () => verdict !== "go", screen: async () => null },
+    bazaarIndex: { lookup: async () => null }, trustIndex: { lookup: async () => null, refresh: async () => {}, summary: () => null }, sanctions: { enabled: true, check: (a) => ({ listed: listed.includes(a) }), ready: async () => true, status: () => ({}) },
     payOnceStore: store, payOnceResults: results, payOnceDispatcher: { enabled: true, dispatch: () => { seen.started++; } }, deliveryStore: null,
   });
   const app = express().use(router), web = await new Promise((ok) => { const s = app.listen(0, "127.0.0.1", () => ok(s)); });
@@ -74,6 +74,15 @@ test("an order: looked at, priced for this shop, paid once, and only then in the
     assert.deepEqual((await (await fetch(`${s.url}/queue`)).json()).jobs.map((j) => [j.id, j.url, j.method, j.price_usd]), [[job.id, URL_, "GET", 0.01]]);
     assert.equal((await (await fetch(`${s.url}/${job.id}`)).json()).status, "queued");
     assert.equal((await fetch(`${s.url}/aaaaaaaaaa`)).status, 404);
+  } finally { s.close(); }
+});
+
+test("an order for a shop whose address is on the OFAC list is refused when somebody pays for it, and nothing is taken", async () => {
+  const s = await service({ listed: [SHOP_PAY_TO] });
+  try {
+    const res = await s.pay(s.order), body = await res.json();
+    assert.deepEqual([res.status, body.error, s.seen.settled], [400, "the address to pay is on the OFAC list; nothing was charged", 0]);
+    assert.equal((await s.store.list()).length, 0);
   } finally { s.close(); }
 });
 
@@ -139,10 +148,10 @@ test("a full day, a store that is away, a no_go and too many looks: nothing is c
 
 // The runner.
 const job = (id, more = {}) => ({ id, url: URL_, method: "GET", queued_at: "2026-12-26T12:00:00.000Z", ...more }), NOW = Date.parse("2026-12-26T13:00:00Z");
-function runner({ index = null, jobs = [job("aaaaaaaaaa")], balance = 1e6, shop = shopFetch(), verdict = "go", ofac = true, listed = [] } = {}) {
+function runner({ index = null, jobs = [job("aaaaaaaaaa")], balance = 1e6, shop = shopFetch(), verdict = "go", ofac = true, listed = [], now = NOW } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pay-once-")), file = path.join(dir, "index.json"), lines = [];
   if (index) fs.writeFileSync(file, JSON.stringify(index));
-  const run = (step, more = {}) => main({ argv: ["node", "x", step, "--data", dir], env: { SPOT_BUY_KEY: "x", GITHUB_OUTPUT: path.join(dir, "out") }, log: (l) => lines.push(l), now: () => NOW, queueOf: async () => ({ jobs }), safeFetch: shop.safeFetch, sanctions: { ready: async () => ofac, check: (a) => ({ listed: listed.includes(a) }) }, goOf: async () => ({ verdict, summary: "no" }), walletOf: () => ({ address: "0xabc", balance: async () => balance }), sleep: async () => {}, ...more });
+  const run = (step, more = {}) => main({ argv: ["node", "x", step, "--data", dir], env: { SPOT_BUY_KEY: "x", GITHUB_OUTPUT: path.join(dir, "out") }, log: (l) => lines.push(l), now: () => now, queueOf: async () => ({ jobs }), safeFetch: shop.safeFetch, sanctions: { ready: async () => ofac, check: (a) => ({ listed: listed.includes(a) }) }, goOf: async () => ({ verdict, summary: "no" }), walletOf: () => ({ address: "0xabc", balance: async () => balance }), sleep: async () => {}, ...more });
   return { run, shop, lines, index: () => JSON.parse(fs.readFileSync(file)), claimed: () => JSON.parse(fs.readFileSync(path.join(dir, "claimed.json"))).map((j) => j.id), out: () => fs.readFileSync(path.join(dir, "out"), "utf8") };
 }
 
@@ -179,7 +188,13 @@ test("a shop that isn't ready now waits a day, then the order ends as not_run; w
   const gone = shopFetch({ file: false });
   const r = runner({ shop: gone }); await r.run("--claim");
   assert.deepEqual([r.claimed(), r.index().results, r.index().started], [[], {}, {}]);
-  const late = runner({ shop: gone, jobs: [job("aaaaaaaaaa", { queued_at: "2026-12-25T12:00:00.000Z" })] }); await late.run("--claim");
+  // The day starts when the shop is first seen like that, however old the order is.
+  const old = runner({ shop: gone, jobs: [job("aaaaaaaaaa", { queued_at: "2026-12-20T12:00:00.000Z" })] }); await old.run("--claim");
+  assert.deepEqual(old.index().results, {});
+  const soon = runner({ shop: gone, index: r.index(), now: NOW + 24 * 3600e3 }); await soon.run("--claim");
+  assert.deepEqual(soon.index().results, {});
+  const late = runner({ shop: gone, index: soon.index(), now: NOW + 24 * 3600e3 + 1 }); await late.run("--claim");
+  assert.deepEqual([late.index().waiting, late.index().unready], [{}, {}]);
   assert.equal(late.index().results.aaaaaaaaaa.result, "not_run");
   assert.match(late.index().results.aaaaaaaaaa.reason, /answers 404/);
   const bad = runner({ verdict: "no_go" }); await bad.run("--claim");
@@ -193,7 +208,7 @@ test("the file is read again right before the purchase: taken away, nothing is s
   await r.run("--buy", { chain: { latest: async () => { throw new Error("bought"); } } });
   assert.deepEqual([r.index().started, r.index().results, Object.keys(r.index().waiting)], [{}, {}, ["aaaaaaaaaa"]]);
   // A day later the same ends the order.
-  const late = runner({ jobs: [job("aaaaaaaaaa", { queued_at: "2026-12-25T12:00:00.000Z" })] }); await late.run("--claim");
+  const late = runner({ index: { unready: { aaaaaaaaaa: "2026-12-25T12:00:00.000Z" } } }); await late.run("--claim");
   late.shop.state.file = false; await late.run("--buy");
   assert.deepEqual([late.index().started, late.index().results.aaaaaaaaaa.result, late.index().waiting], [{}, "not_run", {}]);
 });
@@ -209,6 +224,27 @@ test("nothing is signed for an address on the OFAC list, a higher price, an empt
   const poor = runner(); await poor.run("--claim");
   await poor.run("--buy", { ...bought, walletOf: () => ({ address: "0xabc", balance: async () => 19_999 }) }); waits(poor); assert.match(poor.lines.at(-1), /too little/);
   const blind = runner(); await blind.run("--claim"); await blind.run("--buy", bought); waits(blind); assert.match(blind.lines.at(-1), /Base can't be read/);
+});
+
+test("trouble on this side never ends an order: the OFAC list, the wallet or Base", async () => {
+  const unready = { aaaaaaaaaa: "2026-12-20T12:00:00.000Z" }, away = { ready: async () => false, check: () => null };
+  for (const [what, more, says] of [
+    ["the list", { sanctions: away }, /OFAC list can't be asked/],
+    ["the wallet", { walletOf: () => ({ address: "0xabc", balance: async () => { throw new Error("429"); } }) }, /can't be read/],
+    ["Base", { chain: { latest: async () => { throw new Error("no node"); } } }, /Base can't be read/],
+  ]) {
+    const jobs = ["aaaaaaaaaa", "bbbbbbbbbb"].map((id) => job(id, { queued_at: "2026-12-20T12:00:00.000Z" })), r = runner({ jobs, index: { unready } });
+    await r.run("--claim"); assert.equal(r.claimed().length, 2, what);
+    await r.run("--buy", more);
+    assert.deepEqual([r.index().started, r.index().results, Object.keys(r.index().waiting)], [{}, {}, ["aaaaaaaaaa", "bbbbbbbbbb"]], `${what}: ${r.lines.join("\n")}`);
+    assert.match(r.lines.at(-1), says);
+  }
+});
+
+test("every workflow that pays from the spot-buy wallet waits for the others", () => {
+  const dir = path.join(__dirname, "..", ".github", "workflows"), pays = fs.readdirSync(dir).map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]).filter(([, text]) => text.includes("secrets.SPOT_BUY_KEY"));
+  assert.ok(pays.length >= 5);
+  for (const [f, text] of pays) assert.match(text, /^concurrency:\n(?:\s+#.*\n)*\s+group: .*spot-buy/m, f);
 });
 
 test("an order that has to wait lets the others go first", async () => {

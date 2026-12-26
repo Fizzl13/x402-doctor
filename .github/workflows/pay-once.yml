@@ -14,10 +14,11 @@ on:
 permissions:
   contents: write
 
-# Two of these never run at once. The other jobs that pay from this wallet have a group of their own: a check counts the signatures it
-# made itself, not everything that leaves the wallet. In one group a waiting run is thrown away when another one comes.
+# The same wallet as the spot-buy, the index payment and the delivery check: never two at once. Those measure a charge from the
+# wallet's balance, so a purchase here would be counted at their seller. A run that waits is thrown away when another one comes; its
+# orders stay queued, and the next hour does them.
 concurrency:
-  group: pay-once
+  group: spot-buy
   cancel-in-progress: false
 
 jobs:

@@ -126,9 +126,38 @@ test("come back in a moment, in the words that shops have for it", async () => {
   let n = 0;
   const slow = await whole({ wrap: (req, res, next) => (headerOf(req) && ++n <= 3 ? res.status(409).json({ code: "processing" }) : next()) });
   assert.deepEqual([slow.result, slow.charged_times], ["pass", 1], JSON.stringify(slow.steps));
-  // Always busy: that is not known, and nothing more is signed.
-  const never = await whole({ wrap: (req, res, next) => (headerOf(req) ? res.status(202).json({ status: "pending" }) : next()) });
-  assert.notEqual(never.result, "pass");
+});
+
+test("a shop whose work takes minutes is waited for, and one that never says anything else isn't judged", async () => {
+  for (const status of [202, 409]) {
+    const signatures = new Set(), pending = (res) => res.status(status).set("retry-after", "1").json({ status: "pending" });
+    // Two at once, and then the twentieth has the answer.
+    let n = 0;
+    const slow = await whole({ wrap: (req, res, next) => (headerOf(req) && ++n < 20 ? pending(res) : next()) });
+    assert.deepEqual([slow.result, slow.charged_times], ["pass", 1], `${status}: ${JSON.stringify(slow.steps)}`);
+    // Charged in the end, and the answer still hasn't come.
+    let s, asked = 0;
+    const never = await whole({ wrap: (req, res, next) => {
+      const p = headerOf(req);
+      if (!p) return next();
+      signatures.add(p.payload.authorization.nonce);
+      if (++asked === 10) s.book.settle(p);
+      return pending(res);
+    } }, undefined, (made) => { s = made; });
+    assert.deepEqual([never.result, never.wrong, signatures.size], ["incomplete", [], 1], `${status}: nothing more is signed: ${JSON.stringify(never.steps)}`);
+    assert.ok(asked > 20 && asked < 80, `${status}: asked ${asked} times`);
+  }
+});
+
+test("202 with its transaction is the answer, not a request to come back", async () => {
+  const as202 = (_req, res, next) => { const { json } = res; res.json = function (b) { if (this.statusCode === 200) this.status(202); return json.call(this, b); }; next(); };
+  const right = await whole({ wrap: as202 });
+  assert.deepEqual([right.result, right.charged_times], ["pass", 1], JSON.stringify(right.steps));
+  // Two different answers to the two requests at once.
+  const tx = (res, n) => res.status(202).set("payment-response", Buffer.from(JSON.stringify({ success: true, transaction: `0x${n.repeat(64)}` })).toString("base64")).json({ n });
+  let n = 0;
+  const wrong = await whole({ wrap: (req, res, next) => (headerOf(req) && ++n <= 2 ? tx(res, String(n)) : next()) });
+  assert.ok(wrong.result === "fail" && wrong.wrong.includes("pair"), JSON.stringify(wrong.steps));
 });
 
 test("a 402 for a second signature or for another request with that id is wrong: it asks to pay again", async () => {
