@@ -740,6 +740,40 @@ test('HIVE402 catalogue: one document, https only, one entry per origin + path, 
   await assert.rejects(loadHive402Catalog({ fetchImpl: async () => new Response('gone', { status: 404 }) }), /HIVE402 HTTP 404/);
 });
 
+test('vet402 seller list: every page by its cursor, https only, one entry per origin + path, the method from the first row that names one', async () => {
+  const { loadVet402Catalog } = require('../lib/trust-scan');
+  const first = { next_cursor: 'eyJ1cmwi+Oi/=', rows: [
+    { url: 'https://a.example/celo/rate?pair=USD', method: null, network: 'eip155:42220', delivered_30d: 1 },
+    { url: 'https://a.example/celo/rate/', method: 'post', network: 'eip155:8453' },
+    { url: 'https://b.example/quote', method: 'GET', network: 'eip155:42220' },
+    { url: 'https://b.example/quote', method: 'POST', network: 'eip155:42220' },
+    { url: 'https://c.example/', method: 'GET' },
+    { url: 'https://c.example/mcp', method: 'POST' },
+    { url: 'http://d.example/plain', method: 'GET' },
+    { url: 'not a url' },
+    null,
+  ] };
+  const last = { next_cursor: null, rows: [{ url: 'https://e.example/items/{id}', method: 'DELETE' }] };
+  const calls = [];
+  let fails = 1;
+  const list = await loadVet402Catalog({ sleep: async () => {}, retryDelays: [0], fetchImpl: async (u, opts) => {
+    calls.push([u, opts.headers['user-agent']]);
+    if (fails-- > 0) return new Response('busy', { status: 503 });
+    return Response.json(new URL(u).searchParams.has('cursor') ? last : first);
+  } });
+  assert.deepEqual(calls.map((c) => c[0]), ['https://vet402.com/api/v1/delivery/sellers.json', 'https://vet402.com/api/v1/delivery/sellers.json', 'https://vet402.com/api/v1/delivery/sellers.json?cursor=eyJ1cmwi%2BOi%2F%3D']);
+  assert.match(calls[0][1], /x402-doctor-trust-scan/);
+  assert.deepEqual(list.map((r) => [r.key, r.method]), [['https://a.example/celo/rate', 'POST'], ['https://b.example/quote', 'GET'], ['https://e.example/items/%7Bid%7D', undefined]]);
+  assert.equal(list[0].url, 'https://a.example/celo/rate?pair=USD', 'the listed address, with its example query');
+  assert.equal(list[2].template, true, 'a path template without an example is needs_input, not broken');
+  // A cursor that comes back again ends the paging instead of looping.
+  let asked = 0;
+  const stuck = await loadVet402Catalog({ sleep: async () => {}, fetchImpl: async () => { asked++; return Response.json({ next_cursor: 'same', rows: [{ url: 'https://g.example/x' }] }); } });
+  assert.deepEqual([stuck.length, asked], [1, 2]);
+  assert.deepEqual(await loadVet402Catalog({ fetchImpl: async () => Response.json({}) }), []);
+  await assert.rejects(loadVet402Catalog({ sleep: async () => {}, fetchImpl: async () => new Response('gone', { status: 404 }) }), /vet402 HTTP 404/);
+});
+
 test('PayAPI Market catalogue: the paid route and the paid-once routes with their method, no homepage or MCP endpoint, pages of 500', async () => {
   const { loadPayApiCatalog } = require('../lib/trust-scan');
   const page = (offset) => offset === 0

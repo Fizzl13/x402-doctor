@@ -393,7 +393,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   const trustTools = {
     lookup: (url) => trustIndex.lookup(url, { waitMs: 5000 }),
     submit: (url) => submitToTrust(url, { via: 'mcp' }),
-    howToList: "Not in the x402 Trust Index yet. Its daily scan checks every resource listed in the CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list, the XRPL AI Hub, nohumans.directory, PayAPI Market, HIVE402 or the MPP directory; your own endpoint can be added with x402_trust_add.",
+    howToList: "Not in the x402 Trust Index yet. Its daily scan checks every resource listed in the CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list, the XRPL AI Hub, nohumans.directory, PayAPI Market, HIVE402, vet402 or the MPP directory; your own endpoint can be added with x402_trust_add.",
   };
   // Doctor's NEAR relayer (lib/near-facilitator.js), one instance for /facilitator and for Doctor's own paid routes, so
   // both share one nonce queue and one settle-once guard. A malformed account or key leaves NEAR off with a log line.
@@ -936,7 +936,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
         url: parsed.href,
         error: 'not in the trust index yet',
         ...(added ? { submitted_at: added.t, message: 'Added: the next daily scan checks it.' } : {}),
-        how_to_list: "The daily scan checks every resource listed in the CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list, the XRPL AI Hub, nohumans.directory, PayAPI Market, HIVE402 or the MPP directory, and endpoints their sellers add here (POST /api/trust/submit with {\"url\": \"…\"}). The next scan picks it up.",
+        how_to_list: "The daily scan checks every resource listed in the CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list, the XRPL AI Hub, nohumans.directory, PayAPI Market, HIVE402, vet402 or the MPP directory, and endpoints their sellers add here (POST /api/trust/submit with {\"url\": \"…\"}). The next scan picks it up.",
         check: `${publicUrl}/?url=${encodeURIComponent(parsed.href)}`,
         index: trustIndex.summary(),
       });
