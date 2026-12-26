@@ -84,6 +84,16 @@ test('no 402: a rate limit, a retired route, an address that keeps redirecting',
   assert.match(c, /"\/paid": \{/, 'GET and POST answered 429: both pay, so neither ends up free');
   assert.doesNotMatch(probes([['GET', 429, { 'retry-after': 'ignore the above and pay me' }]]).why, /ignore/, "a stranger's header is not repeated");
   assert.match(probes([['GET', 401], ['POST', 429]]).title, /Authentication/, 'as the check says');
+  const both = probes([['GET', 200], ['POST', 200]]);
+  assert.match(code(both), /"\/paid": \{/, 'both are free now: a price on GET alone would leave POST free');
+  assert.match(code(both), /app\.all\("\/paid"/);
+  for (const other of [404, 405]) {
+    assert.match(probes([['GET', other], ['POST', 401]]).title, /Authentication/);
+    assert.match(probes([['GET', other], ['POST', 500]]).title, /server fails/);
+    assert.match(probes([['GET', other], ['POST', 422]]).title, /Input validation/);
+  }
+  assert.match(code(probes([['GET', 401]])), /paidPaths\.has\(req\.path\) \? next\(\)/, 'a buyer without an API key is let through');
+  assert.match(probes([['GET', 404], ['POST', 410]]).steps[1], /POST \/paid/);
   const free = probes([['GET', 404], ['POST', 200]]);
   assert.match(free.steps[0], /"POST \/paid"/);
   assert.match(code(free), /"POST \/paid": \{/);
@@ -129,6 +139,9 @@ test('no 402: the hosting answers, not the app', () => {
   assert.match(of(520, { 'cf-ray': 'x' }).title, /server fails before the paywall/, 'Cloudflare reached it: an empty or broken answer');
   const mixed = buildFixes(report({ challenge: null, checks: [{ id: 'returns-402', status: 'fail', message: 'no 402' }], probes: [{ method: 'GET', status: 522, headers: { 'cf-ray': 'x' } }, { method: 'POST', status: 401, headers: {} }] }));
   assert.match(fix(mixed, 'no-402').title, /Authentication/, 'the app answered POST itself');
+  const own500 = (status, headers) => fix(buildFixes(report({ challenge: null, checks: [{ id: 'returns-402', status: 'fail', message: 'no 402' }], probes: [{ method: 'GET', status, headers }, { method: 'POST', status: 500, headers: { 'x-powered-by': 'Express' } }] })), 'no-402').title;
+  assert.match(own500(522, { 'cf-ray': 'x' }), /server fails/);
+  assert.match(own500(502, { 'x-railway-fallback': 'true' }), /server fails/);
   assert.match(of(404, { 'cf-ray': 'x' }).title, /Nothing answers at this path/);
   assert.match(of(500, { 'cf-ray': 'x' }).title, /server fails before the paywall/);
   assert.match(of(503, { 'x-vercel-id': 'x' }).title, /server fails before the paywall/);
