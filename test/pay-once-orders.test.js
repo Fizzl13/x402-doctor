@@ -62,6 +62,9 @@ test("an order: looked at, priced for this shop, paid once, and only then in the
   try {
     const bare = await fetch(s.url);
     assert.deepEqual([bare.status, asked(bare).accepts.map((a) => a.amount)], [402, ["1000000"]]);
+    // The example that the 402 itself gives: whoever checks a list asks for that.
+    const example = asked(bare).extensions.bazaar.info.input.queryParams.url, tried = await fetch(`${s.url}?url=${encodeURIComponent(example)}`);
+    assert.deepEqual([example, tried.status, asked(tried).accepts.map((a) => a.amount)], ["https://api.example.com/paid", 402, ["1000000"]]);
     const first = await fetch(s.order);
     assert.deepEqual([first.status, asked(first).accepts.map((a) => a.amount)], [402, ["1010000"]]);
     assert.deepEqual(await s.store.list(), [], "a probe orders nothing");
