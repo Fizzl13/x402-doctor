@@ -85,9 +85,18 @@
       <div class="panel do">
         <label class="check"><input type="checkbox" id="p-age" checked> An adult stands behind it (18 or older)</label>
         <label class="check"><input type="checkbox" id="p-eu-res"> Lives in the EU</label>
+        <div id="res-only" hidden>
+        <label class="check"><input type="checkbox" id="p-res"> Lives in one of the countries the seller sells to</label>
+        <div id="res-list" style="margin-bottom:14px" hidden>
+        <label for="countries">Those countries, as two-letter codes (the seller's 402 lists them in <code>residenceIn</code>)</label>
+        <input id="countries" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AT, CZ, DE">
+        <p id="countries-said" aria-live="polite"></p>
+        </div>
+        </div>
         <label class="check"><input type="checkbox" id="p-eu-nat"> Is an EU national</label>
         <label class="check"><input type="checkbox" id="p-doc"> Their identity document is still valid</label>
         <label class="check"><input type="checkbox" id="p-embargo"> Not a national or resident of Cuba, Iran or North Korea (countries under a comprehensive US embargo)</label>
+        <p id="one-place" hidden>A wallet proves one thing about the country you live in, so the other two choices about it are off.</p>
       </div>
     </div>
   </section>
@@ -169,7 +178,7 @@ if (q.get('address')) $('payTo').value = q.get('address');
 const ROLE = {
   seller: { title: 'Prove who stands behind your seller', note: 'The proof is tied to your seller\'s payTo and site, so it can\'t be copied to another one.', label: 'payTo: the Concordium account buyers pay (the proof must come from this account)', which: 'the payTo account', name: 'concordium-proof.json' },
   other: { title: 'Prove who stands behind your paying agent', note: 'For an agent that pays on another network: the proof is tied to one seller and to the address your agent pays from there, so it is worthless to other sellers and from other addresses. You prove with any account in your Concordium wallet.', label: 'The address your agent pays from on that network', which: 'any of your accounts', name: 'concordium-buyer-proof.json', url: 'The seller (its site is what the proof is tied to)' },
-  buyer: { title: 'Prove who stands behind your paying agent', note: 'For sellers that only sell to, say, adults or EU residents: the proof is tied to the account your agent pays from, so it is worthless from any other account.', label: 'The Concordium account your agent pays from (the proof must come from this account)', which: 'that account', name: 'concordium-buyer-proof.json' },
+  buyer: { title: 'Prove who stands behind your paying agent', note: 'For sellers that only sell to, say, adults or people who live in certain countries: the proof is tied to the account your agent pays from, so it is worthless from any other account.', label: 'The Concordium account your agent pays from (the proof must come from this account)', which: 'that account', name: 'concordium-buyer-proof.json' },
 };
 function showRole() {
   const r = ROLE[$('role').value];
@@ -191,8 +200,47 @@ function showRole() {
   $('out-other').hidden = role !== 'other';
   $('out').hidden = true;
 }
-$('role').onchange = showRole;
+// A buyer can prove "I live in one of these countries", for a seller with a list of its own (extra.buyerProof:
+// [{ residenceIn: ["AT", "CZ"] }]); ?residence=AT,CZ fills it in.
+const NO_COUNTRY = ['AC', 'CP', 'CQ', 'DG', 'EA', 'EU', 'EZ', 'IC', 'QO', 'TA', 'UN', 'XA', 'XB', 'XK', 'ZZ']; // known to the browser, not in ISO 3166-1
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+function countries() {
+  const codes = [...new Set($('countries').value.toUpperCase().split(/[^A-Z]+/).filter(Boolean))].sort();
+  const bad = codes.filter((c) => !/^[A-Z]{2}$/.test(c) || NO_COUNTRY.includes(c) || Intl.getCanonicalLocales(`und-${c}`)[0] !== `und-${c}` || !regionNames.of(c));
+  return { codes, bad };
+}
+function showCountries() {
+  const { codes, bad } = countries();
+  $('countries-said').textContent = bad.length ? `${bad.join(', ')}: not a two-letter country code${bad.includes('UK') ? ' (the United Kingdom is GB)' : ''}.`
+    : codes.length === 1 ? `${regionNames.of(codes[0])}. With one country on the list, the proof does tell that you live there.`
+    : codes.length ? `${codes.map((c) => regionNames.of(c)).join(', ')}. The proof tells that you live in one of these, not in which.` : '';
+}
+// A wallet takes one statement per attribute, and these three all say something about the country of residence.
+const PLACE = ['p-eu-res', 'p-res', 'p-embargo'];
+function showPlace() {
+  const on = PLACE.find((id) => $(id).checked);
+  for (const id of PLACE) {
+    $(id).disabled = Boolean(on) && id !== on;
+    $(id).closest('label').style.color = $(id).disabled ? 'var(--soft)' : '';
+  }
+  $('one-place').hidden = !on;
+  $('res-list').hidden = !$('p-res').checked;
+}
+for (const id of PLACE) $(id).onchange = showPlace;
+$('countries').oninput = showCountries;
+if (q.get('residence') && q.get('role') === 'buyer') {
+  $('p-res').checked = true;
+  $('countries').value = q.get('residence').split(',').join(', ');
+  showCountries();
+}
+function showResidence() {
+  $('res-only').hidden = $('role').value === 'seller';
+  if ($('role').value === 'seller') $('p-res').checked = false;
+  showPlace();
+}
+$('role').onchange = () => { showRole(); showResidence(); };
 showRole();
+showResidence();
 const log = (m, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = m; $('log').appendChild(d); d.scrollIntoView({ block: 'nearest', behavior: 'instant' }); };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let file = null;
@@ -310,6 +358,9 @@ async function prove(phone) {
       if (!ok) throw new Stop('Give the address your agent pays from on that network.');
     } else if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(payTo)) throw new Stop(buyer ? 'Give the account your agent pays from (a Concordium account address).' : 'payTo must be a Concordium account address.');
     const proves = [['p-age', 'adult'], ['p-eu-res', 'eu-residence'], ['p-eu-nat', 'eu-nationality'], ['p-doc', 'id-document-valid'], ['p-embargo', 'outside-embargo']].filter(([id]) => $(id).checked).map(([, k]) => k);
+    const live = $('p-res').checked ? countries() : null;
+    if (live && (live.bad.length || !live.codes.length || live.codes.length > 100)) throw new Stop(live.bad.length ? $('countries-said').textContent : live.codes.length ? 'At most 100 countries.' : 'Give the countries the seller sells to.');
+    if (live) proves.push(`residence-in:${live.codes.join(',')}`);
     if (!proves.length) throw new Stop('Pick at least one fact to prove.');
     wallet = phone ? phoneWallet(network, walletConnectId) : browserWallet(network);
     log(`Connecting to ${wallet.where}…`);
@@ -320,6 +371,7 @@ async function prove(phone) {
     const statements = new sdk.Web3StatementBuilder().addForIdentityCredentials(ISSUERS, (b) => {
       if (proves.includes('adult')) b.addRange('dob', '18000101', adultBound(today()));
       if (proves.includes('eu-residence')) b.addEUResidency();
+      if (live) b.addMembership('countryOfResidence', live.codes);
       if (proves.includes('eu-nationality')) b.addEUNationality();
       if (proves.includes('id-document-valid')) b.addRange('idDocExpiresAt', today(), '99991231');
       if (proves.includes('outside-embargo')) { b.addNonMembership('nationality', EMBARGOED); b.addNonMembership('countryOfResidence', EMBARGOED); }
@@ -354,7 +406,7 @@ async function prove(phone) {
     $('table').hidden = false;
     $('table').querySelector('tbody').innerHTML = [
       ['Proof', '<span class="ok">valid (Concordium verifier) ✓</span>'],
-      ['Proves', esc(proves.join(', '))],
+      ['Proves', esc(proves.map((f) => (f.startsWith('residence-in:') ? `lives in one of ${live.codes.join(', ')}` : f)).join(', '))],
       ['Tied to', other ? `${esc(origin)}<br>payments from ${esc(payerOf(payerNetwork, payTo))} (${esc($('payerNetwork').selectedOptions[0].text)})` : buyer ? `payments from ${esc(payTo)}` : `${esc(origin)}<br>${esc(payTo)}`],
       ...(payerKey ? [['Control', `<span class="ok">the address's key is bound to ${esc(payerKey.account)} with CIS-8 ✓</span>`]] : []),
       ['Credential', esc(cred)],

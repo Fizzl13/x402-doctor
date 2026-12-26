@@ -1286,7 +1286,10 @@ doesn't verify with Concordium's verifier, or a credential that isn't the payTo 
 The same page in buyer mode ([`?role=buyer`](https://x402-doctor.fizzl.eu/concordium-proof.html?role=buyer)) makes
 the other side's proof: facts about the person behind the account a paying agent pays from, tied to that account. The
 agent sends it with its payments (`extensions["concordium-buyer-proof"]`) to sellers that ask for it
-(`extra.buyerProof` in their 402, e.g. `["adult"]`), and the facilitator checks it before it sponsors the payment.
+(`extra.buyerProof` in their 402, e.g. `["adult"]`, or with a list of countries the buyer must live in:
+`["adult", { "residenceIn": ["AT", "CZ"] }]`, two-letter ISO codes), and the facilitator checks it before it sponsors the
+payment. `&residence=AT,CZ` in the page's address fills that list in; the proof shows that the buyer lives in one of the
+countries, not in which.
 
 The paid preflight tells an agent both before it pays. The seller's proof is an info line (`concordium_seller_proof`:
 what the person behind the payTo proved), or caution when it doesn't hold (`concordium_seller_proof_invalid`, as a
