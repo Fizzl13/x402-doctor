@@ -321,7 +321,8 @@ Jobs are kept in the credits Redis (`CREDITS_REDIS_URL`); without it the route a
 
 For the owner of a shop: does it charge a buyer once, whatever happens to the request or the answer? x402 Doctor buys once
 and sends that payment again in the ways that could charge it twice or give it away. Then it reads from Base what was
-charged. **$1 plus your own price**, USDC. When your shop charges twice, the second one is not billed to you.
+charged. **$1 plus your own price**, USDC. When your shop charges twice, the second one is not billed to you. Paid over x402 only, on
+Base, Solana, Polygon, Arbitrum or Avalanche. Most x402 clients cap a payment at $1 by default: raise it to $1.10.
 
 **Allow it first.** Only a shop that asks for it is checked in this way. Put this at `/.well-known/x402-pay-once.json` on the
 host of your paid endpoint:
@@ -367,7 +368,7 @@ shop behaved at that moment; it is a check, not a guarantee.
   over 2 MB can't be judged.
 - **How it runs**: like the delivery check, in GitHub Actions ([`pay-once.yml`](.github/workflows/pay-once.yml)) with the spot-buy
   wallet; no wallet key on the server. Orders are taken with `PAY_ONCE_ORDERS=on`; without it only the free look is there. A paid order whose shop is not ready any more, or asks more than when
-  it was ordered, waits, and ends as `not_run` when the shop has not been seen ready for a day.
+  it was ordered, waits, and ends as `not_run` when the shop has not been seen ready for a day. The payment is not returned by itself then.
 
 ### Prepaid credits: `GET /api/v1/credits/1000`
 
