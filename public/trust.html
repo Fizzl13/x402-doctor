@@ -690,14 +690,22 @@
       const paid = document.createElement('div');
       paid.className = 'legend';
       paid.style.marginTop = '12px';
+      const who = de.source === 'vet402' ? 'vet402 on Celo' : de.source;
       paid.append(de.status === 'failed'
-        ? `Bought with real USDC by ${de.source} on ${de.paid_on}, and no usable answer came${de.reason ? ` (${de.reason})` : ''}. `
-        : `Bought with real USDC by ${de.source} on ${de.paid_on}, and the answer came${de.status === 'failing' ? '; it has failed their checks since' : ''}. `);
+        ? `Bought with real USDC by ${who} on ${de.paid_on}, and no usable answer came${de.reason ? ` (${de.reason})` : ''}. `
+        : `Bought with real USDC by ${who} on ${de.paid_on}, and the answer came${de.status === 'failing' ? '; it has failed their checks since' : ''}. `);
       if (de.listing) {
         const a = document.createElement('a');
         a.href = de.listing;
         a.rel = 'noopener';
         a.textContent = 'Their record →';
+        paid.append(a);
+      }
+      if (de.tx) {
+        const a = document.createElement('a');
+        a.href = de.tx;
+        a.rel = 'noopener';
+        a.textContent = 'Transaction →';
         paid.append(a);
       }
       box.append(paid);

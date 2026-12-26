@@ -666,6 +666,13 @@ Space waits in `hf-mcp/`. Doctor's own MCP server is `https://x402-doctor.fizzl.
   with a reason such as `no-delivery`), each tied to a settlement tx that ARP checked on chain. The record proves the
   payment, not the outcome, so the line says it is the payer's word and how many wallets said it, with a link to the
   transaction. Records are matched on origin and path only, so a query value from the payer's call is never used.
+  A fifth source, [vet402](https://vet402.com)'s Celo delivery sellers list (`GET …/api/v1/delivery/sellers.json?network=eip155:42220`,
+  CC-BY-4.0), is read by default (`VET402_DELIVERY_URL` points elsewhere, `off` stops it): endpoints vet402 paid on
+  Celo and got an answer from in the last 30 days, with a link to its observatory record and a
+  Celoscan transaction; the preflight line says whether the payTo that was paid is one the 402 names now. Only rows whose `last_delivered_network_30d` is Celo count (a row's
+  `network` is the chain of the listing, which can differ from the chain that was paid); the latest
+  delivery per URL is shown, and the preflight line names its method when Doctor probed another one. The list is refreshed every six hours with the other sources; nothing
+  sends the URL you are checking to vet402.
   The same wallet makes two other kinds of payment, both started by hand: [`index-payment.yml`](.github/workflows/index-payment.yml)
   pays our own fizzl.eu routes (`scripts/index-payment.js`), because the CDP Bazaar lists a route only after a payment
   for it settles and drops it after 30 days without one. `stale` (the default) pays each of our 16 routes whose last
