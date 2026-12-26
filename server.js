@@ -573,7 +573,10 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   app.post(['/mcp', '/mcp/free', '/a2a'], express.json({ limit: '256kb' }));
   // The facilitator (lib/facilitator-service.js) takes x402 v2 bodies with a signed transaction or delegate: 64 kB.
   app.post(['/facilitator/verify', '/facilitator/settle'], express.json({ limit: '64kb' }));
-  app.use(express.json({ limit: '4kb' }));
+  // These routes promise more than 4 kB, so they read their own body, after their rate limit (test/body-limits.test.js).
+  app.post(['/api/diagnose', '/api/settlement', '/api/trust/batch', '/api/v1/executive/sign', '/api/v1/concordium/seller', '/api/v1/concordium/destinations', '/api/v1/concordium/badge'], (req, _res, next) => { req.readsOwnBody = true; next(); });
+  const smallJson = express.json({ limit: '4kb' });
+  app.use((req, res, next) => (req.readsOwnBody ? next() : smallJson(req, res, next)));
   app.use(usageLog.middleware((req, res, body) => {
     if (req.path.startsWith('/facilitator')) {
       const step = req.path.split('/')[2] || 'info';
@@ -1346,7 +1349,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   app.post('/api/v1/concordium/cards', rateLimit({ windowMs: 60 * 60 * 1000, max: limits.max }), cardRoutes.make);
   app.get('/concordium/cards/:id.json', rateLimit({ windowMs: 60 * 1000, max: 120 }), cardRoutes.serve);
 
-  app.post('/api/v1/concordium/seller', rateLimit({ windowMs: limits.windowMs, max: limits.max * 6 }), async (req, res) => {
+  app.post('/api/v1/concordium/seller', rateLimit({ windowMs: limits.windowMs, max: limits.max * 6 }), express.json({ limit: '16kb' }), async (req, res) => {
     const { url: targetUrl } = req.body || {};
     let accepts, networks;
     try {
@@ -1371,7 +1374,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // Lock destinations (lib/concordium-destinations.js): for up to 10 sellers an agent may pay, the payout addresses
   // Concordium vouches for, as an allow-list per network. What Protocol-Level Locks ring-fence an agent's funds to, or a
   // wallet's spend rules allow today. Free and read-only; the base free rate, since one call checks up to 10 sellers.
-  app.post('/api/v1/concordium/destinations', rateLimit({ windowMs: limits.windowMs, max: limits.max }), async (req, res) => {
+  app.post('/api/v1/concordium/destinations', rateLimit({ windowMs: limits.windowMs, max: limits.max }), express.json({ limit: '32kb' }), async (req, res) => {
     try {
       res.set('cache-control', 'no-store').json(await concordiumDestinations(req.body && req.body.urls, { safeFetch }));
     } catch (err) {
@@ -1383,7 +1386,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // concordium_badge_check): its agent in the registry, the owner account, the anchored card and the key it binds.
   // The Fizzl Agent Wallet asks this before it links an agent's badge to an owner whose Concordium ID it checked: the
   // badge counts only when the registry names that same account as the agent's owner. Free and read-only.
-  app.post('/api/v1/concordium/badge', rateLimit({ windowMs: limits.windowMs, max: limits.max * 6 }), async (req, res) => {
+  app.post('/api/v1/concordium/badge', rateLimit({ windowMs: limits.windowMs, max: limits.max * 6 }), express.json({ limit: '16kb' }), async (req, res) => {
     const badge = req.body && req.body.badge;
     if (typeof badge !== 'string' || !badge.trim() || badge.length > 200) return res.status(400).json({ error: 'badge (the badge or Agent ID, a string) is required' });
     try {
@@ -1397,7 +1400,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
 
   // The free check may also be called from the live demo on fizzl.eu (browser, CORS).
   app.use('/api/diagnose', fizzlCors);
-  app.post('/api/diagnose', rateLimit(limits, passVerifier), async (req, res) => {
+  app.post('/api/diagnose', rateLimit(limits, passVerifier), express.json({ limit: '64kb' }), async (req, res) => {
     const { url: targetUrl, body: rawBody } = req.body || {};
     let { method } = req.body || {};
     if (!targetUrl || typeof targetUrl !== 'string') return res.status(400).json({ error: 'url is required' });
