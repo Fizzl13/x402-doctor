@@ -136,6 +136,10 @@ test('diagnose: extra.buyerProof is an info line (what the buyer must prove, and
     [['outside-embargo', { residenceIn: ['AT', 'IR'] }], [{ residenceIn: ['AT'] }]],
     [[{ residenceIn: ['AT', 'DE'] }, { residenceIn: ['DE', 'SE'] }], [{ residenceIn: ['DE'] }]],
     [['rich'], ['adult']], [{ residenceIn: 'AT' }, [{ residenceIn: ['AT'] }]], [[null, 7], ['adult']],
+    // A rule that isn't in a list is still a rule; odd JSON never throws.
+    ['eu-residence', ['eu-residence']], [{ facts: 'outside-embargo' }, ['outside-embargo']], ['residence-in:AT', [{ residenceIn: ['AT'] }]],
+    [{ facts: { residenceIn: ['AT'] } }, [{ residenceIn: ['AT'] }]], [{ residenceIn: ['DE'] }, [{ residenceIn: ['DE'] }]],
+    [[{ residenceIn: [{ toString: 1 }] }], [{ residenceIn: ['<two-letter country code>'] }]], [true, ['adult']], [{}, ['adult']], [{ facts: null }, ['adult']],
   ]) assert.deepEqual(repairedBuyerProof(want), better, JSON.stringify(want));
   for (const other of ['eu-residence', 'outside-embargo', { residenceIn: ['DE'] }]) {
     const w3 = await ask([other, { residenceIn: ['AT'] }]);
