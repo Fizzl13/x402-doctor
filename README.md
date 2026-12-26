@@ -319,6 +319,8 @@ Jobs are kept in the credits Redis (`CREDITS_REDIS_URL`); without it the route a
 
 ### Paid once? `GET /api/v1/pay-once`
 
+**Orders are not open yet** (`PAY_ONCE_ORDERS=on` opens them); the free look below works.
+
 For the owner of a shop: does it charge a buyer once, whatever happens to the request or the answer? x402 Doctor buys once
 and sends that payment again in the ways that could charge it twice or give it away. Then it reads from Base what was
 charged. **$1 plus your own price**, USDC. When your shop charges twice, the second one is not billed to you.
@@ -350,9 +352,9 @@ asks, and what is still missing. At most 20 an hour.
 
 | Step | Case | Right when |
 |---|---|---|
-| The same payment twice at the same moment | | one answer, or "come back in a moment" |
+| The same payment twice at the same moment | | one answer, or "come back in a moment" (409, 425 or 202) |
 | The same payment once more | V6-01 | the same answer and transaction |
-| A new signature with the same payment id | V6-02 | the same answer or a refusal, and never charged |
+| A new signature with the same payment id | V6-02 | the same answer or a refusal (not a 402, which asks to pay again), and never charged |
 | That payment id for another request | V6-03 | refused, not with a new request to pay; the first answer can still be fetched |
 | The same id on other payment terms | V6-04 | not tried: it takes a second price or token |
 | That payment for another request | V6-05 | nothing is given |
@@ -363,9 +365,11 @@ The chain has the last word, read when none of the signed payments can land any 
 shop behaved at that moment; it is a check, not a guarantee.
 
 - **Needed**: https, not a fizzl.eu host, x402 v2 with the `payment-identifier` extension, USDC on Base (`exact`, EIP-3009), at most
-  $0.10, and a signature that is valid for at most 600 seconds. Anything missing is a 400 that says so, before payment.
+  $0.10, and a signature that is valid for at most 600 seconds. Anything missing is a 400 that says so, before payment. An answer
+  over 2 MB can't be judged.
 - **How it runs**: like the delivery check, in GitHub Actions ([`pay-once.yml`](.github/workflows/pay-once.yml)) with the spot-buy
-  wallet; no wallet key on the server. A paid order whose shop is not ready any more waits a day and then ends as `not_run`.
+  wallet; no wallet key on the server. A paid order whose shop is not ready any more, or asks more than when
+  it was ordered, waits a day and then ends as `not_run`.
 
 ### Prepaid credits: `GET /api/v1/credits/1000`
 

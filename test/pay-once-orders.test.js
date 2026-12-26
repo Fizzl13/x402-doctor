@@ -29,7 +29,7 @@ function shopFetch({ amount = "10000", file = true, declares = true } = {}) {
   };
   return { state, safeFetch };
 }
-async function service({ shop = shopFetch(), store = memoryStore(), results = null, verdict = "go" } = {}) {
+async function service({ shop = shopFetch(), store = memoryStore(), results = null, verdict = "go", open = true } = {}) {
   const seen = { settled: 0, amounts: [], started: 0, fails: false };
   const facilitator = await listen(async (req, res) => {
     let raw = ""; for await (const c of req) raw += c;
@@ -42,7 +42,7 @@ async function service({ shop = shopFetch(), store = memoryStore(), results = nu
     return say({ success: true, transaction: `0x${"ab".repeat(32)}`, network: BASE, payer });
   });
   const router = createPaidApi({
-    safeFetch: shop.safeFetch, env: { AGENT_PAYOUT_WALLET: OURS, DOCTOR_FACILITATOR_URL: facilitator.url, FACILITATOR_URL: facilitator.url, DOCTOR_WARM_BAZAAR_INDEX: "0" }, creditStore: null, answerStore: undefined,
+    safeFetch: shop.safeFetch, env: { ...(open && { PAY_ONCE_ORDERS: "on" }), AGENT_PAYOUT_WALLET: OURS, DOCTOR_FACILITATOR_URL: facilitator.url, FACILITATOR_URL: facilitator.url, DOCTOR_WARM_BAZAAR_INDEX: "0" }, creditStore: null, answerStore: undefined,
     bazaarIndex: { lookup: async () => null }, trustIndex: { lookup: async () => null, refresh: async () => {}, summary: () => null }, sanctions: { check: async () => (verdict === "go" ? { sanctioned: false } : { sanctioned: true }), ready: async () => true, isSanctioned: async () => verdict !== "go", screen: async () => null },
     payOnceStore: store, payOnceResults: results, payOnceDispatcher: { enabled: true, dispatch: () => { seen.started++; } }, deliveryStore: null,
   });
@@ -71,9 +71,18 @@ test("an order: looked at, priced for this shop, paid once, and only then in the
     assert.deepEqual([job.status, job.url, s.seen.amounts], ["awaiting_payment", URL_, ["1010000"]]);
     for (let i = 0; i < 50 && !s.seen.started; i++) await new Promise((ok) => setTimeout(ok, 20));
     assert.equal(s.seen.started, 1, "the workflow is started once it is paid");
-    assert.deepEqual((await (await fetch(`${s.url}/queue`)).json()).jobs.map((j) => [j.id, j.url, j.method]), [[job.id, URL_, "GET"]]);
+    assert.deepEqual((await (await fetch(`${s.url}/queue`)).json()).jobs.map((j) => [j.id, j.url, j.method, j.price_usd]), [[job.id, URL_, "GET", 0.01]]);
     assert.equal((await (await fetch(`${s.url}/${job.id}`)).json()).status, "queued");
     assert.equal((await fetch(`${s.url}/aaaaaaaaaa`)).status, 404);
+  } finally { s.close(); }
+});
+
+test("until orders are open only the free look works, and nobody is asked to pay", async () => {
+  const s = await service({ open: false });
+  try {
+    assert.deepEqual([(await fetch(s.url)).status, (await s.pay(s.order)).status, s.seen.settled], [404, 404, 0]);
+    const free = await (await fetch(`${s.url}/look?url=${encodeURIComponent(URL_)}`)).json();
+    assert.deepEqual([free.ready, free.full_check], [true, null]);
   } finally { s.close(); }
 });
 
@@ -124,14 +133,16 @@ test("a full day, a store that is away, a no_go and too many looks: nothing is c
   assert.equal((await say({}, 4))[0], 429);
   const noGo = { runPreflight: async () => ({ verdict: "no_go", summary: "sanctioned", reasons: [{ level: "no_go", code: "sanctioned" }] }) };
   assert.deepEqual([(await say(noGo))[0], (await say(noGo, 1, { "payment-signature": "x" }))[0]], ["next", 400]);
+  const listed = { sanctions: { enabled: true, ready: async () => true, check: (a) => ({ listed: a === SHOP_PAY_TO }) } };
+  assert.deepEqual(await say(listed, 1, { "payment-signature": "x" }), [400, "the address to pay is on the OFAC list; nothing was charged"]);
 });
 
 // The runner.
 const job = (id, more = {}) => ({ id, url: URL_, method: "GET", queued_at: "2026-12-26T12:00:00.000Z", ...more }), NOW = Date.parse("2026-12-26T13:00:00Z");
-function runner({ index = null, jobs = [job("aaaaaaaaaa")], balance = 1e6, shop = shopFetch(), verdict = "go", ofac = true } = {}) {
+function runner({ index = null, jobs = [job("aaaaaaaaaa")], balance = 1e6, shop = shopFetch(), verdict = "go", ofac = true, listed = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pay-once-")), file = path.join(dir, "index.json"), lines = [];
   if (index) fs.writeFileSync(file, JSON.stringify(index));
-  const run = (step, more = {}) => main({ argv: ["node", "x", step, "--data", dir], env: { SPOT_BUY_KEY: "x", GITHUB_OUTPUT: path.join(dir, "out") }, log: (l) => lines.push(l), now: () => NOW, queueOf: async () => ({ jobs }), safeFetch: shop.safeFetch, sanctions: { ready: async () => ofac }, goOf: async () => ({ verdict, summary: "no" }), walletOf: () => ({ address: "0xabc", balance: async () => balance }), sleep: async () => {}, ...more });
+  const run = (step, more = {}) => main({ argv: ["node", "x", step, "--data", dir], env: { SPOT_BUY_KEY: "x", GITHUB_OUTPUT: path.join(dir, "out") }, log: (l) => lines.push(l), now: () => NOW, queueOf: async () => ({ jobs }), safeFetch: shop.safeFetch, sanctions: { ready: async () => ofac, check: (a) => ({ listed: listed.includes(a) }) }, goOf: async () => ({ verdict, summary: "no" }), walletOf: () => ({ address: "0xabc", balance: async () => balance }), sleep: async () => {}, ...more });
   return { run, shop, lines, index: () => JSON.parse(fs.readFileSync(file)), claimed: () => JSON.parse(fs.readFileSync(path.join(dir, "claimed.json"))).map((j) => j.id), out: () => fs.readFileSync(path.join(dir, "out"), "utf8") };
 }
 
@@ -180,7 +191,29 @@ test("the file is read again right before the purchase: taken away, nothing is s
   const r = runner(); await r.run("--claim");
   r.shop.state.file = false;
   await r.run("--buy", { chain: { latest: async () => { throw new Error("bought"); } } });
-  assert.deepEqual([r.index().started, r.index().results], [{}, {}]);
+  assert.deepEqual([r.index().started, r.index().results, Object.keys(r.index().waiting)], [{}, {}, ["aaaaaaaaaa"]]);
+  // A day later the same ends the order.
+  const late = runner({ jobs: [job("aaaaaaaaaa", { queued_at: "2026-12-25T12:00:00.000Z" })] }); await late.run("--claim");
+  late.shop.state.file = false; await late.run("--buy");
+  assert.deepEqual([late.index().started, late.index().results.aaaaaaaaaa.result, late.index().waiting], [{}, "not_run", {}]);
+});
+
+test("nothing is signed for an address on the OFAC list, a higher price, an empty wallet, or without Base", async () => {
+  const bought = { chain: { latest: async () => { throw new Error("no node"); } } }, waits = (r) => assert.deepEqual([r.index().started, r.index().results, Object.keys(r.index().waiting)], [{}, {}, ["aaaaaaaaaa"]], r.lines.join("\n"));
+  const listed = []; // on the list by the time it is bought: the 402 can name another address each time
+  const r = runner({ listed }); await r.run("--claim"); assert.deepEqual(r.claimed(), ["aaaaaaaaaa"]);
+  listed.push(SHOP_PAY_TO); await r.run("--buy", bought); waits(r); assert.match(r.lines.at(-1), /OFAC/);
+  const before = runner({ listed }); await before.run("--claim"); assert.deepEqual(before.claimed(), []); waits(before); assert.match(before.out(), /changed=1/);
+  const dear = runner({ jobs: [job("aaaaaaaaaa", { price_usd: 0.01 })] }); await dear.run("--claim");
+  dear.shop.state.amount = "10001"; await dear.run("--buy", bought); waits(dear); assert.match(dear.lines.at(-1), /when it was ordered/);
+  const poor = runner(); await poor.run("--claim");
+  await poor.run("--buy", { ...bought, walletOf: () => ({ address: "0xabc", balance: async () => 19_999 }) }); waits(poor); assert.match(poor.lines.at(-1), /too little/);
+  const blind = runner(); await blind.run("--claim"); await blind.run("--buy", bought); waits(blind); assert.match(blind.lines.at(-1), /Base can't be read/);
+});
+
+test("an order that has to wait lets the others go first", async () => {
+  const jobs = ["aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc"].map((id, i) => job(id, { queued_at: `2026-12-26T12:0${i}:00.000Z` }));
+  assert.deepEqual(pick({ jobs }, { waiting: { aaaaaaaaaa: "2026-12-26T12:40:00Z", bbbbbbbbbb: "2026-12-26T12:30:00Z" } }, NOW).open.map((j) => j.id), ["cccccccccc", "bbbbbbbbbb", "aaaaaaaaaa"]);
 });
 
 test("without the key nothing is asked or written", async () => {

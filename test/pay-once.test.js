@@ -10,7 +10,9 @@ const { createPaymentRetry, paymentIdentifierExtension } = require("../lib/payme
 const { createRail } = require("../lib/payment-rail");
 const { createSpotWallet } = require("../lib/spot-wallet");
 const { createSafeFetch } = require("../lib/safe-fetch");
+const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const { look, viewOf, payOnce, buyOnce, guardedFetch, FILE } = require("../lib/pay-once");
+const { main } = require("../scripts/pay-once");
 
 const BASE = "eip155:8453", PAY_TO = "0x1111111111111111111111111111111111111111", HOST = "https://shop.example";
 const quiet = { warn() {}, error() {}, log() {} };
@@ -56,8 +58,9 @@ async function shop({ keeps = true, price = "$0.01", otherPrice = price, declare
   const options = { wallet: payer, stranger: createSpotWallet({ key: generatePrivateKey(), capUsd: 0.1, eip3009Only: true }), chain: book.chain, fetch: plain };
   return { book, safeFetch, options, served: () => served, look: (url = `${HOST}/report/utrecht`) => look({ url }, { safeFetch }), close: () => { http.closeAllConnections(); http.close(); } };
 }
-async function whole(options, url) {
+async function whole(options, url, prepare = () => {}) {
   const s = await shop(options);
+  prepare(s);
   try {
     const seen = await s.look(url);
     assert.deepEqual(seen.problems, []);
@@ -97,6 +100,90 @@ test("a shop with refusals of its own passes too: a second signature may be refu
   const r = await whole({ keeps: false, wrap: own });
   assert.deepEqual([r.result, r.charged_times, r.cases], ["pass", 1, GOOD], JSON.stringify(r.steps));
   assert.match(r.steps.find((s) => s.step === "resigned").saw, /refused: 409/);
+});
+
+// Charges once and gives the same answer again, but says "busy" in its own way to a request that comes while the first one runs.
+const busy = (say) => {
+  let running = false;
+  return (req, res, next) => {
+    if (!headerOf(req)) return next();
+    if (running) return say(res);
+    running = true; res.on("finish", () => { running = false; });
+    setTimeout(next, 30);
+  };
+};
+test("come back in a moment, in the words that shops have for it", async () => {
+  for (const [what, say] of [
+    ["409 with a code of its own", (res) => res.status(409).json({ code: "duplicate_in_flight" })],
+    ["409 and a date", (res) => res.status(409).set("retry-after", new Date(Date.now() + 1000).toUTCString()).json({ code: "duplicate_in_flight" })],
+    ["425", (res) => res.status(425).set("retry-after", "1").end()],
+    ["202", (res) => res.status(202).set("retry-after", "1").json({ status: "pending" })],
+  ]) {
+    const r = await whole({ wrap: busy(say) });
+    assert.deepEqual([r.result, r.wrong, r.charged_times], ["pass", [], 1], `${what}: ${JSON.stringify(r.steps)}`);
+  }
+  // Busy for both at first: asked again until the answer is there.
+  let n = 0;
+  const slow = await whole({ wrap: (req, res, next) => (headerOf(req) && ++n <= 3 ? res.status(409).json({ code: "processing" }) : next()) });
+  assert.deepEqual([slow.result, slow.charged_times], ["pass", 1], JSON.stringify(slow.steps));
+  // Always busy: that is not known, and nothing more is signed.
+  const never = await whole({ wrap: (req, res, next) => (headerOf(req) ? res.status(202).json({ status: "pending" }) : next()) });
+  assert.notEqual(never.result, "pass");
+});
+
+test("a 402 for a second signature or for another request with that id is wrong: it asks to pay again", async () => {
+  let first = null;
+  const again = await whole({ wrap: (req, res, next) => { const nonce = headerOf(req)?.payload.authorization.nonce; first ??= nonce; return nonce && nonce !== first ? res.status(402).json({ error: "pay" }) : next(); } });
+  assert.deepEqual([again.result, again.wrong, again.charged_times], ["fail", ["resigned"], 1], JSON.stringify(again.steps));
+  const other = await whole({ wrap: (req, res, next) => (headerOf(req) && req.url.includes("delft") ? res.status(402).json({ error: "pay" }) : next()) });
+  assert.deepEqual([other.result, other.wrong], ["fail", ["mismatch"]], JSON.stringify(other.steps));
+});
+
+test("an answer that is too large to read is not judged", async () => {
+  const r = await whole({}, undefined, (s) => { const plain = s.options.fetch; s.options.fetch = async (url, init) => { const res = await plain(url, init); return res.status === 200 ? { ...res, text: async () => { throw Object.assign(new Error("over"), { tooBig: true }); } } : res; }; });
+  assert.deepEqual([r.result, r.wrong, r.charged_times], ["incomplete", [], 1], JSON.stringify(r.steps));
+  const res = await guardedFetch({ dispatcher: undefined, maxBytes: 5 })("data:text/plain,123456", {}).catch((err) => err);
+  assert.equal((await res.text().catch((err) => err)).tooBig, true);
+  assert.equal(await (await guardedFetch({ dispatcher: undefined, maxBytes: 6 })("data:text/plain,123456", {})).text(), "123456");
+});
+
+test("what leaves the wallet for somebody else meanwhile, or for an older order at this shop, is not this shop's", async () => {
+  for (const to of ["0x2222222222222222222222222222222222222222", PAY_TO]) {
+    const r = await whole({}, undefined, (s) => { const { sent } = s.book.chain; s.book.chain.sent = async (from, first) => [...(await sent(from, first)), { to, units: 10_000, tx: `0x${"f".repeat(64)}` }]; });
+    assert.deepEqual([r.result, r.charged_times, r.transactions], ["pass", 1, [r.book.sent[0].tx]], JSON.stringify(r.steps));
+  }
+  const liar = await whole({}, undefined, (s) => { s.book.chain.sent = async () => [{ to: PAY_TO, units: 10_000, tx: `0x${"f".repeat(64)}` }]; });
+  assert.deepEqual([liar.result, liar.wrong], ["fail", ["left"]], JSON.stringify(liar.steps));
+});
+
+test("Base can't be read: tried again, and when it stays away nothing is signed", async () => {
+  const s = await shop();
+  try {
+    const seen = await s.look(), { latest } = s.book.chain, signed = [];
+    s.book.chain.latest = async () => { throw new Error("away"); };
+    await assert.rejects(payOnce(seen, { ...s.options, sleep: async () => {}, onSigned: (p) => signed.push(p) }), (err) => err.nothingSigned === true);
+    assert.deepEqual([signed, s.book.sent], [[], []]);
+    let n = 0; s.book.chain.latest = async () => { if (!n++) throw new Error("away"); return latest(); };
+    const r = await payOnce(seen, { ...s.options, sleep: async (ms) => { await s.book.wait(ms); await new Promise((ok) => setTimeout(ok, 5)); } });
+    assert.equal(r.result, "pass", JSON.stringify(r.steps));
+  } finally { s.close(); }
+});
+
+test("a whole run: written down, bought once, the result kept, and no payment id or signature printed or published", async () => {
+  const s = await shop(), dir = fs.mkdtempSync(path.join(os.tmpdir(), "pay-once-run-")), lines = [], id = "aaaaaaaaaa";
+  try {
+    const run = (step) => main({
+      argv: ["node", "x", step, "--data", dir], env: { SPOT_BUY_KEY: "x" }, log: (l) => lines.push(l), safeFetch: s.safeFetch, sanctions: { ready: async () => true, check: () => ({ listed: false }) }, goOf: async () => ({ verdict: "go" }),
+      queueOf: async () => ({ jobs: [{ id, url: `${HOST}/report/utrecht`, method: "GET", price_usd: 0.01, queued_at: new Date().toISOString() }] }),
+      walletOf: ({ key }) => (key === "x" ? { ...s.options.wallet, balance: async () => 1e6 } : s.options.stranger), chain: s.book.chain, fetch: s.options.fetch, sleep: async (ms) => { await s.book.wait(ms); await new Promise((ok) => setTimeout(ok, 5)); },
+    });
+    await run("--claim"); await run("--buy");
+    const index = fs.readFileSync(path.join(dir, "index.json"), "utf8"), result = JSON.parse(index).results[id];
+    assert.deepEqual([result.result, result.charged_times, result.price_usd, result.pay_to, result.payer, s.book.sent.length], ["pass", 1, 0.01, PAY_TO, s.options.wallet.address, 1], index);
+    assert.doesNotMatch(index + lines.join("\n"), /0x[0-9a-f]{130}|live_[0-9a-f]{24}/i);
+    await run("--claim"); await run("--buy");
+    assert.equal(s.book.sent.length, 1, "never a second time");
+  } finally { s.close(); }
 });
 
 test("a shop that forgets what it sold charges the second signature, and that is said", async () => {
@@ -181,6 +268,23 @@ test("what the 402 has to ask: said for each request, before anything is signed"
   assert.deepEqual(await codes({ seconds: 601 }), ["long_signature", "long_signature"]);
   assert.deepEqual(await codes({ file: { payTo: "0x2222222222222222222222222222222222222222" } }), ["other_pay_to", "other_pay_to"]);
   assert.deepEqual(await codes({ file: { checks: [{ request: { url: `${HOST}/free` }, other: { url: `${HOST}/report/delft` } }] } }, `${HOST}/free`), ["no_402"]);
+});
+
+test("a file or a 402 that redirects, another token and another way to sign are not taken", async () => {
+  const s = await shop();
+  try {
+    const seen = async (change) => (await look({ url: `${HOST}/report/utrecht` }, { safeFetch: async (url, how) => change(await s.safeFetch(url, how), url) })).problems.map((p) => p.code);
+    assert.deepEqual(await seen((r) => r), []);
+    assert.deepEqual(await seen((r, url) => (url.endsWith(FILE) ? { ...r, redirects: ["https://other.example"] } : r)), ["no_file"]);
+    assert.deepEqual(await seen((r, url) => (url.endsWith(FILE) ? r : { ...r, redirects: ["https://other.example"] })), ["redirects", "redirects"]);
+    const terms = (more) => (r, url) => {
+      if (url.endsWith(FILE)) return r;
+      const required = JSON.parse(Buffer.from(r.headers.get("payment-required"), "base64")), headers = new Headers(r.headers);
+      Object.assign(required.accepts[0], more); headers.set("payment-required", Buffer.from(JSON.stringify(required)).toString("base64"));
+      return { ...r, headers };
+    };
+    for (const more of [{ asset: PAY_TO }, { network: "eip155:137" }, { scheme: "upto" }, { extra: { name: "USD Coin", version: "2", assetTransferMethod: "permit2" } }]) assert.deepEqual(await seen(terms(more)), ["no_usdc_on_base", "no_usdc_on_base"], JSON.stringify(more));
+  } finally { s.close(); }
 });
 
 test("addresses that are never looked at", async () => {

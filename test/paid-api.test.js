@@ -433,7 +433,7 @@ test('Bazaar curation metadata: serviceName, category, iconUrl and tags in /.wel
   const icon = await fetch(`${api}/icon.png`);
   assert.equal(icon.status, 200);
   assert.equal(icon.headers.get('content-type'), 'image/png');
-  for (const route of ['/api/v1/diagnose', '/api/v1/preflight', '/api/v1/fix', '/api/v1/preflight/batch', '/api/v1/preflight/deep', '/api/v1/delivery-check', '/api/v1/pay-once']) {
+  for (const route of ['/api/v1/diagnose', '/api/v1/preflight', '/api/v1/fix', '/api/v1/preflight/batch', '/api/v1/preflight/deep', '/api/v1/delivery-check']) {
     const res = await fetch(`${api}${route}`);
     assert.equal(res.status, 402, route);
     const challenge = JSON.parse(Buffer.from(res.headers.get('payment-required'), 'base64').toString('utf8'));
@@ -458,7 +458,8 @@ test('discovery: OpenAPI with x-payment-info and /.well-known/x402 listing the r
   assert.match(spec['x-agentcash-provenance'].ownershipProofs[0], /^0x[0-9a-f]{130}$/, 'the payout wallet\'s ownership proof for x402scan');
   assert.deepEqual(spec.paths['/api/v1/delivery-check/{id}'].get.security, [], 'the free status route is declared public');
   assert.equal(spec.paths['/api/v1/delivery-check'].get.security, undefined, 'the paid route stays paid');
-  assert.deepEqual([spec.paths['/api/v1/pay-once/look'].get.security, spec.paths['/api/v1/pay-once/{id}'].get.security, spec.paths['/api/v1/pay-once'].get.security], [[], [], undefined], 'the look and the result of a payment check are free');
+  assert.deepEqual([spec.paths['/api/v1/pay-once/look'].get.security, spec.paths['/api/v1/pay-once/{id}'].get.security], [[], []], 'the look and the result of a payment check are free');
+  assert.deepEqual([spec.paths['/api/v1/pay-once'], (await fetch(`${api}/api/v1/pay-once`)).status], [undefined, 404], 'orders are closed: not there, and not listed');
   assert.match((await (await fetch(`${api}/.well-known/x402`)).json()).signer, /\/\.well-known\/x402-doctor-signer\.json$/);
   const poppy = await (await fetch(`${api}/.well-known/poppy.json`)).json();
   assert.equal(poppy.protocol_version, '1.0');
@@ -490,7 +491,7 @@ test('discovery: OpenAPI with x-payment-info and /.well-known/x402 listing the r
   const asJson = await fetch(`${api}/.well-known/x402.json`);
   assert.equal(asJson.status, 200);
   assert.deepEqual(await asJson.json(), wellKnown, 'the same list under the .json name');
-  const ROUTES = ['/api/v1/diagnose', '/api/v1/preflight', '/api/v1/preflight/batch', '/api/v1/preflight/deep', '/api/v1/fix', '/api/v1/payer-cluster', '/api/v1/delivery-check', '/api/v1/pay-once'];
+  const ROUTES = ['/api/v1/diagnose', '/api/v1/preflight', '/api/v1/preflight/batch', '/api/v1/preflight/deep', '/api/v1/fix', '/api/v1/payer-cluster', '/api/v1/delivery-check'];
   assert.deepEqual(wellKnown.resources.map((r) => r.url), ROUTES.map((r) => `${api}${r}`));
   // The XRPL AI Hub lists each resource by its name and description, and the service by the top-level name.
   assert.equal(wellKnown.name, 'x402 Doctor');

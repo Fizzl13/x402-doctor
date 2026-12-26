@@ -872,7 +872,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       x402Version: 2,
       // Objects with a short name and description: the XRPL AI Hub lists each
       // resource by those (without them it shows the long 402 text).
-      resources: paidApi.paymentInfo ? DISCOVERY_RESOURCES.map(([route, name, description]) => ({ url: `${origin}${route}`, method: 'GET', name, description })) : [],
+      resources: paidApi.paymentInfo ? DISCOVERY_RESOURCES.filter(([route]) => route !== PAY_ONCE_ROUTE || paidApi.paymentInfo.pay_once.open).map(([route, name, description]) => ({ url: `${origin}${route}`, method: 'GET', name, description })) : [],
       name: 'x402 Doctor',
       serviceName: 'x402 Doctor',
       category: 'developer-tools',
@@ -1711,7 +1711,7 @@ function openApi(origin, payment) {
         responses: { 200: { description: 'ready, payment_id (required, offered, not_offered or not_known), price_usd, file and problems' }, 400: { description: 'Not a public https url' }, 429: { description: 'Too many this hour' } },
       },
     };
-    spec.paths[PAY_ONCE_ROUTE] = {
+    if (payment.pay_once.open) spec.paths[PAY_ONCE_ROUTE] = {
       get: {
         operationId: 'payOnceCheck',
         summary: 'Does your shop charge a buyer once, whatever happens?',

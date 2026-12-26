@@ -14,9 +14,10 @@ on:
 permissions:
   contents: write
 
-# The same wallet as the spot-buy and the other checks: what left it is read from the chain, so never two at once.
+# Two of these never run at once. The other jobs that pay from this wallet have a group of their own: a check counts the signatures it
+# made itself, not everything that leaves the wallet. In one group a waiting run is thrown away when another one comes.
 concurrency:
-  group: spot-buy
+  group: pay-once
   cancel-in-progress: false
 
 jobs:
@@ -60,13 +61,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Buy
+        id: buy
         if: steps.claim.outputs.claimed != '' && steps.claim.outputs.claimed != '0'
         run: node scripts/pay-once.js --buy --data pay-once-data
         env:
           SPOT_BUY_KEY: ${{ secrets.SPOT_BUY_KEY }}
           BASE_RPC_URL: ${{ secrets.BASE_RPC_URL }}
+      # Not when Buy was skipped because the step before it failed: then nothing was started, and the next run does it.
       - name: Publish the results
-        if: always() && steps.claim.outputs.claimed != '' && steps.claim.outputs.claimed != '0'
+        if: always() && steps.buy.outcome != 'skipped' && steps.claim.outputs.claimed != '' && steps.claim.outputs.claimed != '0'
         run: bash scripts/pay-once-publish.sh pay-once-data
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

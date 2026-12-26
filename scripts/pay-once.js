@@ -4,9 +4,10 @@
 //   node scripts/pay-once.js --claim --data <folder>    which orders can be done now; written down before anything is bought
 //   node scripts/pay-once.js --buy   --data <folder>    does those, and writes the results
 //
-// <folder> holds index.json of the pay-once-data branch: { started: { id: time }, results: { id: … } }. The workflow publishes it
-// after each of the two steps. An order that was started and has no result was stopped halfway, maybe after paying: it is never
-// bought a second time. An order whose shop isn't ready (its file is gone, another price) waits a day and then ends as not_run.
+// <folder> holds index.json of the pay-once-data branch: { started: { id: time }, results: { id: … }, waiting: { id: time } }. The
+// workflow publishes it after each of the two steps. An order that was started and has no result was stopped halfway, maybe after
+// paying: it is never bought a second time. An order that can't be done now (the shop's file is gone, a higher price than when it was
+// ordered) lets the others go first, and ends as not_run after a day.
 //
 // It pays with the spot-buy wallet (SPOT_BUY_KEY): at most $0.10 a purchase, two purchases an order when a shop charges twice.
 // Never printed: the key, a signature or a payment id.
@@ -30,8 +31,8 @@ const oneLine = (v) => String(v).replace(/[\r\n]+/g, ' ').replaceAll('##[', '## 
 
 // The orders to do now, oldest first, and those that were started before and never ended.
 function pick(queue, index, now = Date.now()) {
-  const { results = {}, started = {} } = index, today = new Date(now).toISOString().slice(0, 10);
-  const jobs = (queue?.jobs ?? []).filter((j) => isId(j?.id) && !Object.hasOwn(results, j.id)).sort((a, b) => String(a.queued_at).localeCompare(String(b.queued_at)));
+  const { results = {}, started = {}, waiting = {} } = index, today = new Date(now).toISOString().slice(0, 10);
+  const jobs = (queue?.jobs ?? []).filter((j) => isId(j?.id) && !Object.hasOwn(results, j.id)).sort((a, b) => Object.hasOwn(waiting, a.id) - Object.hasOwn(waiting, b.id) || String(waiting[a.id] ?? a.queued_at).localeCompare(String(waiting[b.id] ?? b.queued_at)));
   const room = Math.max(0, DAILY_MAX - Object.values(started).filter((at) => String(at).startsWith(today)).length);
   return { cut: jobs.filter((j) => Object.hasOwn(started, j.id)), open: jobs.filter((j) => !Object.hasOwn(started, j.id)).slice(0, room) };
 }
@@ -42,50 +43,73 @@ async function main({ argv = process.argv, env = process.env, log = console.log,
   const dir = argv[argv.indexOf('--data') + 1], file = path.join(dir, 'index.json'), claimed = path.join(dir, 'claimed.json'), print = (line) => log(oneLine(line));
   const key = env.SPOT_BUY_KEY;
   if (!key) { print('no SPOT_BUY_KEY: nothing is bought'); return; }
-  const index = { started: {}, results: {}, ...(fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8'))) };
+  const index = { started: {}, results: {}, waiting: {}, ...(fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8'))) };
   const save = () => { index.updated = new Date(now()).toISOString(); fs.writeFileSync(file, JSON.stringify(index, null, 2)); };
   const rpcs = [env.BASE_RPC_URL, ...RPCS[BASE]].filter(Boolean);
   const wallet = walletOf({ key, capUsd: CAP_USD, rpc: rpcs[0], eip3009Only: true });
+
+  const money = async () => Number(await wallet.balance()), end = (job, more) => { index.results[job.id] = recordOf(job, more, now()); delete index.waiting[job.id]; };
+  // Not now, and nothing was signed: it waits behind the others, or ends after a day.
+  const notNow = (job, why) => {
+    print(`${job.id} not now: ${why}`);
+    delete index.started[job.id];
+    if (!(now() - Date.parse(job.queued_at) <= WAITS_MS)) end(job, { result: 'not_run', reason: why });
+    else index.waiting[job.id] = new Date(now()).toISOString();
+  };
+  // The shop as it is at this moment: { s }, or { why } it can't be bought from. The address looked up is that of the 402 in s, which
+  // is the one that gets signed.
+  const screened = async () => { if (!(await sanctions.ready({ waitMs: 30_000 }))) throw new Error('the OFAC list is not available: nothing is bought without it'); };
+  const ready = async (job) => {
+    const s = await look(job, { safeFetch }).catch((err) => ({ error: err.message }));
+    if (!s.ready) return { why: s.error ?? s.problems.map((p) => p.message).join('; ') };
+    if (typeof job.price_usd === 'number' && s.usd > job.price_usd) return { why: `costs $${s.usd} now, and $${job.price_usd} when it was ordered` };
+    const seen = sanctions.check(s.here.offer.payTo);
+    return seen?.listed === false ? { s } : { why: seen ? 'the address to pay is on the OFAC list' : "the OFAC list can't clear the address to pay" };
+  };
 
   if (argv.includes('--claim')) {
     queueOf ??= async () => { const res = await fetch(env.PAY_ONCE_QUEUE_URL || `https://x402-doctor.fizzl.eu${QUEUE_ROUTE}`, { headers: { 'user-agent': USER_AGENT }, signal: AbortSignal.timeout(30_000) }); if (!res.ok) throw new Error(`queue HTTP ${res.status}`); return res.json(); };
     goOf ??= (s) => preflight(s.url, { safeFetch, sanctions, method: s.ask.method, body: s.ask.body, network: BASE });
     const { cut, open } = pick(await queueOf(), index, now()), jobs = [];
-    let ended = cut.length;
+    let news = cut.length;
     print(`to do: ${open.length}, stopped halfway earlier: ${cut.length}`);
-    for (const job of cut) index.results[job.id] = recordOf(job, { result: 'incomplete', reason: 'the run was stopped halfway; it is not bought a second time' }, now());
+    for (const job of cut) end(job, { result: 'incomplete', reason: 'the run was stopped halfway; it is not bought a second time' });
     if (open.length) {
-      if (!(await sanctions.ready({ waitMs: 30_000 }))) throw new Error('the OFAC list is not available: nothing is bought without it');
-      let money = await wallet.balance();
+      await screened();
+      let have = await money();
       for (const job of open) {
         if (jobs.length >= PER_RUN) break;
-        const s = await look(job, { safeFetch }).catch((err) => ({ error: err.message })), late = now() - Date.parse(job.queued_at) > WAITS_MS;
-        let why = s.error ?? (s.ready ? null : s.problems.map((p) => p.message).join('; '));
+        let { s, why } = await ready(job);
         if (!why) { const pf = await goOf(s); if (pf.verdict === 'no_go') why = `the pre-payment check says no_go: ${pf.summary}`; }
-        if (why) { print(`${job.id} not now: ${why}`); if (late) { index.results[job.id] = recordOf(job, { result: 'not_run', reason: why }, now()); ended++; } continue; }
-        if (money < 2 * s.usd * 1e6) { print(`${job.id} not now: the wallet holds too little`); break; }
-        money -= 2 * s.usd * 1e6;
+        if (why) { notNow(job, why); news++; continue; }
+        if (have < 2 * s.usd * 1e6) { print(`${job.id} not now: the wallet holds too little`); break; }
+        have -= 2 * s.usd * 1e6;
         index.started[job.id] = new Date(now()).toISOString();
         jobs.push(job);
       }
     }
     save();
     fs.writeFileSync(claimed, JSON.stringify(jobs));
-    if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `claimed=${jobs.length}\nchanged=${jobs.length + ended}\n`);
+    if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `claimed=${jobs.length}\nchanged=${jobs.length + news}\n`);
     return;
   }
 
   chain ??= createBaseChain({ rpcs });
+  await screened();
   for (const job of JSON.parse(fs.readFileSync(claimed, 'utf8'))) {
-    const s = await look(job, { safeFetch }).catch((err) => ({ error: err.message }));
-    if (!s.ready) { print(`${job.id} not now: ${s.error ?? s.problems.map((p) => p.message).join('; ')}`); delete index.started[job.id]; save(); continue; } // nothing was signed
+    const { s, why } = await ready(job), have = await money().catch(() => 0);
+    if (why || have < 2 * s.usd * 1e6) { notNow(job, why ?? "the wallet holds too little, or can't be read"); save(); continue; }
     print(`${job.id} ${s.ask.method} ${s.url}: $${s.usd}`);
-    const graded = await payOnce(s, {
+    let graded;
+    try { graded = await payOnce(s, {
       wallet, chain, fetch: shopFetch, sleep, stranger: walletOf({ key: generatePrivateKey(), capUsd: CAP_USD, eip3009Only: true }),
       onSigned: (p) => print(`signed    $${p.units / 1e6} to ${p.payTo}, nonce ${p.nonce}, can land until ${new Date(p.validBefore * 1000).toISOString()}`),
       onStep: ({ step, ok, saw }) => print(`${ok === null ? 'not known' : ok ? 'good' : 'WRONG'} ${step}: ${saw}`),
-    });
-    index.results[job.id] = recordOf(job, { price_usd: s.usd, pay_to: s.here.offer.payTo, payer: wallet.address, ...graded }, now());
+    }); } catch (err) {
+      if (!err.nothingSigned) throw err;
+      notNow(job, `Base can't be read: ${err.message}`); save(); continue;
+    }
+    end(job, { price_usd: s.usd, pay_to: s.here.offer.payTo, payer: wallet.address, ...graded });
     print(`${job.id} ${graded.result}`);
     save();
   }
