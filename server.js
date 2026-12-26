@@ -83,6 +83,7 @@ const { marketSummary } = require('./lib/market-summary');
 const { setupsFunnel } = require('./lib/usage-funnel');
 const { paidOf, parseKnown, summarizePayments } = require('./lib/usage-payments');
 const { productsOf, productCalls } = require('./lib/usage-products');
+const { payOnceOf, summarizePayOnce } = require('./lib/usage-pay-once');
 const priceFunnel = require('./lib/price-funnel');
 const { checkSettlement } = require('./lib/settlement');
 const { createStatus } = require('./lib/status');
@@ -252,7 +253,7 @@ function describeDoctorCall(req, _res, body) {
     return { route: 'payer cluster', via: 'api', input: { address: req.query.address, network: req.query.network }, result: { verdict: b.verdict, reasons: Array.isArray(b.reasons) ? b.reasons.join(', ') || 'none' : undefined, funder_kind: b.funder && b.funder.kind, error: b.error } };
   }
   if (req.method === 'GET' && (req.path === PAY_ONCE_ROUTE || req.path === LOOK_ROUTE)) {
-    return { route: req.path === LOOK_ROUTE ? 'payment check look' : 'payment check', via: 'api', input: { url: req.query.url }, result: { status: b.status ?? _res.statusCode, id: b.id, ready: b.ready, error: b.error } };
+    return { route: req.path === LOOK_ROUTE ? 'payment check look' : 'payment check', via: 'api', input: { url: req.query.url }, result: { status: b.status ?? _res.statusCode, id: b.id ?? _res.locals?.afterPaid?.payOnce, ready: b.ready, missing: Array.isArray(b.problems) ? b.problems.map((p) => p.code).join(', ') || undefined : undefined, error: b.error } };
   }
   if (req.method === 'GET' && req.path === DELIVERY_ROUTE) {
     return { route: 'delivery check', via: 'api', input: { url: req.query.url, method: req.query.method }, result: { status: b.status, id: b.id, error: b.error } };
@@ -619,8 +620,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       // day). A log file is downloaded once for all four.
       const fromIso = new Date(Date.now() - days * 86400000).toISOString();
       const knownText = await Promise.resolve().then(() => usageReader.readText('scripts/known.json')).catch(() => null);
-      const kinds = { paid: paidOf, funnel: priceFunnel.visitorsOf, facilitator: facilitatorOf, products: productsOf };
-      const read = await Promise.resolve().then(() => usageReader.summarizeEach(kinds, { from: fromIso, exact: ['funnel', 'facilitator'] })).catch((err) => ({ error: err.message }));
+      const kinds = { paid: paidOf, funnel: priceFunnel.visitorsOf, facilitator: facilitatorOf, products: productsOf, pay_once: payOnceOf };
+      const read = await Promise.resolve().then(() => usageReader.summarizeEach(kinds, { from: fromIso, exact: ['funnel', 'facilitator', 'pay_once'] })).catch((err) => ({ error: err.message }));
       const over = (key, sum) => {
         if (read.error) return { error: read.error };
         try { return sum(read.files[key]); } catch (err) { return { error: err.message }; }
@@ -634,6 +635,9 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       // Purchases, exam sittings, sign-ins, setups and calls from our packages (lib/usage-products.js). Without them the page
       // shows those from the newest calls, and says so.
       const products = over('products', (files) => productCalls(files, { fromIso }));
+      // The payment check for other shops (lib/usage-pay-once.js): who looked, the orders and how they stand, what came in and went out.
+      const payOnceBook = await Promise.resolve().then(() => paidApi.payOnceBook?.()).catch((err) => ({ error: err.message }));
+      const payOnce = over('pay_once', (files) => summarizePayOnce(files, { book: payOnceBook, known: parseKnown(knownText), fromIso }));
       const feePayer = await Promise.resolve().then(() => facilitatorService.feePayerBalance()).catch((err) => ({ error: err.message }));
       const nearRelayer = await Promise.resolve().then(() => facilitatorService.relayerBalance?.()).catch((err) => ({ error: err.message }));
       const facilitatorUsage = { ...facilitatorSummary, live: facilitatorService.status(), fee_payer: feePayer, near_relayer: nearRelayer ?? null };
@@ -642,7 +646,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       const events = data.events || [];
       const languages = Object.create(null);
       for (const e of events) if (e.agent && !languages[e.agent]) languages[e.agent] = languageOf(e.agent);
-      res.json({ ...data, unread_files: read.unread || 0, payments, price_funnel: priceFunnelSummary, facilitator: facilitatorUsage, products: products.events || null, funnel: setupsFunnel(products.all || events), trust: trust && trust.by_protocol ? { by_protocol: trust.by_protocol } : null, languages, agent_kinds: agentKinds.kindsFor(events), agent_kinds_by_jev: agentKinds.enabled });
+      res.json({ ...data, unread_files: read.unread || 0, payments, price_funnel: priceFunnelSummary, facilitator: facilitatorUsage, pay_once: payOnce, products: products.events || null, funnel: setupsFunnel(products.all || events), trust: trust && trust.by_protocol ? { by_protocol: trust.by_protocol } : null, languages, agent_kinds: agentKinds.kindsFor(events), agent_kinds_by_jev: agentKinds.enabled });
     } catch (err) {
       res.status(502).json({ error: err.message });
     }
@@ -1836,6 +1840,7 @@ module.exports = {
   app,
   createApp,
   adminAuth,
+  describeDoctorCall,
   isPrivateIp,
   protocolOf,
   networksOf,
