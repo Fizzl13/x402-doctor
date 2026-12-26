@@ -460,11 +460,11 @@ test('vault: a repeated answer earns no credit, whatever its header says; Fizzl 
   await new Promise((r) => setTimeout(r, 30));
   const after = await s.vault.balance([b.account.address.toLowerCase()]);
   assert.equal(after, 6000, '30% of the $0.02 fee');
-  const forged = un(header);
-  forged.accepted.amount = '1000000000';
-  forged.payload.signature = '0x00';
-  for (const h of [header, b64(forged)]) {
-    assert.equal((await send(url, h, pass)).status, 200, 'the kept answer');
+  const [unsigned, dearer] = [un(header), un(header)];
+  for (const p of [unsigned, dearer]) p.payload.signature = '0x00';
+  dearer.accepted.amount = '1000000000';
+  for (const [h, status] of [[header, 200], [b64(unsigned), 200], [b64(dearer), 409]]) { // the kept answer, and not on other terms
+    assert.equal((await send(url, h, pass)).status, status);
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(await s.vault.balance([b.account.address.toLowerCase()]), after);
   }

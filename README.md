@@ -899,7 +899,9 @@ retry that comes while it runs waits up to a minute for it, then gets a 409 with
 Pay's "your CCD was sent back". With `CREDITS_REDIS_URL` the answers also survive a restart; they are stored encrypted
 with a key made from the payment id, which itself is not stored (`lib/answer-store.js`), and take at most 10 MB a day
 there. The same id with another request (another endpoint, query, body or sealing key) gets a 409 `request_mismatch`
-before anything is charged, as x402's specification asks. The one exception is a CCD transfer already on chain: it is a
+before anything is charged, as x402's specification asks. So does the same request on other payment terms (another `scheme`,
+`network`, `asset`, `amount` or `payTo` in `accepted`), with `reason: payment_terms`: repeat the first request exactly, with the
+payment you sent then, and you get its answer. The one exception is a CCD transfer already on chain: it is a
 new purchase, known by its own transaction, because a refusal would leave the buyer with neither the money nor an answer.
 
 An id becomes free again only when the money can't have moved. A request that failed before its payment was sent frees it
