@@ -2,6 +2,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildFixes, toAtomic, usd } = require('../lib/recipes');
 const { detectStack } = require('../lib/stack');
+const http = require('node:http');
+const { diagnose } = require('../lib/diagnose');
+const { createSafeFetch } = require('../lib/safe-fetch');
 
 const BASE = 'eip155:8453';
 const SOLANA = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
@@ -66,6 +69,65 @@ test('no 402: auth first, validation first, unreachable', () => {
   assert.match(fix(probe(401), 'no-402').title, /Authentication runs before the paywall/);
   assert.match(fix(probe(400), 'no-402').title, /Input validation/);
   assert.match(fix(probe(null, { error: 'ENOTFOUND' }), 'no-402').title, /cannot be reached/);
+});
+
+test('no 402: a rate limit, a retired route, an address that keeps redirecting', () => {
+  const probes = (list, url) => fix(buildFixes(report({ url, challenge: null, checks: [{ id: 'returns-402', status: 'fail', message: 'no 402' }], probes: list.map(([method, status, headers = {}, error]) => ({ method, status, headers: { 'x-powered-by': 'Express', ...headers }, ...(error ? { error } : {}) })) })), 'no-402');
+  const limited = probes([['GET', 429, { 'retry-after': '30' }], ['POST', 429]]);
+  assert.match(limited.title, /rate limit answers before the paywall/);
+  assert.match(limited.why, /retry-after: 30/);
+  const c = code(limited);
+  assert.ok(c.indexOf('limit: 600') < c.indexOf('paymentMiddleware(') && c.indexOf('paymentMiddleware(') < c.indexOf('limit: 30,'), 'wide limit, then the 402, then the strict limit');
+  assert.match(probes([['GET', 404], ['POST', 429]]).title, /rate limit/, 'the POST route is there: not "nothing answers at this path"');
+
+  const gone = probes([['GET', 410], ['POST', 410]]);
+  assert.match(gone.title, /retired \(410 Gone\)/);
+  assert.match(code(gone), /status\(410\)/);
+  assert.match(gone.steps.join(' '), /Never answer 402 on a retired route/);
+
+  const loop = probes([['GET', null, {}, 'more than 3 redirects'], ['POST', null, {}, 'more than 3 redirects']]);
+  assert.match(loop.title, /keeps redirecting/);
+  assert.match(code(loop), /redirect\(308/);
+  assert.match(probes([['GET', null, {}, 'more than 3 redirects'], ['POST', null, {}, 'timed out after 8s']]).title, /cannot be reached/);
+});
+
+test('no 402: the hosting answers, not the app', () => {
+  const of = (status, headers) => fix(buildFixes(report({ challenge: null, checks: [{ id: 'returns-402', status: 'fail', message: 'no 402' }], probes: [{ method: 'GET', status, headers }] })), 'no-402');
+  for (const [status, headers, title, step] of [
+    [503, { 'x-vercel-error': 'DEPLOYMENT_PAUSED' }, /Vercel has switched this app off/, /resume the project/],
+    [404, { 'x-vercel-error': 'DEPLOYMENT_NOT_FOUND' }, /Vercel has no app at this address/, /Deploy again/],
+    [503, { 'x-render-routing': 'suspend' }, /Render has switched this app off/, /free hours/],
+    [503, { 'x-render-routing': 'suspend-by-user' }, /Render has switched this app off/, /suspended by its owner/],
+    [404, { 'x-render-routing': 'no-server' }, /Render has no app at this address/, /deleted or renamed/],
+    [404, { 'x-railway-fallback': 'true' }, /Railway has no app at this address/, /active deployment/],
+    [530, { 'cf-ray': 'x' }, /Cloudflare cannot reach your server/, /cloudflared/],
+    [525, { 'cf-ray': 'x' }, /Cloudflare cannot reach your server/, /certificate/],
+  ]) {
+    const f = of(status, headers);
+    assert.match(f.title, title);
+    assert.match(f.steps.join(' '), step);
+    assert.match(f.why, /not from your code/);
+  }
+  // Vercel answers 402 itself for a deployment it has disabled: no challenge of yours to repair
+  const disabled = buildFixes(report({ challenge: null, checks: [{ id: 'protocol-version', status: 'fail', message: 'The 402 comes from Vercel' }], probes: [{ method: 'GET', status: 402, headers: { 'x-vercel-error': 'DEPLOYMENT_DISABLED' } }] }));
+  assert.match(disabled.fixes[0].title, /Vercel has switched this app off/);
+  // the app's own answers keep their own recipe
+  assert.match(of(404, { 'cf-ray': 'x' }).title, /Nothing answers at this path/);
+  assert.match(of(500, { 'cf-ray': 'x' }).title, /server fails before the paywall/);
+  assert.match(of(503, { 'x-vercel-id': 'x' }).title, /server fails before the paywall/);
+});
+
+test('the check itself passes on what these recipes read', async () => {
+  const cases = [[429, { 'retry-after': '30' }, /rate limit/, /rate limit answers before the 402/], [410, {}, /retired/, /410 Gone is right/], [404, { 'x-railway-fallback': 'true' }, /Railway has no app/], [503, { 'x-render-routing': 'suspend' }, /Render has switched/], [301, { location: '/paid' }, /keeps redirecting/]];
+  for (const [status, headers, title, hint] of cases) {
+    const server = http.createServer((_req, res) => { res.writeHead(status, headers); res.end('{}'); });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const out = await diagnose(`http://127.0.0.1:${server.address().port}/paid`, { safeFetch: createSafeFetch({ allowPrivate: true }) });
+      assert.match(fix(buildFixes(out), 'no-402').title, title);
+      if (hint) assert.match(out.checks.find((c) => c.id === 'returns-402').hint, hint);
+    } finally { server.close(); }
+  }
 });
 
 test('decimal amount -> atomic units, with the SDK price for Node stacks', () => {
