@@ -740,6 +740,82 @@ test('HIVE402 catalogue: one document, https only, one entry per origin + path, 
   await assert.rejects(loadHive402Catalog({ fetchImpl: async () => new Response('gone', { status: 404 }) }), /HIVE402 HTTP 404/);
 });
 
+test('vet402 seller list: every page by its cursor, https only, one entry per origin + path, the method from the first row that names one', async () => {
+  const { loadVet402Catalog } = require('../lib/trust-scan');
+  const first = { next_cursor: 'eyJ1cmwi+Oi/=', rows: [
+    { url: 'https://a.example/celo/rate?pair=USD', method: null, network: 'eip155:42220', delivered_30d: 1 },
+    { url: 'https://a.example/celo/rate/', method: 'post', network: 'eip155:8453' },
+    { url: 'https://b.example/quote', method: 'GET', network: 'eip155:42220' },
+    { url: 'https://b.example/quote', method: 'POST', network: 'eip155:42220' },
+    { url: 'https://c.example/', method: 'GET' },
+    { url: 'https://c.example/mcp', method: 'POST' },
+    { url: 'http://d.example/plain', method: 'GET' },
+    { url: 'not a url' },
+    { url: { toString: 1 }, method: 'GET' },
+    { url: 'https://f.example/quote', method: { toString: 1 } },
+    null,
+  ] };
+  const last = { next_cursor: null, rows: [{ url: 'https://e.example/items/{id}', method: 'DELETE' }, { url: 'https://e.example/v1/tweets/test/article?x=1', method: 'GET' }, { url: 'https://e.example/v1/projects/test/things/test:run', method: 'POST' }, { url: 'https://e.example/v1/latest/testing', method: 'GET' }] };
+  const calls = [];
+  let fails = 1;
+  const list = await loadVet402Catalog({ sleep: async () => {}, retryDelays: [0], fetchImpl: async (u, opts) => {
+    calls.push([u, opts.headers['user-agent']]);
+    if (fails-- > 0) return new Response('busy', { status: 503 });
+    return Response.json(new URL(u).searchParams.has('cursor') ? last : first);
+  } });
+  assert.deepEqual(calls.map((c) => c[0]), ['https://vet402.com/api/v1/delivery/sellers.json', 'https://vet402.com/api/v1/delivery/sellers.json', 'https://vet402.com/api/v1/delivery/sellers.json?cursor=eyJ1cmwi%2BOi%2F%3D']);
+  assert.match(calls[0][1], /x402-doctor-trust-scan/);
+  assert.deepEqual(list.map((r) => [r.key, r.method]), [['https://a.example/celo/rate', 'POST'], ['https://b.example/quote', 'GET'], ['https://f.example/quote', undefined], ['https://e.example/items/%7Bid%7D', undefined], ['https://e.example/v1/tweets/test/article', 'GET'], ['https://e.example/v1/projects/test/things/test:run', 'POST'], ['https://e.example/v1/latest/testing', 'GET']]);
+  assert.equal(list[0].url, 'https://a.example/celo/rate?pair=USD', 'the listed address, with its example query');
+  assert.equal(list[3].template, true, 'a path template without an example is needs_input, not broken');
+  // A path parameter vet402 filled in with "test" is a guess: not the seller's own example.
+  assert.deepEqual(list.slice(4).map((r) => [r.template, r.guess]), [[true, 'https://e.example/v1/tweets/test/article?x=1'], [true, 'https://e.example/v1/projects/test/things/test:run'], [undefined, undefined]]);
+  // A cursor that comes back again ends the paging instead of looping; ever new ones end at ten pages.
+  let asked = 0;
+  const stuck = await loadVet402Catalog({ sleep: async () => {}, fetchImpl: async () => { asked++; return Response.json({ next_cursor: 'same', rows: [{ url: 'https://g.example/x' }] }); } });
+  assert.deepEqual([stuck.length, asked], [1, 2]);
+  asked = 0;
+  await loadVet402Catalog({ sleep: async () => {}, fetchImpl: async () => Response.json({ next_cursor: `c${++asked}`, rows: [] }) });
+  assert.equal(asked, 10);
+  assert.deepEqual(await loadVet402Catalog({ fetchImpl: async () => Response.json({}) }), []);
+  await assert.rejects(loadVet402Catalog({ sleep: async () => {}, fetchImpl: async () => new Response('gone', { status: 404 }) }), /vet402 HTTP 404/);
+});
+
+test('a route listed with a path parameter is not new when another list fills the parameter in', () => {
+  const { notListedYet } = require('../lib/trust-scan');
+  const { keyOf } = require('../lib/bazaar-index');
+  const entry = (url, more = {}) => ({ key: keyOf(url), url, ...more });
+  const listed = [
+    entry('https://a.example/v4/tokens/:mint/holders', { probe: 'https://a.example/v4/tokens/So11/holders' }),
+    entry('https://a.example/v1/{id}', { template: true, guess: 'https://a.example/v1/1' }),
+    entry('https://a.example/n/[slug]', { template: true }),
+    entry('https://b.example/quote'),
+  ];
+  const urls = ['https://a.example/v4/tokens/test/holders', 'https://a.example/v4/tokens/test/holders/list', 'https://a.example/v1/7?x=1', 'https://a.example/n/hello', 'https://b.example/quote/', 'https://b.example/v1/7', 'https://a.example/v1'];
+  assert.deepEqual(notListedYet(urls.map((u) => entry(u)), listed).map((r) => r.url), ['https://a.example/v4/tokens/test/holders/list', 'https://b.example/v1/7', 'https://a.example/v1']);
+});
+
+test('the plan: vet402 adds what no registry lists, and the scan goes on when its list cannot be read', async () => {
+  const { plan } = require('../scripts/trust-scan');
+  const out = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'plan-'));
+  const real = globalThis.fetch;
+  const quiet = [console.log, console.warn];
+  const run = async (vet) => {
+    globalThis.fetch = async (url) => {
+      const u = new URL(url);
+      if (u.hostname === 'api.cdp.coinbase.com') return Response.json({ items: [{ resource: 'https://a.example/v4/tokens/:mint/holders' }, { resource: 'https://b.example/quote' }] });
+      if (u.hostname === 'vet402.com') return vet();
+      return new Response('no', { status: 404 });
+    };
+    console.log = console.warn = () => {};
+    try { return (await plan({ out, limit: 0 })).resources.map((r) => r.url); } finally { globalThis.fetch = real; [console.log, console.warn] = quiet; }
+  };
+  const registry = ['https://a.example/v4/tokens/:mint/holders', 'https://b.example/quote'];
+  const rows = ['https://a.example/v4/tokens/test/holders', 'https://b.example/quote', 'https://c.example/celo/rate'].map((url) => ({ url, method: 'GET' }));
+  assert.deepEqual(await run(() => Response.json({ rows, next_cursor: null })), [...registry, 'https://c.example/celo/rate']);
+  assert.deepEqual(await run(() => new Response('no', { status: 404 })), registry);
+});
+
 test('PayAPI Market catalogue: the paid route and the paid-once routes with their method, no homepage or MCP endpoint, pages of 500', async () => {
   const { loadPayApiCatalog } = require('../lib/trust-scan');
   const page = (offset) => offset === 0
