@@ -69,6 +69,7 @@
   .nav a:hover { color: var(--text); background: var(--mint-soft); }
   .nav-cta { flex: none; padding: 9px 16px; border: 1px solid var(--mint-line); border-radius: 999px; color: var(--mint); font-size: 15px; line-height: 1.4; font-weight: 500; text-decoration: none; white-space: nowrap; }
   .nav-cta:hover { background: var(--mint); color: var(--ink); }
+  @media (min-width: 901px) and (max-width: 1060px) { .nav { gap: 0; } .nav a { padding: 10px 7px; font-size: 14px; } }
   @media (max-width: 900px) {
     .topbar { flex-wrap: wrap; padding-bottom: 6px; }
     .nav { order: 3; flex: 1 1 100%; margin: 0 calc(-1 * var(--gut-r)) 0 calc(-1 * var(--gut-l)); padding: 0 var(--gut-r) 0 calc(var(--gut-l) - 12px); }
@@ -386,6 +387,7 @@
     <nav class="nav" aria-label="Main">
       <a href="/trust">Trust Index</a>
       <a href="/trust/city">Trust City</a>
+      <a href="/recipes">Repair recipes</a>
       <a href="/payer-check">Payer check</a>
       <a href="/sellers">For sellers</a>
       <a href="/status">Status</a>
@@ -555,7 +557,7 @@
 
   <footer>
     <div class="foot">
-      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a></div>
+      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/recipes">Repair recipes</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a></div>
       <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a><a href="https://github.com/Fizzl13/x402-doctor">GitHub</a><a href="/status">Status</a></div>
       <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
       <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>

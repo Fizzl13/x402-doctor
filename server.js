@@ -1094,6 +1094,16 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   const statusBoard = status || createStatus({ trustIndex });
   app.get('/status', page('status.html', '/status'));
   app.get('/sellers', page('sellers.html', '/sellers'));
+  // The repair recipes as public pages, made from lib/recipes.js (lib/recipe-book.js, lib/recipe-pages/).
+  const recipePages = require('./lib/recipe-pages');
+  const recipePage = (res, file, pagePath, fill) => res.type('html').send(pageMeta.render(path.join(__dirname, 'lib', 'recipe-pages', file), { path: pagePath, fill }));
+  app.get('/recipes', (_req, res) => recipePage(res, 'list.html', '/recipes', recipePages.listFill()));
+  app.get('/recipes.json', (_req, res) => res.set('Access-Control-Allow-Origin', '*').json(recipePages.recipesJson()));
+  app.get('/recipes/:slug', (req, res) => {
+    const fill = recipePages.recipeFill(req.params.slug);
+    if (!fill) return recipePage(res.status(404), 'list.html', '/recipes', recipePages.listFill({ missing: true }));
+    return recipePage(res, 'recipe.html', `/recipes/${req.params.slug}`, fill);
+  });
   // Which x402 facilitators answer right now, and which networks they settle (lib/facilitators.js). Free, read-only.
   app.get('/facilitators', page('facilitators.html', '/facilitators'));
   // ERC-8478 walletSetAt for a payee delegation: the block in which an ERC-8004 agent's current agent wallet was set

@@ -43,6 +43,7 @@ code, .mono { font-family: var(--mono); font-size: .88em; overflow-wrap: anywher
 .nav a:hover, .nav a[aria-current] { color: var(--text); background: var(--mint-soft); }
 .nav-cta { flex: none; padding: 9px 16px; border: 1px solid var(--mint-line); border-radius: 999px; color: var(--mint); font-size: 15px; line-height: 1.4; font-weight: 500; text-decoration: none; white-space: nowrap; }
 .nav-cta:hover { background: var(--mint); color: var(--ink); }
+@media (min-width: 901px) and (max-width: 1060px) { .nav { gap: 0; } .nav a { padding: 10px 7px; font-size: 14px; } }
 @media (max-width: 900px) {
   .topbar { flex-wrap: wrap; padding-bottom: 6px; }
   .nav { order: 3; flex: 1 1 100%; margin: 0 calc(-1 * var(--gut-r)) 0 calc(-1 * var(--gut-l)); padding: 0 var(--gut-r) 0 calc(var(--gut-l) - 12px); }

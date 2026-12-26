@@ -524,9 +524,13 @@ test('nevermined-plan, timeout and amount-zero', () => {
   const nvm = [{ scheme: 'nvm:erc4337', network: 'eip155:8453', planId: '123', payTo: PAY_TO }];
   assert.equal(optionOf(fix(one([{ id: 'accepts[0]-plan', status: 'warn', message: 'accepts[0]: plan 123… without an extra.agentId …' }], { accepts: nvm }), 'nevermined-plan')).planId, '123');
   assert.equal(optionOf(fix(one([{ id: 'accepts[0]-timeout', status: 'warn', message: 'accepts[0]: maxTimeoutSeconds 0 is outside 1..3600.' }]), 'timeout')).maxTimeoutSeconds, 300);
-  const zero = fix(one([{ id: 'accepts[0]-amount-zero', status: 'warn', message: 'accepts[0]: amount "0": this request is quoted $0 …', hint: 'Answer 400 with what is missing.' }]), 'amount-zero');
-  assert.ok(zero.steps[0].startsWith('Answer 400'));
-  assert.match(code(zero), /status\(400\)/);
+  const zeroOf = (method) => fix(one([{ id: 'accepts[0]-amount-zero', status: 'warn', message: 'accepts[0]: amount "0": this request is quoted $0 …', hint: 'Answer 400 with what is missing.' }], { method }), 'amount-zero');
+  assert.ok(zeroOf('POST').steps[0].startsWith('Answer 400'));
+  assert.match(code(zeroOf('POST')), /express\.json\(\)[\s\S]*status\(400\)/);
+  assert.match(zeroOf('POST').steps[1], /example body in \/openapi\.json/);
+  // Doctor sends an example body only with a POST: a GET that answers 400 would hide its price
+  assert.doesNotMatch(code(zeroOf('GET')), /400/);
+  assert.match(zeroOf('GET').steps[1], /price of the smallest request/);
 });
 
 test('xrpl-invoice, xrpl-account and xrpl-trustline', () => {

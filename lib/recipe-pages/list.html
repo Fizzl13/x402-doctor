@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>x402 errors and how to repair them: {{count}} recipes</title>
+<link rel="canonical" href="https://x402-doctor.fizzl.eu/recipes">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22%23020708%22/%3E%3Cpath d=%22M78 30 A22 22 0 0 0 52 52 V104%22 fill=%22none%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M36 68 H72%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22%2361f5c3%22%3E%3Ccircle cx=%2292%22 cy=%2272%22 r=%228%22/%3E%3Ccircle cx=%22100%22 cy=%2252%22 r=%225%22/%3E%3Ccircle cx=%22104%22 cy=%2238%22 r=%223%22/%3E%3C/g%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="What goes wrong at x402 endpoints and how to repair it: no 402, wrong payTo, missing feePayer, amount in dollars, Bazaar, OpenAPI and more. {{count}} recipes with example code.">
+<meta property="og:image" content="https://x402-doctor.fizzl.eu/media/og/recipes.jpg?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Repair recipes for x402 endpoints: a first-aid case and a coin with a plaster.">
+<link rel="preload" href="/media/fonts/ibm-plex-sans-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/media/fonts/plex.css?v=1">
+<meta name="theme-color" content="#020708">
+<link rel="stylesheet" href="/pages.css?v=4">
+<style>
+.find { max-width: 640px; }
+.find .legend { flex: 1 1 100%; margin: 0; min-height: 1.5em; }
+.recs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 0 32px; }
+.row .main > .recs { max-width: none; }
+.recs li { margin: 0; border-bottom: 1px solid var(--line); }
+.recs a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 10px 0; color: var(--text); text-decoration: none; font-size: 16px; line-height: 1.35; }
+.recs a::after { content: '→'; color: var(--mint); flex: none; }
+.recs a:hover { color: var(--mint); }
+.side h2 { font-size: clamp(23px, 2.2vw, 28px); }
+.code h3 { font-size: 17px; margin: 24px 0 8px; } .code { margin-top: 0; }
+.code .box { position: relative; } #connect .main > .code:first-child h3 { margin-top: 0; } #connect .code + p { margin-top: 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><rect x="1.5" y="1.5" width="125" height="125" rx="29" fill="#020708" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><path d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><path d="M36 68 H72" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><g fill="#61f5c3"><circle cx="92" cy="72" r="8"/><circle cx="100" cy="52" r="5"/><circle cx="104" cy="38" r="3"/></g></svg><span><b>x402 Doctor</b><small>by fizzl</small></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/trust">Trust Index</a>
+      <a href="/trust/city">Trust City</a>
+      <a href="/recipes" aria-current="page">Repair recipes</a>
+      <a href="/payer-check">Payer check</a>
+      <a href="/sellers">For sellers</a>
+      <a href="/status">Status</a>
+      <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
+    </nav>
+    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+  </header>
+
+  <main>
+  <div class="hero">
+    <div>
+      <h1>Repair recipes for x402</h1>
+      {{missing}}
+      <p class="sub">Your endpoint is up, but agents can't pay it. Here are {{count}} recipes for what goes wrong at x402 sellers, with example code. x402 Doctor uses the same ones when it checks your endpoint.</p>
+      <form action="/" method="get"><input type="url" name="url" required placeholder="https://api.example.com/paid" aria-label="Your x402 endpoint"><button type="submit">Find my problem</button></form>
+      <p class="note">Free. Doctor never pays while it checks.</p>
+    </div>
+    <img class="pic" src="/media/recipes-case.webp" width="800" height="800" alt="" decoding="async">
+  </div>
+
+  <section class="row wide" id="find" hidden>
+    <label for="q">Or search for what you see</label>
+    <form class="find" role="search"><input type="search" id="q" placeholder="429, payTo, feePayer, DEPLOYMENT_PAUSED…" autocomplete="off"><p class="legend" id="hits" role="status"></p></form>
+  </section>
+
+<!--recipes-->
+{{connect}}
+  <section class="row">
+    <div class="side">
+      <h2>For agents and code</h2>
+    </div>
+    <div class="main">
+      <p>All recipes as JSON: <a href="/recipes.json">/recipes.json</a>, free. For one endpoint, <code>GET /api/v1/fix?url=…</code> ($0.05 over x402) checks it and writes the code with its own values, for its own stack. The MCP tool is <code>x402_fix</code>.</p>
+    </div>
+  </section>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/recipes">Repair recipes</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a></div>
+      <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a><a href="https://github.com/Fizzl13/x402-doctor">GitHub</a><a href="/status">Status</a></div>
+      <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
+      <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>
+    </div>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
+  </footer>
+</div>
+<script src="/recipes.js?v=1" defer></script>
+</body>
+</html>
