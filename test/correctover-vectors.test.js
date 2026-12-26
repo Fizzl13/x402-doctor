@@ -17,6 +17,14 @@ test('CV1 canonical-bytes: canonical JSON is byte-stable across runs (digest rec
   const b = canonicalJson(JSON.parse(a));
   assert.equal(a, b, 'canonicalization must be idempotent byte-for-byte');
   assert.ok(!a.includes(' '), 'compact: no whitespace');
+  // Pin the bytes per Fizzl13's review: writing our own output again cannot detect a
+  // key-order change; an externally pinned sha256 can. Independently recomputed on
+  // our side and matched his value (both key orders hash to the same bytes).
+  const { createHash } = require('node:crypto');
+  const sha = v => createHash('sha256').update(canonicalJson(v)).digest('hex');
+  const pinned = '427e70581c0f885da2023f82a5c23aaad9b648a5062ac5ddde17524c8e80db49';
+  assert.equal(sha({ verdict: 'go', reasons: [], vector: 'CV1' }), pinned);
+  assert.equal(sha({ vector: 'CV1', reasons: [], verdict: 'go' }), pinned, 'key order must not change the bytes');
 });
 
 test('CV2 verdict-flip: signed receipt, flipped verdict breaks verification (blocked)', async () => {
