@@ -353,6 +353,7 @@ test('mcp delivery tool: the job is released only once the payment settled', { t
     queue: async (check) => { calls.push(['queue', check.url]); return { id: 'abcde12345', url: check.url }; },
     view: (job) => ({ id: job.id, url: job.url, status: 'queued' }),
     settle: async (job, tx) => { calls.push(['settle', job.id, tx]); },
+    unpaid: (job) => { calls.push(['unpaid', job.id]); },
   };
   const paidWith = (meta) => (handler) => async () => ({ ...(await handler()), _meta: meta });
   // Paid and settled: queued, then released with the transaction.
@@ -367,10 +368,10 @@ test('mcp delivery tool: the job is released only once the payment settled', { t
   const unpaid = await deliveryToolCall({ delivery, paid: () => async () => ({ isError: true, content: [{ type: 'text', text: '{}' }] }), args: { url: 'https://ok.example/x' }, extra: {} });
   assert.ok(unpaid.isError);
   assert.deepEqual(calls, []);
-  // Paid but the settlement failed: queued, never released.
+  // Paid but the settlement failed: queued, never released, and its place given back.
   const failed = await deliveryToolCall({ delivery, paid: paidWith({ 'x402/payment-response': { success: false } }), args: { url: 'https://ok.example/x' }, extra: {} });
   assert.ok(!failed.isError);
-  assert.deepEqual(calls, [['queue', 'https://ok.example/x']]);
+  assert.deepEqual(calls, [['queue', 'https://ok.example/x'], ['unpaid', 'abcde12345']]);
   // Refused before payment: the payment step is never reached.
   calls.length = 0;
   const refused = await deliveryToolCall({ delivery, paid: () => { throw new Error('should not be called'); }, args: { url: 'https://bad.example/x' }, extra: {} });

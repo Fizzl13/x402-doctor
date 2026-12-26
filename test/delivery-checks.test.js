@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
-const { createDelivery, evidenceText, deliveryError, memoryStore, redisStore, CAP_USD, DAILY_MAX, DELIVERY_EXAMPLE } = require('../lib/delivery-checks');
+const { createDelivery, evidenceText, deliveryError, memoryStore, redisStore, placeBack, CAP_USD, DAILY_MAX, DELIVERY_EXAMPLE } = require('../lib/delivery-checks');
 const { jobsToRun, candidateOf, recordOf } = require('../lib/delivery-runner');
 const { createDeliveryResults } = require('../lib/delivery-results');
 const { createDispatcher } = require('../lib/delivery-dispatch');
@@ -255,6 +255,13 @@ test('the Redis store (a stand-in client): add, settle mark, list newest first, 
     async get(k) { return kv.get(k) ?? null; },
     async mGet(keys) { return keys.map((k) => kv.get(k) ?? null); },
     async incr(k) { kv.set(k, String(Number(kv.get(k) || 0) + 1)); },
+    // giveBack's script, step by step.
+    async eval(_script, { keys: [job, _jobs, count], arguments: [id] }) {
+      const raw = kv.get(job);
+      if (!raw || JSON.parse(raw).settled || !z.delete(id)) return 0;
+      if (Number(kv.get(count) || 0) > 0) kv.set(count, String(Number(kv.get(count)) - 1));
+      return 1;
+    },
     async expire() {},
     async zAdd(k, { score, value }) { z.set(value, score); },
     async zRemRangeByScore(_k, min, max) { for (const [v, s] of z) if (s >= min && s <= max) z.delete(v); },
@@ -271,6 +278,16 @@ test('the Redis store (a stand-in client): add, settle mark, list newest first, 
   assert.equal((await store.get('aaaaaaaaaa')).payment_tx, '0xabc');
   assert.deepEqual((await store.list()).map((j) => j.id), ['bbbbbbbbbb', 'aaaaaaaaaa']);
   assert.equal(await store.countToday(), 2);
+  // Its place goes back once, and never for an order that is paid.
+  for (const id of ['bbbbbbbbbb', 'bbbbbbbbbb', 'aaaaaaaaaa', 'cccccccccc']) {
+    await store.giveBack({ id, queued_at: new Date(t).toISOString() });
+    assert.equal(await store.countToday(), 1, id);
+  }
+  // Refused, so out of the list of the newest; and in it again when that payment turns out to have landed.
+  assert.deepEqual((await store.list()).map((j) => j.id), ['aaaaaaaaaa']);
+  assert.equal((await store.get('bbbbbbbbbb')).settled, false);
+  await store.update('bbbbbbbbbb', { settled: true, payment_tx: '0xdef' });
+  assert.deepEqual((await store.list()).map((j) => [j.id, j.settled]), [['bbbbbbbbbb', true], ['aaaaaaaaaa', true]]);
   assert.equal(redisStore('not a url').ready, false);
 });
 
@@ -345,4 +362,25 @@ test('the same dispatcher starts the hourly on-chain count; a refusal names that
   const bad = createDispatcher({ token: 'tok', workflow: 'onchain-payments.yml', waits: 'the hourly schedule is the fallback', fetchImpl: async () => new Response('{}', { status: 403 }), log: { error: (m) => errors.push(m) } });
   assert.equal(await bad.dispatch(), false);
   assert.match(errors[0], /onchain-payments\.yml \(HTTP 403\); the hourly schedule is the fallback/);
+});
+
+test('the place of the day: given back when the payment is refused, kept while it may still land', async () => {
+  const end = (statusCode, response) => ({ statusCode, getHeader: (name) => (name === 'payment-response' && response ? Buffer.from(JSON.stringify(response)).toString('base64') : undefined) });
+  const no = { success: false, transaction: '' }, yes = { success: true, transaction: '0xabc' };
+  for (const [res, left] of [[end(402, no), 0], [end(402), 0], [end(200, yes), 1], [end(200), 1], [end(409), 1], [end(500), 1], [end(502, no), 1], [end(402, yes), 1]]) {
+    const store = memoryStore(), job = { id: 'aaaaaaaaaa', queued_at: new Date().toISOString() };
+    await store.add(job);
+    for (let i = 0; i < 2; i++) placeBack(store, job, res);
+    assert.equal(await store.countToday(), left, JSON.stringify([res.statusCode, left]));
+    assert.equal((await store.list()).length, left);
+    await store.update(job.id, { settled: true });
+    assert.equal((await store.list()).length, 1, 'landed after all: it is run');
+    placeBack(store, job, end(402)); // paid according to another process, while this request was still waiting for its payment
+    assert.deepEqual([(await store.list()).length, await store.countToday()], [1, left]);
+  }
+  // On the route itself: a check whose payment is refused leaves the day as it was.
+  const store = memoryStore(), d = createDelivery({ express, store, results: null, runPreflight: go(), publicUrl: 'https://doctor.test' }), a = express();
+  a.get('/c', d.validate, (req, res, next) => { const json = res.json.bind(res); res.json = () => json.call(res.status(402), {}); next(); }, d.order);
+  const server = http.createServer(a), url = await new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(`http://127.0.0.1:${server.address().port}/c?url=https://a.example/x`)));
+  try { assert.equal((await fetch(url)).status, 402); assert.deepEqual([(await store.list()).length, await store.countToday()], [0, 0]); } finally { server.close(); }
 });

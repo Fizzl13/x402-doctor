@@ -59,14 +59,16 @@ async function doctor({ settles = true, onSettle = null, rail, env: more = {} } 
     async pay(url, id) {
       const probe = await fetch(url);
       assert.equal(probe.status, 402, await probe.clone().text());
-      const terms402 = JSON.parse(Buffer.from(probe.headers.get('payment-required'), 'base64').toString());
+      return Buffer.from(JSON.stringify(await this.payment(JSON.parse(Buffer.from(probe.headers.get('payment-required'), 'base64').toString()), id))).toString('base64');
+    },
+    async payment(terms402, id) {
       const client = new x402Client().register(BASE, new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
       client.setSpendControls?.(false);
       const p = await client.createPaymentPayload({ ...terms402, accepts: terms402.accepts.filter((a) => a.network === BASE) });
       p.extensions = { ...terms402.extensions };
       if (id) p.extensions['payment-identifier'] ??= declarePaymentIdentifierExtension(); // the pass routes don't declare it
       if (id) appendPaymentIdentifierToExtensions(p.extensions, id);
-      return Buffer.from(JSON.stringify(p)).toString('base64');
+      return p;
     },
     // Pays, hangs up while the payment settles, and lets it settle.
     async drop(url, header) {
@@ -99,6 +101,24 @@ test('a pass: a payment that did not settle hands nothing in', async () => {
     const url = `${d.api}/api/v1/pass/gold`;
     await d.drop(url, await d.pay(url));
     assert.equal(d.seen.handedIn.length, 0);
+  } finally { d.close(); }
+});
+
+test('a delivery check whose payment is refused holds no place of the day, over HTTP and over MCP', async () => {
+  const d = await doctor({ onSettle: (_p, res) => json(res, { success: false, errorReason: 'insufficient_funds', transaction: '', network: BASE }) });
+  try {
+    const url = `${d.api}/api/v1/delivery-check?url=${encodeURIComponent(TARGET)}`, left = async () => [await d.deliveryStore.countToday(), (await d.jobs()).length];
+    assert.equal((await fetch(url, { headers: { 'payment-signature': await d.pay(url) } })).status, 402);
+    await wait(50);
+    assert.deepEqual([d.seen.settling, await left()], [1, [0, 0]]);
+    const call = async (meta) => {
+      const r = await fetch(`${d.api}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'x402_delivery_check', arguments: { url: TARGET }, ...(meta && { _meta: meta }) } }) });
+      const text = await r.text();
+      return JSON.parse(text.match(/^data: (.*)$/m)?.[1] ?? text).result;
+    };
+    const out = await call({ 'x402/payment': await d.payment((await call()).structuredContent) });
+    await wait(50);
+    assert.deepEqual([out.isError, d.seen.settling, await left()], [true, 2, [0, 0]]);
   } finally { d.close(); }
 });
 
@@ -169,7 +189,7 @@ test('a pass and a delivery check that only the chain knows are paid: the retry 
     const check = `${d.api}/api/v1/delivery-check?url=${encodeURIComponent(TARGET)}`;
     const order = await d.pay(check, 'pay_0123456789abcdef0124');
     assert.equal((await fetch(check, { headers: { 'payment-signature': order } })).status, 402);
-    assert.deepEqual((await d.jobs()).map((j) => j.settled), [false]);
+    assert.deepEqual(await d.jobs(), [], 'refused as far as anyone knew: it holds no place and is on no list');
     const r = await fetch(check, { headers: { 'payment-signature': order } });
     assert.equal(r.status, 200);
     const [job] = await d.jobs();
@@ -188,7 +208,8 @@ test('a pass and a delivery check that only the chain knows are paid: the retry 
     assert.match(await away.text(), /could not be released just now/);
     back();
     d.deliveryStore.update = update;
-    for (const end = Date.now() + 10_000; !(await d.jobs()).every((j) => j.settled) && Date.now() < end;) await wait(5);
+    for (const end = Date.now() + 10_000; (await d.jobs()).length < 2 && Date.now() < end;) await wait(5);
+    assert.deepEqual((await d.jobs()).map((j) => j.settled), [true, true]);
     assert.equal((await fetch(check, { headers: { 'payment-signature': next } })).status, 200);
   } finally { d.close(); }
 });
