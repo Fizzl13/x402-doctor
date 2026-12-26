@@ -67,7 +67,7 @@ test('weekly report: one host with a large share of the endpoints is counted apa
   assert.ok(r.posts.x_length <= 280);
   assert.match(r.posts.discord, /One host with 1,200 endpoints \(54\.5% of those checked\) could not be paid on 2026-09-29 \(answer with a server error\)/);
   assert.match(r.posts.discord, /This week \(without that host\): 0 stopped being payable/);
-  assert.match(r.posts.reddit, /\*\*Title:\*\* x402 health, week ending 2026-09-29: 100% of 1,000 Bazaar endpoints clean, not counting one host with 1,200 \(down that day\)/);
+  assert.match(r.posts.reddit, /\*\*Title:\*\* x402 health, week ending 2026-09-29: 100% of 1,000 listed endpoints clean, not counting one host with 1,200 \(down that day\)/);
   assert.match(r.markdown, /- One host with 1,200 endpoints .*Without it: \*\*100%\*\* clean/);
   assert.match(r.markdown, /\| Answered with a server error \(5xx\): down or failing \| 1,200 \|/);
   for (const text of [r.markdown, r.posts.x, r.posts.discord, r.posts.reddit]) assert.doesNotMatch(text, /farm\.example/);
@@ -123,7 +123,7 @@ test('weekly stats: x402 and MPP counted apart, MPP reasons in plain words', () 
   assert.equal(s.reasons.find((r) => r.code === 'mpp_no_expires').why, 'send an MPP challenge without an expiry');
   const { markdown, posts } = weeklyReport(withMpp);
   assert.match(markdown, /By protocol: x402 \d+ \([\d.]+% clean, [\d.]+% payable\), MPP 2 \(50% clean, 100% payable\)/);
-  assert.match(markdown, /CDP Bazaar and the MPP directory/);
+  assert.match(markdown, /listed in the CDP Bazaar, the MPP directory and other public lists/);
   assert.match(posts.discord, /By protocol: .*MPP 2/);
   assert.doesNotMatch(markdown, /Mpp_/);
 });

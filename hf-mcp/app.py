@@ -183,7 +183,7 @@ def trust_record(url: str) -> dict:
 def add_to_trust_index(url: str) -> dict:
     """Add your own paid endpoint to the x402 Trust Index when no registry lists it yet.
 
-    The daily scan covers every endpoint listed in the CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list, the XRPL AI Hub, nohumans.directory, PayAPI Market, HIVE402, vet402 or the MPP directory. Not listed anywhere? x402 Doctor
+    The daily scan covers the endpoints listed in the CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list, the XRPL AI Hub, nohumans.directory, PayAPI Market, HIVE402, vet402 or the MPP directory. Not listed anywhere? x402 Doctor
     first checks that the endpoint answers 402 with a payment challenge (x402, MPP or L402); the next daily scan then
     starts its track record, which buyers' agents see before they pay. At most 25 endpoints per host.
 
@@ -198,7 +198,7 @@ def add_to_trust_index(url: str) -> dict:
 
 
 def x402_market_health() -> dict:
-    """How healthy the x402 market is today: the latest daily check of every endpoint in the CDP Bazaar and the MPP directory.
+    """How healthy the x402 market is today: the latest daily check of the endpoints in the x402 Trust Index.
 
     Returns the share of endpoints that are payable, clean, payable with a caution or not payable, the most common
     reasons a payment would fail, and the networks payable endpoints accept.

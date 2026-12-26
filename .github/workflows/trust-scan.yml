@@ -1,6 +1,6 @@
 name: Trust Index scan
 
-# Daily read-only scan of every resource in the CDP Bazaar with the
+# Daily read-only scan of the endpoints in the public lists (CDP Bazaar and others) with the
 # pre-payment check. Results roll into a 30-day history, published as a
 # single commit on the trust-data branch (rewritten each day, so the repo does
 # not grow). The Doctor reads it for /api/trust and preflight's track record.

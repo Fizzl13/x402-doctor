@@ -920,7 +920,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   }));
 
   // x402 Trust Index (free): the 30-day track record of a scanned resource,
-  // from the daily scan of the CDP Bazaar. Sellers can look up their own.
+  // from the daily scan. Sellers can look up their own.
   const trustLimit = rateLimit({ windowMs: 60 * 1000, max: 30 }, passVerifier);
   app.get('/api/trust', trustLimit, async (req, res) => {
     const target = req.query.url;
