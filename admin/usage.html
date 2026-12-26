@@ -336,6 +336,17 @@
 
   <section class="tab" id="tab-products" aria-label="Products" hidden>
     <div class="block">
+      <h2>Payment check for shops</h2>
+      <div class="panel" id="payOncePanel" style="margin-top:14px">
+        <p class="headline" id="poHeadline">Loading…</p>
+        <p class="note" id="poSub"></p>
+        <div class="tiles" id="poTiles"></div>
+        <details open><summary>Orders</summary><div class="scroll"><table id="poOrders"></table></div></details>
+        <details><summary>Shops that were looked at, free</summary><div class="scroll"><table id="poLooks"></table></div></details>
+        <p class="note">A shop orders this for itself at <code>/api/v1/pay-once</code>: $1 plus its own price. Then the test wallet buys there, and that payment is sent again in the ways that could charge it twice. If the shop charges more than once, the extra is at our cost. Orders and results come from the live queue and the <a href="https://github.com/Fizzl13/x402-doctor/tree/pay-once-data" target="_blank" rel="noopener">pay-once-data</a> branch, looks and payments from the usage log. "Needs a look" is an order that stands still for over 3 hours, or a payment without an order.</p>
+      </div>
+    </div>
+    <div class="block">
       <h2>Fizzl Buy: what agents bought</h2>
       <div class="panel" style="margin-top:14px">
         <div class="tiles" id="buyTiles"></div>
@@ -556,6 +567,7 @@
     renderPayments(d.payments);
     renderPriceFunnel(d.price_funnel);
     renderFacilitator(d.facilitator);
+    renderPayOnce(d.pay_once);
     renderTiles(events);
     renderServices(events);
     renderPackages();
@@ -796,6 +808,42 @@
       el('tbody', {}, ...f.lookers.map((l) => el('tr', {}, td(l.agent, 'mono nowrap'), td(kindName[l.kind] || l.kind), td(l.visitors.toLocaleString(), 'num'), td(l.quotes.toLocaleString(), 'num'), td(l.services.map((s) => SHORT[s] || s).join(', '), 'nowrap')))));
     $('pfRoutes').replaceChildren(th(['Route (clients only)'], ['402s', 1]),
       el('tbody', {}, ...f.client_routes.map((r) => el('tr', {}, td(r.route, 'mono'), td(r.quotes.toLocaleString(), 'num')))));
+  }
+
+  function renderPayOnce(p) {
+    const tile = (k, v, dd, hl) => el('div', { className: 'tile' + (hl ? ' hl' : '') }, el('div', { className: 'k', textContent: k }), el('div', { className: 'v', textContent: v }), el('div', { className: 'd', textContent: dd }));
+    const td = (text, cls = '') => el('td', { className: cls, textContent: text });
+    const th = (...cols) => el('thead', {}, el('tr', {}, ...cols.map(([c, num]) => el('th', { className: num ? 'num' : '', textContent: c }))));
+    const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+    for (const id of ['poTiles', 'poOrders', 'poLooks']) $(id).replaceChildren();
+    $('poSub').textContent = '';
+    if (!p || p.error) { $('poHeadline').textContent = p ? `Could not be counted: ${p.error}` : 'No payment check data in this answer.'; return; }
+    const o = p.orders;
+    $('poHeadline').textContent = p.attention ? `${plural(p.attention, 'order needs', 'orders need')} a look.` : o.total ? `${plural(o.total, 'order')} in the ${rangeText()}.` : `No orders yet in the ${rangeText()}.`;
+    $('poSub').textContent = `${p.open === null ? 'Whether orders are open could not be read.' : p.open ? `Open: ${o.today} of ${p.daily_max} orders today (UTC).` : 'Closed: PAY_ONCE_ORDERS is not on.'}${p.complete ? '' : ' The list of orders could not be read just now, so some may be missing.'}`;
+    $('poTiles').replaceChildren(
+      tile('Orders', o.total.toLocaleString(), o.going ? `${o.going.toLocaleString()} not done yet` : 'none waiting', o.total > 0),
+      tile('Results', `${o.results.pass || 0} / ${o.results.fail || 0}`, `right / wrong${o.results.incomplete ? ` · ${o.results.incomplete} incomplete` : ''}${o.results.not_run ? ` · ${o.results.not_run} not run` : ''}`),
+      tile('Came in', usd(p.income.outside), `from others${p.income.all > p.income.outside ? ` · ${usd(p.income.all)} with ours and tests` : ''}`, p.income.outside > 0),
+      tile('Paid to shops', usd(p.cost.usd), p.cost.unknown ? `${plural(p.cost.unknown, 'order')} not known` : 'test purchases'),
+      tile('Free looks', p.looks.total.toLocaleString(), `${plural(p.looks.shops, 'shop')} · ${p.looks.ready.toLocaleString()} ready`),
+      tile('Saw the price', p.prices.toLocaleString(), `${plural(p.refused, 'request')} refused before paying`),
+    );
+    const how = { queued: 'in the queue', waiting: 'waits for the shop', running: 'is being checked', lost: 'paid, no order found', unknown: 'paid, not read yet' };
+    const word = { pass: 'right', fail: 'wrong', incomplete: 'incomplete', not_run: 'not run' };
+    $('poOrders').replaceChildren(th(['When'], ['How it stands'], ['Shop'], ['Paid to us', 1], ['Charged by the shop', 1], ['Buyer'], ['Transaction']),
+      el('tbody', {}, ...(p.list.length ? p.list.map((x) => el('tr', {},
+        td(ago(x.t), 'nowrap'),
+        td(x.result ? `${word[x.result] || x.result}${x.wrong.length ? `: ${x.wrong.join(', ')}` : ''}${x.why ? ` (${x.why})` : ''}` : `${how[x.state] || x.state}${x.late ? ', for over 3 hours' : ''}`),
+        el('td', { className: 'mono', style: 'min-width:220px', textContent: x.url || '–' }),
+        td(x.paid_usd === null ? '–' : usd(x.paid_usd), 'num'),
+        td(x.charged_times === null ? '–' : `${x.charged_times}× · ${usd(x.cost_usd)}`, 'num'),
+        td(x.payer ? `${shortAddr(x.payer)}${x.who === 'own' ? ' (ours)' : x.who === 'test' ? ' (tester)' : ''}` : '–', 'mono nowrap'),
+        /^0x[0-9a-f]{64}$/i.test(x.transactions[0] || '') ? el('td', { className: 'mono nowrap' }, el('a', { href: `https://basescan.org/tx/${x.transactions[0]}`, target: '_blank', rel: 'noopener', textContent: `${x.transactions[0].slice(0, 8)}…${x.transactions[0].slice(-4)}` })) : td('–')))
+        : [el('tr', {}, el('td', { className: 'empty', textContent: 'No orders yet.' }))])));
+    $('poLooks').replaceChildren(th(['Shop'], ['Looks', 1], ['Ready'], ['What was missing'], ['Last']),
+      el('tbody', {}, ...(p.lookers.length ? p.lookers.map((s) => el('tr', {}, el('td', { className: 'mono', style: 'min-width:170px', textContent: s.host || 'no valid address' }), td(s.looks.toLocaleString(), 'num'), td(s.ready ? 'yes' : 'no'), td(s.missing || '–'), td(ago(s.last), 'nowrap')))
+        : [el('tr', {}, el('td', { className: 'empty', textContent: 'Nobody looked yet.' }))])));
   }
 
   function renderFacilitator(f) {
