@@ -279,7 +279,46 @@
       "transaction": "0x3aed937fe658ef3187dbe4f5661a0740043846e34fd426e81fbc0023c47a4285",
       "explorer": "https://basescan.org/tx/0x3aed937fe658ef3187dbe4f5661a0740043846e34fd426e81fbc0023c47a4285",
       "cap_usd": 0.1
+    },
+    "eraed8p7l9": {
+      "id": "eraed8p7l9",
+      "url": "https://rest.coincap.io/v3/agentFriendly/full_assets_by_slug",
+      "queued_at": "2026-12-26T03:26:54.624Z",
+      "date": "2026-12-26T03:27:35.483Z",
+      "result": "delivered",
+      "step": "paid",
+      "paid_and_delivered": true,
+      "status": 200,
+      "price_usd": 0.002,
+      "charged_usd": 0.002,
+      "request": {
+        "method": "GET",
+        "source": "example"
+      },
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.92,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.01,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "public, max-age=30",
+        "shared_cache": "yes"
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "transaction": "0xa038b3f7d61706abc747a1e6710b2ead732204ea2a8bb96dae77129b6c459005",
+      "explorer": "https://basescan.org/tx/0xa038b3f7d61706abc747a1e6710b2ead732204ea2a8bb96dae77129b6c459005",
+      "cap_usd": 0.1
     }
   },
-  "updated": "2026-12-14T10:29:06.023Z"
+  "updated": "2026-12-26T03:27:35.484Z"
 }
