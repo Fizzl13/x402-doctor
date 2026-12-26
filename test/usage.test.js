@@ -349,7 +349,7 @@ test('admin pages: 404 without ADMIN_PASSWORD, 401 without the password, data wi
 
 test('admin pages: the payment check for shops, with a log that can be summarized', async () => {
   const events = [{ t: new Date().toISOString(), service: 'doctor', route: 'payment check look', input: { url: 'https://a.example/x' }, result: { ready: false, missing: 'no_file' } }];
-  const usageReader = { load: async () => ({ configured: true, repo: 'r', events: [] }), readText: async () => '{}', summarizeEach: async (kinds) => ({ files: Object.fromEntries(Object.entries(kinds).map(([key, of]) => [key, [{ service: 'doctor', summary: of(events, { service: 'doctor' }) }]])), unread: 0 }) };
+  const usageReader = { load: async () => ({ configured: true, repo: 'r', events: [] }), readText: async () => '{}', summarizeEach: async (kinds, { exact }) => (assert.ok(exact.includes('pay_once'), 'its counts have no times: the reader cuts the first day'), { files: Object.fromEntries(Object.entries(kinds).map(([key, of]) => [key, [{ service: 'doctor', summary: of(events, { service: 'doctor' }) }]])), unread: 0 }) };
   for (const on of [false, true]) {
     const { server, base } = await listen(createApp({ env: { ADMIN_PASSWORD: 'pw', AGENT_PAYOUT_WALLET: `0x${'11'.repeat(20)}`, DOCTOR_WARM_BAZAAR_INDEX: '0', ...(on && { PAY_ONCE_ORDERS: 'on' }) }, trustIndex: trustStub, usageReader }));
     try {

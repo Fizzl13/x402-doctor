@@ -253,7 +253,7 @@ function describeDoctorCall(req, _res, body) {
     return { route: 'payer cluster', via: 'api', input: { address: req.query.address, network: req.query.network }, result: { verdict: b.verdict, reasons: Array.isArray(b.reasons) ? b.reasons.join(', ') || 'none' : undefined, funder_kind: b.funder && b.funder.kind, error: b.error } };
   }
   if (req.method === 'GET' && (req.path === PAY_ONCE_ROUTE || req.path === LOOK_ROUTE)) {
-    return { route: req.path === LOOK_ROUTE ? 'payment check look' : 'payment check', via: 'api', input: { url: req.query.url }, result: { status: b.status ?? _res.statusCode, id: b.id, ready: b.ready, missing: Array.isArray(b.problems) ? b.problems.map((p) => p.code).join(', ') || undefined : undefined, error: b.error } };
+    return { route: req.path === LOOK_ROUTE ? 'payment check look' : 'payment check', via: 'api', input: { url: req.query.url }, result: { status: b.status ?? _res.statusCode, id: b.id ?? _res.locals?.afterPaid?.payOnce, ready: b.ready, missing: Array.isArray(b.problems) ? b.problems.map((p) => p.code).join(', ') || undefined : undefined, error: b.error } };
   }
   if (req.method === 'GET' && req.path === DELIVERY_ROUTE) {
     return { route: 'delivery check', via: 'api', input: { url: req.query.url, method: req.query.method }, result: { status: b.status, id: b.id, error: b.error } };
@@ -621,7 +621,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       const fromIso = new Date(Date.now() - days * 86400000).toISOString();
       const knownText = await Promise.resolve().then(() => usageReader.readText('scripts/known.json')).catch(() => null);
       const kinds = { paid: paidOf, funnel: priceFunnel.visitorsOf, facilitator: facilitatorOf, products: productsOf, pay_once: payOnceOf };
-      const read = await Promise.resolve().then(() => usageReader.summarizeEach(kinds, { from: fromIso, exact: ['funnel', 'facilitator'] })).catch((err) => ({ error: err.message }));
+      const read = await Promise.resolve().then(() => usageReader.summarizeEach(kinds, { from: fromIso, exact: ['funnel', 'facilitator', 'pay_once'] })).catch((err) => ({ error: err.message }));
       const over = (key, sum) => {
         if (read.error) return { error: read.error };
         try { return sum(read.files[key]); } catch (err) { return { error: err.message }; }
@@ -1840,6 +1840,7 @@ module.exports = {
   app,
   createApp,
   adminAuth,
+  describeDoctorCall,
   isPrivateIp,
   protocolOf,
   networksOf,
