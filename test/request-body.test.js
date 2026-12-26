@@ -206,9 +206,17 @@ test('the operation of a route: itself before a pattern, the closest pattern, an
   assert.equal(at('/spot/BTC', perps), 'any');
   assert.equal(at('/v1/intel/7/check', perps), 'check');
   assert.equal(at('/perps/BTC/x', perps), null);
-  assert.equal(at('/perps/context', { '/perps/{symbol}': 'symbol', '/perps/context': { post: 'other' } }), null, 'its own route has no GET, so nothing is said about it');
+  assert.equal(at('/perps/context', { '/perps/{symbol}': 'symbol', '/perps/context': { post: 'other' } }), 'symbol', 'only the pattern takes a GET');
+  assert.equal(at('/a', { '/a/': 'slash', '/a': 'plain' }), 'plain', 'as it is written, first');
+  assert.equal(at('/a', { '/a/': { post: 'other' }, '/a': 'plain' }), 'plain');
+  assert.equal(at('/a', { '/a/': 'slash' }), 'slash');
   assert.equal(at('/api/items/latest', { '/items/{id}': 'item', '/items/latest': 'latest' }, [{ url: 'https://shop.example/api' }]), 'latest');
-  assert.equal(at('/apis/items', { '/s/items': 'wrong', '/items': 'wrong' }, [{ url: '/api' }]), null, 'a server path is whole segments');
+  assert.equal(at('/apis/items', { 's/items': 'wrong' }, [{ url: '/api' }]), null, 'a server path is whole segments');
+  assert.equal(at('/api', { '/': 'root' }, [{ url: '/api/' }]), 'root');
+  // Whatever stands in the document.
+  assert.equal(at('/a/1', { '/a/1': null, '/a/{x}': null, '/{y}/1': 'found' }, [null, 7, {}, { url: 'http://[' }, { url: '/a' }]), 'found');
+  for (const odd of [null, 7, 'x', { 0: 1 }]) assert.equal(at('/a', { '/a': 'found' }, odd), 'found');
+  for (const doc of [null, {}, { paths: null }, { paths: 'x' }, { paths: [null] }]) assert.equal(operationFor(doc, 'https://shop.example/a', 'GET'), null);
   // Part of a segment, with text around it, and more than one in it.
   assert.equal(at('/files/a.b.json', { '/files/{name}.json': 'file' }), 'file');
   assert.equal(at('/files/.json', { '/files/{name}.json': 'file' }), null, 'at least one character');
@@ -217,5 +225,8 @@ test('the operation of a route: itself before a pattern, the closest pattern, an
   // A document of thousands of characters is read as fast as any other.
   const began = Date.now();
   assert.equal(at(`/${'a'.repeat(5000)}/x`, { [`/${'{a}'.repeat(2000)}`]: 'long', [`/${'{a}a'.repeat(1000)}b`]: 'long' }), null);
-  assert.ok(Date.now() - began < 1000);
+  const many = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`/{x}/{y${i}}b`, 'x'])), deep = '/a'.repeat(1000);
+  assert.equal(at('/zz/z', many, Array(5000).fill(null)), null);
+  assert.equal(at(`${deep}/z`, many, Array.from({ length: 1000 }, (_, i) => ({ url: '/a'.repeat(i + 1) }))), null);
+  assert.ok(Date.now() - began < 2000, `${Date.now() - began} ms`);
 });
