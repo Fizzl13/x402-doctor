@@ -20,6 +20,7 @@ Backed by a daily Trust Index of ~42,000 paid x402 and MPP endpoints across Base
 - `GET /api/v1/diagnose?url=<endpoint>` ($0.01): the full diagnosis of an x402 endpoint, check by check
 - `GET /api/v1/fix?url=<endpoint>` ($0.05): the fixes as code for the seller's stack, plus improvements for a working endpoint (ERC-8004 identity, Base Builder Code, x402scan ownership proof, skill.md, browser paywall)
 - `GET /api/v1/delivery-check?url=<endpoint>` ($0.25): one real purchase of the endpoint; the public result says whether it was charged and delivered
+- `GET /api/v1/pay-once/look?url=<your endpoint>` (free): for a shop's owner: does your 402 offer a payment id, so that a buyer who lost the answer can ask for it again without paying twice, and is your shop ready for a payment check (orders open later)?
 
 ## Free
 - [Web check](https://x402-doctor.fizzl.eu/): paste an endpoint for the full report
