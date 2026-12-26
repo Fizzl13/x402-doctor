@@ -214,3 +214,7 @@ test('a refresh that finds no price at all (no Jupiter price, no curve) backs of
     assert.ok(logged.some((l) => /no price from Jupiter or the bonding curve/.test(l)), 'logged');
   } finally { console.error = errors; }
 });
+
+test('a retry may name another amount of $AFUEL: the payment code, copied to services without lib/afuel.js, knows its mint', () => {
+  assert.ok(require('node:fs').readFileSync(require.resolve('../lib/payment-retry'), 'utf8').includes(`"${AFUEL_MINT}"`));
+});

@@ -899,7 +899,7 @@ retry that comes while it runs waits up to a minute for it, then gets a 409 with
 Pay's "your CCD was sent back". With `CREDITS_REDIS_URL` the answers also survive a restart; they are stored encrypted
 with a key made from the payment id, which itself is not stored (`lib/answer-store.js`), and take at most 10 MB a day
 there. The same id with another request (another endpoint, query, body or sealing key) gets a 409 `request_mismatch`
-before anything is charged, as x402's specification asks. So does the same request on other payment terms (another `scheme`,
+before anything is charged, as x402's specification asks. So does the same request on other payment terms once it paid or while its request runs (another `scheme`,
 `network`, `asset`, `amount` or `payTo` in `accepted`), with `reason: payment_terms`: repeat the first request exactly, with the
 payment you sent then, to get its answer. So keep the payment you signed as well as the id. (In CCD, XRP and $AFUEL another
 `amount` is fine: their price moves. Ids are kept per payer, and a payer can only be read on EVM networks: paid on Base, and then
@@ -941,7 +941,7 @@ X-Payment-Id-Check: branch=cancelled, verdict=pending_finality, network=eip155:8
   Both are written in lower case here; an address in a 402 may not be, so compare without case.
 - `nonce-sent`: the nonce of the payment in this very request, next to `nonce`, the one that was read. When the two differ, you
   signed again, and the verdict is about the earlier signature, not about the one you just sent. An answer can also be one that was
-  made for another request with this id: a kept answer, or a failure that this request waited for (unless the payment in this request was used already: then a 409 says that). It then names the nonce of
+  made for another request with this id: a kept answer, or a failure that this request waited for. (When that was a failed payment, and the payment in this request was used already, a 409 says so instead.) It then names the nonce of
   whoever hears it now, and that payment isn't sent for it; which payment paid is in PAYMENT-RESPONSE. Left out when the payment in
   this request has no nonce of 64 hex digits.
 - `note`: only with `free` and `expired_unknown`, for a request that gets the id. With `free` it says that the payment that was read
