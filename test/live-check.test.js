@@ -580,3 +580,20 @@ test("the script ends with an error when not everything was seen to be right, or
   // What a node says is one line as well.
   assert.deepEqual(start({ SPOT_BUY_KEY: generatePrivateKey() }, "--pay"), [1, "4 service(s), at most $0.067 in all, LIVE", "no node of Base answers eth_getBlockByNumber: off ::error::x"]);
 });
+
+test("a node that is behind, but has another payment of this wallet, does not make a shop's transaction a lie", async () => {
+  const from = `0x${"9".repeat(40)}`, shop = `0x${"1".repeat(40)}`, word = (a) => `0x${a.slice(2).padStart(64, "0")}`, log = (to, tx) => ({ topics: ["0x", word(from), word(to)], data: "0x2710", transactionHash: tx });
+  const other = log(`0x${"3".repeat(40)}`, "0xbb"), ours = log(shop, "0xaa");
+  const fetch = async (rpc, { body }) => {
+    const { method } = JSON.parse(body);
+    return Response.json({ result: method === "eth_getBlockByNumber" ? { number: "0x64", timestamp: "0x218711a00" } : method === "eth_call" ? `0x${"1".padStart(64, "0")}` : rpc === "https://behind" ? [other] : [other, ours] });
+  };
+  const chain = createBaseChain({ rpcs: ["https://behind", "https://up"], fetch, sleep: async () => {}, pauses: [] });
+  const signed = [{ nonce: "0x1", validBefore: 1, units: 10000, payTo: shop, tx: "0xaa", mayLand: true }];
+  const end = await checkSettled([{ name: "the shop", signed }], { wallet: { address: from }, chain, fromBlock: 1, onlyTo: shop });
+  assert.deepEqual([end.at(-1).ok, end.at(-1).transactions], [true, ["0xaa"]], JSON.stringify(end));
+  // And when no node says whether the payment was used: a list without the transaction it names is not believed.
+  const dark = createBaseChain({ rpcs: ["https://behind"], fetch: async (rpc, init) => (JSON.parse(init.body).method === "eth_call" ? Response.json({ error: { message: "busy" } }) : fetch(rpc, init)), sleep: async () => {}, pauses: [] });
+  const unknown = await checkSettled([{ name: "the shop", signed: [{ ...signed[0], used: undefined }] }], { wallet: { address: from }, chain: dark, fromBlock: 1, onlyTo: shop });
+  assert.ok(unknown.length && unknown.every((x) => x.ok !== false), JSON.stringify(unknown));
+});

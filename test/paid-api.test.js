@@ -458,6 +458,8 @@ test('discovery: OpenAPI with x-payment-info and /.well-known/x402 listing the r
   assert.match(spec['x-agentcash-provenance'].ownershipProofs[0], /^0x[0-9a-f]{130}$/, 'the payout wallet\'s ownership proof for x402scan');
   assert.deepEqual(spec.paths['/api/v1/delivery-check/{id}'].get.security, [], 'the free status route is declared public');
   assert.equal(spec.paths['/api/v1/delivery-check'].get.security, undefined, 'the paid route stays paid');
+  assert.deepEqual([spec.paths['/api/v1/pay-once/look'].get.security, spec.paths['/api/v1/pay-once/{id}'].get.security], [[], []], 'the look and the result of a payment check are free');
+  assert.deepEqual([spec.paths['/api/v1/pay-once'], (await fetch(`${api}/api/v1/pay-once`)).status], [undefined, 404], 'orders are closed: not there, and not listed');
   assert.match((await (await fetch(`${api}/.well-known/x402`)).json()).signer, /\/\.well-known\/x402-doctor-signer\.json$/);
   const poppy = await (await fetch(`${api}/.well-known/poppy.json`)).json();
   assert.equal(poppy.protocol_version, '1.0');

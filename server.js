@@ -46,6 +46,7 @@ const { createPayerCluster, RPC_MIN_GAP_MS, RPC_TIMEOUT_MS, validateQuery: valid
 const { createSanctions } = require('./lib/sanctions');
 const { createPaidApi, ROUTE: PAID_ROUTE, PREFLIGHT_ROUTE, FIX_ROUTE, BATCH_ROUTE, DEEP_ROUTE, DELIVERY_ROUTE, CLUSTER_ROUTE, REPORT_SCHEMA, FIX_SCHEMA, DEEP_SCHEMA } = require('./lib/paid-api');
 const { DELIVERY_EXAMPLE } = require('./lib/delivery-checks');
+const { PAY_ONCE_ROUTE, LOOK_ROUTE } = require('./lib/pay-once-orders');
 const { BATCH_SCHEMA } = require('./lib/preflight-plus');
 const { STACKS } = require('./lib/stack');
 const { PREFLIGHT_SCHEMA, preflight } = require('./lib/preflight');
@@ -249,6 +250,9 @@ function describeDoctorCall(req, _res, body) {
   }
   if (req.method === 'GET' && req.path === CLUSTER_ROUTE) {
     return { route: 'payer cluster', via: 'api', input: { address: req.query.address, network: req.query.network }, result: { verdict: b.verdict, reasons: Array.isArray(b.reasons) ? b.reasons.join(', ') || 'none' : undefined, funder_kind: b.funder && b.funder.kind, error: b.error } };
+  }
+  if (req.method === 'GET' && (req.path === PAY_ONCE_ROUTE || req.path === LOOK_ROUTE)) {
+    return { route: req.path === LOOK_ROUTE ? 'payment check look' : 'payment check', via: 'api', input: { url: req.query.url }, result: { status: b.status ?? _res.statusCode, id: b.id, ready: b.ready, error: b.error } };
   }
   if (req.method === 'GET' && req.path === DELIVERY_ROUTE) {
     return { route: 'delivery check', via: 'api', input: { url: req.query.url, method: req.query.method }, result: { status: b.status, id: b.id, error: b.error } };
@@ -856,6 +860,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     [FIX_ROUTE, 'Fix code', 'Diagnoses an x402 endpoint, then returns per problem the concrete code change for your stack, filled in with your own values.'],
     [CLUSTER_ROUTE, 'Payer cluster check', 'Is this Base wallet one of many run by one operator? Who funded it with USDC (ordinary wallet, contract or mint), how busy that funder is, OFAC screen of wallet and funder: go / caution / no_go.'],
     [DELIVERY_ROUTE, 'Paid delivery check', 'Did the seller deliver after payment? Doctor buys the endpoint once (if it costs at most $0.10) and reports status, response and settlement.'],
+    [PAY_ONCE_ROUTE, 'Payment check for your own shop', 'Does your shop charge a buyer once, whatever happens? Doctor buys once, sends that payment again in the ways that could charge it twice, and reads Base. Your host has to allow it.'],
   ];
   // Where to report a security problem (RFC 9116).
   for (const p of ['/.well-known/security.txt', '/security.txt']) app.get(p, securityTxtRoute(env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu'));
@@ -867,7 +872,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       x402Version: 2,
       // Objects with a short name and description: the XRPL AI Hub lists each
       // resource by those (without them it shows the long 402 text).
-      resources: paidApi.paymentInfo ? DISCOVERY_RESOURCES.map(([route, name, description]) => ({ url: `${origin}${route}`, method: 'GET', name, description })) : [],
+      resources: paidApi.paymentInfo ? DISCOVERY_RESOURCES.filter(([route]) => route !== PAY_ONCE_ROUTE || paidApi.paymentInfo.pay_once.open).map(([route, name, description]) => ({ url: `${origin}${route}`, method: 'GET', name, description })) : [],
       name: 'x402 Doctor',
       serviceName: 'x402 Doctor',
       category: 'developer-tools',
@@ -1690,6 +1695,46 @@ function openApi(origin, payment) {
         security: [],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^[a-z0-9]{10}$' } }],
         responses: { 200: { description: 'queued, awaiting_payment or done (with the result: delivered, off_schema, empty, charged_not_delivered, payment_rejected, error_not_charged, or a step that stopped it before paying)' }, 404: { description: 'Unknown id' } },
+      },
+    };
+  }
+  if (payment.pay_once) {
+    const urlParam = { name: 'url', in: 'query', required: true, example: 'https://api.example.com/paid', schema: { type: 'string', format: 'uri' }, description: `Your paid endpoint: https, USDC on Base, at most $${payment.pay_once.cap_usd.toFixed(2)}` };
+    spec.paths[LOOK_ROUTE] = {
+      get: {
+        operationId: 'payOnceLook',
+        summary: 'What stands in the way of a payment check of this shop (free)',
+        description: 'Reads the 402 and /.well-known/x402-pay-once.json on the same host, and pays nothing: is a payment id offered, what is asked, may this shop be checked, and what is missing. At most 20 an hour per caller.',
+        tags: ['x402'],
+        security: [],
+        parameters: [urlParam, { name: 'method', in: 'query', required: false, schema: { type: 'string', enum: ['GET', 'POST'] }, description: 'Only used while there is no file; default GET' }],
+        responses: { 200: { description: 'ready, payment_id (required, offered, not_offered or not_known), price_usd, file and problems' }, 400: { description: 'Not a public https url' }, 429: { description: 'Too many this hour' } },
+      },
+    };
+    if (payment.pay_once.open) spec.paths[PAY_ONCE_ROUTE] = {
+      get: {
+        operationId: 'payOnceCheck',
+        summary: 'Does your shop charge a buyer once, whatever happens?',
+        description: `For the owner of the shop: its host must allow the check in /.well-known/x402-pay-once.json. x402 Doctor buys once on Base, sends that payment again (twice at once, after the answer, with a new signature, for another request, from a stranger with the same payment id) and then reads from the chain what was charged. $1 plus the shop's own price. Answers with a job id; GET ${PAY_ONCE_ROUTE}/{id} gives the public result, usually within an hour.`,
+        tags: ['x402', 'payments'],
+        'x-payment-info': { ...paymentInfo(payment.pay_once.price), price: { mode: 'dynamic', currency: 'USD', min: '1.00', max: (1 + payment.pay_once.cap_usd).toFixed(2) }, networks: payment.pay_once.networks },
+        parameters: [urlParam],
+        responses: {
+          200: { description: 'The queued job: id, status and status_url', content: { 'application/json': { schema: withReceipt({ type: 'object', properties: { id: { type: 'string' }, url: { type: 'string' }, status: { type: 'string', enum: ['queued', 'awaiting_payment', 'done'] }, status_url: { type: 'string' }, queued_at: { type: 'string' } } }) } } },
+          400: { description: 'The shop is not ready for it, with what is missing (before payment)' },
+          402: { description: 'Payment required (x402 challenge in the PAYMENT-REQUIRED header, mirrored in the body)' },
+          503: { description: 'Not available, or today\'s are taken (before payment)' },
+        },
+      },
+    };
+    spec.paths[`${PAY_ONCE_ROUTE}/{id}`] = {
+      get: {
+        operationId: 'payOnceStatus',
+        summary: 'Status and result of a payment check (free)',
+        tags: ['x402'],
+        security: [],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^[a-z0-9]{10}$' } }],
+        responses: { 200: { description: 'queued, awaiting_payment or done, with the result (pass, fail, incomplete or not_run), each step and the transactions' }, 404: { description: 'Unknown id' } },
       },
     };
   }
