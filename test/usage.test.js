@@ -338,11 +338,25 @@ test('admin pages: 404 without ADMIN_PASSWORD, 401 without the password, data wi
   assert.equal(data.funnel.preview_visitors, 0);
   assert.equal(data.facilitator.live.enabled, false, 'the Solana facilitator is on the page, off without its key');
   assert.equal(data.facilitator.fee_payer, null);
+  assert.ok(data.pay_once.error, 'this log has no summaries: said, not shown as nobody');
   assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="facilitatorPanel"/);
+  assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="payOncePanel"/);
   assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="funnel"/);
   assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="pkgOnly"[\s\S]*id="packageTiles"/);
   assert.match(await (await fetch(`${open.base}/admin/usage`, auth('pw'))).text(), /id="hideBots" checked/);
   open.server.close();
+});
+
+test('admin pages: the payment check for shops, with a log that can be summarized', async () => {
+  const events = [{ t: new Date().toISOString(), service: 'doctor', route: 'payment check look', input: { url: 'https://a.example/x' }, result: { ready: false, missing: 'no_file' } }];
+  const usageReader = { load: async () => ({ configured: true, repo: 'r', events: [] }), readText: async () => '{}', summarizeEach: async (kinds, { exact }) => (assert.ok(exact.includes('pay_once'), 'its counts have no times: the reader cuts the first day'), { files: Object.fromEntries(Object.entries(kinds).map(([key, of]) => [key, [{ service: 'doctor', summary: of(events, { service: 'doctor' }) }]])), unread: 0 }) };
+  for (const on of [false, true]) {
+    const { server, base } = await listen(createApp({ env: { ADMIN_PASSWORD: 'pw', AGENT_PAYOUT_WALLET: `0x${'11'.repeat(20)}`, DOCTOR_WARM_BAZAAR_INDEX: '0', ...(on && { PAY_ONCE_ORDERS: 'on' }) }, trustIndex: trustStub, usageReader }));
+    try {
+      const { pay_once: p } = await (await fetch(`${base}/admin/usage/data?days=7`, { headers: { authorization: `Basic ${Buffer.from('me:pw').toString('base64')}` } })).json();
+      assert.deepEqual([p.open, p.complete, p.orders.total, p.looks.total, p.lookers[0]?.missing], [on, false, 0, 1, 'no_file'], JSON.stringify(p));
+    } finally { server.close(); }
+  }
 });
 
 test('admin pages: 10 wrong passwords from one IP lock it out, even with the right password', async () => {
