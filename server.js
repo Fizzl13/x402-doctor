@@ -1101,7 +1101,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   app.get('/recipes.json', (_req, res) => res.set('Access-Control-Allow-Origin', '*').json(recipePages.recipesJson()));
   app.get('/recipes/:slug', (req, res) => {
     const fill = recipePages.recipeFill(req.params.slug);
-    if (!fill) return recipePage(res.status(404), 'list.html', '/recipes', recipePages.listFill());
+    if (!fill) return recipePage(res.status(404), 'list.html', '/recipes', recipePages.listFill({ missing: true }));
     return recipePage(res, 'recipe.html', `/recipes/${req.params.slug}`, fill);
   });
   // Which x402 facilitators answer right now, and which networks they settle (lib/facilitators.js). Free, read-only.
