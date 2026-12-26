@@ -361,6 +361,11 @@ Solana fee payer, EIP-712 domain, http resource URL behind a proxy, resource URL
 example, Solana payout token account, Phantom on PayAI, testnet paywall on mainnet, and openapi.json. Anything
 without a recipe is returned under `unfixed` with the diagnosis hint.
 
+The same recipes are public pages, filled in for a made-up endpoint: [/recipes](https://x402-doctor.fizzl.eu/recipes), one page
+per problem, and [/recipes.json](https://x402-doctor.fizzl.eu/recipes.json) for agents. The text and code come from
+`lib/recipes.js`; `lib/recipe-book.js` adds a title and an example check per page. A new recipe needs an entry there, and its
+address in `public/sitemap.xml` (`test/recipe-book.test.js` says so).
+
 ### A facilitator for sellers on Solana and NEAR: `/facilitator`
 
 Doctor is also an x402 facilitator for USDC on Solana mainnet and on NEAR mainnet (scheme `exact`), open to any
@@ -1470,6 +1475,7 @@ to trace verify/settle failures) is deliberately out of scope here.
 server.js              Express app: /api/diagnose (free), paid API, /openapi.json, /.well-known/x402, static frontend
 lib/paid-api.js        GET /api/v1/diagnose, /preflight (+ /batch, /deep) and /fix behind x402 (Base + Solana USDC)
 lib/recipes.js         The fix per failed check, as code for the detected stack
+lib/recipe-book.js     A title and an example per recipe, for the public pages; lib/recipe-pages/ makes the pages
 lib/stack.js           Which stack runs an endpoint, from its response headers
 lib/preflight.js       Pre-payment check: verdict, recommended option, reasons (cached)
 lib/preflight-plus.js  Batch (up to 10 endpoints) and deep pre-payment checks
