@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { RECIPES, IMPROVEMENTS } = require('../lib/recipes');
+const { RECIPES, IMPROVEMENTS, buildFixes } = require('../lib/recipes');
 const { checkAccepts } = require('../lib/diagnose');
 const { GROUPS, recipeBook } = require('../lib/recipe-book');
 const { recipePaths, recipesJson } = require('../lib/recipe-pages');
@@ -33,34 +33,65 @@ test('every recipe has a page; every page has a fix, a group and an address of i
 const EVM = '0x6B0F4651eD42893ab58139938175E4a69f175F25';
 const ALGO = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ';
 const CCD = '4HxSuKYFJw4wZaDFt3buyTTX7kogz3SxWTnXwvBDAHbq9poqQJ';
+const ACCOUNT = { eip155: EVM, algorand: ALGO, ccd: CCD, solana: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', stellar: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN', xrpl: 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De', tron: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', cardano: 'addr1vx2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzers66hrl8' };
+// a fee payer is never the payout account itself
+const FEE_PAYER = { [ACCOUNT.solana]: 'So11111111111111111111111111111111111111112', [CCD]: '3h5FxEBUs4x14GbB7MJDyQ1An12Lr7d74EkqAGsnUmpkh2vcaG' };
 function filledIn(option) {
   const o = structuredClone(option);
+  const account = ACCOUNT[String(o.network).split(':')[0]];
   const soon = Math.floor(Date.now() / 1000);
   for (const at of [o, o.extra || {}]) {
     for (const [k, v] of Object.entries(at)) {
-      if (k === 'feePayer') at[k] = /^algorand/.test(o.network) ? ALGO : /^ccd/.test(o.network) ? CCD : v;
-      else if (typeof v === 'string' && /^(<|0xYour)/.test(v)) at[k] = /Id$/.test(k) ? '123' : k === 'captureDeadline' ? soon + 3600 : k === 'refundDeadline' ? soon + 7200 : EVM;
+      if (typeof v !== 'string' || !/^<|(your|the)(facilitator|payout|solana|stellar|xrpl|algorand|concordium|cardano|tron)/i.test(v)) continue;
+      at[k] = k === 'captureDeadline' ? soon + 3600 : k === 'refundDeadline' ? soon + 7200 : /number/.test(v) ? 123 : k === 'agentId' ? '123' : k === 'feePayer' ? FEE_PAYER[account] || account : account;
     }
   }
   return o;
+}
+// The options in a snippet: a list, an option, a whole 402, or the fields to change in the example.
+function optionsIn(snippet, example) {
+  const json = /^[[{]/.test(snippet) ? snippet : /\n\n(\{[\s\S]*\})$/.exec(snippet)?.[1] || (/^"(amount|extra|network|scheme|asset|payTo)":/.test(snippet) ? `{${snippet}}` : null);
+  let o;
+  try { o = JSON.parse(json); } catch { return []; }
+  if (!o) return [];
+  if (json !== snippet && !o.accepts) return [{ ...example, ...o, extra: { ...example.extra, ...o.extra } }];
+  return Array.isArray(o) ? o : o.accepts || (o.scheme ? [o] : []);
 }
 
 test('an option that a page calls fixed passes Doctor\'s own check', () => {
   let seen = 0;
   for (const r of recipeBook()) {
     for (const c of r.fix.code) {
-      let o;
-      try { o = JSON.parse(c.snippet); } catch { continue; }
-      const options = Array.isArray(o) ? o : o.accepts || (o.scheme ? [o] : []);
+      const options = optionsIn(c.snippet, r.option);
       if (!options.length) continue;
       seen++;
       const checks = [];
       checkAccepts(options.map(filledIn), checks);
-      const bad = checks.filter((x) => (x.status === 'fail' || x.status === 'warn') && !/-payto$/.test(x.id)).map((x) => x.message);
-      assert.deepEqual(bad, [], r.slug);
+      const bad = checks.filter((x) => x.status === 'fail' || x.status === 'warn').map((x) => x.message);
+      assert.deepEqual(bad, [], `${r.slug}: ${c.label}`);
     }
   }
-  assert.ok(seen > 20, `only ${seen} options seen`);
+  assert.ok(seen >= 34, `only ${seen} options seen`);
+  // USDC on BNB Chain has no EIP-3009, so the advice can't be to price in USDC there
+  const bnb = recipeBook().find((r) => r.slug === 'token-without-eip3009').fix.steps[0];
+  assert.match(bnb, /price in /);
+  assert.doesNotMatch(bnb, /USDC/);
+});
+
+test('the domain in a repaired option is the one of its own token', () => {
+  const option = { network: 'eip155:196', amount: '10000', payTo: EVM, maxTimeoutSeconds: 300, extra: {} };
+  const extraOf = (o, id, message) => {
+    const { fixes } = buildFixes({ url: 'https://api.example.com/v1/report', method: 'GET', overall: 'fail', checks: [{ id, status: 'fail', message, option: 0 }], challenge: { x402Version: 2, accepts: [o] }, probes: [] });
+    return JSON.parse(fixes[0].code.find((c) => c.label === 'The option, fixed').snippet).extra;
+  };
+  const cases = [['upto', 'upto-proxy', 'The x402 upto proxy is not deployed on X Layer.'], ['batch-settlement', 'accepts[0]-extra', 'accepts[0]: "batch-settlement" needs extra.receiverAuthorizer'], ['auth-capture', 'accepts[0]-extra', 'accepts[0]: "auth-capture" needs extra.captureAuthorizer']];
+  for (const [scheme, id, message] of cases) {
+    const usdt0 = extraOf({ ...option, scheme, asset: '0x779ded0c9e1022225f8e0630b35a9b54be713736' }, id, message);
+    assert.deepEqual([usdt0.name, usdt0.version], ['USD₮0', '1'], scheme);
+    const usdc = extraOf({ ...option, scheme, asset: '0x74b7f16337b8972027f6196a17a631ac6de26d22' }, id, message);
+    assert.deepEqual([usdc.name, usdc.version], ['USD Coin', '2'], scheme);
+    assert.notEqual(extraOf({ ...option, scheme, asset: '0x1111111111111111111111111111111111111111' }, id, message).name, 'USD Coin', `${scheme}: an unknown token`);
+  }
 });
 
 test('the sitemap names every recipe page', () => {
