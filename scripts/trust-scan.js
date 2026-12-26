@@ -22,7 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createSafeFetch } = require('../lib/safe-fetch');
-const { loadCatalog, loadMppCatalog, loadGoPlausibleCatalog, loadCircleCatalog, loadNohumansCatalog, loadPayApiCatalog, loadHive402Catalog, loadVet402Catalog, loadXrplHub, loadSubmissions, submittedResources, scan, mergeIndex, outageOf, summarize, shareOf, hostOf, withoutRetired } = require('../lib/trust-scan');
+const { loadCatalog, loadMppCatalog, loadGoPlausibleCatalog, loadCircleCatalog, loadNohumansCatalog, loadPayApiCatalog, loadHive402Catalog, loadVet402Catalog, notListedYet, loadXrplHub, loadSubmissions, submittedResources, scan, mergeIndex, outageOf, summarize, shareOf, hostOf, withoutRetired } = require('../lib/trust-scan');
 const { mergePayTos } = require('../lib/onchain-payments');
 const { mergeSolanaPayTos } = require('../lib/onchain-payments-solana');
 const { mergeXrplPayTos } = require('../lib/onchain-payments-xrpl');
@@ -96,11 +96,11 @@ async function plan({ out, limit }) {
   const hiveOnly = hive.filter((r) => !had.has(r.key));
   console.log(`HIVE402: ${hive.length} endpoints, ${hiveOnly.length} new`);
   resources = [...resources, ...hiveOnly];
-  // vet402's seller list (CC BY 4.0): the endpoints it bought from in the last 30 days, some in no registry above (most
-  // of its Celo sellers); one check per endpoint for the rest.
+  // vet402's seller list (CC BY 4.0): the endpoints it tried to buy from in the last 30 days, some in no registry above
+  // (most of its Celo sellers); one check per endpoint for the rest. It lists routes with their path parameters filled
+  // in, so one that a registry above lists with the parameter itself is not new.
   const vet = await loadVet402Catalog().catch((err) => (console.warn(`vet402: ${err.message}`), []));
-  const before = new Set(resources.map((r) => r.key));
-  const vetOnly = vet.filter((r) => !before.has(r.key));
+  const vetOnly = notListedYet(vet, resources);
   console.log(`vet402: ${vet.length} endpoints, ${vetOnly.length} new`);
   resources = [...resources, ...vetOnly];
   const listedAll = resources.length;
@@ -306,4 +306,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { merge, scanShare };
+module.exports = { plan, merge, scanShare };
