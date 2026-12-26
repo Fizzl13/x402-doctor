@@ -56,7 +56,7 @@ test('orders: what came in and from whom, what the shops charged, and the result
     done('b2', ago(4), { result: 'fail', charged_times: 2, steps: [{ step: 'again', ok: false }, { step: 'used', ok: null }], transactions: ['0x1', '0x2'] }),
     done('a1', ago(5), { result: 'pass', charged_times: 1, steps: [{ step: 'again', ok: true }] }),
   ]));
-  assert.deepEqual(s.orders, { total: 5, going: 1, results: { pass: 1, fail: 1, incomplete: 1, not_run: 1 } });
+  assert.deepEqual(s.orders, { total: 5, earlier: 0, going: 1, results: { pass: 1, fail: 1, incomplete: 1, not_run: 1 } });
   assert.deepEqual([s.income, s.cost, s.attention, s.taken_today], [{ outside: 3.03, all: 5.14, unknown: 0 }, { usd: 0.03, unknown: 1 }, 0, 3]);
   assert.deepEqual(s.list.map((o) => [o.id, o.who, o.result, o.charged_times, o.cost_usd, o.wrong.join()]), [['e5', 'outside', null, null, 0, ''], ['d4', 'outside', 'not_run', null, 0, ''], ['c3', 'test', 'incomplete', null, null, ''], ['b2', 'own', 'fail', 2, 0.02, 'again'], ['a1', 'outside', 'pass', 1, 0.01, '']]);
 });
@@ -65,6 +65,11 @@ test('one payment is one order: a sealed answer names no order, and an answer fe
   const open = (id, tx) => ({ id, url: 'https://a.example/x', queued_at: ago(3), state: 'queued', payment_tx: tx, result: null });
   const s = sum([paid(ago(2.9), null, { tx: '0xs', sealed: true }), paid(ago(2), null, { tx: '0xs', sealed: true }), paid(ago(2.8), 'p1', { tx: '0xp' }), paid(ago(2), 'p1', { tx: '0xp' })], book([open('s1', '0xs'), open('p1', '0xp')]));
   assert.deepEqual([s.orders.total, s.income.all, s.attention, s.list.map((o) => o.paid_usd)], [2, 2.02, 0, [1.01, 1.01]]);
+  // Whichever of the two names it, also when the order no longer knows its transaction.
+  for (const ids of [['a1', null], [null, 'a1']]) {
+    const r = sum(ids.map((id, i) => paid(ago(3 - i), id, { tx: '0xa', sealed: !id })), book([done('a1', ago(3), { result: 'pass', charged_times: 1 })]));
+    assert.deepEqual([r.orders.total, r.income.all, r.attention], [1, 1.01, 0]);
+  }
   // Not in the log (yet): said, not counted as nothing.
   assert.deepEqual(sum([], book([open('n1', '0xn')])).income, { outside: 0, all: 0, unknown: 1 });
 });
@@ -80,6 +85,15 @@ test('what needs a look: an order nobody works on, one that waits for us, and a 
     const r = sum([paid(ago(1), 'x1')], away);
     assert.deepEqual([r.attention, r.complete, r.list[0].state, r.income.outside], [0, false, 'unknown', 1.01]);
   }
+  // Redis keeps a transaction for 30 days: after that a payment that names no order proves nothing, and one that does still does.
+  const old = (id) => summarizePayOnce([{ summary: payOnceOf([paid(ago(24 * 40), id)]) }], { book: book([]), known, fromIso: ago(24 * 90), now: NOW });
+  assert.deepEqual([old(null).attention, old('x1').attention], [0, 1]);
+  // Not done yet: shown also when it was ordered before the range, and first, however many newer ones there are.
+  const many = Array.from({ length: 60 }, (_, i) => done(`n${i}`, ago(1), { result: 'pass', charged_times: 1 }));
+  const long = sum([], book([...many, o('stuck', 'queued', 70), o('unread', 'unknown', 70)]));
+  assert.deepEqual([long.list.length, long.list[0].id, long.attention, long.orders.total, long.orders.earlier, long.income.unknown], [50, 'stuck', 1, 61, 1, 60]);
+  // How it stands couldn't be read: that is no reason for an alarm.
+  assert.deepEqual([sum([], book([o('unread', 'unknown', 20)])).attention, sum([], book([o('unread', 'unknown', 20)])).orders.going], [0, 0]);
   // Ordered just before the range, paid in it; and an older one that is over.
   assert.deepEqual(sum([paid(ago(47.9), 'edge')], book([o('edge', 'waiting', 48.1), done('older', ago(70), { result: 'pass', charged_times: 1 })])).list.map((x) => x.id), ['edge']);
 });
@@ -91,13 +105,14 @@ test('the book of orders: Redis and the results branch together, unpaid ones lef
   for (const id of ['d', 'r', 'w', 'u', 'q']) await store.add({ id, payment_tx: `0x${id}`, url: `https://a.example/${id}`, queued_at: id === 'd' ? ago(3) : at, settled: true });
   await store.add({ id: 'unpaid', url: 'https://a.example/u', queued_at: at, settled: false });
   const b = await make();
-  assert.deepEqual([b.open, b.daily_max, b.taken_today, b.complete], [true, 10, 6, true], 'an order whose payment did not settle holds a place too');
+  assert.deepEqual([b.open, b.daily_max, b.taken_today, b.complete], [true, 10, 6, true], 'an order whose payment is not settled holds a place too');
   assert.deepEqual(b.orders.map((o) => o.payment_tx).sort(), ['0xd', '0xq', '0xr', '0xu', '0xw']);
   assert.deepEqual(Object.fromEntries(b.orders.map((o) => [o.id, [o.state, o.since ?? null]])), { d: ['done', null], r: ['running', index.started.r], w: ['waiting', index.waiting.w], u: ['ours', null], q: ['queued', null] });
   file = async () => new Response('', { status: 404 }); // no order was ever done
   assert.deepEqual([(await make()).complete, (await make()).orders.map((o) => o.state)], [true, Array(5).fill('queued')]);
   file = async () => new Response('', { status: 500 });
-  assert.equal((await make()).complete, false);
+  const unread = await make();
+  assert.deepEqual([unread.complete, unread.orders.map((o) => o.state)], [false, Array(5).fill('unknown')], 'each may be done');
   file = async () => Response.json(index);
   const away = await make({ ready: false });
   assert.deepEqual([away.complete, away.orders.map((o) => o.id)], [false, ['d']]);
