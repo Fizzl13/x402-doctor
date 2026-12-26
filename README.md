@@ -317,6 +317,56 @@ their endpoint delivers, and for buyers before a large order.
 
 Jobs are kept in the credits Redis (`CREDITS_REDIS_URL`); without it the route answers 503 before payment.
 
+### Paid once? `GET /api/v1/pay-once`
+
+For the owner of a shop: does it charge a buyer once, whatever happens to the request or the answer? x402 Doctor buys once
+and sends that payment again in the ways that could charge it twice or give it away. Then it reads from Base what was
+charged. **$1 plus your own price**, USDC. When your shop charges twice, the second one is not billed to you.
+
+**Allow it first.** Only a shop that asks for it is checked in this way. Put this at `/.well-known/x402-pay-once.json` on the
+host of your paid endpoint:
+
+```json
+{
+  "allow": "x402-doctor.fizzl.eu",
+  "payTo": "0x… (the address on Base that your 402 asks to be paid on)",
+  "checks": [
+    {
+      "request": { "url": "https://api.example.com/report?city=Utrecht" },
+      "other": { "url": "https://api.example.com/report?city=Delft" }
+    }
+  ]
+}
+```
+
+`other` is another request on the same host at the same price. For a POST, add `"method": "POST"` and `"body": {…}`. Taking the
+file away stops a check that has not started.
+
+**Look first, free**: `GET /api/v1/pay-once/look?url=<endpoint>` pays nothing. It says whether your 402 offers a payment id, what it
+asks, and what is still missing. At most 20 an hour.
+
+**What is done**, named after the six public cases of [x402#4774](https://github.com/x402-foundation/x402/issues/4774)
+(draft [PR #4921](https://github.com/x402-foundation/x402/pull/4921)):
+
+| Step | Case | Right when |
+|---|---|---|
+| The same payment twice at the same moment | | one answer, or "come back in a moment" |
+| The same payment once more | V6-01 | the same answer and transaction |
+| A new signature with the same payment id | V6-02 | the same answer or a refusal, and never charged |
+| That payment id for another request | V6-03 | refused, not with a new request to pay; the first answer can still be fetched |
+| The same id on other payment terms | V6-04 | not tried: it takes a second price or token |
+| That payment for another request | V6-05 | nothing is given |
+| A stranger with an empty wallet and the same payment id | V6-06 | nothing is given |
+
+The chain has the last word, read when none of the signed payments can land any more. The result is `pass`, `fail` or
+`incomplete` (something could not be seen), at `GET /api/v1/pay-once/<id>` (free) and on the `pay-once-data` branch. It says how the
+shop behaved at that moment; it is a check, not a guarantee.
+
+- **Needed**: https, not a fizzl.eu host, x402 v2 with the `payment-identifier` extension, USDC on Base (`exact`, EIP-3009), at most
+  $0.10, and a signature that is valid for at most 600 seconds. Anything missing is a 400 that says so, before payment.
+- **How it runs**: like the delivery check, in GitHub Actions ([`pay-once.yml`](.github/workflows/pay-once.yml)) with the spot-buy
+  wallet; no wallet key on the server. A paid order whose shop is not ready any more waits a day and then ends as `not_run`.
+
 ### Prepaid credits: `GET /api/v1/credits/1000`
 
 Agents that check often can prepay: one x402 payment of **$0.80 for 1000 credits** or **$7.00 for 10,000** (20% and 30% off), valid for a year. A credit is $0.001: a preflight costs 1, a batch 5, a deep preflight or a diagnosis 10, the fix 50. The pack answers with a `credit_key`; send it as the `x-credit-key` header with any paid call instead of paying. `GET /api/v1/credits` (free) shows the prices and, with the header, your balance. A call that fails gives its credits back; with no key or too few credits the normal 402 applies. Over MCP (`/mcp`) the key pays the paid tools too, sent as `x-credit-key` or as `Authorization: Bearer xdc_…` (what a Claude Managed Agents vault credential, `static_bearer` for this URL, sends); the result carries `_meta["fizzl/credits"]`, and a key that can't pay is refused with the reason (nothing charged). Needs `CREDITS_REDIS_URL` (a persistent Redis such as Upstash; the presign-guard instance is fine, the keys are apart); without it, no packs are sold.

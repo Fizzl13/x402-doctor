@@ -1,0 +1,72 @@
+name: Payment checks
+
+# Payment checks that sellers ordered for their own shop (lib/pay-once.js, lib/pay-once-orders.js): x402 Doctor starts this when
+# an order is paid; the schedule is the fallback. It buys only at a shop whose own file allows it, with the spot-buy wallet
+# (SPOT_BUY_KEY), at most $0.10 a purchase and two orders a run. Without the secret it does nothing.
+#
+# Two steps, each published to the pay-once-data branch: first which orders are started, then what came out. If the first can't be
+# published nothing is bought, so a run that breaks halfway never makes a later one buy again.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# The same wallet as the spot-buy and the other checks: what left it is read from the chain, so never two at once.
+concurrency:
+  group: spot-buy
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Anything queued?
+        id: queue
+        run: |
+          n=$(curl -s --max-time 30 -A "x402-doctor-pay-once/1.0" https://x402-doctor.fizzl.eu/api/v1/pay-once/queue | python3 -c "import json,sys;print(len(json.load(sys.stdin).get('jobs',[])))" 2>/dev/null || echo 0)
+          echo "queued=$n" >> "$GITHUB_OUTPUT"
+          echo "queued: $n"
+      - uses: actions/checkout@v7
+        if: steps.queue.outputs.queued != '0'
+      - uses: actions/setup-node@v7
+        if: steps.queue.outputs.queued != '0'
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.queue.outputs.queued != '0'
+        run: npm ci
+      # A branch that is there but can't be read stops the run: without it an order could be bought twice.
+      - name: Earlier results
+        if: steps.queue.outputs.queued != '0'
+        run: |
+          mkdir pay-once-data
+          code=0; git ls-remote --exit-code --heads origin pay-once-data > /dev/null || code=$?
+          if [ "$code" = 0 ]; then git fetch --depth 1 origin pay-once-data && git show FETCH_HEAD:index.json > pay-once-data/index.json
+          elif [ "$code" != 2 ]; then exit 1; fi
+      - name: Which can be done now
+        id: claim
+        if: steps.queue.outputs.queued != '0'
+        run: node scripts/pay-once.js --claim --data pay-once-data
+        env:
+          SPOT_BUY_KEY: ${{ secrets.SPOT_BUY_KEY }}
+          BASE_RPC_URL: ${{ secrets.BASE_RPC_URL }}
+      - name: Publish what is started
+        if: steps.claim.outputs.changed != '' && steps.claim.outputs.changed != '0'
+        run: bash scripts/pay-once-publish.sh pay-once-data
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Buy
+        if: steps.claim.outputs.claimed != '' && steps.claim.outputs.claimed != '0'
+        run: node scripts/pay-once.js --buy --data pay-once-data
+        env:
+          SPOT_BUY_KEY: ${{ secrets.SPOT_BUY_KEY }}
+          BASE_RPC_URL: ${{ secrets.BASE_RPC_URL }}
+      - name: Publish the results
+        if: always() && steps.claim.outputs.claimed != '' && steps.claim.outputs.claimed != '0'
+        run: bash scripts/pay-once-publish.sh pay-once-data
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

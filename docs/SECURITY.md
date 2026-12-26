@@ -108,6 +108,7 @@ These files and `lib/payment-lock.js` are copied to presign-guard and ichimoku-s
 | What could not be checked is said (`not_checked`), not passed over in silence. | `lib/preflight.js` | `preflight-coverage` |
 | A signed answer can't be changed without breaking the signature. It carries a hash of its route and input, so a checker who gives those sees when it was made for another request. The signing key holds no money. | `lib/receipt.js` | `receipt` |
 | A check never pays: the web server has no wallet key for it. Doctor's own test purchases and the delivery checks that buyers order run apart from it, in a GitHub workflow, with a wallet of their own, a cap per purchase and a budget per run or per day. No setting raises a test run above 50 endpoints, $0.10 each ($0.50 for our own routes) and $5 in all. | `lib/spot-buy.js`, `lib/delivery-runner.js` | `spot-buy`, `delivery-checks` |
+| A payment is sent twice, or under another request, only at our own services and at a shop that asks for it: its own host says so in `/.well-known/x402-pay-once.json`, with the two requests and the address that is paid. That file is read before the order is paid and again right before the purchase. An order is written down as started before anything is bought, so a run that breaks halfway never buys twice. At most $0.10 a purchase, two purchases an order, ten orders a day. | `lib/pay-once.js`, `lib/pay-once-orders.js`, `scripts/pay-once.js` | `pay-once`, `pay-once-orders` |
 
 ### The servers
 
