@@ -62,6 +62,27 @@ test('summarizePayments: today, 7 days and the range per kind; one row per outsi
   assert.deepEqual(s.by_network.map((g) => g.key).sort(), ['base', 'xrpl']);
 });
 
+test('testers and verifiers: one row per name over all their wallets, apart from the customers, networks under one name', () => {
+  const k = parseKnown(JSON.stringify({ test_payers: { [TEST]: 'vet402', GCEOU: 'vet402' }, test_agents: 'harness' }));
+  const at = (t, more) => ({ t: `2026-12-${t}Z`, service: 'doctor', route: 'preflight', paid: true, usd: 0.01, payer: TEST, agent: 'vet402-observatory/1.0', ...more });
+  const s = summarizePayments([{ summary: paidOf([
+    at('20T09:00:00', { network: 'eip155:42220' }),
+    at('26T06:00:00', { network: 'celo', usd: 0.05, service: 'ichimoku', payer: TEST.toLowerCase() }),
+    at('21T09:00:00', { network: 'stellar', usd: 0.1, payer: 'GCEOU', agent: 'browser' }),
+    at('25T09:00:00', { network: 'base', payer: '0x9', agent: 'usetested-harness/0.2' }),
+    at('24T09:00:00', { network: 'base', payer: '0x8', agent: 'usetested-harness/0.1' }),
+    at('23T09:00:00', { network: 'eip155:42220', payer: 'cust', agent: 'node' }),
+    at('22T09:00:00', { network: 'celo', payer: 'cust', agent: 'node' }),
+    at('22T10:00:00', { network: null, payer: null, agent: 'some-harness' }),
+  ]) }], { known: k, fromIso: '2026-11-26T00:00:00Z', now: Date.parse('2026-12-26T07:00:00Z') });
+  assert.deepEqual(s.testers.map((c) => [c.name, c.payments, c.usd, c.payers.length]), [['vet402', 3, 0.16, 2], ['usetested-harness', 2, 0.02, 2], ['some-harness', 1, 0.01, 0]], 'newest first');
+  assert.deepEqual(s.testers[0].networks, [{ key: 'stellar', payments: 1, usd: 0.1 }, { key: 'celo', payments: 2, usd: 0.06 }]);
+  assert.deepEqual([s.testers[0].services.sort(), s.testers[0].last, s.testers[2].networks[0].key], [['doctor', 'ichimoku'], '2026-12-26T06:00:00Z', '?']);
+  assert.deepEqual(s.customers.map((c) => [c.payer, c.payments, c.networks]), [['cust', 2, ['celo']]]);
+  assert.deepEqual(s.by_network, [{ key: 'celo', usd: 0.02, payments: 2, payers: 1 }], 'one row for a chain that is logged under two names, customers only');
+  assert.equal(s.totals.range.test.usd, 0.19);
+});
+
 test('summarizePayments: the picture gets the newest 1,000 payments, the totals per service and network count all of them', () => {
   const now = Date.parse('2026-11-03T21:00:00Z');
   const many = Array.from({ length: 1200 }, (_, i) => ({ t: new Date(now - i * 60_000).toISOString(), service: i % 3 ? 'buy' : 'stopped', route: 'r', paid: true, usd: 0.01, network: i % 2 ? 'base' : 'xrpl', payer: `r${i % 40}` }));

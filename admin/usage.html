@@ -154,6 +154,10 @@
   #payCustomers tr[data-payer]:hover td, #payCustomers tr.on td { background: var(--mint-soft); }
   .who { white-space: nowrap; border: 0; background: none; padding: 0; font: 600 13.5px var(--mono); color: var(--mint); text-align: left; }
   .svcname { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .net { display: inline-block; margin-right: 14px; white-space: nowrap; color: var(--text-soft); }
+  .net b { font-weight: 600; color: var(--text); }
+  .tester b { font-weight: 600; } .tester small { display: block; font-size: 13.5px; color: var(--text-soft); }
+  h2.second { margin-top: 40px; }
   .pill, .kind { display: inline-block; font: 500 13px/1.5 var(--body); padding: 1px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-soft); white-space: nowrap; }
   .pill.back, .kind.outside { color: var(--mint); border-color: var(--mint-line); }
   .paid { color: var(--ok); font-weight: 600; }
@@ -184,12 +188,12 @@
     .seg button { flex: 1; padding: 8px 4px; }
     .seg.legend-seg { width: auto; }
     /* One card per payer, payment or call */
-    #callsTable thead, #payCustomers thead, #payRecent thead { display: none; }
-    #callsTable, #callsTable tbody, #callsTable tr, #payCustomers, #payCustomers tbody, #payCustomers tr, #payRecent, #payRecent tbody, #payRecent tr { display: block; }
-    #callsTable tr, #payCustomers tr, #payRecent tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
-    #callsTable tr:last-child, #payCustomers tr:last-child, #payRecent tr:last-child { border-bottom: 0; }
-    #callsTable td, #payCustomers td, #payRecent td { display: inline-block; border: 0; padding: 2px 12px 2px 0; max-width: none; text-align: left; }
-    #callsTable td.mono, #payCustomers td:first-child { display: block; }
+    #callsTable thead, #payCustomers thead, #payTesters thead, #payRecent thead { display: none; }
+    #callsTable, #callsTable tbody, #callsTable tr, #payCustomers, #payCustomers tbody, #payCustomers tr, #payTesters, #payTesters tbody, #payTesters tr, #payRecent, #payRecent tbody, #payRecent tr { display: block; }
+    #callsTable tr, #payCustomers tr, #payTesters tr, #payRecent tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+    #callsTable tr:last-child, #payCustomers tr:last-child, #payTesters tr:last-child, #payRecent tr:last-child { border-bottom: 0; }
+    #callsTable td, #payCustomers td, #payTesters td, #payRecent td { display: inline-block; border: 0; padding: 2px 12px 2px 0; max-width: none; text-align: left; }
+    #callsTable td.mono, #payCustomers td:first-child, #payTesters td:first-child, #payTesters td.mono { display: block; }
     #payCustomers tr[data-payer]:hover td, #payCustomers tr.on td { background: none; }
     #payCustomers tr.on { background: var(--mint-soft); box-shadow: -18px 0 0 var(--mint-soft), 18px 0 0 var(--mint-soft); }
   }
@@ -261,7 +265,10 @@
         <div class="scroll"><table id="payCustomers"></table></div>
         <details><summary>The 40 newest payments, ours included</summary><div class="scroll"><table id="payRecent"></table></div></details>
       </div>
-      <p class="note">Counted over the whole range, also when the call list is cut off. Not counted as a customer: our own wallets and workflows (spot-buy, index payment, delivery and buy checks), what Fizzl Buy pays from its own wallet (its customer is counted at Fizzl Buy), known test payers, and calls with a partner's key, which the partner pays for later. The lists are in <code>scripts/known.json</code> in the usage log; add a wallet there when you test with a new one.</p>
+      <h2 class="second">Testers and verifiers</h2>
+      <p class="lead">They pay real money to check sellers, us included. Not counted as customers, nor in the numbers above.</p>
+      <div class="panel"><div class="scroll"><table id="payTesters"></table></div></div>
+      <p class="note">Counted over the whole range, also when the call list is cut off. Not counted as a customer: our own wallets and workflows (spot-buy, index payment, delivery and buy checks), what Fizzl Buy pays from its own wallet (its customer is counted at Fizzl Buy), known testers and verifiers (their own table), and calls with a partner's key, which the partner pays for later. The lists are in <code>scripts/known.json</code> in the usage log; add a wallet there when you test with a new one.</p>
     </div>
 
     <div class="block" id="priceFunnel">
@@ -580,7 +587,7 @@
       $('payHeadline').textContent = 'Payments could not be counted';
       $('paySub').textContent = p && p.error ? p.error : 'No payment summary in this answer.';
       $('payHint').textContent = '';
-      for (const id of ['payPic', 'payTiles', 'payServices', 'payNetworks', 'payCustomers', 'payRecent']) $(id).replaceChildren();
+      for (const id of ['payPic', 'payTiles', 'payServices', 'payNetworks', 'payCustomers', 'payTesters', 'payRecent']) $(id).replaceChildren();
       return;
     }
     const t = p.totals, r = t.range.outside;
@@ -594,7 +601,8 @@
     $('payTiles').replaceChildren(
       tile('Today (UTC)', usd(t.today.outside.usd), `${plural(t.today.outside.payments, 'payment')} · ${plural(t.today.outside.payers, 'customer')}`, t.today.outside.payments > 0),
       ...(state.shown > 7 ? [tile('Last 7 days', usd(t.d7.outside.usd), `${plural(t.d7.outside.payments, 'payment')} · ${plural(t.d7.outside.payers, 'customer')}`)] : []),
-      tile('Ours and tests', usd(t.range.own.usd + t.range.test.usd), `${plural(t.range.own.payments + t.range.test.payments, 'payment')}, not revenue${t.today.own.payments + t.today.test.payments ? ` · ${(t.today.own.payments + t.today.test.payments).toLocaleString()} today` : ''}`),
+      tile('Testers and verifiers', usd(t.range.test.usd), `${plural(t.range.test.payments, 'payment')}${t.today.test.payments ? ` · ${t.today.test.payments.toLocaleString()} today` : ''}`),
+      tile('Ours', usd(t.range.own.usd), `${plural(t.range.own.payments, 'payment')}, not revenue${t.today.own.payments ? ` · ${t.today.own.payments.toLocaleString()} today` : ''}`),
       tile('With a partner key', usd(partner.usd), `${plural(partner.payments, 'call')} at list price, paid by the partner later`),
     );
     const bars = (id, groups, nameOf, colorOf) => hbars(id, groups.map((g) => ({
@@ -623,6 +631,16 @@
           return row;
         })));
     }
+    const testers = p.testers || [];
+    $('payTesters').replaceChildren(...(testers.length ? [th(['Who'], ['Paid', 1], ['Payments', 1], ['Networks'], ['Services'], ['Last'], ['Wallets']),
+      el('tbody', {}, ...testers.map((c) => {
+        const s = el('td', {}); c.services.forEach((id, i) => { if (i) s.append(' '); s.append(svc(id)); });
+        const nets = el('td', {}, ...c.networks.map((n) => el('span', { className: 'net' }, n.key === '?' ? 'Not recorded' : netName(n.key), ' ', el('b', { textContent: usd(n.usd) }), ` ${n.payments}×`)));
+        // "vet402-observatory (x402 verifier)": the name, and what it is in a softer line.
+        const [, name, about] = /^(.*?)(?: \((.*)\))?$/s.exec(c.name);
+        return el('tr', {}, el('td', { className: 'tester' }, el('b', { textContent: name }), about ? el('small', { textContent: about }) : ''), td(usd(c.usd), 'num paid'), td(`${c.payments}×`, 'num'), nets, s, td(ago(c.last), 'nowrap'),
+          el('td', { className: 'mono', textContent: c.payers.map(shortPayer).join(' ') || '–', title: c.payers.join('\n') }));
+      }))] : [el('tbody', {}, el('tr', {}, el('td', { className: 'empty', textContent: `No payments from testers in the ${rangeText()}.` })))]));
     $('payRecent').replaceChildren(th(['When'], ['Who'], ['Service'], ['Route'], ['Paid', 1], ['Network'], ['Payer'], ['Agent']),
       el('tbody', {}, ...p.recent.map((x) => el('tr', {},
         td(ago(x.t), 'nowrap'),
@@ -949,7 +967,7 @@
   // (presign-guard (and PlainText until it paused) input.chain/chainId, the networks the endpoint Doctor checked offers, logged since
   // 7 Oct 2026). One call can touch several networks.
   const CHAIN_IDS = { 1: 'Ethereum', 8453: 'Base', 84532: 'Base Sepolia', 137: 'Polygon', 42161: 'Arbitrum', 10: 'Optimism', 43114: 'Avalanche', 4217: 'Tempo', 196: 'X Layer', 143: 'Monad', 42220: 'Celo', 56: 'BNB Chain', 4663: 'Robinhood Chain' };
-  const NET_ALIASES = { base: 'Base', 'eip155:8453': 'Base', 'mpp evm': 'Base', solana: 'Solana', ethereum: 'Ethereum', eth: 'Ethereum', xrpl: 'XRP Ledger', 'xrpl:0': 'XRP Ledger', 'xrpl:1': 'XRP Ledger testnet', 'xrpl-testnet': 'XRP Ledger testnet', 'xrp ledger': 'XRP Ledger', tempo: 'Tempo', 'mpp tempo': 'Tempo', polygon: 'Polygon', arbitrum: 'Arbitrum', optimism: 'Optimism', avalanche: 'Avalanche', algorand: 'Algorand', 'algorand-testnet': 'Algorand testnet', stellar: 'Stellar', xlayer: 'X Layer', sui: 'Sui', aptos: 'Aptos', near: 'NEAR', 'near:mainnet': 'NEAR', monad: 'Monad', celo: 'Celo' };
+  const NET_ALIASES = { base: 'Base', 'eip155:8453': 'Base', 'mpp evm': 'Base', solana: 'Solana', ethereum: 'Ethereum', eth: 'Ethereum', xrpl: 'XRP Ledger', 'xrpl:0': 'XRP Ledger', 'xrpl:1': 'XRP Ledger testnet', 'xrpl-testnet': 'XRP Ledger testnet', 'xrp ledger': 'XRP Ledger', tempo: 'Tempo', 'mpp tempo': 'Tempo', polygon: 'Polygon', arbitrum: 'Arbitrum', optimism: 'Optimism', avalanche: 'Avalanche', algorand: 'Algorand', 'algorand-testnet': 'Algorand testnet', stellar: 'Stellar', xlayer: 'X Layer', sui: 'Sui', aptos: 'Aptos', near: 'NEAR', 'near:mainnet': 'NEAR', monad: 'Monad', celo: 'Celo', concordium: 'Concordium' };
   // Algorand's x402 ids (algorand:<genesis hash>), as logged when a service has no short name for them.
   const ALGORAND_IDS = { 'algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=': 'Algorand', 'algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=': 'Algorand testnet' };
   const netName = (v) => { const k = String(v).trim(); return NET_ALIASES[k.toLowerCase()] || ALGORAND_IDS[k] || CHAIN_IDS[k] || CHAIN_IDS[k.replace(/^eip155:/, '')] || (/^ccd:9dd9ca4d/.test(k) ? 'Concordium' : /^ccd:/.test(k) ? 'Concordium testnet' : k); };
