@@ -1,0 +1,314 @@
+{
+  "updated": "2026-12-26T01:40:13.088Z",
+  "brand": {
+    "x402 web search": 0.63,
+    "wikipedia article summary": 0.11,
+    "web search": 0.09,
+    "smartmoney": 0.72,
+    "web-extract": 0.2,
+    "ens resolver": 0.75,
+    "x402-gateway": 0.87,
+    "x402 doctor": 0.17,
+    "gas price": 0.21,
+    "crypto fear & greed index": 0.58,
+    "asn lookup": 0.08,
+    "crypto & token prices": 0.06,
+    "dns lookup": 0.06,
+    "word of the day": 0.14,
+    "qr code generator": 0.07,
+    "token price": 0.19,
+    "web page to markdown": 0.1,
+    "json repair": 0.14,
+    "x402 seller check": 0.58,
+    "weather forecast": 0.05,
+    "email validate": 0.14,
+    "iban check": 0.07,
+    "us weather alerts": 0.07,
+    "country profile": 0.06,
+    "image generation": 0.06,
+    "gas price oracle": 0.24,
+    "url to markdown": 0.09,
+    "ip geolocation": 0.07,
+    "x402 api finder": 0.58,
+    "token risk check": 0.09,
+    "ip geolocation lookup": 0.07,
+    "exchange trading calendar": 0.08,
+    "crypto price history": 0.06,
+    "ecb exchange rates": 0.17,
+    "token verdict": 0.4,
+    "web search api": 0.06,
+    "macropulse": 0.72,
+    "phone number validation": 0.09,
+    "us treasury yield curve": 0.14,
+    "sec edgar filings": 0.21,
+    "token metadata": 0.07,
+    "hijri date converter": 0.12,
+    "http security headers check": 0.11,
+    "web search api (google results)": 0.12,
+    "coin flip": 0.06,
+    "hyperliquid wallet positions": 0.43,
+    "agent data api": 0.25,
+    "pdf to text": 0.07,
+    "crypto market data": 0.06,
+    "generate a uuid": 0.04,
+    "current weather": 0.06,
+    "translate text": 0.05,
+    "text to speech": 0.05,
+    "token safety verdict": 0.09,
+    "verified contract abi": 0.14,
+    "domain whois (rdap)": 0.09,
+    "time zone converter": 0.05,
+    "business days calculator": 0.05,
+    "sec xbrl company facts": 0.14,
+    "language detection": 0.1,
+    "text similarity": 0.25,
+    "congress stock trades": 0.13,
+    "domain intel": 0.33,
+    "email verification": 0.08,
+    "base gas price": 0.08,
+    "web search (serp)": 0.06,
+    "product recall check": 0.05,
+    "lei lookup (gleif)": 0.21,
+    "crypto market brief": 0.1,
+    "wallet sanctions check": 0.07,
+    "web page to pdf": 0.06,
+    "youtube transcript": 0.05,
+    "erc20 token balance": 0.05,
+    "wallet check": 0.07,
+    "web read": 0.08,
+    "x402 payment header decoder": 0.2,
+    "ssl/tls certificate check": 0.05,
+    "phone number validator": 0.04,
+    "domain rdap lookup": 0.05,
+    "website screenshot": 0.06,
+    "crypto spot prices": 0.05,
+    "sanctions screening": 0.09,
+    "base address profile": 0.15,
+    "html to markdown": 0.07,
+    "lei lookup": 0.08,
+    "roast": 0.18,
+    "company enrichment by domain": 0.05,
+    "public holidays by country": 0.05,
+    "company enrichment": 0.06,
+    "pdf text extraction": 0.04,
+    "latest block number": 0.05,
+    "package vulnerability check": 0.06,
+    "webpage to markdown": 0.19,
+    "country info": 0.06,
+    "detect pii": 0.07,
+    "reverse dns lookup": 0.04,
+    "page speed & core web vitals": 0.11,
+    "impermanent loss calculator": 0.05,
+    "tls certificate expiry check": 0.08,
+    "us national debt": 0.11,
+    "extract json from text": 0.11,
+    "prompt injection detection": 0.09,
+    "base block number": 0.13,
+    "country economic indicators": 0.06,
+    "google news search": 0.32,
+    "uk company filing history": 0.18,
+    "read web page": 0.07,
+    "pageaudit": 0.54,
+    "fda drug label": 0.21,
+    "url safety & phishing check": 0.08,
+    "insider trades": 0.1,
+    "pdf to markdown": 0.24,
+    "deep research": 0.27,
+    "iban validation": 0.12,
+    "account nonce": 0.18,
+    "agent tools": 0.1,
+    "jwt decoder": 0.09,
+    "us airport status (faa)": 0.18,
+    "structured data extractor": 0.08,
+    "speech to text with timestamps": 0.09,
+    "contract storage slot": 0.09,
+    "transaction simulation": 0.07,
+    "eu vat number validation (vies)": 0.13,
+    "page links": 0.07,
+    "reverse geocode coordinates": 0.04,
+    "scrape a web page": 0.05,
+    "prediction market odds": 0.12,
+    "broken link checker": 0.21,
+    "erc20 token info": 0.07,
+    "crypto address validator": 0.08,
+    "x402 data api": 0.61,
+    "email validation api": 0.08,
+    "crypto market pulse": 0.2,
+    "package vulnerabilities": 0.07,
+    "domain age checker": 0.08,
+    "hacker news search": 0.28,
+    "company financials": 0.07,
+    "uuid generator": 0.05,
+    "ecb currency exchange rates": 0.2,
+    "hyperliquid funding extremes": 0.48,
+    "iban validator": 0.12,
+    "research with sources": 0.09,
+    "webhook signature verify": 0.08,
+    "speech to text transcription": 0.07,
+    "basename lookup": 0.12,
+    "token risk & honeypot check": 0.14,
+    "ip geolocation and asn": 0.05,
+    "norwegian company lookup": 0.11,
+    "on-page seo audit": 0.07,
+    "air quality index": 0.04,
+    "contract check": 0.07,
+    "clinical trials search": 0.12,
+    "invoice pdf generator": 0.07,
+    "url parser": 0.07,
+    "secret scan": 0.12,
+    "gridpulse": 0.87,
+    "base token safety check": 0.21,
+    "dns records": 0.06,
+    "github actions security audit": 0.12,
+    "global weather": 0.1,
+    "token safety check": 0.14,
+    "13f institutional holdings": 0.1,
+    "agent ready": 0.39,
+    "email address check": 0.06,
+    "company filings": 0.08,
+    "agent safety preflight": 0.22,
+    "llm chat completion": 0.06,
+    "email address verification": 0.06,
+    "email validator": 0.1,
+    "invoice check": 0.07,
+    "sentiment analysis": 0.05,
+    "bitcoin fees and mempool": 0.07,
+    "solana token price": 0.12,
+    "wallet sanctions check (ofac)": 0.14,
+    "stablecoin peg check": 0.07,
+    "summarize text": 0.05,
+    "rss feed reader": 0.32,
+    "eu vat number format check": 0.06,
+    "wallet token balances": 0.08,
+    "us federal grants search": 0.08,
+    "ens name lookup": 0.29,
+    "nft owner lookup": 0.1,
+    "bitcoin transaction status": 0.09,
+    "us airport delays (faa)": 0.08,
+    "website technology detection": 0.12,
+    "weather alerts": 0.06
+  },
+  "cases": [
+    {
+      "name": "x402-gateway",
+      "brand": 0.87,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "x402-gateway.ai"
+        ],
+        "url": "https://x402-gateway.ai/api/v1/ping",
+        "payers": 11,
+        "calls": 32
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "freeq.one"
+          ],
+          "url": "https://x402.freeq.one/tools/file_upload",
+          "payers": 3,
+          "calls": 1006,
+          "endpoints": 513
+        }
+      ]
+    },
+    {
+      "name": "Smartmoney",
+      "brand": 0.72,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "smartmoney.market"
+        ],
+        "url": "https://x402.smartmoney.market/congress",
+        "payers": 7,
+        "calls": 15
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "lonestaroracle.xyz"
+          ],
+          "url": "https://smartmoney.lonestaroracle.xyz/smartmoney",
+          "payers": 1,
+          "calls": 1,
+          "endpoints": 1
+        }
+      ]
+    },
+    {
+      "name": "Agent Tools",
+      "brand": 0.1,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "agent-tools.jbarkules.workers.dev",
+          "crowdspark.me"
+        ],
+        "url": "https://agent-tools.jbarkules.workers.dev/v1/fx/rates",
+        "payers": 7,
+        "calls": 1040
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "locomotive-production-fccf7f06.up.railway.app"
+          ],
+          "url": "https://locomotive-production-fccf7f06.up.railway.app/cdp/v1/tools/extract_html",
+          "payers": 2,
+          "calls": 22,
+          "endpoints": 21
+        }
+      ]
+    },
+    {
+      "name": "Agent Ready",
+      "brand": 0.39,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "agent-ready.dev"
+        ],
+        "url": "https://agent-ready.dev/api/x402/scan",
+        "payers": 2,
+        "calls": 4
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "x402tookit.com"
+          ],
+          "url": "https://agent-ready.x402tookit.com/mcp-tool-pin",
+          "payers": 1,
+          "calls": 3,
+          "endpoints": 3
+        }
+      ]
+    },
+    {
+      "name": "GridPulse",
+      "brand": 0.87,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "theaslangroupllc.com"
+        ],
+        "url": "https://gridpulse.theaslangroupllc.com/api/energy/carbon-intensity",
+        "payers": 2,
+        "calls": 2
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "lonestaroracle.xyz"
+          ],
+          "url": "https://grid.lonestaroracle.xyz/report",
+          "payers": 1,
+          "calls": 1,
+          "endpoints": 1
+        }
+      ]
+    }
+  ]
+}
