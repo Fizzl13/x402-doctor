@@ -118,6 +118,16 @@ test('budget: above max_usd is no_go', async () => {
   assert.match(r.summary, /^Do not pay/);
 });
 
+test('the advertised price is that of the route itself, not of a pattern that fits it too', async () => {
+  const { advertisedPrice } = require('../lib/preflight');
+  const priced = (amount) => ({ get: { 'x-payment-info': { price: { mode: 'fixed', currency: 'USD', amount } } } });
+  const of = (paths) => advertisedPrice('https://shop.example/perps/context', 'GET', async () => ({ status: 200, text: JSON.stringify({ paths }) }));
+  assert.equal(await of({ '/perps/{symbol}': priced('0.002'), '/perps/context': priced('0.01') }), 0.01);
+  assert.equal(await of({ '/perps/{symbol}': priced('0.002') }), 0.002);
+  assert.equal(await of({ '/perps/{symbol}': priced('0.002'), '/perps/context': { get: {} } }), null, 'it names no price');
+  assert.equal(await of({ '/perps/context': priced(null) }), null);
+});
+
 test('charging more than the OpenAPI advertises is a caution', async () => {
   const r = await run(await seller({ accepts: [baseOption('100000')], advertised: '0.02' }));
   assert.equal(r.verdict, 'caution');
