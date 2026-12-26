@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { preflight } = require('../lib/preflight');
+const { repairedBuyerProof } = require('../lib/concordium-proof');
 const { diagnose } = require('../lib/diagnose');
 const { createSafeFetch } = require('../lib/safe-fetch');
 const { isConcordiumAddress, familyOf, NETWORKS } = require('../lib/networks');
@@ -106,6 +107,45 @@ test('diagnose: extra.buyerProof is an info line (what the buyer must prove, and
   assert.ok(RECIPES.some((x) => x.match(w)), 'has a fix recipe');
   const plain = await diagnose(await seller(ccd()), { safeFetch });
   assert.equal(by(plain, 'accepts[0]-buyer-proof'), undefined);
+  // A seller with a list of its own: the countries in plain words, and the page with the list filled in.
+  const ask = async (buyerProof) => by(await diagnose(await seller(ccd({ network: TESTNET, extra: { feePayer: FEE_PAYER, buyerProof } })), { safeFetch }), 'accepts[0]-buyer-proof');
+  const list = await ask(['adult', { residenceIn: ['de', 'AT', 'GB'] }]);
+  assert.equal(list.status, 'info');
+  assert.match(list.message, /an adult \(18 or older\) and living in Austria, Germany or United Kingdom .*role=buyer&residence=AT,DE,GB and/);
+  for (const [wrong, said] of [[['adult', { residenceIn: ['UK'] }], /\["UK"\]/], [['adult', { residenceIn: [] }], /residenceIn/], [{ facts: ['adult'], residenceIn: ['AT'] }, /"residenceIn"/], [['constructor'], /"constructor"/]]) {
+    const w2 = await ask(wrong);
+    assert.equal(w2.status, 'warn', JSON.stringify(wrong));
+    assert.match(w2.message, said);
+    assert.match(w2.hint, /GB, not UK/);
+  }
+  // What the facilitator refuses is never passed over: not a list, or an empty one.
+  for (const wrong of ['adult', [], {}, { facts: 'adult' }, { facts: [] }, true, 0]) {
+    const w = await ask(wrong);
+    assert.equal(w.status, 'warn', JSON.stringify(wrong));
+    assert.match(w.message, /no Concordium facilitator checks/);
+  }
+  const long = await ask([{ residenceIn: Array(900).fill('UK') }, ...Array.from({ length: 50 }, (_, i) => `fact-${i}`)]);
+  assert.ok(long.message.length < 700, String(long.message.length));
+  assert.match(long.message, /, 46 more, which/);
+  // The code to paste keeps the rule about countries; it never quietly sells to everybody.
+  for (const [want, better] of [
+    [['adult', { residenceIn: ['UK', 'DE'] }], ['adult', { residenceIn: ['DE'] }]],
+    [['adult', { residenceIn: ['UK'] }], ['adult', { residenceIn: ['<two-letter country code>'] }]],
+    [{ facts: ['adult'], residenceIn: ['AT'] }, ['adult', { residenceIn: ['AT'] }]],
+    [['eu-residence', { residenceIn: ['AT', 'CH'] }], [{ residenceIn: ['AT'] }]],
+    [['outside-embargo', { residenceIn: ['AT', 'IR'] }], [{ residenceIn: ['AT'] }]],
+    [[{ residenceIn: ['AT', 'DE'] }, { residenceIn: ['DE', 'SE'] }], [{ residenceIn: ['DE'] }]],
+    [['rich'], ['adult']], [{ residenceIn: 'AT' }, [{ residenceIn: ['AT'] }]], [[null, 7], ['adult']],
+    // A rule that isn't in a list is still a rule; odd JSON never throws.
+    ['eu-residence', ['eu-residence']], [{ facts: 'outside-embargo' }, ['outside-embargo']], ['residence-in:AT', [{ residenceIn: ['AT'] }]],
+    [{ facts: { residenceIn: ['AT'] } }, [{ residenceIn: ['AT'] }]], [{ residenceIn: ['DE'] }, [{ residenceIn: ['DE'] }]],
+    [[{ residenceIn: [{ toString: 1 }] }], [{ residenceIn: ['<two-letter country code>'] }]], [true, ['adult']], [{}, ['adult']], [{ facts: null }, ['adult']],
+  ]) assert.deepEqual(repairedBuyerProof(want), better, JSON.stringify(want));
+  for (const other of ['eu-residence', 'outside-embargo', { residenceIn: ['DE'] }]) {
+    const w3 = await ask([other, { residenceIn: ['AT'] }]);
+    assert.equal(w3.status, 'warn');
+    assert.match(w3.message, /can't be proven together/);
+  }
 });
 
 test('preflight: the seller\'s proof (verified is info, broken is caution) and the buyer proof a seller asks for', async () => {
@@ -123,6 +163,13 @@ test('preflight: the seller\'s proof (verified is info, broken is caution) and t
   // A proof that doesn't hold (copied from another site) is caution, as a copied badge is.
   const copied = await preflight(await seller(ccd()), { safeFetch, concordiumProof: async () => ({ status: 'invalid', reason: 'the proof is tied to https://other.example, not http://127.0.0.1' }) });
   assert.ok(copied.reasons.some((x) => x.code === 'concordium_seller_proof_invalid' && x.level === 'caution' && /tied to https:\/\/other\.example/.test(x.message)), JSON.stringify(copied.reasons));
+  // A list of countries: named, with the page that makes the proof; two rules about the country of residence: caution.
+  const listed = await preflight(await seller(ccd({ network: TESTNET, extra: { feePayer: FEE_PAYER, buyerProof: ['adult', { residenceIn: ['SE', 'AT'] }] } })), { safeFetch });
+  assert.match(listed.reasons.find((x) => x.code === 'concordium_buyer_proof_required').message, /an adult \(18 or older\) and living in Austria or Sweden .*role=buyer&residence=AT,SE and/);
+  assert.deepEqual(listed.signals.concordium_proof.buyer_proof_required[0].facts, ['adult', 'residence-in:AT,SE']);
+  const clash = await preflight(await seller(ccd({ network: TESTNET, extra: { feePayer: FEE_PAYER, buyerProof: ['eu-residence', { residenceIn: ['AT'] }] } })), { safeFetch });
+  assert.ok(clash.reasons.some((x) => x.code === 'concordium_buyer_proof_unknown' && x.level === 'caution' && /proven together/.test(x.message)));
+  assert.ok(!clash.reasons.some((x) => x.code === 'concordium_buyer_proof_required'));
   // Facts no facilitator checks: caution.
   const odd = await preflight(await seller(ccd({ extra: { feePayer: FEE_PAYER, buyerProof: ['rich'] } })), { safeFetch });
   assert.ok(odd.reasons.some((x) => x.code === 'concordium_buyer_proof_unknown' && x.level === 'caution'));
