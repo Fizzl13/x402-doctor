@@ -104,6 +104,7 @@ const OWED = {
   'credit that comes back': { ask: (s) => s.vault.refund(WALLET, 5, 0), calls: ['eval'], line: /refund of 5 for 0x11111111/ },
   'a free check that comes back': { ask: (s) => s.perks.giveBack('k'), calls: ['eval'], line: /free check that comes back/ },
   'a paid check': { ask: (s) => s.checks.update('a', { settled: true }), calls: ['get', 'set', 'zAdd'], line: /check a/, same: true },
+  'a place of the day': { ask: (s) => s.checks.giveBack({ id: 'a', queued_at: '2026-12-26T12:00:00.000Z' }), calls: ['eval'], line: /place of a/, same: true },
   'a delivery record': { ask: (s) => s.deliveries.put({ day: DAY, tx: TX }, KEY), calls: ['hSet', 'expire', 'set'], line: new RegExp(`record ${KEY}`), same: true },
 };
 const says = { eval: '7', get: '{"id":"a"}', set: 'OK', zAdd: 0, hSet: 1, expire: 1 };

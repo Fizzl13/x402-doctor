@@ -255,10 +255,15 @@ test('the Redis store (a stand-in client): add, settle mark, list newest first, 
     async get(k) { return kv.get(k) ?? null; },
     async mGet(keys) { return keys.map((k) => kv.get(k) ?? null); },
     async incr(k) { kv.set(k, String(Number(kv.get(k) || 0) + 1)); },
-    async decr(k) { kv.set(k, String(Number(kv.get(k)) - 1)); },
+    // giveBack's script, step by step.
+    async eval(_script, { keys: [job, _jobs, count], arguments: [id] }) {
+      const raw = kv.get(job);
+      if (!raw || JSON.parse(raw).settled || !z.delete(id)) return 0;
+      if (Number(kv.get(count) || 0) > 0) kv.set(count, String(Number(kv.get(count)) - 1));
+      return 1;
+    },
     async expire() {},
     async zAdd(k, { score, value }) { z.set(value, score); },
-    async zRem(k, v) { z.delete(v); },
     async zRemRangeByScore(_k, min, max) { for (const [v, s] of z) if (s >= min && s <= max) z.delete(v); },
     async zRange(_k, a, b, opts) { const ids = [...z.entries()].sort((x, y) => (opts?.REV ? y[1] - x[1] : x[1] - y[1])).map(([v]) => v); return ids.slice(a, b + 1); },
   });
@@ -273,12 +278,11 @@ test('the Redis store (a stand-in client): add, settle mark, list newest first, 
   assert.equal((await store.get('aaaaaaaaaa')).payment_tx, '0xabc');
   assert.deepEqual((await store.list()).map((j) => j.id), ['bbbbbbbbbb', 'aaaaaaaaaa']);
   assert.equal(await store.countToday(), 2);
-  for (const left of [1, 0, 0]) {
-    await store.giveBack({ id: 'bbbbbbbbbb', queued_at: new Date(t).toISOString() });
-    assert.equal(await store.countToday(), left);
+  // Its place goes back once, and never for an order that is paid.
+  for (const id of ['bbbbbbbbbb', 'bbbbbbbbbb', 'aaaaaaaaaa', 'cccccccccc']) {
+    await store.giveBack({ id, queued_at: new Date(t).toISOString() });
+    assert.equal(await store.countToday(), 1, id);
   }
-  await store.giveBack({ id: 'bbbbbbbbbb', queued_at: new Date(t - 5 * 86400e3).toISOString() });
-  assert.deepEqual([...kv.keys()].filter((k) => k.includes(':day:')).length, 1, 'no count is made for a day that has none any more');
   // Refused, so out of the list of the newest; and in it again when that payment turns out to have landed.
   assert.deepEqual((await store.list()).map((j) => j.id), ['aaaaaaaaaa']);
   assert.equal((await store.get('bbbbbbbbbb')).settled, false);
@@ -366,11 +370,13 @@ test('the place of the day: given back when the payment is refused, kept while i
   for (const [res, left] of [[end(402, no), 0], [end(402), 0], [end(200, yes), 1], [end(200), 1], [end(409), 1], [end(500), 1], [end(502, no), 1], [end(402, yes), 1]]) {
     const store = memoryStore(), job = { id: 'aaaaaaaaaa', queued_at: new Date().toISOString() };
     await store.add(job);
-    placeBack(store, job, res);
+    for (let i = 0; i < 2; i++) placeBack(store, job, res);
     assert.equal(await store.countToday(), left, JSON.stringify([res.statusCode, left]));
     assert.equal((await store.list()).length, left);
     await store.update(job.id, { settled: true });
     assert.equal((await store.list()).length, 1, 'landed after all: it is run');
+    placeBack(store, job, end(402)); // paid according to another process, while this request was still waiting for its payment
+    assert.deepEqual([(await store.list()).length, await store.countToday()], [1, left]);
   }
   // On the route itself: a check whose payment is refused leaves the day as it was.
   const store = memoryStore(), d = createDelivery({ express, store, results: null, runPreflight: go(), publicUrl: 'https://doctor.test' }), a = express();
