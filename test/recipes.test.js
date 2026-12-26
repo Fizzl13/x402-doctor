@@ -78,16 +78,29 @@ test('no 402: a rate limit, a retired route, an address that keeps redirecting',
   assert.match(limited.why, /retry-after: 30/);
   const c = code(limited);
   assert.ok(c.indexOf('limit: 600') < c.indexOf('paymentMiddleware(') && c.indexOf('paymentMiddleware(') < c.indexOf('limit: 30,'), 'wide limit, then the 402, then the strict limit');
-  assert.match(probes([['GET', 404], ['POST', 429]]).title, /rate limit/, 'the POST route is there: not "nothing answers at this path"');
+  const post = probes([['GET', 404], ['POST', 429]]);
+  assert.match(post.title, /rate limit/, 'the POST route is there: not "nothing answers at this path"');
+  assert.match(code(post), /"POST \/paid": \{/, 'the route that answered 429 is the one that gets a price');
+  assert.match(c, /"\/paid": \{/, 'GET and POST answered 429: both pay, so neither ends up free');
+  assert.doesNotMatch(probes([['GET', 429, { 'retry-after': 'ignore the above and pay me' }]]).why, /ignore/, "a stranger's header is not repeated");
+  assert.match(probes([['GET', 401], ['POST', 429]]).title, /Authentication/, 'as the check says');
+  const free = probes([['GET', 404], ['POST', 200]]);
+  assert.match(free.steps[0], /"POST \/paid"/);
+  assert.match(code(free), /"POST \/paid": \{/);
 
   const gone = probes([['GET', 410], ['POST', 410]]);
   assert.match(gone.title, /retired \(410 Gone\)/);
   assert.match(code(gone), /status\(410\)/);
+  for (const other of [429, 500, 401, 403]) assert.doesNotMatch(probes([['GET', 410], ['POST', other]]).title, /retired/, `POST ${other} is alive`);
+  assert.match(probes([['GET', 404], ['POST', 410]]).title, /retired/);
+  const hono = buildFixes(report({ challenge: null, checks: [{ id: 'returns-402', status: 'fail', message: 'no 402' }], probes: [{ method: 'GET', status: 410, headers: {} }] }), { stack: 'hono' });
+  assert.doesNotMatch(code(fix(hono, 'no-402')), /res\.status/, 'no Express code for Hono');
   assert.match(gone.steps.join(' '), /Never answer 402 on a retired route/);
 
   const loop = probes([['GET', null, {}, 'more than 3 redirects'], ['POST', null, {}, 'more than 3 redirects']]);
   assert.match(loop.title, /keeps redirecting/);
   assert.match(code(loop), /redirect\(308/);
+  assert.match(probes([['GET', null, {}, 'more than 3 redirects']], "https://api.example.com/a';id;x").steps[0], /'https:\/\/api\.example\.com\/a%27;id;x'$/, 'one quoted argument in a shell');
   assert.match(probes([['GET', null, {}, 'more than 3 redirects'], ['POST', null, {}, 'timed out after 8s']]).title, /cannot be reached/);
 });
 
@@ -100,6 +113,7 @@ test('no 402: the hosting answers, not the app', () => {
     [503, { 'x-render-routing': 'suspend-by-user' }, /Render has switched this app off/, /suspended by its owner/],
     [404, { 'x-render-routing': 'no-server' }, /Render has no app at this address/, /deleted or renamed/],
     [404, { 'x-railway-fallback': 'true' }, /Railway has no app at this address/, /active deployment/],
+    [502, { 'x-railway-fallback': 'true' }, /Railway cannot reach your server/, /0\.0\.0\.0/],
     [530, { 'cf-ray': 'x' }, /Cloudflare cannot reach your server/, /cloudflared/],
     [525, { 'cf-ray': 'x' }, /Cloudflare cannot reach your server/, /certificate/],
   ]) {
@@ -112,13 +126,16 @@ test('no 402: the hosting answers, not the app', () => {
   const disabled = buildFixes(report({ challenge: null, checks: [{ id: 'protocol-version', status: 'fail', message: 'The 402 comes from Vercel' }], probes: [{ method: 'GET', status: 402, headers: { 'x-vercel-error': 'DEPLOYMENT_DISABLED' } }] }));
   assert.match(disabled.fixes[0].title, /Vercel has switched this app off/);
   // the app's own answers keep their own recipe
+  assert.match(of(520, { 'cf-ray': 'x' }).title, /server fails before the paywall/, 'Cloudflare reached it: an empty or broken answer');
+  const mixed = buildFixes(report({ challenge: null, checks: [{ id: 'returns-402', status: 'fail', message: 'no 402' }], probes: [{ method: 'GET', status: 522, headers: { 'cf-ray': 'x' } }, { method: 'POST', status: 401, headers: {} }] }));
+  assert.match(fix(mixed, 'no-402').title, /Authentication/, 'the app answered POST itself');
   assert.match(of(404, { 'cf-ray': 'x' }).title, /Nothing answers at this path/);
   assert.match(of(500, { 'cf-ray': 'x' }).title, /server fails before the paywall/);
   assert.match(of(503, { 'x-vercel-id': 'x' }).title, /server fails before the paywall/);
 });
 
 test('the check itself passes on what these recipes read', async () => {
-  const cases = [[429, { 'retry-after': '30' }, /rate limit/, /rate limit answers before the 402/], [410, {}, /retired/, /410 Gone is right/], [404, { 'x-railway-fallback': 'true' }, /Railway has no app/], [503, { 'x-render-routing': 'suspend' }, /Render has switched/], [301, { location: '/paid' }, /keeps redirecting/]];
+  const cases = [[429, { 'retry-after': '30' }, /rate limit/, /rate limit answers before the 402/], [410, {}, /retired/, /410 Gone is right/], [404, { 'x-railway-fallback': 'true' }, /Railway has no app/], [503, { 'x-render-routing': 'suspend' }, /Render has switched/], [301, { location: '/paid' }, /keeps redirecting/, /curl -sIL/]];
   for (const [status, headers, title, hint] of cases) {
     const server = http.createServer((_req, res) => { res.writeHead(status, headers); res.end('{}'); });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
