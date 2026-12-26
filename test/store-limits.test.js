@@ -103,10 +103,10 @@ const OWED = {
   credit: { ask: (s) => s.vault.credit(WALLET, 5, 0), calls: ['eval'], line: /credit of 5 for 0x11111111/ },
   'credit that comes back': { ask: (s) => s.vault.refund(WALLET, 5, 0), calls: ['eval'], line: /refund of 5 for 0x11111111/ },
   'a free check that comes back': { ask: (s) => s.perks.giveBack('k'), calls: ['eval'], line: /free check that comes back/ },
-  'a paid check': { ask: (s) => s.checks.update('a', { settled: true }), calls: ['get', 'set'], line: /check a/, same: true },
+  'a paid check': { ask: (s) => s.checks.update('a', { settled: true }), calls: ['get', 'set', 'zAdd'], line: /check a/, same: true },
   'a delivery record': { ask: (s) => s.deliveries.put({ day: DAY, tx: TX }, KEY), calls: ['hSet', 'expire', 'set'], line: new RegExp(`record ${KEY}`), same: true },
 };
-const says = { eval: '7', get: '{"id":"a"}', set: 'OK', hSet: 1, expire: 1 };
+const says = { eval: '7', get: '{"id":"a"}', set: 'OK', zAdd: 0, hSet: 1, expire: 1 };
 // Answers what is asked until n questions were.
 async function answers(r, n) {
   for (let i = 0; i < n; i++) { await until(() => r.calls.length > i); r.calls[i].ok(says[r.calls[i].name]); }
@@ -131,7 +131,7 @@ test('what a buyer is owed waits for a store that works, and is then written dow
   // The job as it was, with its time in the queue.
   const { r, checks } = await all();
   const marked = checks.update('a', { settled: true });
-  await answers(r, 2);
+  await answers(r, 3);
   await marked;
   assert.deepEqual([JSON.parse(r.calls[1].args[1]), r.calls[1].args[2]], [{ id: 'a', settled: true }, { KEEPTTL: true }]);
 });

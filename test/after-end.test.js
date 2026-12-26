@@ -169,7 +169,7 @@ test('a pass and a delivery check that only the chain knows are paid: the retry 
     const check = `${d.api}/api/v1/delivery-check?url=${encodeURIComponent(TARGET)}`;
     const order = await d.pay(check, 'pay_0123456789abcdef0124');
     assert.equal((await fetch(check, { headers: { 'payment-signature': order } })).status, 402);
-    assert.deepEqual((await d.jobs()).map((j) => j.settled), [false]);
+    assert.deepEqual(await d.jobs(), [], 'refused as far as anyone knew: it holds no place and is on no list');
     const r = await fetch(check, { headers: { 'payment-signature': order } });
     assert.equal(r.status, 200);
     const [job] = await d.jobs();
@@ -188,7 +188,8 @@ test('a pass and a delivery check that only the chain knows are paid: the retry 
     assert.match(await away.text(), /could not be released just now/);
     back();
     d.deliveryStore.update = update;
-    for (const end = Date.now() + 10_000; !(await d.jobs()).every((j) => j.settled) && Date.now() < end;) await wait(5);
+    for (const end = Date.now() + 10_000; (await d.jobs()).length < 2 && Date.now() < end;) await wait(5);
+    assert.deepEqual((await d.jobs()).map((j) => j.settled), [true, true]);
     assert.equal((await fetch(check, { headers: { 'payment-signature': next } })).status, 200);
   } finally { d.close(); }
 });

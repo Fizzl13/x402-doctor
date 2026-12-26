@@ -10,7 +10,7 @@ const { x402Client, wrapFetchWithPayment } = require("@x402/fetch");
 const { ExactEvmScheme } = require("@x402/evm/exact/client");
 const { createPaidApi } = require("../lib/paid-api");
 const { memoryStore } = require("../lib/delivery-checks");
-const { priceOf, createPayOnceOrders } = require("../lib/pay-once-orders");
+const { DAILY_MAX, priceOf, createPayOnceOrders } = require("../lib/pay-once-orders");
 const { main, pick } = require("../scripts/pay-once");
 
 const BASE = "eip155:8453", SHOP_PAY_TO = "0x1111111111111111111111111111111111111111", OURS = "0x6B0F4651eD42893ab58139938175E4a69f175F25", HOST = "https://shop.example";
@@ -105,6 +105,13 @@ test("a payment that doesn't settle leaves nothing to buy", async () => {
     assert.equal((await s.pay(s.order)).status, 402);
     await new Promise((ok) => setTimeout(ok, 50));
     assert.deepEqual([(await (await fetch(`${s.url}/queue`)).json()).jobs, s.seen.started], [[], 0]);
+    // Nor does it hold a place of the day: with one left, two such payments leave it for the next buyer.
+    for (let i = 1; i < DAILY_MAX; i++) await s.store.add({ id: `job${String(i).padStart(7, "0")}`, url: URL_, queued_at: new Date().toISOString(), settled: true });
+    for (let i = 0; i < 2; i++) { assert.equal((await s.pay(`${s.order}&n=${i}`)).status, 402); await new Promise((ok) => setTimeout(ok, 50)); }
+    s.seen.fails = false;
+    assert.equal((await s.pay(s.order)).status, 200);
+    await new Promise((ok) => setTimeout(ok, 50));
+    assert.deepEqual([await s.store.countToday(), (await s.pay(`${s.order}&n=3`)).status], [DAILY_MAX, 503], "a paid order keeps its place");
   } finally { s.close(); }
 });
 
