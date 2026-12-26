@@ -238,7 +238,14 @@ test("trouble on this side never ends an order: the OFAC list, the wallet or Bas
     await r.run("--buy", more);
     assert.deepEqual([r.index().started, r.index().results, Object.keys(r.index().waiting)], [{}, {}, ["aaaaaaaaaa", "bbbbbbbbbb"]], `${what}: ${r.lines.join("\n")}`);
     assert.match(r.lines.at(-1), says);
+    assert.deepEqual(r.index().unready, {}, `${what}: the shop was ready, so its day starts again`);
   }
+  // The same at the first step: the list can't say it, or the wallet is empty.
+  const blind = runner({ index: { unready } }); await blind.run("--claim", { sanctions: { ready: async () => true, check: () => null } });
+  assert.deepEqual([blind.index().results, blind.index().unready, Object.keys(blind.index().waiting)], [{}, {}, ["aaaaaaaaaa"]]);
+  const poor = runner({ index: { unready }, balance: 0 }); await poor.run("--claim");
+  assert.deepEqual([poor.index().results, poor.index().unready], [{}, {}]);
+  assert.match(poor.out(), /changed=1/);
 });
 
 test("every workflow that pays from the spot-buy wallet waits for the others", () => {

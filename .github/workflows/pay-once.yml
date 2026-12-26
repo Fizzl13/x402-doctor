@@ -16,7 +16,7 @@ permissions:
 
 # The same wallet as the spot-buy, the index payment and the delivery check: never two at once. Those measure a charge from the
 # wallet's balance, so a purchase here would be counted at their seller. A run that waits is thrown away when another one comes; its
-# orders stay queued, and the next hour does them.
+# orders stay queued, and the next hour does them. Two orders can keep the others waiting for half an hour.
 concurrency:
   group: spot-buy
   cancel-in-progress: false

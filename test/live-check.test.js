@@ -592,4 +592,8 @@ test("a node that is behind, but has another payment of this wallet, does not ma
   const signed = [{ nonce: "0x1", validBefore: 1, units: 10000, payTo: shop, tx: "0xaa", mayLand: true }];
   const end = await checkSettled([{ name: "the shop", signed }], { wallet: { address: from }, chain, fromBlock: 1, onlyTo: shop });
   assert.deepEqual([end.at(-1).ok, end.at(-1).transactions], [true, ["0xaa"]], JSON.stringify(end));
+  // And when no node says whether the payment was used: a list without the transaction it names is not believed.
+  const dark = createBaseChain({ rpcs: ["https://behind"], fetch: async (rpc, init) => (JSON.parse(init.body).method === "eth_call" ? Response.json({ error: { message: "busy" } }) : fetch(rpc, init)), sleep: async () => {}, pauses: [] });
+  const unknown = await checkSettled([{ name: "the shop", signed: [{ ...signed[0], used: undefined }] }], { wallet: { address: from }, chain: dark, fromBlock: 1, onlyTo: shop });
+  assert.ok(unknown.length && unknown.every((x) => x.ok !== false), JSON.stringify(unknown));
 });

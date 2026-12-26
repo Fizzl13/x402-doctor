@@ -147,17 +147,46 @@ test("a shop whose work takes minutes is waited for, and one that never says any
     assert.deepEqual([never.result, never.wrong, signatures.size], ["incomplete", [], 1], `${status}: nothing more is signed: ${JSON.stringify(never.steps)}`);
     assert.ok(asked > 20 && asked < 80, `${status}: asked ${asked} times`);
   }
+  const silent = await whole({ wrap: (req, res, next) => (headerOf(req) ? res.status(409).json({ code: "busy" }) : next()) });
+  assert.deepEqual([silent.result, silent.wrong], ["incomplete", []], `409 that doesn't say when: ${JSON.stringify(silent.steps)}`);
 });
 
 test("202 with its transaction is the answer, not a request to come back", async () => {
   const as202 = (_req, res, next) => { const { json } = res; res.json = function (b) { if (this.statusCode === 200) this.status(202); return json.call(this, b); }; next(); };
   const right = await whole({ wrap: as202 });
   assert.deepEqual([right.result, right.charged_times], ["pass", 1], JSON.stringify(right.steps));
+  // It has the money and is still at work: with or without a time to come back, and also when only one of the two hears that.
+  const TX = `0x${"7".repeat(64)}`, named = (res, status, body, wait) => { if (wait) res.set("retry-after", "1"); return res.status(status).set("payment-response", Buffer.from(JSON.stringify({ success: true, transaction: res.locals.tx ?? TX })).toString("base64")).json(body); };
+  const works = ({ wait, ready, split = 0, body = () => ({ status: "processing" }) }) => {
+    let nonce = null, tx, n = 0;
+    return (made) => async (req, res, next) => {
+      const p = headerOf(req);
+      if (!p) return next();
+      const its = p.payload.authorization.nonce;
+      if (req.url.includes("delft") || (nonce && its !== nonce)) return res.status(409).json({ code: "id_used" });
+      nonce = its; tx ??= made().book.settle(p).transaction; res.locals.tx = tx; n++;
+      return n >= ready || n === split ? named(res, 200, { report: "utrecht" }) : named(res, 202, body(n), wait);
+    };
+  };
+  const at = async (how) => { let s; const mw = works(how)(() => s); return whole({ keeps: false, wrap: (...x) => mw(...x) }, undefined, (made) => { s = made; }); };
+  for (const how of [{ wait: true, ready: 5 }, { wait: false, ready: 3 }, { wait: false, ready: 4 }, { wait: true, ready: 3, split: 1 }, { wait: false, ready: 3, split: 1 }, { wait: false, ready: 3, split: 2 }]) {
+    const r = await at(how);
+    assert.deepEqual([r.result, r.wrong, r.charged_times], ["pass", [], 1], `${JSON.stringify(how)}: ${JSON.stringify(r.steps)}`);
+  }
+  // It says something else each time and is never ready: not known.
+  const moving = await at({ wait: false, ready: 1e9, body: (n) => ({ done: n }) });
+  assert.deepEqual([moving.result, moving.wrong], ["incomplete", []], JSON.stringify(moving.steps));
+  // It keeps on saying when to come back: nothing more is signed. The same 202 without that is an answer, such as the number of a job.
+  const never = await at({ wait: true, ready: 1e9 }), job = await at({ wait: false, ready: 1e9 });
+  assert.deepEqual([never.result, never.wrong, never.steps[0].step, never.steps[0].ok, job.result], ["incomplete", [], "bought", null, "pass"], JSON.stringify(never.steps));
   // Two different answers to the two requests at once.
   const tx = (res, n) => res.status(202).set("payment-response", Buffer.from(JSON.stringify({ success: true, transaction: `0x${n.repeat(64)}` })).toString("base64")).json({ n });
   let n = 0;
   const wrong = await whole({ wrap: (req, res, next) => (headerOf(req) && ++n <= 2 ? tx(res, String(n)) : next()) });
   assert.ok(wrong.result === "fail" && wrong.wrong.includes("pair"), JSON.stringify(wrong.steps));
+  let m = 0; // the same, with a time to come back
+  const twice = await whole({ wrap: (req, res, next) => (headerOf(req) && ++m <= 2 ? tx(res.set("retry-after", "1"), String(m)) : next()) });
+  assert.ok(twice.result === "fail" && twice.wrong.includes("pair"), JSON.stringify(twice.steps));
 });
 
 test("a 402 for a second signature or for another request with that id is wrong: it asks to pay again", async () => {

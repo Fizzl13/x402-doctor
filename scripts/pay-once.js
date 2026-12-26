@@ -26,7 +26,7 @@ const { isId } = require('../lib/delivery-checks');
 const { DAILY_MAX, QUEUE_ROUTE } = require('../lib/pay-once-orders');
 const { look, payOnce, guardedFetch, CAP_USD, USER_AGENT } = require('../lib/pay-once');
 
-const PER_RUN = 2; // each one waits until its signatures have run out: at most eleven minutes
+const PER_RUN = 2; // each one waits until its signatures have run out: about sixteen minutes at most, when its shop takes long
 const WAITS_MS = 24 * 3600e3;
 const oneLine = (v) => String(v).replace(/[\r\n]+/g, ' ').replaceAll('##[', '## [');
 
@@ -50,11 +50,12 @@ async function main({ argv = process.argv, env = process.env, log = console.log,
   const wallet = walletOf({ key, capUsd: CAP_USD, rpc: rpcs[0], eip3009Only: true });
 
   const money = async () => Number(await wallet.balance()), end = (job, more) => { index.results[job.id] = recordOf(job, more, now()); delete index.waiting[job.id]; delete index.unready[job.id]; };
-  // Not now, and nothing was signed: it waits behind the others. ours: it isn't the shop that can't. Else it ends a day after the shop
-  // was first seen like that.
+  // Not now, and nothing was signed: it waits behind the others. ours: the shop was ready, and this side can't. Else the order ends
+  // when the shop has not been seen ready for a day.
   const notNow = (job, why, { ours = false } = {}) => {
     print(`${job.id} not now: ${why}`);
     delete index.started[job.id];
+    if (ours) delete index.unready[job.id];
     if (!ours && !(now() - Date.parse(index.unready[job.id] ??= new Date(now()).toISOString()) <= WAITS_MS)) end(job, { result: 'not_run', reason: why });
     else index.waiting[job.id] = new Date(now()).toISOString();
   };
@@ -85,7 +86,7 @@ async function main({ argv = process.argv, env = process.env, log = console.log,
         let { s, why, ours } = await ready(job);
         if (!why) { const pf = await goOf(s); if (pf.verdict === 'no_go') why = `the pre-payment check says no_go: ${pf.summary}`; }
         if (why) { notNow(job, why, { ours }); news++; continue; }
-        if (have < 2 * s.usd * 1e6) { print(`${job.id} not now: the wallet holds too little`); break; }
+        if (have < 2 * s.usd * 1e6) { print(`${job.id} not now: the wallet holds too little`); if (index.unready[job.id]) { delete index.unready[job.id]; news++; } break; }
         have -= 2 * s.usd * 1e6;
         index.started[job.id] = new Date(now()).toISOString();
         jobs.push(job);
