@@ -7,7 +7,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { loadNohumansCatalog, loadPayApiCatalog } = require('../lib/trust-scan');
-const { createDeliveryElsewhere, openClawSource, arpSource, SOURCES } = require('../lib/delivery-elsewhere');
+const { createDeliveryElsewhere, openClawSource, arpSource, vet402Source, SOURCES } = require('../lib/delivery-elsewhere');
+
+const TTL_MS = 6 * 60 * 60 * 1000;
+const VET402_URL = 'https://vet402.example/sellers.json';
+const vet402Row = (o) => ({
+  url: 'https://a.example/v1/x',
+  method: 'GET',
+  network: 'eip155:42220',
+  last_delivered_network_30d: 'eip155:42220',
+  last_delivered_at_30d: '2026-12-24T00:01:02.960Z',
+  record_url: 'https://vet402.com/observatory/e/abc',
+  ...o,
+});
 const { createSafeFetch } = require('../lib/safe-fetch');
 const { preflight } = require('../lib/preflight');
 const { keyOf } = require('../lib/bazaar-index');
@@ -243,4 +255,134 @@ test('ARP outcomes feed (arp.x402-outcomes/2): the latest outcome per endpoint, 
   // ARP's feed as published today: empty, nothing found, nothing thrown.
   const empty = createDeliveryElsewhere({ sources: [arpSource('https://arp.example/x.json')], fetchImpl: async () => Response.json({ schema: 'arp.x402-outcomes/2', records: [], by_endpoint: {} }) });
   assert.equal(await empty.forUrl('https://api.example.com/x402/weather', { waitMs: 1000 }), null);
+});
+
+test('vet402 Celo sellers list: delivered rows only, latest method wins, listing and optional payTo/tx', async () => {
+  const feed = { license: 'CC-BY-4.0', next_cursor: 'would-page', rows: [
+    vet402Row({ url: 'https://a.example/v1/x', method: 'GET', last_delivered_at_30d: '2026-12-20T00:00:00Z' }),
+    vet402Row({ url: 'https://a.example/v1/x', method: 'POST', last_delivered_at_30d: '2026-12-24T12:00:00Z', record_url: 'https://vet402.com/observatory/e/newer' }),
+    vet402Row({ url: 'https://b.example/y', last_delivered_network_30d: 'eip155:8453' }),
+    vet402Row({ url: 'https://b.example/listed-on-base', network: 'eip155:8453' }),
+    vet402Row({ url: 'https://b.example/no-network', last_delivered_network_30d: null }),
+    vet402Row({ url: 'https://c.example/z', last_delivered_at_30d: null }),
+    vet402Row({ url: 'https://d.example/w', last_delivered_at_30d: 'not-a-day' }),
+    vet402Row({ url: 'https://d.example/far', last_delivered_at_30d: '+010000-01-15T00:00:00.000Z' }),
+    vet402Row({ url: 'not a url', last_delivered_at_30d: '2026-12-24T00:00:00Z' }),
+    vet402Row({ url: 'https://evil.example/l', record_url: 'https://vet402.com.evil.example/observatory/e/x' }),
+    vet402Row({
+      url: 'https://rich.example/r',
+      last_delivered_pay_to_30d: '0xAabbCcDdEeFf00112233445566778899aabbCcDd',
+      last_delivered_tx_30d: '0x' + 'a'.repeat(64),
+    }),
+    vet402Row({
+      url: 'https://bad-extra.example/r',
+      last_delivered_pay_to_30d: '0xshort',
+      last_delivered_tx_30d: '0x12',
+      record_url: 'https://vet402.com/observatory/e/bad',
+    }),
+  ] };
+  const delivery = createDeliveryElsewhere({ sources: [vet402Source(VET402_URL)], fetchImpl: async () => Response.json(feed) });
+  const a = await delivery.forUrl('https://a.example/v1/x?q=1', { waitMs: 1000 });
+  assert.deepEqual([a.source, a.paid_on, a.status, a.listing, a.license], ['vet402', '2026-12-24', 'delivered', 'https://vet402.com/observatory/e/newer', 'CC BY 4.0']);
+  assert.equal(a.network, 'eip155:42220');
+  assert.equal(a.method, 'POST', 'the method of the delivery that is shown');
+  assert.equal(await delivery.forUrl('https://b.example/y'), null, 'listed on Celo, paid on Base: dropped');
+  assert.equal((await delivery.forUrl('https://b.example/listed-on-base')).source, 'vet402', 'listed on Base, paid on Celo: kept');
+  assert.equal(await delivery.forUrl('https://b.example/no-network'), null, 'paid chain not given: dropped');
+  assert.equal(await delivery.forUrl('https://c.example/z'), null, 'no delivery date');
+  assert.equal(await delivery.forUrl('https://d.example/w'), null, 'bad date');
+  assert.equal(await delivery.forUrl('https://d.example/far'), null, 'a year of five digits');
+  assert.equal((await delivery.forUrl('https://evil.example/l')).listing, null, 'record host must be vet402.com');
+  const rich = await delivery.forUrl('https://rich.example/r');
+  assert.equal(rich.pay_to, '0xAabbCcDdEeFf00112233445566778899aabbCcDd');
+  assert.equal(rich.tx, `https://celoscan.io/tx/0x${'a'.repeat(64)}`);
+  const slim = await delivery.forUrl('https://bad-extra.example/r');
+  assert.equal(slim.listing, 'https://vet402.com/observatory/e/bad');
+  assert.equal(slim.pay_to, undefined);
+  assert.equal(slim.tx, undefined);
+  assert.ok(SOURCES.some((s) => s.name === 'vet402'), 'read by default');
+});
+
+test('vet402: catalog refresh every six hours; fetch never carries the URL being checked', async () => {
+  const target = 'https://seller.example/secret-path';
+  const fetched = [];
+  let clock = 1_000_000;
+  const now = () => clock;
+  const delivery = createDeliveryElsewhere({
+    sources: [vet402Source(VET402_URL)],
+    fetchImpl: async (u) => { fetched.push(String(u)); return Response.json({ rows: [vet402Row({ url: target })] }); },
+    now,
+  });
+  await delivery.forUrl(target, { waitMs: 2000 });
+  clock += TTL_MS - 1;
+  await delivery.forUrl(target, { waitMs: 2000 });
+  clock += 2;
+  await delivery.forUrl(target, { waitMs: 2000 });
+  assert.equal(fetched.length, 2, 'one load, then again after TTL');
+  assert.ok(fetched.every((u) => u === VET402_URL));
+  assert.ok(!fetched.some((u) => u.includes('seller.example')));
+});
+
+test('preflight: vet402 delivered_elsewhere wording for payTo match, mismatch, and no Celo on the 402', async () => {
+  const celoUsdc = '0xceba9300f2b948710d2653dd7b07f33a8b32118c';
+  const origin = await listen((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/openapi.json') { res.statusCode = 404; return res.end('{}'); }
+    const base = { scheme: 'exact', network: 'eip155:42220', amount: '10000', asset: celoUsdc, maxTimeoutSeconds: 60, extra: { name: 'USDC', version: '2' } };
+    const accepts = req.url === '/base-only'
+      ? [{ ...base, network: 'eip155:8453', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', payTo: '0x6B0F4651eD42893ab58139938175E4a69f175F25', extra: { name: 'USD Coin', version: '2' } }]
+      : req.url === '/no-celo'
+        ? [{ ...base, network: 'eip155:8453', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', payTo: '0x6B0F4651eD42893ab58139938175E4a69f175F25', extra: { name: 'USD Coin', version: '2' } }]
+        : [{ ...base, payTo: '0xAabbCcDdEeFf00112233445566778899aabbCcDd' }, { ...base, payTo: '0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB' }];
+    const challenge = { x402Version: 2, resource: { url: `http://${req.headers.host}${req.url}`, mimeType: 'application/json', description: 'x' }, accepts };
+    res.statusCode = 402;
+    res.setHeader('PAYMENT-REQUIRED', Buffer.from(JSON.stringify(challenge)).toString('base64'));
+    res.end(JSON.stringify(challenge));
+  });
+  const safeFetch = createSafeFetch({ allowPrivate: true });
+  const vet = (payTo) => ({ source: 'vet402', paid_on: '2026-12-24', status: 'delivered', listing: 'https://vet402.com/observatory/e/x', license: 'CC BY 4.0', network: 'eip155:42220', ...(payTo ? { pay_to: payTo } : {}) });
+  const delivery = (payTo) => ({ forUrl: async () => ({ ...vet(payTo), sources: [vet(payTo)] }) });
+  const plain = await preflight(`${origin}/celo`, { safeFetch });
+  const match = await preflight(`${origin}/celo`, { safeFetch, delivery: delivery('0xaabbccddeeff00112233445566778899aabbccdd') });
+  const mismatch = await preflight(`${origin}/celo`, { safeFetch, delivery: delivery('0x0000000000000000000000000000000000000001') });
+  const noCelo = await preflight(`${origin}/no-celo`, { safeFetch, delivery: delivery('0xaabbccddeeff00112233445566778899aabbccdd') });
+  assert.equal(match.verdict, plain.verdict);
+  assert.equal(mismatch.verdict, plain.verdict);
+  assert.equal(noCelo.verdict, plain.verdict);
+  assert.equal(match.reasons.find((r) => r.code === 'delivered_elsewhere').message, 'Bought with real USDC, and the answer came: vet402 on 2026-12-24 (on Celo, to the same payTo).');
+  assert.equal(mismatch.reasons.find((r) => r.code === 'delivered_elsewhere').message, 'Bought with real USDC, and the answer came: vet402 on 2026-12-24 (on Celo, to a payTo this 402 does not name).');
+  assert.equal(noCelo.reasons.find((r) => r.code === 'delivered_elsewhere').message, 'Bought with real USDC, and the answer came: vet402 on 2026-12-24 (on Celo).');
+  // The purchase used another method than the one probed here (GET): the line says so.
+  const post = await preflight(`${origin}/celo`, { safeFetch, delivery: { forUrl: async () => ({ ...vet(), method: 'POST', sources: [{ ...vet(), method: 'POST' }] }) } });
+  assert.equal(post.reasons.find((r) => r.code === 'delivered_elsewhere').message, 'Bought with real USDC, and the answer came: vet402 on 2026-12-24 (a POST on Celo).');
+  const get = await preflight(`${origin}/celo`, { safeFetch, delivery: { forUrl: async () => ({ ...vet(), method: 'GET', sources: [{ ...vet(), method: 'GET' }] }) } });
+  assert.equal(get.reasons.find((r) => r.code === 'delivered_elsewhere').message, 'Bought with real USDC, and the answer came: vet402 on 2026-12-24 (on Celo).');
+  // PayAPI wording unchanged beside vet402.
+  const mix = await preflight(`${origin}/celo`, { safeFetch, delivery: { forUrl: async () => ({ source: 'PayAPI Market', paid_on: '2026-10-20', status: 'verified', listing: 'https://payapi.market/x', sources: [vet('0xaabbccddeeff00112233445566778899aabbccdd'), { source: 'PayAPI Market', paid_on: '2026-10-20', status: 'verified', listing: 'https://payapi.market/x' }] }) } });
+  assert.match(mix.reasons.find((r) => r.code === 'delivered_elsewhere').message, /vet402 on 2026-12-24 \(on Celo, to the same payTo\), PayAPI Market on 2026-10-20\./);
+});
+
+test('VET402_DELIVERY_URL=off drops the default source', () => {
+  const path = require.resolve('../lib/delivery-elsewhere');
+  const prev = process.env.VET402_DELIVERY_URL;
+  process.env.VET402_DELIVERY_URL = 'off';
+  delete require.cache[path];
+  try {
+    const { SOURCES: off } = require('../lib/delivery-elsewhere');
+    assert.ok(!off.some((s) => s.name === 'vet402'));
+  } finally {
+    if (prev === undefined) delete process.env.VET402_DELIVERY_URL;
+    else process.env.VET402_DELIVERY_URL = prev;
+    delete require.cache[path];
+    require('../lib/delivery-elsewhere');
+  }
+});
+
+test('vet402: two deliveries on one day, the later one wins in either order', () => {
+  const early = vet402Row({ url: 'https://a.example/v1/x', method: 'GET', last_delivered_at_30d: '2026-12-24T01:00:00Z', record_url: 'https://vet402.com/observatory/e/early' });
+  const late = vet402Row({ url: 'https://a.example/v1/x', method: 'POST', last_delivered_at_30d: '2026-12-24T23:00:00Z', record_url: 'https://vet402.com/observatory/e/late' });
+  for (const rows of [[early, late], [late, early]]) {
+    const [entry] = [...vet402Source(VET402_URL).parse({ rows }).values()];
+    assert.deepEqual(entry.slice(0, 3), ['2026-12-24', 'delivered', 'https://vet402.com/observatory/e/late']);
+  }
 });
