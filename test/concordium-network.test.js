@@ -124,6 +124,23 @@ test('diagnose: extra.buyerProof is an info line (what the buyer must prove, and
     assert.equal(w.status, 'warn', JSON.stringify(wrong));
     assert.match(w.message, /no Concordium facilitator checks/);
   }
+  // Or a tie to those countries that the seller chooses.
+  const tie = (countryIn, ...by) => ({ countryIn, by });
+  const tied = await ask(['adult', tie(['gb', 'AT'], 'nationality', 'countryOfResidence')]);
+  assert.equal(tied.status, 'info');
+  assert.match(tied.message, /an adult \(18 or older\) and someone who lives in or is a national of Austria or United Kingdom .*role=buyer&country=AT,GB&by=countryOfResidence,nationality and/);
+  assert.match((await ask([tie(['DK'], 'idDocIssuer')])).message, /is someone who has an identity document from Denmark /);
+  assert.equal((await ask([{ residenceIn: ['AT'] }, tie(['AT'], 'nationality')])).status, 'info', 'both can be proven');
+  for (const wrong of [{ countryIn: ['AT'] }, tie(['UK'], 'nationality'), tie(['AT'], 'sex'), tie(['AT'], 'constructor'), tie(['AT']), { ...tie(['AT'], 'nationality'), residenceIn: ['AT'] }, 'country-in:AT', 'nationality-in:AT']) {
+    const w = await ask(['adult', wrong]);
+    assert.equal(w.status, 'warn', JSON.stringify(wrong));
+    assert.match(w.message, /no Concordium facilitator checks/);
+  }
+  for (const clash of [['eu-residence', tie(['AT'], 'countryOfResidence')], ['outside-embargo', tie(['AT'], 'countryOfResidence', 'nationality')], [tie(['AT'], 'nationality'), tie(['DE'], 'idDocIssuer')]]) {
+    const w = await ask(clash);
+    assert.equal(w.status, 'warn', JSON.stringify(clash));
+    assert.match(w.message, /can't be proven together/);
+  }
   const long = await ask([{ residenceIn: Array(900).fill('UK') }, ...Array.from({ length: 50 }, (_, i) => `fact-${i}`)]);
   assert.ok(long.message.length < 700, String(long.message.length));
   assert.match(long.message, /, 46 more, which/);
@@ -140,6 +157,16 @@ test('diagnose: extra.buyerProof is an info line (what the buyer must prove, and
     ['eu-residence', ['eu-residence']], [{ facts: 'outside-embargo' }, ['outside-embargo']], ['residence-in:AT', [{ residenceIn: ['AT'] }]],
     [{ facts: { residenceIn: ['AT'] } }, [{ residenceIn: ['AT'] }]], [{ residenceIn: ['DE'] }, [{ residenceIn: ['DE'] }]],
     [[{ residenceIn: [{ toString: 1 }] }], [{ residenceIn: ['<two-letter country code>'] }]], [true, ['adult']], [{}, ['adult']], [{ facts: null }, ['adult']],
+    // countryIn: what may show it is the seller's choice, so an unreadable "by" is a place to fill in, never a guess.
+    [['adult', tie(['UK', 'DE'], 'nationality')], ['adult', tie(['DE'], 'nationality')]],
+    [['adult', { countryIn: ['AT'] }], ['adult', tie(['AT'], '<countryOfResidence, nationality or idDocIssuer>')]],
+    [[tie(['AT'], 'sex', 'nationality')], [tie(['AT'], 'nationality')]],
+    [{ facts: ['adult'], countryIn: ['AT'], by: ['nationality'] }, ['adult', tie(['AT'], 'nationality')]],
+    [['eu-residence', tie(['AT', 'CH'], 'countryOfResidence')], [tie(['AT'], 'countryOfResidence')]],
+    [['outside-embargo', tie(['AT', 'IR'], 'countryOfResidence', 'nationality')], [tie(['AT'], 'countryOfResidence', 'nationality')]],
+    [[{ residenceIn: ['AT', 'DE'] }, tie(['AT', 'SE'], 'countryOfResidence')], [tie(['AT'], 'countryOfResidence')]],
+    [[tie(['AT', 'DE'], 'nationality', 'idDocIssuer'), tie(['DE'], 'nationality')], [tie(['DE'], 'nationality')]],
+    [[{ residenceIn: ['UK', 'AT'] }, tie(['DE'], 'nationality')], [{ residenceIn: ['AT'] }, tie(['DE'], 'nationality')]],
   ]) assert.deepEqual(repairedBuyerProof(want), better, JSON.stringify(want));
   for (const other of ['eu-residence', 'outside-embargo', { residenceIn: ['DE'] }]) {
     const w3 = await ask([other, { residenceIn: ['AT'] }]);
