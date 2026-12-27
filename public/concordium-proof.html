@@ -99,7 +99,7 @@
         <p id="tie-said" aria-live="polite"></p>
         <label for="tie-by">What your wallet shows</label>
         <select id="tie-by"><option value="countryOfResidence">The country I live in</option><option value="nationality">My nationality</option><option value="idDocIssuer">The country that issued my ID document</option></select>
-        <p>One is enough. Not every identity holds the country you live in: if your wallet marks it red, refuse there and choose another one here.</p>
+        <p>One is enough, if the seller accepts it (<code>by</code> in its 402). Not every identity holds the country you live in: if your wallet marks it red, refuse there and choose another one here.</p>
         </div>
         </div>
         <label class="check"><input type="checkbox" id="p-eu-nat"> Is an EU national</label>
@@ -238,7 +238,7 @@ function showCountries() {
 // A wallet takes one statement per attribute: what each choice is about. A tie to a country is about the attribute
 // chosen below it, among those the seller accepts ("by" in its 402; from the link) that no other choice is about.
 const TAKES = { 'p-eu-res': ['countryOfResidence'], 'p-res': ['countryOfResidence'], 'p-eu-nat': ['nationality'], 'p-embargo': ['countryOfResidence', 'nationality'] };
-let tieBy = Object.keys(ABOUT);
+let tieBy = Object.keys(ABOUT), tieKnown = false; // tieKnown: the link said what the seller accepts
 function showPlace() {
   const on = Object.keys(TAKES).filter((id) => $(id).checked);
   const taken = new Set(on.flatMap((id) => TAKES[id]));
@@ -265,7 +265,7 @@ if (q.get('residence') && q.get('role') === 'buyer') {
 }
 if (q.get('country') && q.get('role') === 'buyer') {
   const by = (q.get('by') || '').split(',').filter((a) => Object.hasOwn(ABOUT, a));
-  if (by.length) tieBy = by;
+  if (by.length) { tieBy = by; tieKnown = true; }
   $('p-tie').checked = true;
   $('tie-countries').value = q.get('country').split(',').join(', ');
 }
@@ -375,7 +375,7 @@ $('prove-app').onclick = () => prove(true);
 async function prove(phone) {
   $('prove').disabled = true;
   $('prove-app').disabled = true;
-  let wallet = null;
+  let wallet = null, asked = false; // asked: the wallet has the request and hasn't answered yet
   $('log').textContent = '';
   $('table').hidden = true;
   $('out').hidden = true;
@@ -385,7 +385,7 @@ async function prove(phone) {
     const role = $('role').value, buyer = role === 'buyer', other = role === 'other';
     let origin = null;
     if (!buyer) {
-      try { const u = new URL($('url').value.trim()); if (u.protocol !== 'https:') throw new Error(); origin = u.origin.toLowerCase(); } catch { throw new Error(other ? 'Give the seller as an https URL.' : 'Give the paid endpoint as an https URL.'); }
+      try { const u = new URL($('url').value.trim()); if (u.protocol !== 'https:') throw new Error(); origin = u.origin.toLowerCase(); } catch { throw new Stop(other ? 'Give the seller as an https URL.' : 'Give the paid endpoint as an https URL.'); }
     }
     const payTo = $('payTo').value.trim();
     const payerNetwork = $('payerNetwork').value;
@@ -416,7 +416,9 @@ async function prove(phone) {
     }).getStatements();
     const challenge = other ? await crossChallengeFor(network, origin, payerNetwork, payTo) : buyer ? await buyerChallengeFor(network, payTo) : await challengeFor(network, origin, payTo);
     log(`Confirm the proof in ${wallet.where}…`);
+    asked = true;
     const presentation = await wallet.prove(challenge, statements);
+    asked = false;
     log('Checking the proof with Concordium\'s verifier…');
     const res = await fetch(VERIFIER[network], { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(presentation) });
     const text = await res.text();
@@ -459,7 +461,7 @@ async function prove(phone) {
     log(err instanceof Stop || !phone ? said : /reject|denied|cancel|closed|expired/i.test(said) ? 'You didn\'t approve it in the app. Nothing was shared.' : `The app said: ${said}`, 'bad');
     // Refused in the wallet: perhaps the identity doesn't hold what was asked. Offer the next thing the seller accepts.
     const left = [...$('tie-by').options].filter((o) => !o.disabled).slice(1 + [...$('tie-by').options].filter((o) => !o.disabled).findIndex((o) => o.selected));
-    if (!(err instanceof Stop) && $('p-tie').checked && left.length) log(`If the wallet marked "${$('tie-by').selectedOptions[0].text}" red, your identity can't show it. Choose "${left[0].text}" in step 2 and try again: this seller accepts that too.`, 'warn');
+    if (asked && !(err instanceof Stop) && $('p-tie').checked && left.length) log(`If the wallet marked "${$('tie-by').selectedOptions[0].text}" red, your identity can't show it. Choose "${left[0].text}" in step 2 and try again${tieKnown ? ': this seller accepts that too' : ', if the seller accepts that ("by" in its 402)'}.`, 'warn');
   } finally {
     wallet?.close();
     $('prove').disabled = false;

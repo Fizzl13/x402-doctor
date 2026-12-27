@@ -129,6 +129,8 @@ test('diagnose: extra.buyerProof is an info line (what the buyer must prove, and
   const tied = await ask(['adult', tie(['gb', 'AT'], 'nationality', 'countryOfResidence')]);
   assert.equal(tied.status, 'info');
   assert.match(tied.message, /an adult \(18 or older\) and someone who lives in or is a national of Austria or United Kingdom .*role=buyer&country=AT,GB&by=countryOfResidence,nationality and/);
+  const real = by(await diagnose(await seller(ccd({ extra: { feePayer: FEE_PAYER, buyerProof: ['adult'] } })), { safeFetch }), 'accepts[0]-buyer-proof');
+  assert.match(real.message, /role=buyer&network=mainnet and/, 'the page starts on testnet');
   assert.match((await ask([tie(['DK'], 'idDocIssuer')])).message, /is someone who has an identity document from Denmark /);
   assert.equal((await ask([{ residenceIn: ['AT'] }, tie(['AT'], 'nationality')])).status, 'info', 'both can be proven');
   for (const wrong of [{ countryIn: ['AT'] }, tie(['UK'], 'nationality'), tie(['AT'], 'sex'), tie(['AT'], 'constructor'), tie(['AT']), { ...tie(['AT'], 'nationality'), residenceIn: ['AT'] }, 'country-in:AT', 'nationality-in:AT']) {
@@ -162,9 +164,20 @@ test('diagnose: extra.buyerProof is an info line (what the buyer must prove, and
     [['adult', { countryIn: ['AT'] }], ['adult', tie(['AT'], '<countryOfResidence, nationality or idDocIssuer>')]],
     [[tie(['AT'], 'sex', 'nationality')], [tie(['AT'], 'nationality')]],
     [{ facts: ['adult'], countryIn: ['AT'], by: ['nationality'] }, ['adult', tie(['AT'], 'nationality')]],
-    [['eu-residence', tie(['AT', 'CH'], 'countryOfResidence')], [tie(['AT'], 'countryOfResidence')]],
+    [['eu-residence', tie(['AT', 'CH'], 'countryOfResidence')], [{ residenceIn: ['AT'] }]],
     [['outside-embargo', tie(['AT', 'IR'], 'countryOfResidence', 'nationality')], [tie(['AT'], 'countryOfResidence', 'nationality')]],
-    [[{ residenceIn: ['AT', 'DE'] }, tie(['AT', 'SE'], 'countryOfResidence')], [tie(['AT'], 'countryOfResidence')]],
+    [[{ residenceIn: ['AT', 'DE'] }, tie(['AT', 'SE'], 'countryOfResidence')], [{ residenceIn: ['AT'] }]],
+    // A rule about residence or nationality never gets lost next to a tie about something else.
+    [['adult', 'eu-residence', { residenceIn: ['AT'] }, tie(['AT', 'DE'], 'idDocIssuer')], ['adult', { residenceIn: ['AT'] }, tie(['AT', 'DE'], 'idDocIssuer')]],
+    [['eu-nationality', { residenceIn: ['AT'] }, tie(['AT', 'CH'], 'nationality')], [{ residenceIn: ['AT'] }, tie(['AT'], 'nationality')]],
+    [['eu-residence', 'eu-nationality', tie(['DE'], 'countryOfResidence')], ['eu-nationality', { residenceIn: ['DE'] }]],
+    [['outside-embargo', tie(['AT'], 'nationality', 'idDocIssuer')], ['outside-embargo', tie(['AT'], 'idDocIssuer')]],
+    [['outside-embargo', { countryIn: ['AT'] }], ['outside-embargo', tie(['AT'], '<idDocIssuer>')]],
+    // What is still to be filled in can be proven once it is.
+    [['eu-residence', tie(['UK'], 'countryOfResidence')], [{ residenceIn: ['<two-letter country code>'] }]],
+    [['eu-residence', { countryIn: ['AT'] }], ['eu-residence', tie(['AT'], '<nationality or idDocIssuer>')]],
+    // The words of an answer, copied into the rule.
+    [['adult', 'nationality-in:AT,DE'], ['adult', tie(['AT', 'DE'], 'nationality')]], [['document-issuer-in:DK'], [tie(['DK'], 'idDocIssuer')]],
     [[tie(['AT', 'DE'], 'nationality', 'idDocIssuer'), tie(['DE'], 'nationality')], [tie(['DE'], 'nationality')]],
     [[{ residenceIn: ['UK', 'AT'] }, tie(['DE'], 'nationality')], [{ residenceIn: ['AT'] }, tie(['DE'], 'nationality')]],
   ]) assert.deepEqual(repairedBuyerProof(want), better, JSON.stringify(want));
