@@ -173,6 +173,12 @@ test('diagnose: extra.buyerProof is an info line (what the buyer must prove, and
     [['eu-residence', 'eu-nationality', tie(['DE'], 'countryOfResidence')], ['eu-nationality', { residenceIn: ['DE'] }]],
     [['outside-embargo', tie(['AT'], 'nationality', 'idDocIssuer')], ['outside-embargo', tie(['AT'], 'idDocIssuer')]],
     [['outside-embargo', { countryIn: ['AT'] }], ['outside-embargo', tie(['AT'], '<idDocIssuer>')]],
+    // Two ties: both kept where a wallet can prove both, one with a choice where it can't.
+    [[tie(['AT'], 'countryOfResidence'), tie(['DE'], 'nationality')], [{ residenceIn: ['AT'] }, tie(['DE'], 'nationality')]],
+    [[tie(['AT', 'DE'], 'nationality'), tie(['AT'], 'idDocIssuer')], [tie(['AT'], '<nationality or idDocIssuer>')]],
+    [['eu-residence', tie(['AT'], 'countryOfResidence'), { countryIn: ['AT'] }], [{ residenceIn: ['AT'] }, tie(['AT'], '<nationality or idDocIssuer>')]],
+    [['eu-nationality', { residenceIn: ['CH'] }, tie(['AT'], 'countryOfResidence', 'nationality')], [{ residenceIn: ['CH'] }, tie(['AT'], 'nationality')]],
+    [[[[{ residenceIn: ['AT'] }]]], [{ residenceIn: ['AT'] }]],
     // What is still to be filled in can be proven once it is.
     [['eu-residence', tie(['UK'], 'countryOfResidence')], [{ residenceIn: ['<two-letter country code>'] }]],
     [['eu-residence', { countryIn: ['AT'] }], ['eu-residence', tie(['AT'], '<nationality or idDocIssuer>')]],
