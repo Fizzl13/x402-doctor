@@ -1342,7 +1342,10 @@ agent sends it with its payments (`extensions["concordium-buyer-proof"]`) to sel
 (`extra.buyerProof` in their 402, e.g. `["adult"]`, or with a list of countries the buyer must live in:
 `["adult", { "residenceIn": ["AT", "CZ"] }]`, two-letter ISO codes), and the facilitator checks it before it sponsors the
 payment. `&residence=AT,CZ` in the page's address fills that list in; the proof shows that the buyer lives in one of the
-countries, not in which.
+countries, not in which. An identity need not hold a country of residence, so a seller may accept another tie to its
+countries: `{ "countryIn": ["AT", "CZ"], "by": ["countryOfResidence", "nationality", "idDocIssuer"] }`, shown by a proof
+about one attribute in `by` (`&country=AT,CZ&by=…` in the page's address). With `nationality` it also lets in nationals who
+live elsewhere.
 
 The paid preflight tells an agent both before it pays. The seller's proof is an info line (`concordium_seller_proof`:
 what the person behind the payTo proved), or caution when it doesn't hold (`concordium_seller_proof_invalid`, as a

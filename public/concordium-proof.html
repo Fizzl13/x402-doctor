@@ -92,11 +92,20 @@
         <input id="countries" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AT, CZ, DE">
         <p id="countries-said" aria-live="polite"></p>
         </div>
+        <label class="check"><input type="checkbox" id="p-tie"> Has a tie to one of the countries the seller sells to: lives there, is a national, or has an ID document from there</label>
+        <div id="tie-list" style="margin-bottom:14px" hidden>
+        <label for="tie-countries">Those countries, as two-letter codes (the seller's 402 lists them in <code>countryIn</code>)</label>
+        <input id="tie-countries" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AT, CZ, DE">
+        <p id="tie-said" aria-live="polite"></p>
+        <label for="tie-by">What your wallet shows</label>
+        <select id="tie-by"><option value="countryOfResidence">The country I live in</option><option value="nationality">My nationality</option><option value="idDocIssuer">The country that issued my ID document</option></select>
+        <p>One is enough, if the seller accepts it (<code>by</code> in its 402). Not every identity holds the country you live in: if your wallet marks it red, refuse there and choose another one here.</p>
+        </div>
         </div>
         <label class="check"><input type="checkbox" id="p-eu-nat"> Is an EU national</label>
         <label class="check"><input type="checkbox" id="p-doc"> Their identity document is still valid</label>
         <label class="check"><input type="checkbox" id="p-embargo"> Not a national or resident of Cuba, Iran or North Korea (countries under a comprehensive US embargo)</label>
-        <p id="one-place" hidden>A wallet proves one thing about the country you live in, so any other choice about it is off.</p>
+        <p id="one-place" hidden>A wallet proves one thing about the country you live in, so any other choice about it is off. The same goes for your nationality.</p>
       </div>
     </div>
   </section>
@@ -201,41 +210,68 @@ function showRole() {
   $('out').hidden = true;
 }
 // A buyer can prove "I live in one of these countries", for a seller with a list of its own (extra.buyerProof:
-// [{ residenceIn: ["AT", "CZ"] }]); ?residence=AT,CZ fills it in.
+// [{ residenceIn: ["AT", "CZ"] }]); ?residence=AT,CZ fills it in. Or, where the seller accepts another tie to its
+// countries ({ countryIn: [...], by: [...] }), one of the attributes in `by`; ?country=AT,CZ&by=nationality,idDocIssuer.
 const NO_COUNTRY = ['AC', 'CP', 'CQ', 'DG', 'EA', 'EU', 'EZ', 'IC', 'QO', 'TA', 'UN', 'XA', 'XB', 'XK', 'ZZ']; // known to the browser, not in ISO 3166-1
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
-function countries() {
-  const codes = [...new Set($('countries').value.toUpperCase().split(/[^A-Z]+/).filter(Boolean))].sort();
+function countriesIn(id) {
+  const codes = [...new Set($(id).value.toUpperCase().split(/[^A-Z]+/).filter(Boolean))].sort();
   const bad = codes.filter((c) => !/^[A-Z]{2}$/.test(c) || NO_COUNTRY.includes(c) || Intl.getCanonicalLocales(`und-${c}`)[0] !== `und-${c}` || !regionNames.of(c));
   return { codes, bad };
 }
+// What the wallet proves about a list, by attribute: the fact in the file, and the words for it.
+const ABOUT = {
+  countryOfResidence: { fact: 'residence-in', you: 'you live in', is: 'lives in' },
+  nationality: { fact: 'nationality-in', you: 'you are a national of', is: 'is a national of' },
+  idDocIssuer: { fact: 'document-issuer-in', you: 'your ID document comes from', is: 'has an ID document from' },
+};
+function saidOf(id, attribute) {
+  const { codes, bad } = countriesIn(id), { you } = ABOUT[attribute];
+  return bad.length ? `${bad.join(', ')}: not a two-letter country code${bad.includes('UK') ? ' (the United Kingdom is GB)' : ''}.`
+    : codes.length === 1 ? `${regionNames.of(codes[0])}. With one country on the list, the proof does tell that ${you} that country.`
+    : codes.length ? `${codes.map((c) => regionNames.of(c)).join(', ')}. The proof tells that ${you} one of these, not which.` : '';
+}
 function showCountries() {
-  const { codes, bad } = countries();
-  $('countries-said').textContent = bad.length ? `${bad.join(', ')}: not a two-letter country code${bad.includes('UK') ? ' (the United Kingdom is GB)' : ''}.`
-    : codes.length === 1 ? `${regionNames.of(codes[0])}. With one country on the list, the proof does tell that you live there.`
-    : codes.length ? `${codes.map((c) => regionNames.of(c)).join(', ')}. The proof tells that you live in one of these, not in which.` : '';
+  $('countries-said').textContent = saidOf('countries', 'countryOfResidence');
+  $('tie-said').textContent = saidOf('tie-countries', $('tie-by').value);
 }
-// A wallet takes one statement per attribute, and these three all say something about the country of residence.
-const PLACE = ['p-eu-res', 'p-res', 'p-embargo'];
+// A wallet takes one statement per attribute: what each choice is about. A tie to a country is about the attribute
+// chosen below it, among those the seller accepts ("by" in its 402; from the link) that no other choice is about.
+const TAKES = { 'p-eu-res': ['countryOfResidence'], 'p-res': ['countryOfResidence'], 'p-eu-nat': ['nationality'], 'p-embargo': ['countryOfResidence', 'nationality'] };
+let tieBy = Object.keys(ABOUT), tieKnown = false; // tieKnown: the link said what the seller accepts
 function showPlace() {
-  const on = PLACE.find((id) => $(id).checked);
-  for (const id of PLACE) {
-    $(id).disabled = Boolean(on) && id !== on;
-    $(id).closest('label').style.color = $(id).disabled ? 'var(--soft)' : '';
+  const on = Object.keys(TAKES).filter((id) => $(id).checked);
+  const taken = new Set(on.flatMap((id) => TAKES[id]));
+  for (const o of $('tie-by').options) o.hidden = o.disabled = !tieBy.includes(o.value) || taken.has(o.value);
+  const free = [...$('tie-by').options].filter((o) => !o.disabled);
+  if (free.length && !free.some((o) => o.value === $('tie-by').value)) $('tie-by').value = free[0].value;
+  if (!free.length) $('p-tie').checked = false;
+  const off = { 'p-tie': !free.length };
+  for (const id of Object.keys(TAKES)) off[id] = !$(id).checked && (TAKES[id].some((a) => taken.has(a)) || ($('p-tie').checked && free.every((o) => TAKES[id].includes(o.value))));
+  for (const [id, is] of Object.entries(off)) {
+    $(id).disabled = is;
+    $(id).closest('label').style.color = is ? 'var(--soft)' : '';
   }
-  $('one-place').hidden = !on;
+  $('one-place').hidden = !Object.values(off).some(Boolean);
   $('res-list').hidden = !$('p-res').checked;
+  $('tie-list').hidden = !$('p-tie').checked;
+  showCountries();
 }
-for (const id of PLACE) $(id).onchange = showPlace;
-$('countries').oninput = showCountries;
+for (const id of [...Object.keys(TAKES), 'p-tie', 'tie-by']) $(id).onchange = showPlace;
+$('countries').oninput = $('tie-countries').oninput = showCountries;
 if (q.get('residence') && q.get('role') === 'buyer') {
   $('p-res').checked = true;
   $('countries').value = q.get('residence').split(',').join(', ');
-  showCountries();
+}
+if (q.get('country') && q.get('role') === 'buyer') {
+  const by = (q.get('by') || '').split(',').filter((a) => Object.hasOwn(ABOUT, a));
+  if (by.length) { tieBy = by; tieKnown = true; }
+  $('p-tie').checked = true;
+  $('tie-countries').value = q.get('country').split(',').join(', ');
 }
 function showResidence() {
   $('res-only').hidden = $('role').value === 'seller';
-  if ($('role').value === 'seller') $('p-res').checked = false;
+  if ($('role').value === 'seller') $('p-res').checked = $('p-tie').checked = false;
   showPlace();
 }
 $('role').onchange = () => { showRole(); showResidence(); };
@@ -339,7 +375,7 @@ $('prove-app').onclick = () => prove(true);
 async function prove(phone) {
   $('prove').disabled = true;
   $('prove-app').disabled = true;
-  let wallet = null;
+  let wallet = null, asked = false; // asked: the wallet has the request and hasn't answered yet
   $('log').textContent = '';
   $('table').hidden = true;
   $('out').hidden = true;
@@ -349,7 +385,7 @@ async function prove(phone) {
     const role = $('role').value, buyer = role === 'buyer', other = role === 'other';
     let origin = null;
     if (!buyer) {
-      try { const u = new URL($('url').value.trim()); if (u.protocol !== 'https:') throw new Error(); origin = u.origin.toLowerCase(); } catch { throw new Error(other ? 'Give the seller as an https URL.' : 'Give the paid endpoint as an https URL.'); }
+      try { const u = new URL($('url').value.trim()); if (u.protocol !== 'https:') throw new Error(); origin = u.origin.toLowerCase(); } catch { throw new Stop(other ? 'Give the seller as an https URL.' : 'Give the paid endpoint as an https URL.'); }
     }
     const payTo = $('payTo').value.trim();
     const payerNetwork = $('payerNetwork').value;
@@ -358,9 +394,11 @@ async function prove(phone) {
       if (!ok) throw new Stop('Give the address your agent pays from on that network.');
     } else if (!/^[1-9A-HJ-NP-Za-km-z]{50}$/.test(payTo)) throw new Stop(buyer ? 'Give the account your agent pays from (a Concordium account address).' : 'payTo must be a Concordium account address.');
     const proves = [['p-age', 'adult'], ['p-eu-res', 'eu-residence'], ['p-eu-nat', 'eu-nationality'], ['p-doc', 'id-document-valid'], ['p-embargo', 'outside-embargo']].filter(([id]) => $(id).checked).map(([, k]) => k);
-    const live = $('p-res').checked ? countries() : null;
-    if (live && (live.bad.length || !live.codes.length || live.codes.length > 100)) throw new Stop(live.bad.length ? $('countries-said').textContent : live.codes.length ? 'At most 100 countries.' : 'Give the countries the seller sells to.');
-    if (live) proves.push(`residence-in:${live.codes.join(',')}`);
+    const lists = [['p-res', 'countries', 'countryOfResidence'], ['p-tie', 'tie-countries', $('tie-by').value]].filter(([id]) => $(id).checked).map(([, id, attribute]) => ({ ...countriesIn(id), said: saidOf(id, attribute), attribute, fact: ABOUT[attribute].fact }));
+    for (const l of lists) {
+      if (l.bad.length || !l.codes.length || l.codes.length > 100) throw new Stop(l.bad.length ? l.said : l.codes.length ? 'At most 100 countries.' : 'Give the countries the seller sells to.');
+      proves.push(`${l.fact}:${l.codes.join(',')}`);
+    }
     if (!proves.length) throw new Stop('Pick at least one fact to prove.');
     wallet = phone ? phoneWallet(network, walletConnectId) : browserWallet(network);
     log(`Connecting to ${wallet.where}…`);
@@ -371,14 +409,16 @@ async function prove(phone) {
     const statements = new sdk.Web3StatementBuilder().addForIdentityCredentials(ISSUERS, (b) => {
       if (proves.includes('adult')) b.addRange('dob', '18000101', adultBound(today()));
       if (proves.includes('eu-residence')) b.addEUResidency();
-      if (live) b.addMembership('countryOfResidence', live.codes);
+      for (const l of lists) b.addMembership(l.attribute, l.codes);
       if (proves.includes('eu-nationality')) b.addEUNationality();
       if (proves.includes('id-document-valid')) b.addRange('idDocExpiresAt', today(), '99991231');
       if (proves.includes('outside-embargo')) { b.addNonMembership('nationality', EMBARGOED); b.addNonMembership('countryOfResidence', EMBARGOED); }
     }).getStatements();
     const challenge = other ? await crossChallengeFor(network, origin, payerNetwork, payTo) : buyer ? await buyerChallengeFor(network, payTo) : await challengeFor(network, origin, payTo);
     log(`Confirm the proof in ${wallet.where}…`);
+    asked = true;
     const presentation = await wallet.prove(challenge, statements);
+    asked = false;
     log('Checking the proof with Concordium\'s verifier…');
     const res = await fetch(VERIFIER[network], { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(presentation) });
     const text = await res.text();
@@ -406,7 +446,7 @@ async function prove(phone) {
     $('table').hidden = false;
     $('table').querySelector('tbody').innerHTML = [
       ['Proof', '<span class="ok">valid (Concordium verifier) ✓</span>'],
-      ['Proves', esc(proves.map((f) => (f.startsWith('residence-in:') ? `lives in one of ${live.codes.join(', ')}` : f)).join(', '))],
+      ['Proves', esc(proves.map((f) => { const l = lists.find((x) => f.startsWith(`${x.fact}:`)); return l ? `${ABOUT[l.attribute].is} one of ${l.codes.join(', ')}` : f; }).join(', '))],
       ['Tied to', other ? `${esc(origin)}<br>payments from ${esc(payerOf(payerNetwork, payTo))} (${esc($('payerNetwork').selectedOptions[0].text)})` : buyer ? `payments from ${esc(payTo)}` : `${esc(origin)}<br>${esc(payTo)}`],
       ...(payerKey ? [['Control', `<span class="ok">the address's key is bound to ${esc(payerKey.account)} with CIS-8 ✓</span>`]] : []),
       ['Credential', esc(cred)],
@@ -419,6 +459,9 @@ async function prove(phone) {
     const said = err?.message || String(err);
     if (phone) $('no-app').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     log(err instanceof Stop || !phone ? said : /reject|denied|cancel|closed|expired/i.test(said) ? 'You didn\'t approve it in the app. Nothing was shared.' : `The app said: ${said}`, 'bad');
+    // Refused in the wallet: perhaps the identity doesn't hold what was asked. Offer the next thing the seller accepts.
+    const left = [...$('tie-by').options].filter((o) => !o.disabled).slice(1 + [...$('tie-by').options].filter((o) => !o.disabled).findIndex((o) => o.selected));
+    if (asked && !(err instanceof Stop) && $('p-tie').checked && left.length) log(`If the wallet marked "${$('tie-by').selectedOptions[0].text}" red, your identity can't show it. Choose "${left[0].text}" in step 2 and try again${tieKnown ? ': this seller accepts that too' : ', if the seller accepts that ("by" in its 402)'}.`, 'warn');
   } finally {
     wallet?.close();
     $('prove').disabled = false;
