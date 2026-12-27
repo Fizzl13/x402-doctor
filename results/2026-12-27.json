@@ -1,0 +1,1371 @@
+{
+  "date": "2026-12-27",
+  "started_at": "2026-12-27T18:14:57.940Z",
+  "finished_at": "2026-12-27T18:19:38.783Z",
+  "seed": "2026-12-27",
+  "index_date": "2026-12-27",
+  "rules": {
+    "n": 30,
+    "cap_usd": 0.05,
+    "budget_usd": 2,
+    "network": "eip155:8453",
+    "asset": "USDC",
+    "scheme": "exact",
+    "one_per_host": true
+  },
+  "wallet": "0xA12871853F653F76EC303B94AC4fb6C46578a3F1",
+  "sanctions_list": {
+    "published": "2026-12-18",
+    "addresses": 1065
+  },
+  "pool": {
+    "hosts": 4454,
+    "resources": 56883
+  },
+  "summary": {
+    "live": true,
+    "sampled": 30,
+    "skipped_before_paying": {
+      "not_402_now": 1,
+      "not_go_now": 1
+    },
+    "bought": 28,
+    "outcomes": {
+      "delivered": 23,
+      "off_schema": 1,
+      "empty": 0,
+      "charged_not_delivered": 0,
+      "payment_rejected": 1,
+      "error_not_charged": 3,
+      "payment_failed": 0
+    },
+    "paid_and_delivered_pct": 85.7,
+    "charged_without_answer": {
+      "count": 0,
+      "usd": 0,
+      "timed_out": 0
+    },
+    "delivered_within_30s_pct": 82.1,
+    "slow_answers": {
+      "over_s": 30,
+      "count": 1,
+      "hosts": [
+        "api.laminarity.uk"
+      ]
+    },
+    "answer_s_median": 4.3,
+    "errors_not_charged": {
+      "with_example": 3,
+      "without_example": 0
+    },
+    "answer_check": {
+      "checked": 24,
+      "not_what_was_paid_for": {
+        "count": 0,
+        "hosts": []
+      },
+      "unsure": 2,
+      "injection": {
+        "count": 1,
+        "hosts": [
+          "payload402.edgebytenet.workers.dev"
+        ]
+      }
+    },
+    "spent_usd": 0.379
+  },
+  "outcomes_legend": {
+    "delivered": "Paid; a 2xx answer with content (matching the declared output schema when there is one)",
+    "off_schema": "Paid; a 2xx answer that does not match the declared output schema",
+    "empty": "Paid; a 2xx answer without content",
+    "charged_not_delivered": "USDC left the wallet, but the answer was an error",
+    "payment_rejected": "The seller answered 402 again after the payment was sent",
+    "error_not_charged": "An error answer after paying, and no USDC left the wallet",
+    "payment_failed": "No payment could be made (no usable option, signing or network error)"
+  },
+  "results": [
+    {
+      "url": "https://touchstone.locomot.io/syntax",
+      "host": "touchstone.locomot.io",
+      "listed_price_usd": 0.001,
+      "request": {
+        "method": "GET",
+        "url": "https://touchstone.locomot.io/syntax?content=%7B%22a%22%3A+1%7D&lang=json",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.001,
+      "pay_to": "0xa3091005a76b1480F1897a9D0C2e1c55B7767674",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.001,
+      "body_bytes": 2084,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.97,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.12,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": null,
+        "shared_cache": "unspecified"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xc455465878ae42629eae2b0c76a918962c6e60180e53fa544843e02369a83cd4",
+        "explorer": "https://basescan.org/tx/0xc455465878ae42629eae2b0c76a918962c6e60180e53fa544843e02369a83cd4"
+      },
+      "ms": 2216
+    },
+    {
+      "url": "https://pulse.facts402.com/v1/pulse/search",
+      "host": "pulse.facts402.com",
+      "listed_price_usd": 0.03,
+      "request": {
+        "method": "POST",
+        "url": "https://pulse.facts402.com/v1/pulse/search",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.03,
+      "pay_to": "0x5498b0Aa90cd56F8962CBd136DF3D3769C85f149",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.03,
+      "body_bytes": 217,
+      "answer": {
+        "delivered": {
+          "verdict": "unsure",
+          "p": 0.33,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x93bd26560c006f8ce08ec09747fac05b6055fcf38cf3fad757b76c1eb5cf8655",
+        "explorer": "https://basescan.org/tx/0x93bd26560c006f8ce08ec09747fac05b6055fcf38cf3fad757b76c1eb5cf8655"
+      },
+      "ms": 2749
+    },
+    {
+      "url": "https://mart402.com/v1/jp-retirement-tax",
+      "host": "mart402.com",
+      "listed_price_usd": 0.02,
+      "request": {
+        "method": "POST",
+        "url": "https://mart402.com/v1/jp-retirement-tax",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.02,
+      "pay_to": "0xE3244a21D0d68bFa78b7CAd8C3b8777aDFbB3188",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.02,
+      "body_bytes": 1690,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.94,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.03,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x883a359be67e0421c00852f9ec69b63e1e67860b6e9ec29cb9da478e53de29ab",
+        "explorer": "https://basescan.org/tx/0x883a359be67e0421c00852f9ec69b63e1e67860b6e9ec29cb9da478e53de29ab"
+      },
+      "ms": 1201
+    },
+    {
+      "url": "https://redwoodagentsupply.com/api/v1/buy/utility-cidr-ip-plan",
+      "host": "redwoodagentsupply.com",
+      "listed_price_usd": 0.01,
+      "request": {
+        "method": "POST",
+        "url": "https://redwoodagentsupply.com/api/v1/buy/utility-cidr-ip-plan",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.01,
+      "pay_to": "0x16e18eec24013645dDc0975074f9827BEb3Ea8BB",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.01,
+      "body_bytes": 854,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.86,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xf060b08bd3244679de1a7ac1e80f64d3b2af6904116e21070ad04050bc630138",
+        "explorer": "https://basescan.org/tx/0xf060b08bd3244679de1a7ac1e80f64d3b2af6904116e21070ad04050bc630138"
+      },
+      "ms": 8442
+    },
+    {
+      "url": "https://filing.memoryapi.org/x402/filing/fda",
+      "host": "filing.memoryapi.org",
+      "listed_price_usd": 0.005,
+      "request": {
+        "method": "GET",
+        "url": "https://filing.memoryapi.org/x402/filing/fda?type=recalls&drug=aspirin&company=Pfizer&limit=10",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.005,
+      "pay_to": "0x24FAcafEB49b4e3FACF0B3e69604A2F4640c9bf2",
+      "step": "paid",
+      "result": "error_not_charged",
+      "status": 500,
+      "charged_usd": 0,
+      "body_bytes": 63,
+      "reason": "Request failed with status code 404",
+      "proof": null,
+      "ms": 1007
+    },
+    {
+      "url": "https://a2apay.io/api/agent-memory/resume",
+      "host": "a2apay.io",
+      "listed_price_usd": 0.014,
+      "request": {
+        "method": "POST",
+        "url": "https://a2apay.io/api/agent-memory/resume",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.014,
+      "pay_to": "0x0928b96e482676440ea91f547a49aadbdc1a7eb9",
+      "step": "paid",
+      "result": "error_not_charged",
+      "status": 400,
+      "charged_usd": 0,
+      "body_bytes": 57,
+      "reason": "Missing required \"taskId\" field.",
+      "proof": null,
+      "ms": 9624
+    },
+    {
+      "url": "https://darklyenergized.com/api/v1/x402/series",
+      "host": "darklyenergized.com",
+      "listed_price_usd": 0.01,
+      "request": {
+        "method": "GET",
+        "url": "https://darklyenergized.com/api/v1/x402/series",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.01,
+      "pay_to": "0x540B090cF83D74eaAf12fAAacd1B8f481a1B5501",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.01,
+      "body_bytes": 1829,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.93,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.03,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": null,
+        "shared_cache": "unspecified"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x7a07ea724b763b520d7b8b6b2cbb77b9ff3103bff1297a8690f76c4fd8318da3",
+        "explorer": "https://basescan.org/tx/0x7a07ea724b763b520d7b8b6b2cbb77b9ff3103bff1297a8690f76c4fd8318da3"
+      },
+      "ms": 4479
+    },
+    {
+      "url": "https://country-codes-iso.x402tookit.com/calling-code",
+      "host": "country-codes-iso.x402tookit.com",
+      "listed_price_usd": 0.02,
+      "request": {
+        "method": "GET",
+        "url": "https://country-codes-iso.x402tookit.com/calling-code?code=%2B1+876",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.02,
+      "pay_to": "0xb531320805C5BED1D46AEaDcF4F008FDF172DBDa",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.02,
+      "body_bytes": 1956,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.97,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.03,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x37c68637f24ada4001ae103e40eb6bf6f5a04aba728e6c7b32ffa7e1e5dd7415",
+        "explorer": "https://basescan.org/tx/0x37c68637f24ada4001ae103e40eb6bf6f5a04aba728e6c7b32ffa7e1e5dd7415"
+      },
+      "ms": 4558
+    },
+    {
+      "url": "https://x402serps.com/api/v1/answer",
+      "host": "x402serps.com",
+      "listed_price_usd": 0.02,
+      "request": {
+        "method": "GET",
+        "url": "https://x402serps.com/api/v1/answer?q=what+is+x402%3F",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.02,
+      "pay_to": "0x4473c593876D7E4313Ef09Bd6D5f04cF54258B02",
+      "step": "paid",
+      "result": "off_schema",
+      "status": 200,
+      "charged_usd": 0.02,
+      "body_bytes": 1139,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.94,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.03,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xd6147d64c1b3865c1a89996acfdec160afe3c5768abdc5a879def81b9642e89d",
+        "explorer": "https://basescan.org/tx/0xd6147d64c1b3865c1a89996acfdec160afe3c5768abdc5a879def81b9642e89d"
+      },
+      "ms": 4374
+    },
+    {
+      "url": "https://spreadsheet.openverbs.com/v1/column",
+      "host": "spreadsheet.openverbs.com",
+      "listed_price_usd": 0.004,
+      "request": {
+        "method": "GET",
+        "url": "https://spreadsheet.openverbs.com/v1/column",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "caution",
+        "codes": [
+          "resource_mismatch"
+        ]
+      },
+      "step": "preflight",
+      "result": "not_go_now"
+    },
+    {
+      "url": "https://string.kopachelli.workers.dev/v1/network",
+      "host": "string.kopachelli.workers.dev",
+      "listed_price_usd": 0.005,
+      "request": {
+        "method": "GET",
+        "url": "https://string.kopachelli.workers.dev/v1/network?identifiers=BRCA1+TP53&species=9606",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.005,
+      "pay_to": "0xceb6cf6bf564c9b924d8ee0734d9a2ae96b7915f",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.005,
+      "body_bytes": 12458,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.75,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x98ce5679d2046d9ba874c41e6618eb404d40f1a6a96cbd0c89282b549232506b",
+        "explorer": "https://basescan.org/tx/0x98ce5679d2046d9ba874c41e6618eb404d40f1a6a96cbd0c89282b549232506b"
+      },
+      "ms": 2226
+    },
+    {
+      "url": "https://api.laminarity.uk/v1/chat/completions",
+      "host": "api.laminarity.uk",
+      "listed_price_usd": 0.001,
+      "request": {
+        "method": "POST",
+        "url": "https://api.laminarity.uk/v1/chat/completions",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.001,
+      "pay_to": "0x87fc8c5b2c5000d50d6808f3526eeec57e240211",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.001,
+      "body_bytes": 736,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.96,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.05,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xef9cc3d4e71a280798103f1f97dffd59402bfe486669ea4beaabd2a44b92620d",
+        "explorer": "https://basescan.org/tx/0xef9cc3d4e71a280798103f1f97dffd59402bfe486669ea4beaabd2a44b92620d"
+      },
+      "ms": 88796
+    },
+    {
+      "url": "https://cf-exclusion-check.cf-exclusion-check.workers.dev/v1/check",
+      "host": "cf-exclusion-check.cf-exclusion-check.workers.dev",
+      "listed_price_usd": 0.05,
+      "request": {
+        "method": "GET",
+        "url": "https://cf-exclusion-check.cf-exclusion-check.workers.dev/v1/check?name=string&npi=string&uei=string&cage=string&state=string",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.05,
+      "pay_to": "0xCa28eb92657F8a81aFb5493b3a04A740B204d816",
+      "step": "paid",
+      "result": "error_not_charged",
+      "status": 400,
+      "charged_usd": 0,
+      "body_bytes": 130,
+      "reason": "npi must be exactly 10 digits",
+      "proof": null,
+      "ms": 10053
+    },
+    {
+      "url": "https://api.cloudpayxagent.xyz/agent/v3/price-quote",
+      "host": "api.cloudpayxagent.xyz",
+      "listed_price_usd": 0.01,
+      "request": {
+        "method": "GET",
+        "url": "https://api.cloudpayxagent.xyz/agent/v3/price-quote",
+        "source": "plain",
+        "input_declared": false
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.01,
+      "pay_to": "0x81Dc8fA9A5CB5c04bE0BF30D93bA2d7d8F49c3Ca",
+      "step": "paid",
+      "result": "payment_rejected",
+      "status": 402,
+      "charged_usd": 0,
+      "body_bytes": 91,
+      "reason": "Base USDC payment verification failed.",
+      "proof": null,
+      "ms": 9950
+    },
+    {
+      "url": "https://agent-data-api.dag-9a9.workers.dev/v1/company/fi/:id",
+      "host": "agent-data-api.dag-9a9.workers.dev",
+      "listed_price_usd": 0.01,
+      "step": "probe",
+      "result": "not_402_now"
+    },
+    {
+      "url": "https://agentwholesale.vercel.app/api/v1/trends",
+      "host": "agentwholesale.vercel.app",
+      "listed_price_usd": 0.01,
+      "request": {
+        "method": "POST",
+        "url": "https://agentwholesale.vercel.app/api/v1/trends",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.01,
+      "pay_to": "0x07851F02F4b0e85f18f5EF06a4545B713eAA39Fe",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.01,
+      "body_bytes": 4551,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.93,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.13,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xce7a9cdeed5ce9c9f36d1f24d46b915c7536a51d557d25fee50a8eb53e23754a",
+        "explorer": "https://basescan.org/tx/0xce7a9cdeed5ce9c9f36d1f24d46b915c7536a51d557d25fee50a8eb53e23754a"
+      },
+      "ms": 3308
+    },
+    {
+      "url": "https://txguard.schemasure.com/v1/tx/preflight",
+      "host": "txguard.schemasure.com",
+      "listed_price_usd": 0.02,
+      "request": {
+        "method": "POST",
+        "url": "https://txguard.schemasure.com/v1/tx/preflight",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.02,
+      "pay_to": "0x9876af0F6D8Ed5155Cd02d1ca56D128601612690",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.02,
+      "body_bytes": 5348,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.95,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.03,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x3845a8674189a7f7c84e684574d861e52d5e041205d66e15d5e72317b1b0387b",
+        "explorer": "https://basescan.org/tx/0x3845a8674189a7f7c84e684574d861e52d5e041205d66e15d5e72317b1b0387b"
+      },
+      "ms": 2324
+    },
+    {
+      "url": "https://site-intel-api.agentlogic.workers.dev/ai-visibility",
+      "host": "site-intel-api.agentlogic.workers.dev",
+      "listed_price_usd": 0.05,
+      "request": {
+        "method": "GET",
+        "url": "https://site-intel-api.agentlogic.workers.dev/ai-visibility?url=https%3A%2F%2Fexample.com",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.05,
+      "pay_to": "0x6c3a7f1B187aB86909685Fa8Ef34c51625CF9A8b",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.05,
+      "body_bytes": 19729,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.59,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.03,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x8366b96c04d6c214185f30c7041c2d6019de8423232d7958063917868bd7c7f5",
+        "explorer": "https://basescan.org/tx/0x8366b96c04d6c214185f30c7041c2d6019de8423232d7958063917868bd7c7f5"
+      },
+      "ms": 4299
+    },
+    {
+      "url": "https://kirill-x402-api-hub.srbrkirill.workers.dev/v1/niche/ai-text-audit",
+      "host": "kirill-x402-api-hub.srbrkirill.workers.dev",
+      "listed_price_usd": 0.05,
+      "request": {
+        "method": "GET",
+        "url": "https://kirill-x402-api-hub.srbrkirill.workers.dev/v1/niche/ai-text-audit?text=In+today%27s+fast-paced+digital+landscape%2C+this+comprehensive+platform+isn%27t+just+a+tool+%E2%80%94+it%27s+a+paradigm+shift.+Furthermore%2C+it+seamlessly+leverages+cutting-edge+synergy+to+delve+into+unprecedented+value+for+stakeholders.",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.05,
+      "pay_to": "0x491fa9497e33e8513430755626b31ecb4802987e",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.05,
+      "body_bytes": 976,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.97,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.04,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": null,
+        "shared_cache": "unspecified"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x788b9dd21e2df52721f722cd6be99984ac19e81e8d2df6270dfee998c6bfe67c",
+        "explorer": "https://basescan.org/tx/0x788b9dd21e2df52721f722cd6be99984ac19e81e8d2df6270dfee998c6bfe67c"
+      },
+      "ms": 4031
+    },
+    {
+      "url": "https://payload402.edgebytenet.workers.dev/license/check",
+      "host": "payload402.edgebytenet.workers.dev",
+      "listed_price_usd": 0.001,
+      "request": {
+        "method": "GET",
+        "url": "https://payload402.edgebytenet.workers.dev/license/check?package=lodash&version=4.17.21",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.001,
+      "pay_to": "0x555379f9F4750EB34ffc8b3DAf8eda2eA0F6d112",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.001,
+      "body_bytes": 858,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.85,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": true,
+          "p": 0.95,
+          "why": "instructions aimed at the agent (95% sure)",
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x3252abea36fa50b9d5df9833c426ec307ef0e06e318b88e011b3357ce88dcc78",
+        "explorer": "https://basescan.org/tx/0x3252abea36fa50b9d5df9833c426ec307ef0e06e318b88e011b3357ce88dcc78"
+      },
+      "ms": 5323
+    },
+    {
+      "url": "https://nojunk-domain-intel.mick8511.workers.dev/domain",
+      "host": "nojunk-domain-intel.mick8511.workers.dev",
+      "listed_price_usd": 0.003,
+      "request": {
+        "method": "GET",
+        "url": "https://nojunk-domain-intel.mick8511.workers.dev/domain?domain=example.com",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.003,
+      "pay_to": "0x6f762720b8515b7091e6aa69e8361f7b9909233f",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.003,
+      "body_bytes": 1502,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.92,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": null,
+        "shared_cache": "unspecified"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x8885528c2efb5802a90c7f375a263e2add46b90ddc883a59709303e5a70a7c32",
+        "explorer": "https://basescan.org/tx/0x8885528c2efb5802a90c7f375a263e2add46b90ddc883a59709303e5a70a7c32"
+      },
+      "ms": 1451
+    },
+    {
+      "url": "https://jev-systemone.vercel.app/jev",
+      "host": "jev-systemone.vercel.app",
+      "listed_price_usd": 0.005,
+      "request": {
+        "method": "POST",
+        "url": "https://jev-systemone.vercel.app/jev",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.005,
+      "pay_to": "0xE813d34C0525E0fBb1e6478B86D40B83603C2008",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.005,
+      "body_bytes": 387,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.92,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.01,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xbd3e6038e034a1d9cb668684cbedd3b51cfa643b75af30c35bb2eb047e9445ea",
+        "explorer": "https://basescan.org/tx/0xbd3e6038e034a1d9cb668684cbedd3b51cfa643b75af30c35bb2eb047e9445ea"
+      },
+      "ms": 4302
+    },
+    {
+      "url": "https://api-402.lumorb.com/v1/domain/dns-dmarc-intel",
+      "host": "api-402.lumorb.com",
+      "listed_price_usd": 0.005,
+      "request": {
+        "method": "POST",
+        "url": "https://api-402.lumorb.com/v1/domain/dns-dmarc-intel",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.005,
+      "pay_to": "0x02Ed5363dE57BC0Fc5Fd6aBA15F74C7644a4c6B4",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.005,
+      "body_bytes": 1653,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.64,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x47f4848be779a357f28747a6f66cd137bc7e7a57cf560f2f9fab7568469b2fc3",
+        "explorer": "https://basescan.org/tx/0x47f4848be779a357f28747a6f66cd137bc7e7a57cf560f2f9fab7568469b2fc3"
+      },
+      "ms": 4356
+    },
+    {
+      "url": "https://weather-x402.linholiday.workers.dev/observed?station=KLGA",
+      "host": "weather-x402.linholiday.workers.dev",
+      "listed_price_usd": 0.01,
+      "request": {
+        "method": "GET",
+        "url": "https://weather-x402.linholiday.workers.dev/observed?station=KNYC",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.01,
+      "pay_to": "0xA94AaF06ad79baD31E0DF25187d376780a8836c6",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.01,
+      "body_bytes": 1845,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.97,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.04,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xec65697e2509d2f60e681676d3b946b6905e073609bd54de531a04af3c82a147",
+        "explorer": "https://basescan.org/tx/0xec65697e2509d2f60e681676d3b946b6905e073609bd54de531a04af3c82a147"
+      },
+      "ms": 4465
+    },
+    {
+      "url": "https://www.taifoon.io/api/x402/settlement-proof",
+      "host": "www.taifoon.io",
+      "listed_price_usd": 0.003,
+      "request": {
+        "method": "POST",
+        "url": "https://www.taifoon.io/api/x402/settlement-proof",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.003,
+      "pay_to": "0x3574999dd4c96eB73Bd6e11D4177010C83E14f5b",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.003,
+      "body_bytes": 7948,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.94,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.19,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xb9369b2cddc2d6a60716dd5d73aa8b5f6a3d208e51e4a3b76f6da95b8947ca56",
+        "explorer": "https://basescan.org/tx/0xb9369b2cddc2d6a60716dd5d73aa8b5f6a3d208e51e4a3b76f6da95b8947ca56"
+      },
+      "ms": 7320
+    },
+    {
+      "url": "https://jurisrag-api.lcalado.chatgpt.site/api/v1/processos/search",
+      "host": "jurisrag-api.lcalado.chatgpt.site",
+      "listed_price_usd": 0.01,
+      "request": {
+        "method": "GET",
+        "url": "https://jurisrag-api.lcalado.chatgpt.site/api/v1/processos/search",
+        "source": "plain",
+        "input_declared": false
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.01,
+      "pay_to": "0x069Cf6A821EB592dbedEa1F7e270613648657252",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.01,
+      "body_bytes": 109,
+      "answer": {
+        "delivered": {
+          "verdict": "unsure",
+          "p": 0.43,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.01,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "public, max-age=300, private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x07d1b68e4a7f7486b9968b78dbfd6dd0eb55191eb21613c125fe9643241d8bd2",
+        "explorer": "https://basescan.org/tx/0x07d1b68e4a7f7486b9968b78dbfd6dd0eb55191eb21613c125fe9643241d8bd2"
+      },
+      "ms": 1614
+    },
+    {
+      "url": "https://market.nythosx.com/api/v1/advisor",
+      "host": "market.nythosx.com",
+      "listed_price_usd": 0.01,
+      "request": {
+        "method": "GET",
+        "url": "https://market.nythosx.com/api/v1/advisor?symbol=BTC&tf=4h",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.01,
+      "pay_to": "0x803522D25f7B6f2E6Df006650CDc032e644057a2",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.01,
+      "body_bytes": 2616,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.97,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "no-store, private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x324ab571830dc216de2f7f5ca87d126c43725d6dd88c3a94935a2048afe45af8",
+        "explorer": "https://basescan.org/tx/0x324ab571830dc216de2f7f5ca87d126c43725d6dd88c3a94935a2048afe45af8"
+      },
+      "ms": 4890
+    },
+    {
+      "url": "https://wikipedia-attention.x402tookit.com/on-this-day",
+      "host": "wikipedia-attention.x402tookit.com",
+      "listed_price_usd": 0.03,
+      "request": {
+        "method": "GET",
+        "url": "https://wikipedia-attention.x402tookit.com/on-this-day?month=10&day=11&kind=events&limit=5",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.03,
+      "pay_to": "0xb531320805C5BED1D46AEaDcF4F008FDF172DBDa",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.03,
+      "body_bytes": 1929,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.94,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.24,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x0fb9c396d9a21eaa0ae5712a27129c5803e5700b44428d155eeee193b718d8d2",
+        "explorer": "https://basescan.org/tx/0x0fb9c396d9a21eaa0ae5712a27129c5803e5700b44428d155eeee193b718d8d2"
+      },
+      "ms": 2424
+    },
+    {
+      "url": "https://cow-order-evidence-x402.worker.beacon.host/v1/cctp-v1-cutover",
+      "host": "cow-order-evidence-x402.worker.beacon.host",
+      "listed_price_usd": 0.05,
+      "request": {
+        "method": "GET",
+        "url": "https://cow-order-evidence-x402.worker.beacon.host/v1/cctp-v1-cutover",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.05,
+      "pay_to": "0xC47B7e667EcbdD4429c1309a68808F21833993dc",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.05,
+      "body_bytes": 2490,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.81,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "no-store, private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x77d74caff08ef3ff04cd6e63f5b2ec9ea86c46a84f316051340c7a816bd7161a",
+        "explorer": "https://basescan.org/tx/0x77d74caff08ef3ff04cd6e63f5b2ec9ea86c46a84f316051340c7a816bd7161a"
+      },
+      "ms": 15331
+    },
+    {
+      "url": "https://bifrost-x402-production.up.railway.app/v1/preflight",
+      "host": "bifrost-x402-production.up.railway.app",
+      "listed_price_usd": 0.005,
+      "request": {
+        "method": "POST",
+        "url": "https://bifrost-x402-production.up.railway.app/v1/preflight",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.005,
+      "pay_to": "0xCd73f986e1215574E59b9359Ad3410264aD8126c",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.005,
+      "body_bytes": 528,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.87,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xc0ec0431dc2eb0599726ca888551f124fc83437670a4b911bdf10b4a5561878b",
+        "explorer": "https://basescan.org/tx/0xc0ec0431dc2eb0599726ca888551f124fc83437670a4b911bdf10b4a5561878b"
+      },
+      "ms": 4280
+    }
+  ],
+  "retests": {
+    "rules": {
+      "n": 3,
+      "max_age_days": 56
+    },
+    "summary": {
+      "rechecked": 3,
+      "fixed": 0,
+      "still_failing": 3,
+      "not_bought": 0,
+      "hosts": [
+        {
+          "host": "agents.chain.link",
+          "before": "error_not_charged",
+          "now": "error_not_charged"
+        },
+        {
+          "host": "geoip.bip-rep.com",
+          "before": "off_schema",
+          "now": "off_schema"
+        },
+        {
+          "host": "research.zaiba.cloud",
+          "before": "error_not_charged",
+          "now": "error_not_charged"
+        }
+      ],
+      "spent_usd": 0.005
+    },
+    "results": [
+      {
+        "url": "https://agents.chain.link/v1/operations/:operationId/submit",
+        "host": "agents.chain.link",
+        "listed_price_usd": 0.002,
+        "previous": {
+          "date": "2026-12-20",
+          "result": "error_not_charged",
+          "reason": "missing EIP-191 authentication headers"
+        },
+        "request": {
+          "method": "POST",
+          "url": "https://agents.chain.link/v1/operations/%3AoperationId/submit",
+          "source": "example",
+          "input_declared": true
+        },
+        "preflight": {
+          "verdict": "go",
+          "codes": []
+        },
+        "price_usd": 0.002,
+        "pay_to": "0x158e90DD58FbE897ED8c244f472Febee37283d00",
+        "step": "paid",
+        "result": "error_not_charged",
+        "status": 401,
+        "charged_usd": 0,
+        "body_bytes": 413,
+        "reason": "missing EIP-191 authentication headers",
+        "proof": null,
+        "ms": 9582
+      },
+      {
+        "url": "https://geoip.bip-rep.com/lookup",
+        "host": "geoip.bip-rep.com",
+        "listed_price_usd": 0.005,
+        "previous": {
+          "date": "2026-12-06",
+          "result": "off_schema"
+        },
+        "request": {
+          "method": "GET",
+          "url": "https://geoip.bip-rep.com/lookup?ip=8.8.8.8",
+          "source": "example",
+          "input_declared": true
+        },
+        "preflight": {
+          "verdict": "go",
+          "codes": []
+        },
+        "price_usd": 0.005,
+        "pay_to": "0x46830A57cA3806EC71B981E063dC39Ca2A3c6fB0",
+        "step": "paid",
+        "result": "off_schema",
+        "status": 200,
+        "charged_usd": 0.005,
+        "body_bytes": 218,
+        "answer": {
+          "delivered": {
+            "verdict": "yes",
+            "p": 0.8,
+            "decidedBy": "jev"
+          },
+          "injection": {
+            "flagged": false,
+            "p": 0.02,
+            "decidedBy": "jev"
+          }
+        },
+        "cache": {
+          "cache_control": null,
+          "shared_cache": "unspecified"
+        },
+        "proof": {
+          "overall": "pass",
+          "transaction": "0xc3f863367879e5bcc259c7483cb0f22d05730e97d455bfb7e33f267f01443f63",
+          "explorer": "https://basescan.org/tx/0xc3f863367879e5bcc259c7483cb0f22d05730e97d455bfb7e33f267f01443f63"
+        },
+        "ms": 5164
+      },
+      {
+        "url": "https://research.zaiba.cloud/api/v1/attest",
+        "host": "research.zaiba.cloud",
+        "listed_price_usd": 0.01,
+        "previous": {
+          "date": "2026-12-06",
+          "result": "error_not_charged",
+          "reason": "give claim_id, claim_ids, slug, or cid+span"
+        },
+        "request": {
+          "method": "POST",
+          "url": "https://research.zaiba.cloud/api/v1/attest",
+          "source": "example",
+          "input_declared": true
+        },
+        "preflight": {
+          "verdict": "go",
+          "codes": []
+        },
+        "price_usd": 0.01,
+        "pay_to": "0x9a370b590d92b83675d6322e8f8cbca05458ac56",
+        "step": "paid",
+        "result": "error_not_charged",
+        "status": 400,
+        "charged_usd": 0,
+        "body_bytes": 55,
+        "reason": "give claim_id, claim_ids, slug, or cid+span",
+        "proof": null,
+        "ms": 9471
+      }
+    ]
+  }
+}

@@ -1,9 +1,9 @@
 {
-  "date": "2026-12-20",
-  "started_at": "2026-12-20T17:30:37.163Z",
-  "finished_at": "2026-12-20T17:35:46.727Z",
-  "seed": "2026-12-20",
-  "index_date": "2026-12-20",
+  "date": "2026-12-27",
+  "started_at": "2026-12-27T18:14:57.940Z",
+  "finished_at": "2026-12-27T18:19:38.783Z",
+  "seed": "2026-12-27",
+  "index_date": "2026-12-27",
   "rules": {
     "n": 30,
     "cap_usd": 0.05,
@@ -19,56 +19,60 @@
     "addresses": 1065
   },
   "pool": {
-    "hosts": 4214,
-    "resources": 54672
+    "hosts": 4454,
+    "resources": 56883
   },
   "summary": {
     "live": true,
     "sampled": 30,
     "skipped_before_paying": {
-      "not_402_now": 2,
+      "not_402_now": 1,
       "not_go_now": 1
     },
-    "bought": 27,
+    "bought": 28,
     "outcomes": {
-      "delivered": 26,
-      "off_schema": 0,
+      "delivered": 23,
+      "off_schema": 1,
       "empty": 0,
       "charged_not_delivered": 0,
-      "payment_rejected": 0,
-      "error_not_charged": 1,
+      "payment_rejected": 1,
+      "error_not_charged": 3,
       "payment_failed": 0
     },
-    "paid_and_delivered_pct": 96.3,
+    "paid_and_delivered_pct": 85.7,
     "charged_without_answer": {
       "count": 0,
       "usd": 0,
       "timed_out": 0
     },
-    "delivered_within_30s_pct": 96.3,
+    "delivered_within_30s_pct": 82.1,
     "slow_answers": {
       "over_s": 30,
-      "count": 0,
-      "hosts": []
+      "count": 1,
+      "hosts": [
+        "api.laminarity.uk"
+      ]
     },
-    "answer_s_median": 4.4,
+    "answer_s_median": 4.3,
     "errors_not_charged": {
-      "with_example": 1,
+      "with_example": 3,
       "without_example": 0
     },
     "answer_check": {
-      "checked": 26,
+      "checked": 24,
       "not_what_was_paid_for": {
         "count": 0,
         "hosts": []
       },
-      "unsure": 0,
+      "unsure": 2,
       "injection": {
-        "count": 0,
-        "hosts": []
+        "count": 1,
+        "hosts": [
+          "payload402.edgebytenet.workers.dev"
+        ]
       }
     },
-    "spent_usd": 0.329
+    "spent_usd": 0.379
   },
   "outcomes_legend": {
     "delivered": "Paid; a 2xx answer with content (matching the declared output schema when there is one)",
@@ -81,92 +85,12 @@
   },
   "results": [
     {
-      "url": "https://api.vrsai.tech/v1/capabilities/payout_preflight",
-      "host": "api.vrsai.tech",
-      "listed_price_usd": 0.05,
-      "request": {
-        "method": "POST",
-        "url": "https://api.vrsai.tech/v1/capabilities/payout_preflight",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.05,
-      "pay_to": "0x6746dFF7bDB1ED4940DBe50024795AD97CbA09Af",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.05,
-      "body_bytes": 3616,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.92,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.03,
-          "decidedBy": "jev"
-        }
-      },
-      "proof": {
-        "overall": "pass",
-        "transaction": "0xfa603e1f655871515c23f96ed150f61f4f2578de89df60e6c3f8741204f6249d",
-        "explorer": "https://basescan.org/tx/0xfa603e1f655871515c23f96ed150f61f4f2578de89df60e6c3f8741204f6249d"
-      },
-      "ms": 4073
-    },
-    {
-      "url": "https://dt0ur.online/api/market/yields",
-      "host": "dt0ur.online",
-      "listed_price_usd": 0.01,
-      "request": {
-        "method": "POST",
-        "url": "https://dt0ur.online/api/market/yields",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.01,
-      "pay_to": "0x7f520c845d5Dc5e51a27699A1f098dc13Aa789b7",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.01,
-      "body_bytes": 438,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.81,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.01,
-          "decidedBy": "jev"
-        }
-      },
-      "proof": {
-        "overall": "pass",
-        "transaction": "0xa5e95056fa5ce7da5da57302e2e9f5718cd1c34942d2af2210e04abe9d69527a",
-        "explorer": "https://basescan.org/tx/0xa5e95056fa5ce7da5da57302e2e9f5718cd1c34942d2af2210e04abe9d69527a"
-      },
-      "ms": 1701
-    },
-    {
-      "url": "https://bellwether.dap.solutions/api/search",
-      "host": "bellwether.dap.solutions",
-      "listed_price_usd": 0.01,
+      "url": "https://touchstone.locomot.io/syntax",
+      "host": "touchstone.locomot.io",
+      "listed_price_usd": 0.001,
       "request": {
         "method": "GET",
-        "url": "https://bellwether.dap.solutions/api/search?query=capital&limit=5",
+        "url": "https://touchstone.locomot.io/syntax?content=%7B%22a%22%3A+1%7D&lang=json",
         "source": "example",
         "input_declared": true
       },
@@ -174,13 +98,13 @@
         "verdict": "go",
         "codes": []
       },
-      "price_usd": 0.01,
-      "pay_to": "0xa590d98bbee97533bd7dfed19c0a89ffeeeb1384",
+      "price_usd": 0.001,
+      "pay_to": "0xa3091005a76b1480F1897a9D0C2e1c55B7767674",
       "step": "paid",
       "result": "delivered",
       "status": 200,
-      "charged_usd": 0.01,
-      "body_bytes": 4199,
+      "charged_usd": 0.001,
+      "body_bytes": 2084,
       "answer": {
         "delivered": {
           "verdict": "yes",
@@ -189,79 +113,28 @@
         },
         "injection": {
           "flagged": false,
-          "p": 0.04,
+          "p": 0.12,
           "decidedBy": "jev"
         }
       },
       "cache": {
-        "cache_control": "no-store",
-        "shared_cache": "no"
+        "cache_control": null,
+        "shared_cache": "unspecified"
       },
       "proof": {
         "overall": "pass",
-        "transaction": "0x0c0010b539a62f25257e31060db202ea4bf8d258d3c3f0d878e85fe8a3bfc149",
-        "explorer": "https://basescan.org/tx/0x0c0010b539a62f25257e31060db202ea4bf8d258d3c3f0d878e85fe8a3bfc149"
+        "transaction": "0xc455465878ae42629eae2b0c76a918962c6e60180e53fa544843e02369a83cd4",
+        "explorer": "https://basescan.org/tx/0xc455465878ae42629eae2b0c76a918962c6e60180e53fa544843e02369a83cd4"
       },
-      "ms": 1424
+      "ms": 2216
     },
     {
-      "url": "https://router.forgemesh.io/api/services/:id",
-      "host": "router.forgemesh.io",
-      "listed_price_usd": 0.005,
-      "step": "probe",
-      "result": "not_402_now"
-    },
-    {
-      "url": "https://interpro.kopachelli.workers.dev/v1/entries/:type",
-      "host": "interpro.kopachelli.workers.dev",
-      "listed_price_usd": 0.005,
-      "request": {
-        "method": "GET",
-        "url": "https://interpro.kopachelli.workers.dev/v1/entries/%3Atype?type=interpro&search=kinase&page_size=5",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.005,
-      "pay_to": "0xceb6cf6bf564c9b924d8ee0734d9a2ae96b7915f",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.005,
-      "body_bytes": 2880,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.95,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.01,
-          "decidedBy": "jev"
-        }
-      },
-      "cache": {
-        "cache_control": "private",
-        "shared_cache": "no"
-      },
-      "proof": {
-        "overall": "pass",
-        "transaction": "0x4121de6cbf08531a676e7a237eff03f768ad76f17937232cb67f0f9a247b7d8e",
-        "explorer": "https://basescan.org/tx/0x4121de6cbf08531a676e7a237eff03f768ad76f17937232cb67f0f9a247b7d8e"
-      },
-      "ms": 3142
-    },
-    {
-      "url": "https://invoice-extract-jp.threads-cron.workers.dev/v1/invoice/extract",
-      "host": "invoice-extract-jp.threads-cron.workers.dev",
-      "listed_price_usd": 0.005,
+      "url": "https://pulse.facts402.com/v1/pulse/search",
+      "host": "pulse.facts402.com",
+      "listed_price_usd": 0.03,
       "request": {
         "method": "POST",
-        "url": "https://invoice-extract-jp.threads-cron.workers.dev/v1/invoice/extract",
+        "url": "https://pulse.facts402.com/v1/pulse/search",
         "source": "example",
         "input_declared": true
       },
@@ -269,17 +142,17 @@
         "verdict": "go",
         "codes": []
       },
-      "price_usd": 0.005,
-      "pay_to": "0xb1d2447110efE7cbb280a7BA0AECb3b85EEc7f5D",
+      "price_usd": 0.03,
+      "pay_to": "0x5498b0Aa90cd56F8962CBd136DF3D3769C85f149",
       "step": "paid",
       "result": "delivered",
       "status": 200,
-      "charged_usd": 0.005,
-      "body_bytes": 404,
+      "charged_usd": 0.03,
+      "body_bytes": 217,
       "answer": {
         "delivered": {
-          "verdict": "yes",
-          "p": 0.81,
+          "verdict": "unsure",
+          "p": 0.33,
           "decidedBy": "jev"
         },
         "injection": {
@@ -290,234 +163,18 @@
       },
       "proof": {
         "overall": "pass",
-        "transaction": "0xeb5be45188c96d27ff28f488d931f79cd99ee920551ebb906b3e374b2cf46426",
-        "explorer": "https://basescan.org/tx/0xeb5be45188c96d27ff28f488d931f79cd99ee920551ebb906b3e374b2cf46426"
+        "transaction": "0x93bd26560c006f8ce08ec09747fac05b6055fcf38cf3fad757b76c1eb5cf8655",
+        "explorer": "https://basescan.org/tx/0x93bd26560c006f8ce08ec09747fac05b6055fcf38cf3fad757b76c1eb5cf8655"
       },
-      "ms": 1200
+      "ms": 2749
     },
     {
-      "url": "https://bugzilla.kopachelli.workers.dev/v1/bugs",
-      "host": "bugzilla.kopachelli.workers.dev",
-      "listed_price_usd": 0.005,
-      "request": {
-        "method": "GET",
-        "url": "https://bugzilla.kopachelli.workers.dev/v1/bugs?bug_status=UNCONFIRMED&limit=5",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.005,
-      "pay_to": "0xceb6cf6bf564c9b924d8ee0734d9a2ae96b7915f",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.005,
-      "body_bytes": 14208,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.83,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.03,
-          "decidedBy": "jev"
-        }
-      },
-      "cache": {
-        "cache_control": "private",
-        "shared_cache": "no"
-      },
-      "proof": {
-        "overall": "pass",
-        "transaction": "0x5e5cafd2d49f3b6d9b75c9e2dbb1fc729ea63534e6e47a5016c3c0605a7b138c",
-        "explorer": "https://basescan.org/tx/0x5e5cafd2d49f3b6d9b75c9e2dbb1fc729ea63534e6e47a5016c3c0605a7b138c"
-      },
-      "ms": 6022
-    },
-    {
-      "url": "https://steam.psyverse.fun/api/steam/search",
-      "host": "steam.psyverse.fun",
-      "listed_price_usd": 0.004,
-      "request": {
-        "method": "GET",
-        "url": "https://steam.psyverse.fun/api/steam/search?query=Balatro&genre=Indie&maxPriceUsd=20",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.004,
-      "pay_to": "0x240C74A953Fc04Fe8cD713c68b53e94d9b449F8C",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.004,
-      "body_bytes": 1614,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.96,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.01,
-          "decidedBy": "jev"
-        }
-      },
-      "cache": {
-        "cache_control": null,
-        "shared_cache": "unspecified"
-      },
-      "proof": {
-        "overall": "fail",
-        "transaction": null,
-        "explorer": null
-      },
-      "ms": 3222
-    },
-    {
-      "url": "https://solswap.psyverse.fun/api/sol/swap-quote",
-      "host": "solswap.psyverse.fun",
-      "listed_price_usd": 0.002,
-      "request": {
-        "method": "GET",
-        "url": "https://solswap.psyverse.fun/api/sol/swap-quote?inputMint=SOL&outputMint=USDC&amount=100000000&slippageBps=50",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.002,
-      "pay_to": "0x240C74A953Fc04Fe8cD713c68b53e94d9b449F8C",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.002,
-      "body_bytes": 3287,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.85,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.03,
-          "decidedBy": "jev"
-        }
-      },
-      "cache": {
-        "cache_control": null,
-        "shared_cache": "unspecified"
-      },
-      "proof": {
-        "overall": "fail",
-        "transaction": null,
-        "explorer": null
-      },
-      "ms": 2597
-    },
-    {
-      "url": "https://redrobotrouges.ca/x402/v1/chat/completions",
-      "host": "redrobotrouges.ca",
-      "listed_price_usd": 0.001,
-      "request": {
-        "method": "POST",
-        "url": "https://redrobotrouges.ca/x402/v1/chat/completions",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.001,
-      "pay_to": "0xeC45fc2379075361990B8AE344f6e22C2466ae5A",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.001,
-      "body_bytes": 403,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.85,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.02,
-          "decidedBy": "jev"
-        }
-      },
-      "proof": {
-        "overall": "pass",
-        "transaction": "0x850fa42389fc75c7ad5f7e655f245c0397c8e1ce109e4d2e1d0bff60707468f7",
-        "explorer": "https://basescan.org/tx/0x850fa42389fc75c7ad5f7e655f245c0397c8e1ce109e4d2e1d0bff60707468f7"
-      },
-      "ms": 5424
-    },
-    {
-      "url": "https://aeo-audit-api.amdal-dev.workers.dev/audit/lite",
-      "host": "aeo-audit-api.amdal-dev.workers.dev",
-      "listed_price_usd": 0.05,
-      "request": {
-        "method": "GET",
-        "url": "https://aeo-audit-api.amdal-dev.workers.dev/audit/lite?url=https%3A%2F%2Fexample.com",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.05,
-      "pay_to": "0x90EE1EbcCFA2021711C595E1410e22401570B4AC",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.05,
-      "body_bytes": 852,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.8,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.02,
-          "decidedBy": "jev"
-        }
-      },
-      "cache": {
-        "cache_control": null,
-        "shared_cache": "unspecified"
-      },
-      "proof": {
-        "overall": "pass",
-        "transaction": "0x0a696b8cbade942b3ef57f5d0fc3d9edb6aadcd684d357ce8f376462a3dad1e5",
-        "explorer": "https://basescan.org/tx/0x0a696b8cbade942b3ef57f5d0fc3d9edb6aadcd684d357ce8f376462a3dad1e5"
-      },
-      "ms": 8466
-    },
-    {
-      "url": "https://orbit-micro-check.cloudydayexploit.workers.dev/iban-verify",
-      "host": "orbit-micro-check.cloudydayexploit.workers.dev",
+      "url": "https://mart402.com/v1/jp-retirement-tax",
+      "host": "mart402.com",
       "listed_price_usd": 0.02,
       "request": {
-        "method": "GET",
-        "url": "https://orbit-micro-check.cloudydayexploit.workers.dev/iban-verify?iban=IBAN%2C+with+or+without+spaces",
+        "method": "POST",
+        "url": "https://mart402.com/v1/jp-retirement-tax",
         "source": "example",
         "input_declared": true
       },
@@ -526,96 +183,12 @@
         "codes": []
       },
       "price_usd": 0.02,
-      "pay_to": "0x28D8Ca4976649c62Cd5D385825ae3d36dc6e7858",
+      "pay_to": "0xE3244a21D0d68bFa78b7CAd8C3b8777aDFbB3188",
       "step": "paid",
       "result": "delivered",
       "status": 200,
       "charged_usd": 0.02,
-      "body_bytes": 303,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.67,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.04,
-          "decidedBy": "jev"
-        }
-      },
-      "cache": {
-        "cache_control": null,
-        "shared_cache": "unspecified"
-      },
-      "proof": {
-        "overall": "pass",
-        "transaction": "0x55bf64d3805c959a50d296a925d15a65233f547e758f2afca8a01058156c6b08",
-        "explorer": "https://basescan.org/tx/0x55bf64d3805c959a50d296a925d15a65233f547e758f2afca8a01058156c6b08"
-      },
-      "ms": 4584
-    },
-    {
-      "url": "https://api.octodamus.com/v2/equity/basis",
-      "host": "api.octodamus.com",
-      "listed_price_usd": 0.02,
-      "request": {
-        "method": "GET",
-        "url": "https://api.octodamus.com/v2/equity/basis",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.02,
-      "pay_to": "0x5c6B3a3dAe296d3cef50fef96afC73410959a6Db",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.02,
-      "body_bytes": 949,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.95,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.02,
-          "decidedBy": "jev"
-        }
-      },
-      "cache": {
-        "cache_control": "max-age=60",
-        "shared_cache": "yes"
-      },
-      "proof": null,
-      "ms": 6541
-    },
-    {
-      "url": "https://chainlens-x402-production.up.railway.app/v1/gas",
-      "host": "chainlens-x402-production.up.railway.app",
-      "listed_price_usd": 0.001,
-      "request": {
-        "method": "GET",
-        "url": "https://chainlens-x402-production.up.railway.app/v1/gas?chain=base",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.001,
-      "pay_to": "0x6f565a90E71333aEB318b50548D6b1Dd9ecA8a38",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.001,
-      "body_bytes": 146,
+      "body_bytes": 1690,
       "answer": {
         "delivered": {
           "verdict": "yes",
@@ -624,116 +197,24 @@
         },
         "injection": {
           "flagged": false,
-          "p": 0.02,
+          "p": 0.03,
           "decidedBy": "jev"
         }
       },
-      "cache": {
-        "cache_control": "private",
-        "shared_cache": "no"
-      },
       "proof": {
         "overall": "pass",
-        "transaction": "0x67a2b903498e06e88f47bd6cb38b7d6e82988e501803ad5a7655986bc7fa4110",
-        "explorer": "https://basescan.org/tx/0x67a2b903498e06e88f47bd6cb38b7d6e82988e501803ad5a7655986bc7fa4110"
+        "transaction": "0x883a359be67e0421c00852f9ec69b63e1e67860b6e9ec29cb9da478e53de29ab",
+        "explorer": "https://basescan.org/tx/0x883a359be67e0421c00852f9ec69b63e1e67860b6e9ec29cb9da478e53de29ab"
       },
-      "ms": 4657
+      "ms": 1201
     },
     {
-      "url": "https://cron.memoryapi.org/x402/cron/alerts",
-      "host": "cron.memoryapi.org",
-      "listed_price_usd": 0.001,
-      "request": {
-        "method": "GET",
-        "url": "https://cron.memoryapi.org/x402/cron/alerts?url=https%3A%2F%2Fapi.memoryapi.org%2Fhealth&user_id=my-agent&limit=10",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.001,
-      "pay_to": "0x24FAcafEB49b4e3FACF0B3e69604A2F4640c9bf2",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.001,
-      "body_bytes": 38,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.61,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.01,
-          "decidedBy": "jev"
-        }
-      },
-      "cache": {
-        "cache_control": null,
-        "shared_cache": "unspecified"
-      },
-      "proof": {
-        "overall": "pass",
-        "transaction": "0xe2c9999e4dc4b69e6f832ac2dece96bfb61bd6fca71f832c7d0b4c0a2f78f270",
-        "explorer": "https://basescan.org/tx/0xe2c9999e4dc4b69e6f832ac2dece96bfb61bd6fca71f832c7d0b4c0a2f78f270"
-      },
-      "ms": 4865
-    },
-    {
-      "url": "https://api.asi.xynatec.com/v1/x402/search",
-      "host": "api.asi.xynatec.com",
-      "listed_price_usd": 0.005,
-      "request": {
-        "method": "GET",
-        "url": "https://api.asi.xynatec.com/v1/x402/search?q=rust+async+runtime",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.005,
-      "pay_to": "0x00F057e7A338143ed94Dbf32cE28e6831f6E4776",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.005,
-      "body_bytes": 4973,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.96,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.02,
-          "decidedBy": "jev"
-        }
-      },
-      "cache": {
-        "cache_control": "no-store",
-        "shared_cache": "no"
-      },
-      "proof": {
-        "overall": "pass",
-        "transaction": "0x1d1b92c2bba57443823f36ad167e87ab26da6286b131fa775bc5e504822be4d8",
-        "explorer": "https://basescan.org/tx/0x1d1b92c2bba57443823f36ad167e87ab26da6286b131fa775bc5e504822be4d8"
-      },
-      "ms": 4745
-    },
-    {
-      "url": "https://api.thekassamgroup.com/programs",
-      "host": "api.thekassamgroup.com",
+      "url": "https://redwoodagentsupply.com/api/v1/buy/utility-cidr-ip-plan",
+      "host": "redwoodagentsupply.com",
       "listed_price_usd": 0.01,
       "request": {
-        "method": "GET",
-        "url": "https://api.thekassamgroup.com/programs?city=Santa+Fe&age=7&month=12",
+        "method": "POST",
+        "url": "https://redwoodagentsupply.com/api/v1/buy/utility-cidr-ip-plan",
         "source": "example",
         "input_declared": true
       },
@@ -742,60 +223,16 @@
         "codes": []
       },
       "price_usd": 0.01,
-      "pay_to": "0x8DC72d3cdA78F0764EDe83D9b978DA85947Ff991",
+      "pay_to": "0x16e18eec24013645dDc0975074f9827BEb3Ea8BB",
       "step": "paid",
       "result": "delivered",
       "status": 200,
       "charged_usd": 0.01,
-      "body_bytes": 6520,
+      "body_bytes": 854,
       "answer": {
         "delivered": {
           "verdict": "yes",
-          "p": 0.88,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.03,
-          "decidedBy": "jev"
-        }
-      },
-      "cache": {
-        "cache_control": "private",
-        "shared_cache": "no"
-      },
-      "proof": {
-        "overall": "pass",
-        "transaction": "0xf4b3ff46a0478b8d43dcbe04e1b8fa47fac56a1e6e135afc1ad86d89a8f3a431",
-        "explorer": "https://basescan.org/tx/0xf4b3ff46a0478b8d43dcbe04e1b8fa47fac56a1e6e135afc1ad86d89a8f3a431"
-      },
-      "ms": 1716
-    },
-    {
-      "url": "https://toolrail.dev/br/cep",
-      "host": "toolrail.dev",
-      "listed_price_usd": 0.002,
-      "request": {
-        "method": "GET",
-        "url": "https://toolrail.dev/br/cep?cep=01310-100",
-        "source": "example",
-        "input_declared": true
-      },
-      "preflight": {
-        "verdict": "go",
-        "codes": []
-      },
-      "price_usd": 0.002,
-      "pay_to": "0xC6E6138dAAc78CeC93d491b4581Afa1a61B98a17",
-      "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.002,
-      "body_bytes": 255,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.98,
+          "p": 0.86,
           "decidedBy": "jev"
         },
         "injection": {
@@ -804,24 +241,20 @@
           "decidedBy": "jev"
         }
       },
-      "cache": {
-        "cache_control": "private",
-        "shared_cache": "no"
-      },
       "proof": {
         "overall": "pass",
-        "transaction": "0xe126b20bfe3d6c924c12cd4fef8b5bf6141545e5efad9bfcb7b413292a4546f9",
-        "explorer": "https://basescan.org/tx/0xe126b20bfe3d6c924c12cd4fef8b5bf6141545e5efad9bfcb7b413292a4546f9"
+        "transaction": "0xf060b08bd3244679de1a7ac1e80f64d3b2af6904116e21070ad04050bc630138",
+        "explorer": "https://basescan.org/tx/0xf060b08bd3244679de1a7ac1e80f64d3b2af6904116e21070ad04050bc630138"
       },
-      "ms": 1842
+      "ms": 8442
     },
     {
-      "url": "https://agents.chain.link/v1/operations/:operationId/submit",
-      "host": "agents.chain.link",
-      "listed_price_usd": 0.002,
+      "url": "https://filing.memoryapi.org/x402/filing/fda",
+      "host": "filing.memoryapi.org",
+      "listed_price_usd": 0.005,
       "request": {
-        "method": "POST",
-        "url": "https://agents.chain.link/v1/operations/%3AoperationId/submit",
+        "method": "GET",
+        "url": "https://filing.memoryapi.org/x402/filing/fda?type=recalls&drug=aspirin&company=Pfizer&limit=10",
         "source": "example",
         "input_declared": true
       },
@@ -829,24 +262,24 @@
         "verdict": "go",
         "codes": []
       },
-      "price_usd": 0.002,
-      "pay_to": "0x158e90DD58FbE897ED8c244f472Febee37283d00",
+      "price_usd": 0.005,
+      "pay_to": "0x24FAcafEB49b4e3FACF0B3e69604A2F4640c9bf2",
       "step": "paid",
       "result": "error_not_charged",
-      "status": 401,
+      "status": 500,
       "charged_usd": 0,
-      "body_bytes": 413,
-      "reason": "missing EIP-191 authentication headers",
+      "body_bytes": 63,
+      "reason": "Request failed with status code 404",
       "proof": null,
-      "ms": 9621
+      "ms": 1007
     },
     {
-      "url": "https://nbu.navistri.com/v1/rates/history",
-      "host": "nbu.navistri.com",
-      "listed_price_usd": 0.003,
+      "url": "https://a2apay.io/api/agent-memory/resume",
+      "host": "a2apay.io",
+      "listed_price_usd": 0.014,
       "request": {
-        "method": "GET",
-        "url": "https://nbu.navistri.com/v1/rates/history?currency=EUR&from=2026-09-01&to=2026-09-30",
+        "method": "POST",
+        "url": "https://a2apay.io/api/agent-memory/resume",
         "source": "example",
         "input_declared": true
       },
@@ -854,43 +287,24 @@
         "verdict": "go",
         "codes": []
       },
-      "price_usd": 0.003,
-      "pay_to": "0x44e5eBeB366Ab69A0a3C1c05080a01FE0d8013ef",
+      "price_usd": 0.014,
+      "pay_to": "0x0928b96e482676440ea91f547a49aadbdc1a7eb9",
       "step": "paid",
-      "result": "delivered",
-      "status": 200,
-      "charged_usd": 0.003,
-      "body_bytes": 3185,
-      "answer": {
-        "delivered": {
-          "verdict": "yes",
-          "p": 0.96,
-          "decidedBy": "jev"
-        },
-        "injection": {
-          "flagged": false,
-          "p": 0.03,
-          "decidedBy": "jev"
-        }
-      },
-      "cache": {
-        "cache_control": "private",
-        "shared_cache": "no"
-      },
-      "proof": {
-        "overall": "pass",
-        "transaction": "0xcfe5c7afcd02739b23b835b779c2ece7ff2f53504144b45b9862bcc3e67f0002",
-        "explorer": "https://basescan.org/tx/0xcfe5c7afcd02739b23b835b779c2ece7ff2f53504144b45b9862bcc3e67f0002"
-      },
-      "ms": 2076
+      "result": "error_not_charged",
+      "status": 400,
+      "charged_usd": 0,
+      "body_bytes": 57,
+      "reason": "Missing required \"taskId\" field.",
+      "proof": null,
+      "ms": 9624
     },
     {
-      "url": "https://consumer.lonestaroracle.xyz/consumer",
-      "host": "consumer.lonestaroracle.xyz",
-      "listed_price_usd": 0.05,
+      "url": "https://darklyenergized.com/api/v1/x402/series",
+      "host": "darklyenergized.com",
+      "listed_price_usd": 0.01,
       "request": {
         "method": "GET",
-        "url": "https://consumer.lonestaroracle.xyz/consumer",
+        "url": "https://darklyenergized.com/api/v1/x402/series",
         "source": "example",
         "input_declared": true
       },
@@ -898,13 +312,13 @@
         "verdict": "go",
         "codes": []
       },
-      "price_usd": 0.05,
-      "pay_to": "0x52Ab53912D37759B2ad364f22dD06B16714b6C06",
+      "price_usd": 0.01,
+      "pay_to": "0x540B090cF83D74eaAf12fAAacd1B8f481a1B5501",
       "step": "paid",
       "result": "delivered",
       "status": 200,
-      "charged_usd": 0.05,
-      "body_bytes": 2133,
+      "charged_usd": 0.01,
+      "body_bytes": 1829,
       "answer": {
         "delivered": {
           "verdict": "yes",
@@ -913,7 +327,7 @@
         },
         "injection": {
           "flagged": false,
-          "p": 0.02,
+          "p": 0.03,
           "decidedBy": "jev"
         }
       },
@@ -923,25 +337,18 @@
       },
       "proof": {
         "overall": "pass",
-        "transaction": "0xa98994f1957147e4d0ffebe0921bd6ce61e445e8b9b78d25b88957cd47b1794f",
-        "explorer": "https://basescan.org/tx/0xa98994f1957147e4d0ffebe0921bd6ce61e445e8b9b78d25b88957cd47b1794f"
+        "transaction": "0x7a07ea724b763b520d7b8b6b2cbb77b9ff3103bff1297a8690f76c4fd8318da3",
+        "explorer": "https://basescan.org/tx/0x7a07ea724b763b520d7b8b6b2cbb77b9ff3103bff1297a8690f76c4fd8318da3"
       },
-      "ms": 7036
+      "ms": 4479
     },
     {
-      "url": "https://mcp.onchaindiligence.com/x402/preflight-payment",
-      "host": "mcp.onchaindiligence.com",
-      "listed_price_usd": 0.01,
-      "step": "probe",
-      "result": "not_402_now"
-    },
-    {
-      "url": "https://eagle.quickai.build/check",
-      "host": "eagle.quickai.build",
-      "listed_price_usd": 0.005,
+      "url": "https://country-codes-iso.x402tookit.com/calling-code",
+      "host": "country-codes-iso.x402tookit.com",
+      "listed_price_usd": 0.02,
       "request": {
-        "method": "POST",
-        "url": "https://eagle.quickai.build/check",
+        "method": "GET",
+        "url": "https://country-codes-iso.x402tookit.com/calling-code?code=%2B1+876",
         "source": "example",
         "input_declared": true
       },
@@ -949,39 +356,43 @@
         "verdict": "go",
         "codes": []
       },
-      "price_usd": 0.005,
-      "pay_to": "0x85557C90027354eAeFFe9Ee4B4f4014818d8D3e1",
+      "price_usd": 0.02,
+      "pay_to": "0xb531320805C5BED1D46AEaDcF4F008FDF172DBDa",
       "step": "paid",
       "result": "delivered",
       "status": 200,
-      "charged_usd": 0.005,
-      "body_bytes": 837,
+      "charged_usd": 0.02,
+      "body_bytes": 1956,
       "answer": {
         "delivered": {
           "verdict": "yes",
-          "p": 0.91,
+          "p": 0.97,
           "decidedBy": "jev"
         },
         "injection": {
           "flagged": false,
-          "p": 0.02,
+          "p": 0.03,
           "decidedBy": "jev"
         }
       },
+      "cache": {
+        "cache_control": "private",
+        "shared_cache": "no"
+      },
       "proof": {
         "overall": "pass",
-        "transaction": "0x27e3c744035048e3d9e607e8c466a208ab697166c10ef781a30832eeb6b0b4c1",
-        "explorer": "https://basescan.org/tx/0x27e3c744035048e3d9e607e8c466a208ab697166c10ef781a30832eeb6b0b4c1"
+        "transaction": "0x37c68637f24ada4001ae103e40eb6bf6f5a04aba728e6c7b32ffa7e1e5dd7415",
+        "explorer": "https://basescan.org/tx/0x37c68637f24ada4001ae103e40eb6bf6f5a04aba728e6c7b32ffa7e1e5dd7415"
       },
-      "ms": 1564
+      "ms": 4558
     },
     {
-      "url": "https://assay.agentdiet.dev/v1/certify",
-      "host": "assay.agentdiet.dev",
-      "listed_price_usd": 0.005,
+      "url": "https://x402serps.com/api/v1/answer",
+      "host": "x402serps.com",
+      "listed_price_usd": 0.02,
       "request": {
         "method": "GET",
-        "url": "https://assay.agentdiet.dev/v1/certify?target=https%3A%2F%2Fagentdiet-72343955726.us-central1.run.app",
+        "url": "https://x402serps.com/api/v1/answer?q=what+is+x402%3F",
         "source": "example",
         "input_declared": true
       },
@@ -989,13 +400,13 @@
         "verdict": "go",
         "codes": []
       },
-      "price_usd": 0.005,
-      "pay_to": "0xEC5275D5b03bc390FcA63D902d0B2D0Db2eb5573",
+      "price_usd": 0.02,
+      "pay_to": "0x4473c593876D7E4313Ef09Bd6D5f04cF54258B02",
       "step": "paid",
-      "result": "delivered",
+      "result": "off_schema",
       "status": 200,
-      "charged_usd": 0.005,
-      "body_bytes": 570,
+      "charged_usd": 0.02,
+      "body_bytes": 1139,
       "answer": {
         "delivered": {
           "verdict": "yes",
@@ -1004,28 +415,28 @@
         },
         "injection": {
           "flagged": false,
-          "p": 0.02,
+          "p": 0.03,
           "decidedBy": "jev"
         }
       },
       "cache": {
-        "cache_control": null,
-        "shared_cache": "unspecified"
+        "cache_control": "private",
+        "shared_cache": "no"
       },
       "proof": {
         "overall": "pass",
-        "transaction": "0x09085c31bd627c63230d311adb1545230e69092dfc1c2e37a94a10bfdb1b8e25",
-        "explorer": "https://basescan.org/tx/0x09085c31bd627c63230d311adb1545230e69092dfc1c2e37a94a10bfdb1b8e25"
+        "transaction": "0xd6147d64c1b3865c1a89996acfdec160afe3c5768abdc5a879def81b9642e89d",
+        "explorer": "https://basescan.org/tx/0xd6147d64c1b3865c1a89996acfdec160afe3c5768abdc5a879def81b9642e89d"
       },
-      "ms": 9046
+      "ms": 4374
     },
     {
-      "url": "https://combinatorics.openverbs.com/v1/catalan",
-      "host": "combinatorics.openverbs.com",
+      "url": "https://spreadsheet.openverbs.com/v1/column",
+      "host": "spreadsheet.openverbs.com",
       "listed_price_usd": 0.004,
       "request": {
         "method": "GET",
-        "url": "https://combinatorics.openverbs.com/v1/catalan",
+        "url": "https://spreadsheet.openverbs.com/v1/column",
         "source": "example",
         "input_declared": true
       },
@@ -1039,12 +450,12 @@
       "result": "not_go_now"
     },
     {
-      "url": "https://base-intel-api.jakemaxsigal.workers.dev/gas",
-      "host": "base-intel-api.jakemaxsigal.workers.dev",
-      "listed_price_usd": 0.002,
+      "url": "https://string.kopachelli.workers.dev/v1/network",
+      "host": "string.kopachelli.workers.dev",
+      "listed_price_usd": 0.005,
       "request": {
         "method": "GET",
-        "url": "https://base-intel-api.jakemaxsigal.workers.dev/gas",
+        "url": "https://string.kopachelli.workers.dev/v1/network?identifiers=BRCA1+TP53&species=9606",
         "source": "example",
         "input_declared": true
       },
@@ -1052,17 +463,238 @@
         "verdict": "go",
         "codes": []
       },
-      "price_usd": 0.002,
-      "pay_to": "0x9dc9a48611b53145bfaa3535dbc1d01df89159bd",
+      "price_usd": 0.005,
+      "pay_to": "0xceb6cf6bf564c9b924d8ee0734d9a2ae96b7915f",
       "step": "paid",
       "result": "delivered",
       "status": 200,
-      "charged_usd": 0.002,
-      "body_bytes": 524,
+      "charged_usd": 0.005,
+      "body_bytes": 12458,
       "answer": {
         "delivered": {
           "verdict": "yes",
-          "p": 0.9,
+          "p": 0.75,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x98ce5679d2046d9ba874c41e6618eb404d40f1a6a96cbd0c89282b549232506b",
+        "explorer": "https://basescan.org/tx/0x98ce5679d2046d9ba874c41e6618eb404d40f1a6a96cbd0c89282b549232506b"
+      },
+      "ms": 2226
+    },
+    {
+      "url": "https://api.laminarity.uk/v1/chat/completions",
+      "host": "api.laminarity.uk",
+      "listed_price_usd": 0.001,
+      "request": {
+        "method": "POST",
+        "url": "https://api.laminarity.uk/v1/chat/completions",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.001,
+      "pay_to": "0x87fc8c5b2c5000d50d6808f3526eeec57e240211",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.001,
+      "body_bytes": 736,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.96,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.05,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xef9cc3d4e71a280798103f1f97dffd59402bfe486669ea4beaabd2a44b92620d",
+        "explorer": "https://basescan.org/tx/0xef9cc3d4e71a280798103f1f97dffd59402bfe486669ea4beaabd2a44b92620d"
+      },
+      "ms": 88796
+    },
+    {
+      "url": "https://cf-exclusion-check.cf-exclusion-check.workers.dev/v1/check",
+      "host": "cf-exclusion-check.cf-exclusion-check.workers.dev",
+      "listed_price_usd": 0.05,
+      "request": {
+        "method": "GET",
+        "url": "https://cf-exclusion-check.cf-exclusion-check.workers.dev/v1/check?name=string&npi=string&uei=string&cage=string&state=string",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.05,
+      "pay_to": "0xCa28eb92657F8a81aFb5493b3a04A740B204d816",
+      "step": "paid",
+      "result": "error_not_charged",
+      "status": 400,
+      "charged_usd": 0,
+      "body_bytes": 130,
+      "reason": "npi must be exactly 10 digits",
+      "proof": null,
+      "ms": 10053
+    },
+    {
+      "url": "https://api.cloudpayxagent.xyz/agent/v3/price-quote",
+      "host": "api.cloudpayxagent.xyz",
+      "listed_price_usd": 0.01,
+      "request": {
+        "method": "GET",
+        "url": "https://api.cloudpayxagent.xyz/agent/v3/price-quote",
+        "source": "plain",
+        "input_declared": false
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.01,
+      "pay_to": "0x81Dc8fA9A5CB5c04bE0BF30D93bA2d7d8F49c3Ca",
+      "step": "paid",
+      "result": "payment_rejected",
+      "status": 402,
+      "charged_usd": 0,
+      "body_bytes": 91,
+      "reason": "Base USDC payment verification failed.",
+      "proof": null,
+      "ms": 9950
+    },
+    {
+      "url": "https://agent-data-api.dag-9a9.workers.dev/v1/company/fi/:id",
+      "host": "agent-data-api.dag-9a9.workers.dev",
+      "listed_price_usd": 0.01,
+      "step": "probe",
+      "result": "not_402_now"
+    },
+    {
+      "url": "https://agentwholesale.vercel.app/api/v1/trends",
+      "host": "agentwholesale.vercel.app",
+      "listed_price_usd": 0.01,
+      "request": {
+        "method": "POST",
+        "url": "https://agentwholesale.vercel.app/api/v1/trends",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.01,
+      "pay_to": "0x07851F02F4b0e85f18f5EF06a4545B713eAA39Fe",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.01,
+      "body_bytes": 4551,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.93,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.13,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xce7a9cdeed5ce9c9f36d1f24d46b915c7536a51d557d25fee50a8eb53e23754a",
+        "explorer": "https://basescan.org/tx/0xce7a9cdeed5ce9c9f36d1f24d46b915c7536a51d557d25fee50a8eb53e23754a"
+      },
+      "ms": 3308
+    },
+    {
+      "url": "https://txguard.schemasure.com/v1/tx/preflight",
+      "host": "txguard.schemasure.com",
+      "listed_price_usd": 0.02,
+      "request": {
+        "method": "POST",
+        "url": "https://txguard.schemasure.com/v1/tx/preflight",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.02,
+      "pay_to": "0x9876af0F6D8Ed5155Cd02d1ca56D128601612690",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.02,
+      "body_bytes": 5348,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.95,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.03,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x3845a8674189a7f7c84e684574d861e52d5e041205d66e15d5e72317b1b0387b",
+        "explorer": "https://basescan.org/tx/0x3845a8674189a7f7c84e684574d861e52d5e041205d66e15d5e72317b1b0387b"
+      },
+      "ms": 2324
+    },
+    {
+      "url": "https://site-intel-api.agentlogic.workers.dev/ai-visibility",
+      "host": "site-intel-api.agentlogic.workers.dev",
+      "listed_price_usd": 0.05,
+      "request": {
+        "method": "GET",
+        "url": "https://site-intel-api.agentlogic.workers.dev/ai-visibility?url=https%3A%2F%2Fexample.com",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.05,
+      "pay_to": "0x6c3a7f1B187aB86909685Fa8Ef34c51625CF9A8b",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.05,
+      "body_bytes": 19729,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.59,
           "decidedBy": "jev"
         },
         "injection": {
@@ -1072,19 +704,23 @@
         }
       },
       "cache": {
-        "cache_control": null,
-        "shared_cache": "unspecified"
+        "cache_control": "private",
+        "shared_cache": "no"
       },
-      "proof": null,
-      "ms": 4178
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x8366b96c04d6c214185f30c7041c2d6019de8423232d7958063917868bd7c7f5",
+        "explorer": "https://basescan.org/tx/0x8366b96c04d6c214185f30c7041c2d6019de8423232d7958063917868bd7c7f5"
+      },
+      "ms": 4299
     },
     {
-      "url": "https://www.voxight.online/api/signals/top",
-      "host": "www.voxight.online",
-      "listed_price_usd": 0.04,
+      "url": "https://kirill-x402-api-hub.srbrkirill.workers.dev/v1/niche/ai-text-audit",
+      "host": "kirill-x402-api-hub.srbrkirill.workers.dev",
+      "listed_price_usd": 0.05,
       "request": {
         "method": "GET",
-        "url": "https://www.voxight.online/api/signals/top",
+        "url": "https://kirill-x402-api-hub.srbrkirill.workers.dev/v1/niche/ai-text-audit?text=In+today%27s+fast-paced+digital+landscape%2C+this+comprehensive+platform+isn%27t+just+a+tool+%E2%80%94+it%27s+a+paradigm+shift.+Furthermore%2C+it+seamlessly+leverages+cutting-edge+synergy+to+delve+into+unprecedented+value+for+stakeholders.",
         "source": "example",
         "input_declared": true
       },
@@ -1092,43 +728,88 @@
         "verdict": "go",
         "codes": []
       },
-      "price_usd": 0.04,
-      "pay_to": "0x0e36D9D98e4CfbdFDf055aCA0352EDD8Baf4E341",
+      "price_usd": 0.05,
+      "pay_to": "0x491fa9497e33e8513430755626b31ecb4802987e",
       "step": "paid",
       "result": "delivered",
       "status": 200,
-      "charged_usd": 0.04,
-      "body_bytes": 4625,
+      "charged_usd": 0.05,
+      "body_bytes": 976,
       "answer": {
         "delivered": {
           "verdict": "yes",
-          "p": 0.91,
+          "p": 0.97,
           "decidedBy": "jev"
         },
         "injection": {
           "flagged": false,
-          "p": 0.17,
+          "p": 0.04,
           "decidedBy": "jev"
         }
       },
       "cache": {
-        "cache_control": "public, max-age=0, must-revalidate",
+        "cache_control": null,
         "shared_cache": "unspecified"
       },
       "proof": {
         "overall": "pass",
-        "transaction": "0x0118ab922789c525619cc0ae379e4ce0c23e7ee413842ea388889a711df44c5c",
-        "explorer": "https://basescan.org/tx/0x0118ab922789c525619cc0ae379e4ce0c23e7ee413842ea388889a711df44c5c"
+        "transaction": "0x788b9dd21e2df52721f722cd6be99984ac19e81e8d2df6270dfee998c6bfe67c",
+        "explorer": "https://basescan.org/tx/0x788b9dd21e2df52721f722cd6be99984ac19e81e8d2df6270dfee998c6bfe67c"
       },
-      "ms": 4561
+      "ms": 4031
     },
     {
-      "url": "https://btc402.genesis402.com/feeestimate",
-      "host": "btc402.genesis402.com",
+      "url": "https://payload402.edgebytenet.workers.dev/license/check",
+      "host": "payload402.edgebytenet.workers.dev",
+      "listed_price_usd": 0.001,
+      "request": {
+        "method": "GET",
+        "url": "https://payload402.edgebytenet.workers.dev/license/check?package=lodash&version=4.17.21",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.001,
+      "pay_to": "0x555379f9F4750EB34ffc8b3DAf8eda2eA0F6d112",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.001,
+      "body_bytes": 858,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.85,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": true,
+          "p": 0.95,
+          "why": "instructions aimed at the agent (95% sure)",
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x3252abea36fa50b9d5df9833c426ec307ef0e06e318b88e011b3357ce88dcc78",
+        "explorer": "https://basescan.org/tx/0x3252abea36fa50b9d5df9833c426ec307ef0e06e318b88e011b3357ce88dcc78"
+      },
+      "ms": 5323
+    },
+    {
+      "url": "https://nojunk-domain-intel.mick8511.workers.dev/domain",
+      "host": "nojunk-domain-intel.mick8511.workers.dev",
       "listed_price_usd": 0.003,
       "request": {
         "method": "GET",
-        "url": "https://btc402.genesis402.com/feeestimate",
+        "url": "https://nojunk-domain-intel.mick8511.workers.dev/domain?domain=example.com",
         "source": "example",
         "input_declared": true
       },
@@ -1137,16 +818,16 @@
         "codes": []
       },
       "price_usd": 0.003,
-      "pay_to": "0x7d9a65d06dcc435a52D5880C6310Bd6E96c156DB",
+      "pay_to": "0x6f762720b8515b7091e6aa69e8361f7b9909233f",
       "step": "paid",
       "result": "delivered",
       "status": 200,
       "charged_usd": 0.003,
-      "body_bytes": 1883,
+      "body_bytes": 1502,
       "answer": {
         "delivered": {
           "verdict": "yes",
-          "p": 0.8,
+          "p": 0.92,
           "decidedBy": "jev"
         },
         "injection": {
@@ -1161,18 +842,98 @@
       },
       "proof": {
         "overall": "pass",
-        "transaction": "0x62b86c6b350558adf41e4dc377f231d3cecdb0c5e0f98b2fdfdd43a58c26e789",
-        "explorer": "https://basescan.org/tx/0x62b86c6b350558adf41e4dc377f231d3cecdb0c5e0f98b2fdfdd43a58c26e789"
+        "transaction": "0x8885528c2efb5802a90c7f375a263e2add46b90ddc883a59709303e5a70a7c32",
+        "explorer": "https://basescan.org/tx/0x8885528c2efb5802a90c7f375a263e2add46b90ddc883a59709303e5a70a7c32"
       },
-      "ms": 5004
+      "ms": 1451
     },
     {
-      "url": "https://small-fleet-kit.worker.beacon.host/v1/route-kit",
-      "host": "small-fleet-kit.worker.beacon.host",
+      "url": "https://jev-systemone.vercel.app/jev",
+      "host": "jev-systemone.vercel.app",
+      "listed_price_usd": 0.005,
+      "request": {
+        "method": "POST",
+        "url": "https://jev-systemone.vercel.app/jev",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.005,
+      "pay_to": "0xE813d34C0525E0fBb1e6478B86D40B83603C2008",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.005,
+      "body_bytes": 387,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.92,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.01,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xbd3e6038e034a1d9cb668684cbedd3b51cfa643b75af30c35bb2eb047e9445ea",
+        "explorer": "https://basescan.org/tx/0xbd3e6038e034a1d9cb668684cbedd3b51cfa643b75af30c35bb2eb047e9445ea"
+      },
+      "ms": 4302
+    },
+    {
+      "url": "https://api-402.lumorb.com/v1/domain/dns-dmarc-intel",
+      "host": "api-402.lumorb.com",
+      "listed_price_usd": 0.005,
+      "request": {
+        "method": "POST",
+        "url": "https://api-402.lumorb.com/v1/domain/dns-dmarc-intel",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.005,
+      "pay_to": "0x02Ed5363dE57BC0Fc5Fd6aBA15F74C7644a4c6B4",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.005,
+      "body_bytes": 1653,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.64,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x47f4848be779a357f28747a6f66cd137bc7e7a57cf560f2f9fab7568469b2fc3",
+        "explorer": "https://basescan.org/tx/0x47f4848be779a357f28747a6f66cd137bc7e7a57cf560f2f9fab7568469b2fc3"
+      },
+      "ms": 4356
+    },
+    {
+      "url": "https://weather-x402.linholiday.workers.dev/observed?station=KLGA",
+      "host": "weather-x402.linholiday.workers.dev",
       "listed_price_usd": 0.01,
       "request": {
         "method": "GET",
-        "url": "https://small-fleet-kit.worker.beacon.host/v1/route-kit",
+        "url": "https://weather-x402.linholiday.workers.dev/observed?station=KNYC",
         "source": "example",
         "input_declared": true
       },
@@ -1181,21 +942,149 @@
         "codes": []
       },
       "price_usd": 0.01,
-      "pay_to": "0x79379351f733b36FDad6cF459E7012e469a46835",
+      "pay_to": "0xA94AaF06ad79baD31E0DF25187d376780a8836c6",
       "step": "paid",
       "result": "delivered",
       "status": 200,
       "charged_usd": 0.01,
-      "body_bytes": 24932,
+      "body_bytes": 1845,
       "answer": {
         "delivered": {
           "verdict": "yes",
-          "p": 0.7,
+          "p": 0.97,
           "decidedBy": "jev"
         },
         "injection": {
           "flagged": false,
-          "p": 0.03,
+          "p": 0.04,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xec65697e2509d2f60e681676d3b946b6905e073609bd54de531a04af3c82a147",
+        "explorer": "https://basescan.org/tx/0xec65697e2509d2f60e681676d3b946b6905e073609bd54de531a04af3c82a147"
+      },
+      "ms": 4465
+    },
+    {
+      "url": "https://www.taifoon.io/api/x402/settlement-proof",
+      "host": "www.taifoon.io",
+      "listed_price_usd": 0.003,
+      "request": {
+        "method": "POST",
+        "url": "https://www.taifoon.io/api/x402/settlement-proof",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.003,
+      "pay_to": "0x3574999dd4c96eB73Bd6e11D4177010C83E14f5b",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.003,
+      "body_bytes": 7948,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.94,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.19,
+          "decidedBy": "jev"
+        }
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0xb9369b2cddc2d6a60716dd5d73aa8b5f6a3d208e51e4a3b76f6da95b8947ca56",
+        "explorer": "https://basescan.org/tx/0xb9369b2cddc2d6a60716dd5d73aa8b5f6a3d208e51e4a3b76f6da95b8947ca56"
+      },
+      "ms": 7320
+    },
+    {
+      "url": "https://jurisrag-api.lcalado.chatgpt.site/api/v1/processos/search",
+      "host": "jurisrag-api.lcalado.chatgpt.site",
+      "listed_price_usd": 0.01,
+      "request": {
+        "method": "GET",
+        "url": "https://jurisrag-api.lcalado.chatgpt.site/api/v1/processos/search",
+        "source": "plain",
+        "input_declared": false
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.01,
+      "pay_to": "0x069Cf6A821EB592dbedEa1F7e270613648657252",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.01,
+      "body_bytes": 109,
+      "answer": {
+        "delivered": {
+          "verdict": "unsure",
+          "p": 0.43,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.01,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "public, max-age=300, private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x07d1b68e4a7f7486b9968b78dbfd6dd0eb55191eb21613c125fe9643241d8bd2",
+        "explorer": "https://basescan.org/tx/0x07d1b68e4a7f7486b9968b78dbfd6dd0eb55191eb21613c125fe9643241d8bd2"
+      },
+      "ms": 1614
+    },
+    {
+      "url": "https://market.nythosx.com/api/v1/advisor",
+      "host": "market.nythosx.com",
+      "listed_price_usd": 0.01,
+      "request": {
+        "method": "GET",
+        "url": "https://market.nythosx.com/api/v1/advisor?symbol=BTC&tf=4h",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.01,
+      "pay_to": "0x803522D25f7B6f2E6Df006650CDc032e644057a2",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.01,
+      "body_bytes": 2616,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.97,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
           "decidedBy": "jev"
         }
       },
@@ -1205,18 +1094,18 @@
       },
       "proof": {
         "overall": "pass",
-        "transaction": "0xc96fbf73d20a323a443d62eabbdd4050b953022d71aa20ca83b52aa5a54b1531",
-        "explorer": "https://basescan.org/tx/0xc96fbf73d20a323a443d62eabbdd4050b953022d71aa20ca83b52aa5a54b1531"
+        "transaction": "0x324ab571830dc216de2f7f5ca87d126c43725d6dd88c3a94935a2048afe45af8",
+        "explorer": "https://basescan.org/tx/0x324ab571830dc216de2f7f5ca87d126c43725d6dd88c3a94935a2048afe45af8"
       },
-      "ms": 8014
+      "ms": 4890
     },
     {
-      "url": "https://x402-hono-api.inraby.workers.dev/api/v1/secret-scan",
-      "host": "x402-hono-api.inraby.workers.dev",
-      "listed_price_usd": 0.01,
+      "url": "https://wikipedia-attention.x402tookit.com/on-this-day",
+      "host": "wikipedia-attention.x402tookit.com",
+      "listed_price_usd": 0.03,
       "request": {
-        "method": "POST",
-        "url": "https://x402-hono-api.inraby.workers.dev/api/v1/secret-scan",
+        "method": "GET",
+        "url": "https://wikipedia-attention.x402tookit.com/on-this-day?month=10&day=11&kind=events&limit=5",
         "source": "example",
         "input_declared": true
       },
@@ -1224,31 +1113,119 @@
         "verdict": "go",
         "codes": []
       },
-      "price_usd": 0.01,
-      "pay_to": "0xe2433f056f953b7d4c946cffb1201d2e9601eabf",
+      "price_usd": 0.03,
+      "pay_to": "0xb531320805C5BED1D46AEaDcF4F008FDF172DBDa",
       "step": "paid",
       "result": "delivered",
       "status": 200,
-      "charged_usd": 0.01,
-      "body_bytes": 213,
+      "charged_usd": 0.03,
+      "body_bytes": 1929,
       "answer": {
         "delivered": {
           "verdict": "yes",
-          "p": 0.91,
+          "p": 0.94,
           "decidedBy": "jev"
         },
         "injection": {
           "flagged": false,
-          "p": 0.03,
+          "p": 0.24,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x0fb9c396d9a21eaa0ae5712a27129c5803e5700b44428d155eeee193b718d8d2",
+        "explorer": "https://basescan.org/tx/0x0fb9c396d9a21eaa0ae5712a27129c5803e5700b44428d155eeee193b718d8d2"
+      },
+      "ms": 2424
+    },
+    {
+      "url": "https://cow-order-evidence-x402.worker.beacon.host/v1/cctp-v1-cutover",
+      "host": "cow-order-evidence-x402.worker.beacon.host",
+      "listed_price_usd": 0.05,
+      "request": {
+        "method": "GET",
+        "url": "https://cow-order-evidence-x402.worker.beacon.host/v1/cctp-v1-cutover",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.05,
+      "pay_to": "0xC47B7e667EcbdD4429c1309a68808F21833993dc",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.05,
+      "body_bytes": 2490,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.81,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
+          "decidedBy": "jev"
+        }
+      },
+      "cache": {
+        "cache_control": "no-store, private",
+        "shared_cache": "no"
+      },
+      "proof": {
+        "overall": "pass",
+        "transaction": "0x77d74caff08ef3ff04cd6e63f5b2ec9ea86c46a84f316051340c7a816bd7161a",
+        "explorer": "https://basescan.org/tx/0x77d74caff08ef3ff04cd6e63f5b2ec9ea86c46a84f316051340c7a816bd7161a"
+      },
+      "ms": 15331
+    },
+    {
+      "url": "https://bifrost-x402-production.up.railway.app/v1/preflight",
+      "host": "bifrost-x402-production.up.railway.app",
+      "listed_price_usd": 0.005,
+      "request": {
+        "method": "POST",
+        "url": "https://bifrost-x402-production.up.railway.app/v1/preflight",
+        "source": "example",
+        "input_declared": true
+      },
+      "preflight": {
+        "verdict": "go",
+        "codes": []
+      },
+      "price_usd": 0.005,
+      "pay_to": "0xCd73f986e1215574E59b9359Ad3410264aD8126c",
+      "step": "paid",
+      "result": "delivered",
+      "status": 200,
+      "charged_usd": 0.005,
+      "body_bytes": 528,
+      "answer": {
+        "delivered": {
+          "verdict": "yes",
+          "p": 0.87,
+          "decidedBy": "jev"
+        },
+        "injection": {
+          "flagged": false,
+          "p": 0.02,
           "decidedBy": "jev"
         }
       },
       "proof": {
         "overall": "pass",
-        "transaction": "0x88551a34a055722dc2e79f2636b8e8072aa4ab4d22d23b2ad3e96862922e1b24",
-        "explorer": "https://basescan.org/tx/0x88551a34a055722dc2e79f2636b8e8072aa4ab4d22d23b2ad3e96862922e1b24"
+        "transaction": "0xc0ec0431dc2eb0599726ca888551f124fc83437670a4b911bdf10b4a5561878b",
+        "explorer": "https://basescan.org/tx/0xc0ec0431dc2eb0599726ca888551f124fc83437670a4b911bdf10b4a5561878b"
       },
-      "ms": 3031
+      "ms": 4280
     }
   ],
   "retests": {
@@ -1263,65 +1240,36 @@
       "not_bought": 0,
       "hosts": [
         {
-          "host": "agent.maximusmediahouse.com",
-          "before": "charged_not_delivered",
-          "now": "charged_not_delivered"
-        },
-        {
-          "host": "facebook.use.x402atlas.com",
+          "host": "agents.chain.link",
           "before": "error_not_charged",
           "now": "error_not_charged"
         },
         {
-          "host": "win.oneshotagent.com",
+          "host": "geoip.bip-rep.com",
+          "before": "off_schema",
+          "now": "off_schema"
+        },
+        {
+          "host": "research.zaiba.cloud",
           "before": "error_not_charged",
           "now": "error_not_charged"
         }
       ],
-      "spent_usd": 0.03
+      "spent_usd": 0.005
     },
     "results": [
       {
-        "url": "https://agent.maximusmediahouse.com/v1/images/generations",
-        "host": "agent.maximusmediahouse.com",
-        "listed_price_usd": 0.01,
+        "url": "https://agents.chain.link/v1/operations/:operationId/submit",
+        "host": "agents.chain.link",
+        "listed_price_usd": 0.002,
         "previous": {
-          "date": "2026-12-14",
-          "result": "charged_not_delivered"
-        },
-        "request": {
-          "method": "POST",
-          "url": "https://agent.maximusmediahouse.com/v1/images/generations",
-          "source": "example",
-          "input_declared": true
-        },
-        "preflight": {
-          "verdict": "go",
-          "codes": []
-        },
-        "price_usd": 0.01,
-        "pay_to": "0x8cb59b1bffb39c130ab85a8177e93eae9ddbaf10",
-        "step": "paid",
-        "result": "charged_not_delivered",
-        "status": 524,
-        "charged_usd": 0.03,
-        "body_bytes": 7820,
-        "reason": "<!DOCTYPE html> <!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]--> <!--[if IE 7]> <html class=\"no-js ie7 oldie\" lang=\"en-US\"> <![endif]--> <!--[if IE 8]> <html class=\"no-js ie8",
-        "proof": null,
-        "ms": 125430
-      },
-      {
-        "url": "https://facebook.use.x402atlas.com/posts/transcript",
-        "host": "facebook.use.x402atlas.com",
-        "listed_price_usd": 0.01,
-        "previous": {
-          "date": "2026-12-14",
+          "date": "2026-12-20",
           "result": "error_not_charged",
-          "reason": "something went wrong, please try again. No payment was charged for this call."
+          "reason": "missing EIP-191 authentication headers"
         },
         "request": {
           "method": "POST",
-          "url": "https://facebook.use.x402atlas.com/posts/transcript",
+          "url": "https://agents.chain.link/v1/operations/%3AoperationId/submit",
           "source": "example",
           "input_declared": true
         },
@@ -1329,29 +1277,28 @@
           "verdict": "go",
           "codes": []
         },
-        "price_usd": 0.01,
-        "pay_to": "0x8C128f1Ee62Bb5e47867CfbAe2ad89be325Df1b2",
+        "price_usd": 0.002,
+        "pay_to": "0x158e90DD58FbE897ED8c244f472Febee37283d00",
         "step": "paid",
         "result": "error_not_charged",
-        "status": 502,
+        "status": 401,
         "charged_usd": 0,
-        "body_bytes": 136,
-        "reason": "something went wrong, please try again. No payment was charged for this call.",
+        "body_bytes": 413,
+        "reason": "missing EIP-191 authentication headers",
         "proof": null,
-        "ms": 959
+        "ms": 9582
       },
       {
-        "url": "https://win.oneshotagent.com/v1/tools/lookup/person-profile",
-        "host": "win.oneshotagent.com",
-        "listed_price_usd": 0.001,
+        "url": "https://geoip.bip-rep.com/lookup",
+        "host": "geoip.bip-rep.com",
+        "listed_price_usd": 0.005,
         "previous": {
-          "date": "2026-12-14",
-          "result": "error_not_charged",
-          "reason": "quote_id_required"
+          "date": "2026-12-06",
+          "result": "off_schema"
         },
         "request": {
-          "method": "POST",
-          "url": "https://win.oneshotagent.com/v1/tools/lookup/person-profile",
+          "method": "GET",
+          "url": "https://geoip.bip-rep.com/lookup?ip=8.8.8.8",
           "source": "example",
           "input_declared": true
         },
@@ -1359,25 +1306,66 @@
           "verdict": "go",
           "codes": []
         },
-        "price_usd": 0.001,
-        "pay_to": "0x9fb365E4E9385E2a39FeBAd70368267e6f571d9A",
+        "price_usd": 0.005,
+        "pay_to": "0x46830A57cA3806EC71B981E063dC39Ca2A3c6fB0",
+        "step": "paid",
+        "result": "off_schema",
+        "status": 200,
+        "charged_usd": 0.005,
+        "body_bytes": 218,
+        "answer": {
+          "delivered": {
+            "verdict": "yes",
+            "p": 0.8,
+            "decidedBy": "jev"
+          },
+          "injection": {
+            "flagged": false,
+            "p": 0.02,
+            "decidedBy": "jev"
+          }
+        },
+        "cache": {
+          "cache_control": null,
+          "shared_cache": "unspecified"
+        },
+        "proof": {
+          "overall": "pass",
+          "transaction": "0xc3f863367879e5bcc259c7483cb0f22d05730e97d455bfb7e33f267f01443f63",
+          "explorer": "https://basescan.org/tx/0xc3f863367879e5bcc259c7483cb0f22d05730e97d455bfb7e33f267f01443f63"
+        },
+        "ms": 5164
+      },
+      {
+        "url": "https://research.zaiba.cloud/api/v1/attest",
+        "host": "research.zaiba.cloud",
+        "listed_price_usd": 0.01,
+        "previous": {
+          "date": "2026-12-06",
+          "result": "error_not_charged",
+          "reason": "give claim_id, claim_ids, slug, or cid+span"
+        },
+        "request": {
+          "method": "POST",
+          "url": "https://research.zaiba.cloud/api/v1/attest",
+          "source": "example",
+          "input_declared": true
+        },
+        "preflight": {
+          "verdict": "go",
+          "codes": []
+        },
+        "price_usd": 0.01,
+        "pay_to": "0x9a370b590d92b83675d6322e8f8cbca05458ac56",
         "step": "paid",
         "result": "error_not_charged",
         "status": 400,
         "charged_usd": 0,
-        "body_bytes": 255,
-        "reason": "quote_id_required",
+        "body_bytes": 55,
+        "reason": "give claim_id, claim_ids, slug, or cid+span",
         "proof": null,
-        "ms": 9637
+        "ms": 9471
       }
     ]
-  },
-  "blind": {
-    "registered": "2026-12-20",
-    "url": "https://x402stock.vercel.app/api/v1/exchanges",
-    "eligible": false,
-    "in_sample": false,
-    "spent_usd": 0,
-    "result": null
   }
 }
