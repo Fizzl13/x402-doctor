@@ -328,6 +328,27 @@ test("what the 402 has to ask: said for each request, before anything is signed"
   assert.deepEqual(await codes({ file: { checks: [{ request: { url: `${HOST}/free` }, other: { url: `${HOST}/report/delft` } }] } }, `${HOST}/free`), ["no_402"]);
 });
 
+test("a shop's price list is no route that forgot to ask for a payment (#880)", async () => {
+  const s = await shop({ file: null });
+  try {
+    const at = async (path, status, headers = {}) => viewOf(await look({ url: HOST + path }, { safeFetch: async (url, how) => (url.endsWith(FILE) ? s.safeFetch(url, how) : { status, headers: new Headers(headers), redirects: [], text: '{"version":2,"resources":[]}' }) }));
+    for (const path of ["/.well-known/x402", "/.well-known/x402.json", "/openapi.json", "/v1/openapi.json?v=2"]) {
+      const v = await at(path, 200);
+      assert.deepEqual([v.ready, v.problems.map((p) => p.code)], [false, ["no_file", "discovery_url"]], path);
+      assert.match(v.problems[1].message, /one of its paid routes/);
+      assert.doesNotMatch(v.file.example.checks[0].request.url, /^https:/, path); // not an example that can't work
+    }
+    for (const [path, status] of [["/free", 200], ["/docs/.well-known/x402", 200], ["/openapi.json.html", 200], ["/.well-known/x402", 404], ["/.well-known/x402", 500]]) {
+      const v = await at(path, status);
+      assert.deepEqual(v.problems.map((p) => p.code), ["no_file", "no_402"], `${path} ${status}`);
+      assert.match(v.problems[1].message, new RegExp(`answers ${status} `));
+    }
+    assert.equal((await at("/free", 200)).file.example.checks[0].request.url, `${HOST}/free`);
+    const asks = await at("/.well-known/x402", 402); // one that asks for a payment is read as any other
+    assert.deepEqual([asks.problems.map((p) => p.code), asks.file.example.checks[0].request.url], [["no_file", "no_v2"], `${HOST}/.well-known/x402`]);
+  } finally { s.close(); }
+});
+
 test("a file or a 402 that redirects, another token and another way to sign are not taken", async () => {
   const s = await shop();
   try {
