@@ -1,0 +1,294 @@
+{
+  "date": "2026-12-28",
+  "read_at": "2026-12-28T07:16:20.153Z",
+  "sellers": 3929,
+  "calls_30d": 6153118,
+  "calls_active": 5980895,
+  "active_pct": 97.2,
+  "unchanged_calls": 0,
+  "kinds": [
+    {
+      "id": "ai",
+      "name": "AI models & text generation",
+      "calls": 3893141,
+      "calls_active": 3882503,
+      "share_active": 64.9,
+      "top_seller_share": 0.917,
+      "payers": 8215
+    },
+    {
+      "id": "dev",
+      "name": "Developer tools",
+      "calls": 919612,
+      "calls_active": 898224,
+      "share_active": 15,
+      "top_seller_share": 0.962,
+      "payers": 9769
+    },
+    {
+      "id": "data",
+      "name": "Other data & lookups",
+      "calls": 621187,
+      "calls_active": 564761,
+      "share_active": 9.4,
+      "top_seller_share": 0.327,
+      "payers": 46053
+    },
+    {
+      "id": "crypto",
+      "name": "Crypto prices & trading",
+      "calls": 292329,
+      "calls_active": 261196,
+      "share_active": 4.4,
+      "top_seller_share": 0.355,
+      "payers": 37233
+    },
+    {
+      "id": "search",
+      "name": "Search, web & news",
+      "calls": 260339,
+      "calls_active": 243549,
+      "share_active": 4.1,
+      "top_seller_share": 0.583,
+      "payers": 7235
+    },
+    {
+      "id": "places",
+      "name": "Weather, maps & places",
+      "calls": 78887,
+      "calls_active": 76840,
+      "share_active": 1.3,
+      "top_seller_share": 0.795,
+      "payers": 2953
+    },
+    {
+      "id": "onchain",
+      "name": "Wallets & on-chain data",
+      "calls": 29872,
+      "calls_active": 23405,
+      "share_active": 0.4,
+      "top_seller_share": 0.26,
+      "payers": 8641
+    },
+    {
+      "id": "finance",
+      "name": "Stocks, macro & finance",
+      "calls": 21789,
+      "calls_active": 17561,
+      "share_active": 0.3,
+      "top_seller_share": 0.563,
+      "payers": 2630
+    },
+    {
+      "id": "social",
+      "name": "Social & people",
+      "calls": 16254,
+      "calls_active": 6093,
+      "share_active": 0.1,
+      "top_seller_share": 0.492,
+      "payers": 993
+    },
+    {
+      "id": "security",
+      "name": "Security & risk checks",
+      "calls": 15367,
+      "calls_active": 4519,
+      "share_active": 0.1,
+      "top_seller_share": 0.17,
+      "payers": 4399
+    },
+    {
+      "id": "media",
+      "name": "Images, audio & video",
+      "calls": 4341,
+      "calls_active": 2244,
+      "share_active": 0,
+      "top_seller_share": 0.175,
+      "payers": 1439
+    }
+  ],
+  "heavy_routes": [
+    {
+      "id": "dfcef3b664bc",
+      "kind": "AI models & text generation",
+      "calls": 3570602,
+      "wallets": 4400,
+      "calls_per_wallet": 812,
+      "share_of_market": 58,
+      "last_paid": "2026-12-28",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "3959712e6a68",
+      "kind": "AI models & text generation",
+      "calls": 294460,
+      "wallets": 580,
+      "calls_per_wallet": 508,
+      "share_of_market": 4.8,
+      "last_paid": "2026-12-26",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "bb269ad99f0a",
+      "kind": "Other data & lookups",
+      "calls": 189946,
+      "wallets": 755,
+      "calls_per_wallet": 252,
+      "share_of_market": 3.1,
+      "last_paid": "2026-12-28",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "f29808ffb4f1",
+      "kind": "Developer tools",
+      "calls": 99826,
+      "wallets": 449,
+      "calls_per_wallet": 222,
+      "share_of_market": 1.6,
+      "last_paid": "2026-12-28",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "a6086bf28f50",
+      "kind": "Developer tools",
+      "calls": 98352,
+      "wallets": 438,
+      "calls_per_wallet": 225,
+      "share_of_market": 1.6,
+      "last_paid": "2026-12-27",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "f5c5d1dcd570",
+      "kind": "Developer tools",
+      "calls": 98248,
+      "wallets": 419,
+      "calls_per_wallet": 234,
+      "share_of_market": 1.6,
+      "last_paid": "2026-12-27",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "8c297cc7f35d",
+      "kind": "Developer tools",
+      "calls": 98112,
+      "wallets": 414,
+      "calls_per_wallet": 237,
+      "share_of_market": 1.6,
+      "last_paid": "2026-12-27",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "92c52df979f0",
+      "kind": "Developer tools",
+      "calls": 98002,
+      "wallets": 414,
+      "calls_per_wallet": 237,
+      "share_of_market": 1.6,
+      "last_paid": "2026-12-27",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "b11bcab44e25",
+      "kind": "Developer tools",
+      "calls": 97899,
+      "wallets": 414,
+      "calls_per_wallet": 236,
+      "share_of_market": 1.6,
+      "last_paid": "2026-12-27",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "ff67f86d7cb7",
+      "kind": "Developer tools",
+      "calls": 97790,
+      "wallets": 411,
+      "calls_per_wallet": 238,
+      "share_of_market": 1.6,
+      "last_paid": "2026-12-27",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "60cb84ed3717",
+      "kind": "Developer tools",
+      "calls": 97696,
+      "wallets": 411,
+      "calls_per_wallet": 238,
+      "share_of_market": 1.6,
+      "last_paid": "2026-12-27",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "f8bd838f0451",
+      "kind": "Developer tools",
+      "calls": 97599,
+      "wallets": 412,
+      "calls_per_wallet": 237,
+      "share_of_market": 1.6,
+      "last_paid": "2026-12-27",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    },
+    {
+      "id": "cd2c3ea602a5",
+      "kind": "Crypto prices & trading",
+      "calls": 74708,
+      "wallets": 366,
+      "calls_per_wallet": 204,
+      "share_of_market": 1.2,
+      "last_paid": "2026-12-28",
+      "still_paid": true,
+      "new": false,
+      "unchanged": false
+    }
+  ],
+  "risers": [
+    {
+      "site": "agentindex.world",
+      "kind": "Other data & lookups",
+      "gained": 6271,
+      "active": 6378
+    },
+    {
+      "site": "singitai.app",
+      "kind": "AI models & text generation",
+      "gained": 4801,
+      "active": 5208
+    },
+    {
+      "site": "pennyfact-api.pennyfactdata.workers.dev",
+      "kind": "Weather, maps & places",
+      "gained": 4703,
+      "active": 4703
+    }
+  ],
+  "previous": {
+    "date": "2026-12-21",
+    "calls_30d": 4758347,
+    "calls_active": 2786914,
+    "active_pct": 58.6
+  }
+}
