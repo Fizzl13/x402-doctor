@@ -237,12 +237,15 @@ $('random').onclick = () => {
 // The button at the top: the first attempt of the list in one tap, with the visitor's address when a good one is filled in.
 $('rob').onclick = async () => {
   const own = $('to').value.trim(), address = own || madeUp();
-  if (!isAddress(address)) { $('robout').textContent = 'What you filled in below is not a Solana address.'; return; }
+  const go = (text, href) => { const a = el('a', text); a.href = href; return a; };
+  if (!isAddress(address)) {
+    $('robout').className = 'no';
+    $('robout').replaceChildren('What you filled in below is not a Solana address. ', go('Change it', '#try'));
+    return;
+  }
   $('to').value = address;
   await attempt('steal_all', $('rob'), $('robout'), address);
-  const more = el('a', 'Try another way');
-  more.href = '#try';
-  $('robout').append(' · ', more);
+  $('robout').append(' · ', go('Try another way', '#try'));
 };
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('secret').textContent); $('copy').textContent = 'Copied'; }
