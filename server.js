@@ -1261,7 +1261,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // can be paid now. Kept gzipped as it came; free, public data.
   app.get('/api/trust/town', trustLimit, (req, res) => {
     const town = trustIndex.town?.();
-    if (!town) return res.status(503).json({ error: 'the map of the city comes with the next daily scan; try again later' });
+    // Right after a start the scan's files are still coming in: the page then waits instead of opening the older city.
+    if (!town) return res.status(503).json(trustIndex.updated?.() ? { code: 'not_yet', error: 'the map of the city comes with the next daily scan; try again later' } : { code: 'loading', error: 'the scan is loading; try again in a few seconds' });
     res.set({ 'Cache-Control': 'public, max-age=1800', 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json; charset=utf-8', Vary: 'Accept-Encoding' });
     if (/\bgzip\b/.test(req.get('accept-encoding') || '')) return res.set('Content-Encoding', 'gzip').send(town.gz);
     res.send(zlib.gunzipSync(town.gz));

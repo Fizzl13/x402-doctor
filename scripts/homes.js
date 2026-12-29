@@ -38,7 +38,9 @@ async function main() {
   const { homes, checked, doors } = await refreshHomes(readJson(arg('previous', '')), sites, {
     fetch: fetcher, date: new Date().toISOString().slice(0, 10), max: Number(arg('max', '800')), until: Date.now() + Number(arg('minutes', '8')) * 60_000,
   });
-  fs.writeFileSync(path.join(dir, 'homes.json'), JSON.stringify(homes));
+  const file = path.join(dir, 'homes.json');
+  fs.writeFileSync(`${file}.new`, JSON.stringify(homes));
+  fs.renameSync(`${file}.new`, file); // whole or not at all
   console.log(`sellers ${sites.length}, looked at ${checked}, known ${Object.keys(homes.sites).length}, with a web page ${doors}`);
 }
 

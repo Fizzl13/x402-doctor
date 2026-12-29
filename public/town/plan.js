@@ -101,6 +101,8 @@ export function plan(town) {
   for (const np of [1, 2, 3]) { left = share(narrow, np, back, .8); if (!left) break; } if (left) throw new Error('the last ring does not fit');
   const R = r - CANAL;
   const P = { houses, quarters, parks, rings, core: CORE, R, gate: { a: GATE, r: (gateRing.ri + gateRing.ro) / 2, ri: gateRing.ri, ro: gateRing.ro, half: 30 / gateRing.ri } };
+  // what stands in the way besides houses: the tower on the square and the two round towers of the gate
+  const g = P.gate, gr = g.ri + 21, at = (u) => ({ x: Math.cos(g.a) * gr + Math.sin(g.a) * u, z: Math.sin(g.a) * gr - Math.cos(g.a) * u, r: 4.4 }); P.solid = [{ x: 0, z: 0, half: 5.1 }, at(-7.4), at(7.4)];
   P.land = land(P); P.bridges = bridges(P); P.grid = grid(P); return P;
 }
 
@@ -131,6 +133,7 @@ export function near(P, x, z, reach = 1) { const o = [], seen = new Set(), i = M
 export function onBridge(P, x, z, m = .5) { for (const b of P.bridges) { const u = (x - b.x) * b.dx + (z - b.z) * b.dz, v = -(x - b.x) * b.dz + (z - b.z) * b.dx; if (Math.abs(u) <= b.len / 2 + .8 && Math.abs(v) <= b.w / 2 - m) return { b, u, v }; } return null; }
 export function free(P, x, z, m = .5) {
   if (!landAt(P, x, z, m) && !onBridge(P, x, z, m)) return false;
+  for (const s of P.solid) if (s.half ? Math.max(Math.abs(x - s.x), Math.abs(z - s.z)) < s.half + m : Math.hypot(x - s.x, z - s.z) < s.r + m) return false;
   for (const h of near(P, x, z)) { const dx = x - h.x, dz = z - h.z, u = Math.abs(dx * h.nz - dz * h.nx), v = -(dx * h.nx + dz * h.nz); if (u < h.w / 2 + m && v > -m - .15 && v < h.d + m) return false; }
   return true;
 }

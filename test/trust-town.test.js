@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { execFileSync } = require('node:child_process');
 const { createTown, quarterOf, nameOf, MIN_SELLERS } = require('../lib/trust-town');
 const { isPage, lookAt, refreshHomes } = require('../lib/homes');
 const { buildViews } = require('../lib/trust-views');
@@ -34,14 +35,27 @@ test('town: a quarter per network, a house per seller on it, counts as in the ne
   ]);
   const site = (h) => town.sites[h[0]];
   const [big] = town.quarters[0].houses;
-  assert.deepEqual([...site(big), big[2], big[3], town.why[big[4]]], ['big.example', 1, 4, 1, 'no signature domain'], 'largest first, all hosts of a site in one house, the reason seen most');
-  assert.deepEqual(town.sites.find((s) => s[0] === 'b0.example'), ['b0.example', 0]);
-  assert.deepEqual(town.sites.find((s) => s[0] === 'b1.example'), ['b1.example', null], 'not looked at yet');
+  assert.deepEqual([...site(big), big[2], big[3], town.why[big[4]]], ['big.example', 1, 1, 1, 4, 1, 'no signature domain'], 'largest first, all hosts of a site in one house, the reason seen most');
+  assert.deepEqual(town.sites.find((s) => s[0] === 'b0.example'), ['b0.example', 0, 0, 0]);
+  assert.deepEqual(town.sites.find((s) => s[0] === 'b1.example'), ['b1.example', null, 0, 0], 'not looked at yet');
   const [few] = town.quarters[2].houses;
-  assert.deepEqual([...site(few), few[2], few[3], town.why[few[4]], few[5]], ['few.example', null, 1, 0, 'unreachable', 'XRP Ledger'], 'the shared quarter names the network');
+  assert.deepEqual([...site(few), few[2], few[3], town.why[few[4]], few[5]], ['few.example', null, 0, 0, 1, 0, 'unreachable', 'XRP Ledger'], 'the shared quarter names the network');
   assert.deepEqual([town.sellers, town.endpoints, town.payable], [2 * MIN_SELLERS + 2, 2 * MIN_SELLERS + 5, 2 * MIN_SELLERS + 2], 'an endpoint on two networks counts once, and can be paid when one of them works');
-  assert.deepEqual(town.no_house, { sellers: 1, endpoints: 2 }, 'only what was looked at in this scan');
-  assert.deepEqual(createTown({ keys: [], updated: 'x' }).build().no_house, { sellers: 0, endpoints: 0 });
+  assert.deepEqual(town.no_house, { sellers: 1, endpoints: 2, otherwise: 0 }, 'only what was looked at in this scan');
+  assert.deepEqual(createTown({ keys: [], updated: 'x' }).build().no_house, { sellers: 0, endpoints: 0, otherwise: 0 });
+});
+
+test('town: endpoints on a testnet only build no house, a seller that works over MPP is not called broken', () => {
+  const keys = ['solana', 'stellar', 'xrpl'];
+  const t = createTown({ keys, updated: 'x' });
+  t.add('solana', { resources: [row('https://dev.example/x', true, { networks: ['solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'] }), row('https://real.example/x', true, { networks: [SOL] }), row('https://both.example/x', true, { networks: ['solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1', SOL] })] });
+  t.add('stellar', { resources: [row('https://dev.example/s', true, { networks: ['stellar:testnet'] })] });
+  t.add('xrpl', { resources: [row('https://dev.example/r', true, { networks: ['xrpl:1'] })] });
+  const town = t.build({ atlas: { sellers: [['real.example', 0, 1], ['mpp.example', 0, 1], ['dead.example', 0, 1], ['dev.example', 0, 1]], endpoints: [[0, 'g'], [0, 'n'], [0, 'x'], [0, '-'], [1, 'g'], [2, 'n'], [3, 'c'], [3, 'n']] } });
+  assert.deepEqual(town.sites.map((s) => s[0]).sort(), ['both.example', 'real.example']);
+  assert.deepEqual(town.sites.find((s) => s[0] === 'real.example'), ['real.example', null, 3, 2], 'also the endpoints that offered nothing');
+  assert.equal(town.payable, 2);
+  assert.deepEqual(town.no_house, { sellers: 3, endpoints: 4, otherwise: 2 });
 });
 
 test('town: which key is which quarter', () => {
@@ -56,7 +70,7 @@ test('town: which key is which quarter', () => {
 });
 
 test('one name per customer on shared hosts, one seller per registered name elsewhere', () => {
-  for (const [host, site] of [['api.shop.example', 'shop.example'], ['one.duckdns.org', 'one.duckdns.org'], ['two.trycloudflare.com', 'two.trycloudflare.com'], ['a.b.workers.dev', 'a.b.workers.dev'], ['notduckdns.org', 'notduckdns.org']]) assert.equal(siteOf(host), site);
+  for (const [host, site] of [['api.shop.example', 'shop.example'], ['one.duckdns.org', 'one.duckdns.org'], ['two.trycloudflare.com', 'two.trycloudflare.com'], ['a.b.workers.dev', 'a.b.workers.dev'], ['x.notduckdns.org', 'notduckdns.org'], ['a.shop.co.uk', 'shop.co.uk'], ['203.0.113.5', '203.0.113.5'], ['[2001:db8::1]', '[2001:db8::1]']]) assert.equal(siteOf(host), site);
 });
 
 test('doors: what counts as a web page', async () => {
@@ -69,9 +83,36 @@ test('doors: what counts as a web page', async () => {
   assert.equal(isPage(html(JSON.stringify({ a: long }), 200, 'application/json')), false);
   assert.equal(isPage(null), false);
   const asked = [];
-  const fetch = async (u) => { asked.push(u); if (u === 'https://www.b.example/') return html(long); if (u === 'https://a.example/') return html(long); throw new Error('down'); };
+  const fetch = async (u) => { asked.push(u); if (u === 'https://www.b.example/') return html(long); if (u === 'https://a.example/') return html(long); throw new Error('getaddrinfo ENOTFOUND'); };
   assert.deepEqual([await lookAt('a.example', { fetch }), await lookAt('b.example', { fetch }), await lookAt('x.y.example', { fetch })], [1, 2, 0]);
   assert.ok(!asked.includes('https://www.x.y.example/'));
+});
+
+test('doors: a firewall, a full server or a timeout is not "no web page", and what was seen before stays', async () => {
+  const long = `<p>${'words '.repeat(60)}</p>`;
+  const answer = (status, text = '', type = 'text/html') => async () => ({ status, text, headers: { 'content-type': type } });
+  const fails = (message) => async () => { throw new Error(message); };
+  for (const [fetch, door] of [[answer(403), null], [answer(429), null], [answer(503), null], [answer(500), null], [fails('timed out after 8s'), null], [answer(404), 0], [answer(402), 0], [answer(200, '{}', 'application/json'), 0], [fails('getaddrinfo ENOTFOUND a.example'), 0]]) assert.equal(await lookAt('a.b.example', { fetch }), door);
+  const previous = { sites: { 'a.example': { door: 1, checked: '2026-12-01' }, 'b.example': { door: null, checked: '2026-12-01' } } };
+  const { homes } = await refreshHomes(previous, ['a.example', 'b.example', 'c.example'], { fetch: fails('timed out after 8s'), date: '2026-12-29' });
+  assert.deepEqual(homes.sites, { 'a.example': { door: 1, checked: '2026-12-29' }, 'b.example': { door: null, checked: '2026-12-29' }, 'c.example': { door: null, checked: '2026-12-29' } });
+  // It asks as a browser does, and www. only where a registered name has one.
+  const asked = [];
+  const only = (host) => async (u, o) => { asked.push(new URL(u).hostname); assert.match(o.headers.accept, /^text\/html/); return new URL(u).hostname === host ? { status: 200, text: long, headers: { 'content-type': 'text/html' } } : { status: 404, text: '', headers: {} }; };
+  assert.equal(await lookAt('shop.co.uk', { fetch: only('www.shop.co.uk') }), 2);
+  assert.equal(await lookAt('one.duckdns.org', { fetch: only('www.one.duckdns.org') }), 0);
+  asked.length = 0;
+  assert.equal(await lookAt('203.0.113.5', { fetch: only('203.0.113.5') }), 0, 'no door to a bare address');
+  assert.deepEqual(asked, []);
+});
+
+test('doors: a hostile page of two megabytes costs no time', () => {
+  for (const piece of ['<', '<style>', '<style><', '<a ', '</style', ' ', '<script'.slice(0, 6)]) {
+    const started = process.hrtime.bigint();
+    isPage({ status: 200, text: piece.repeat(Math.ceil(2_000_000 / piece.length)), headers: { 'content-type': 'text/html' } });
+    const ms = Number(process.hrtime.bigint() - started) / 1e6;
+    assert.ok(ms < 1500, `${JSON.stringify(piece)}: ${Math.round(ms)} ms`);
+  }
 });
 
 test('doors: new sellers first, then the ones seen longest ago; gone sellers drop out; the clock stops it', async () => {
@@ -96,7 +137,7 @@ test('the scan writes the map, the reader keeps it gzipped, GET /api/trust/town 
   const index = { version: 1, updated: '2026-12-29T01:00:00.000Z', days: ['2026-12-29'], resources: { 'https://a.example/x': { url: 'https://a.example/x', m: 'GET', h: 'g', d: 'Price', last: { verdict: 'go', codes: [], price_usd: 0.01, networks: ['eip155:8453'] } }, 'https://b.example/y': { url: 'https://b.example/y', m: 'GET', h: 'n', d: 'Gone', last: { verdict: 'no_go', codes: ['no_402'], networks: [] } } } };
   const files = await buildViews({ index, homes: { sites: { 'a.example': { door: 2, checked: '2026-12-29' } } } });
   const expected = files.get('views/town.json');
-  assert.deepEqual([expected.sellers, expected.sites, expected.no_house], [1, [['a.example', 2]], { sellers: 1, endpoints: 1 }]);
+  assert.deepEqual([expected.sellers, expected.sites, expected.no_house], [1, [['a.example', 2, 1, 0]], { sellers: 1, endpoints: 1, otherwise: 0 }]);
   const base = 'https://data.test/td/';
   const get = (without) => async (u) => { const p = u.slice(base.length); return files.has(p) && p !== without ? new Response(JSON.stringify(files.get(p)), { headers: { etag: '"1"' } }) : new Response('', { status: 404 }); };
   const reader = createTrustReader({ base, fetchImpl: get() });
@@ -116,7 +157,19 @@ test('the scan writes the map, the reader keeps it gzipped, GET /api/trust/town 
   assert.ok(older.atlas());
   assert.equal(older.town(), null);
   assert.equal((await fetch(`${await listen(t, { town: older.town })}/api/trust/town`)).status, 503);
-  assert.equal((await fetch(`${await listen(t, {})}/api/trust/town`)).status, 503);
+  const loading = await fetch(`${await listen(t, {})}/api/trust/town`);
+  assert.deepEqual([loading.status, (await loading.json()).code], [503, 'loading'], 'the page waits');
+  const notYet = await fetch(`${await listen(t, { town: older.town, updated: older.updated })}/api/trust/town`);
+  assert.deepEqual([notYet.status, (await notYet.json()).code], [503, 'not_yet'], 'the page opens the city of towers');
+  // One failed download of the map: it is asked again at the next refresh, though the scan is the same.
+  let down = true;
+  const flaky = createTrustReader({ base, fetchImpl: async (u, o) => (u.endsWith('views/town.json') && down ? new Response('', { status: 502 }) : o?.headers?.['if-none-match'] ? new Response(null, { status: 304 }) : get()(u)) });
+  await flaky.refresh();
+  assert.ok(flaky.atlas());
+  assert.equal(flaky.town(), null);
+  down = false;
+  await flaky.refresh();
+  assert.ok(flaky.town());
 });
 
 test('/trust/city and /city are the canal city, /trust/towers the older one, out of the search engines', async (t) => {
@@ -135,6 +188,7 @@ test('every file the city asks for is there, every import has a version, every i
   const all = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]);
   const versions = new Set();
   for (const [name, js] of all) {
+    execFileSync(process.execPath, ['--input-type=module', '--check'], { input: js, env: { PATH: process.env.PATH } }); // it parses
     for (const [, from] of js.matchAll(/^import .* from '([^']+)';/gm)) {
       assert.match(from, /\?v=\d+$/, `${name}: ${from}`); // a cached old part next to a new one breaks the page
       if (from.startsWith('./')) versions.add(from.split('?v=')[1]);
@@ -176,6 +230,9 @@ test('ground plan: every seller has a house on dry land, the size follows the en
     assert.ok(P.bridges.length > 8);
     for (const b of P.bridges) { assert.ok(onBridge(P, b.x, b.z)); assert.ok(free(P, b.x, b.z)); assert.ok(groundY(P, b.x, b.z) > 1); }
     assert.equal(free(P, P.R * 3, 0), false);
+    assert.equal(P.solid.length, 3);
+    for (const s of P.solid) assert.equal(free(P, s.x, s.z), false, 'not through the tower or the gate');
+    { const g = P.gate, r = g.ri + 21; assert.ok(free(P, Math.cos(g.a) * r, Math.sin(g.a) * r), 'under the arch you can'); }
     assert.ok(P.land.every((l) => inside(l, P.R * 3, 0) < 0));
   }
   const w = endpoints.map((e) => size(e));

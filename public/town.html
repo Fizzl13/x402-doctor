@@ -70,8 +70,8 @@ button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:
 <aside id="card" class="panel" aria-live="polite" aria-label="What you chose" hidden>
   <button id="cClose" type="button" aria-label="Close">×</button><h2 id="cName"></h2><p id="cCat"></p>
   <section data-for="seller">
-    <div id="cBig"><b id="cNum"></b><span id="cOf"></span></div><div id="cBar"><i></i></div><p id="cWhy"></p>
-    <a id="cDoor" class="btn main" target="_blank" rel="noopener noreferrer nofollow"></a><p id="cShut" hidden>The door is closed: this seller has no web page, only an API.</p>
+    <div id="cBig"><b id="cNum"></b><span id="cOf"></span></div><div id="cBar"><i></i></div><p id="cWhy"></p><p id="cAll" class="note" hidden></p>
+    <a id="cDoor" class="btn main" target="_blank" rel="noopener noreferrer nofollow"></a><p id="cShut" hidden>The door is closed: x402 Doctor found no web page here, only an API.</p><p id="cMaybe" class="note" hidden>x402 Doctor hasn't been able to see yet whether there is a web page here.</p>
     <button id="cGo" type="button">Stand in front of it</button><button id="cEpsBtn" type="button">Show its endpoints</button>
     <div id="cAlso" hidden>The same seller also has a house on<div id="cAlsoList"></div></div>
     <ul id="cEps"></ul><p id="cNote" class="note" hidden></p><p class="note">x402 Doctor checks the payment, not the website behind the door.</p>
@@ -88,15 +88,15 @@ button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:
 <div id="set"><button id="bAbout" type="button">About this city</button><label>Quality <select id="qual"><option value="low">Low</option><option value="mid">Middle</option><option value="high">High</option></select></label></div>
 <dialog id="about" aria-labelledby="aboutH">
   <button id="aboutClose" type="button" aria-label="Close">×</button><h2 id="aboutH">How to read the city</h2>
-  <p>Every house is one seller of paid APIs for AI agents on one network: the site behind its x402 endpoints. A seller on three networks has three houses. The size of a house depends only on its number of endpoints there, from a narrow house for one to a palace for a thousand or more (on a log scale, so the largest don't hide the rest).</p>
+  <p>Every house is one seller of paid APIs for AI agents on one network: the site behind its x402 endpoints. A seller on three networks has three houses. The size of a house follows from its number of endpoints there, from a narrow house for one to a palace for a thousand or more (on a log scale, so the largest don't hide the rest).</p>
   <p>Every network is a quarter of its own, with water around it: the largest in the rings, the small ones on islets outside. Networks with only a few sellers share one quarter.</p>
-  <p id="noHouse" hidden><b></b> more sellers in the Trust Index have no house today: none of their endpoints offered a payment in this scan. They are gone, broken, or only on a testnet.</p>
-  <p>The light in the windows is x402 Doctor's scan of that day. Lights on: endpoints of this seller can be paid now on that network, and the more of them, the more windows are lit. No light at all: nothing there can be paid now, and the card says what the scan found.</p>
-  <p>Stand in front of a house and go inside: that opens the seller's own website in a new tab. x402 Doctor checks the payment, not the website. Some sellers have no web page, only an API; their door stays closed.</p>
+  <p id="noHouse" hidden><b></b> more sellers in the Trust Index have no house today: none of their endpoints offered an x402 payment on a main network in this scan. <span></span> of them do work, but only over another protocol (MPP) or on a testnet.</p>
+  <p>The light in the windows is x402 Doctor's scan of that day. Lights on: endpoints of this seller can be paid now on that network, and the larger that share, the more windows are lit. No light at all: nothing there can be paid now, and the card says what the scan found.</p>
+  <p>Stand in front of a house and go inside: that opens the seller's own website in a new tab. x402 Doctor checks the payment, not the website. Where x402 Doctor found no web page, only an API, the door stays closed.</p>
   <p>The old gate on the water is the <a href="https://wallet.fizzl.eu">Fizzl Agent Wallet</a>, where an agent comes in to buy. Its lines of light go only to sellers whose endpoints can all be paid now.</p>
   <p>Gables, colours, shop windows, boats, bicycles and people are scenery and say nothing about a seller.</p>
   <h3>Before your agent pays</h3>
-  <p>The scan reads each endpoint once a day. Your agent can ask before every payment: <a href="/">x402 Doctor</a> checks one endpoint the way a paying agent would (free in the browser, $0.001 as a preflight for agents), and <a href="https://presign-guard.fizzl.eu">Presign Guard</a> checks the transaction or signature before it is signed.</p>
+  <p>The scan reads an endpoint at most once a day; of sellers with thousands of endpoints it takes a part each day, and the house shows that part. Your agent can ask before every payment: <a href="/">x402 Doctor</a> checks one endpoint the way a paying agent would (free in the browser, $0.001 as a preflight for agents), and <a href="https://presign-guard.fizzl.eu">Presign Guard</a> checks the transaction or signature before it is signed.</p>
   <p class="note">Data: x402 Doctor's daily scan of the CDP Bazaar and other x402 catalogues, free at <a href="/api/trust/town">/api/trust/town</a>. Rendered with <a href="https://threejs.org">three.js</a>. Surfaces and sky: Poly Haven (CC0). People: <a href="/media/town/ROCKETBOX-LICENSE.txt">Microsoft Rocketbox</a> (MIT).</p>
   <footer><a href="/trust">Trust Index</a><a href="/trust/towers">The city of towers</a><a href="https://atlas.fizzl.eu">Atlas</a><a href="/payer-check">Payer check</a><a href="/">Check an endpoint</a><a href="https://fizzl.eu">Fizzl</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></footer>
 </dialog>

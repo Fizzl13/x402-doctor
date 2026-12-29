@@ -185,8 +185,8 @@ jobs:
         timeout-minutes: 12
         run: |
           { git fetch --depth 1 origin trust-data 2>/dev/null && git show FETCH_HEAD:homes.json > prev-homes.json 2>/dev/null; } || echo "{}" > prev-homes.json
-          node scripts/homes.js --dir trust-data --previous prev-homes.json --max 800 || true
-          [ -f trust-data/homes.json ] || cp prev-homes.json trust-data/homes.json
+          cp prev-homes.json trust-data/homes.json # in place first: a step that is stopped halfway keeps yesterday's
+          node scripts/homes.js --dir trust-data --previous prev-homes.json --max 800 || rm -f trust-data/homes.json.new
       # The small files the Doctor reads instead of the whole index. A failure here must not stop the publish: the
       # Doctor then keeps reading the previous views (or the full index).
       - name: Views for the Doctor
