@@ -44,6 +44,7 @@ function endpointRows(index, categories) {
       price_usd: entry.last.price_usd ?? null,
       networks: (entry.last.networks || []).filter((n) => typeof n === 'string'),
       unpayable_networks: Object.keys(entry.last.unpayable || {}),
+      own_client_networks: Object.keys(entry.last.own_client || {}),
       category: service ? categoryOf(service, categories) : guessCategory(entry.d || entry.url),
       same_service_endpoints: service ? service.members.length : 1,
       days_checked: record ? record.days_checked : 0,
@@ -148,7 +149,7 @@ Scan of **${date}**: ${rows.length.toLocaleString('en-US')} endpoints, ${payable
   - \`verdict\`: \`go\` (payable as listed), \`caution\` (payable, with a detail some clients refuse) or \`no_go\` (an agent should not pay it)
   - \`reasons\`: the check codes behind the verdict, such as \`no_402\`, \`resource_mismatch\`, \`testnet_only\`, \`price_above_advertised\` or \`payto_sanctioned\`
   - \`price_usd\`: the cheapest payable price per call
-  - \`networks\`: the CAIP-2 networks the endpoint can be paid on today; \`unpayable_networks\`: networks it offers but that can't be paid (for example a Stellar asset given as text)
+  - \`networks\`: the CAIP-2 networks the endpoint can be paid on today; \`unpayable_networks\`: networks it offers but that can't be paid (for example a Stellar asset given as text); \`own_client_networks\`: networks where the check found nothing wrong, but only a payment system's own client pays (Incentiv, Nevermined, Cloudflare pay per crawl)
   - \`category\`: the kind of service (${CATEGORIES.map((c) => c.id).join(', ')}), from TypeSafe Jev or a keyword guess
   - \`same_service_endpoints\`: how many of the seller's endpoints are the same service (one per coin, city or ticker)
   - \`days_checked\`, \`days_payable\`, \`payable_ratio\`, and \`history\`: one letter per day, oldest first (\`g\` go, \`c\` caution, \`n\` no_go, \`x\` error, \`-\` not listed that day)

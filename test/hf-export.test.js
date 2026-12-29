@@ -14,7 +14,7 @@ const index = {
   updated: '2026-10-18T03:40:00Z',
   days: ['2026-10-16', '2026-10-17', '2026-10-18'],
   resources: {
-    'https://a.example/price': { url: 'https://a.example/price', m: 'GET', h: 'ggc', d: 'Bitcoin price feed', last: { verdict: 'caution', codes: ['no_bazaar_extension'], price_usd: 0.01, networks: ['eip155:8453', 'stellar:pubnet'], ms: 120 } },
+    'https://a.example/price': { url: 'https://a.example/price', m: 'GET', h: 'ggc', d: 'Bitcoin price feed', last: { verdict: 'caution', codes: ['no_bazaar_extension'], price_usd: 0.01, networks: ['eip155:8453', 'stellar:pubnet'], own_client: { 'eip155:24101': ['incentiv-eoa-tx'] }, ms: 120 } },
     'https://b.example/mpp': { url: 'https://b.example/mpp', m: 'POST', p: 'mpp', h: '-gn', d: 'Weather forecast', last: { verdict: 'no_go', codes: ['no_402'], price_usd: null, networks: [], ms: 80, unpayable: { 'stellar:pubnet': 'asset given as text' } }, probe: 'https://b.example/mpp/x' },
     'https://c.example/gone': { url: 'https://c.example/gone', m: 'GET', h: 'gg-', d: 'Delisted', last: { verdict: 'go', codes: [], price_usd: 0.001, networks: ['eip155:8453'], ms: 50 } },
   },
@@ -36,6 +36,7 @@ test('one row per endpoint in today\'s scan, with category and track record', ()
   assert.equal(b.protocol, 'mpp');
   assert.equal(b.method, 'POST');
   assert.deepEqual(b.unpayable_networks, ['stellar:pubnet']);
+  assert.deepEqual([a.own_client_networks, b.own_client_networks], [['eip155:24101'], []]);
   assert.equal(b.category, 'places', 'keyword guess without Jev');
   assert.deepEqual([b.days_checked, b.days_payable, b.payable_ratio], [2, 1, 0.5]);
   assert.equal('probe' in b, false, 'only the published fields');
