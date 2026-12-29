@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createTrustIndex } = require('../lib/trust-index');
-const { unpayableOf } = require('../lib/trust-scan');
+const { unpayableOf, mergeIndex } = require('../lib/trust-scan');
 const { preflight } = require('../lib/preflight');
 
 test('unpayableOf: offered x402 networks that would not settle, with their first problem; none when all settle', () => {
@@ -29,9 +29,14 @@ test('unpayableOf: an option with nothing wrong in a scheme of its own is own_cl
   assert.deepEqual(unpayableOf([own({ network: 'eip155:8453' }), { protocol: 'x402', network: 'eip155:8453', scheme: 'exact', payable: true, problems: [] }]), {}, 'a standard option there settles');
   assert.match(unpayableOf([own({ pay_to: '0x000000000000000000000000000000000000dEaD' })]).unpayable[INCENTIV], /burn address/);
   assert.deepEqual(unpayableOf([own({ protocol: 'mpp' })]), {});
-  for (const network of ['constructor', '__proto__', 'toString']) assert.deepEqual(Object.entries(unpayableOf([own({ network }), own()]).own_client).map(([n]) => n), [network, INCENTIV], 'a network name of the seller\'s own making');
-  assert.equal(unpayableOf([own({ network: { a: 1 } })]).own_client, undefined);
-  assert.equal(unpayableOf(['a', 'b', 'c', 'd', 'e'].map((scheme) => own({ scheme: scheme.repeat(90) }))).own_client[INCENTIV].map((x) => x.length).join(), '40,40,40,40');
+  for (const network of ['constructor', '__proto__', 'toString']) assert.deepEqual(Object.entries(unpayableOf([own({ network, scheme: 'nvm:erc4626', client: 'nevermined' }), own()]).own_client).map(([n]) => n), [network, INCENTIV], 'a network name of the seller\'s own making');
+  assert.equal(unpayableOf([own({ network: { a: 1 }, client: 'nevermined' })]).own_client, undefined);
+  // A scheme x402 Doctor doesn't know may be a typo: it stays unpayable, by name.
+  assert.deepEqual(unpayableOf([own({ network: 'eip155:1', scheme: 'eip3009' })]), { unpayable: { 'eip155:1': 'scheme "eip3009" is not one that standard x402 clients pay' } });
+  assert.match(unpayableOf([own({ scheme: 'Exact' })]).unpayable[INCENTIV], /"Exact"/);
+  assert.match(unpayableOf([own({ scheme: ['incentiv-eoa-tx'] })]).unpayable[INCENTIV], /not one that standard/);
+  assert.deepEqual(unpayableOf([own({ network: 'cloudflare:402', scheme: 'batch-settlement', client: 'cloudflare' })]), { own_client: { 'cloudflare:402': ['batch-settlement'] } });
+  assert.equal(unpayableOf(['a', 'b', 'c', 'd', 'e'].map((x) => own({ scheme: `nvm:${x.repeat(90)}`, client: 'nevermined' }))).own_client[INCENTIV].map((x) => x.length).join(), '40,40,40,40');
 });
 
 test('a real 402 with Base and Incentiv: the preflight and the scan\'s record agree', async () => {
@@ -69,6 +74,20 @@ test('byNetwork and seller: own_client is counted apart, with who can pay it', a
   const b = v.resources.find((r) => r.url.endsWith('/b'));
   assert.deepEqual([b.problem, b.own_client], ['asset is not USDC on Incentiv', undefined]);
   assert.ok(ti.networkKeys().includes(INCENTIV));
+  const family = await ti.byNetwork('eip155');
+  const fa = family.resources.find((r) => r.url.endsWith('/a'));
+  assert.deepEqual([fa.payable, fa.problem, fa.networks, fa.own_client], [true, null, ['eip155:8453', INCENTIV], ['incentiv-eoa-tx', 'incentiv-userop']], 'payable on Base, and Incentiv is still named');
+  assert.deepEqual([family.payable_now, family.own_client_now], [2, 0], 'no endpoint in both counts');
+  assert.deepEqual((await ti.sellerEndpoints('seller.ai')).endpoints.find((e) => e.url.endsWith('/a')).own_client, { [INCENTIV]: ['incentiv-eoa-tx', 'incentiv-userop'] });
+  const crawl = await (() => { const t = createTrustIndex({ url: 'http://index.test', fetchImpl: async () => new Response(JSON.stringify({ ...index, resources: { x: { url: 'https://paper.example/x', m: 'GET', h: 'gc', last: { verdict: 'caution', networks: [], own_client: { 'cloudflare:402': ['batch-settlement'] } } } } })) }); return t.byNetwork('cloudflare', { waitMs: 1000 }); })();
+  assert.match(crawl.resources[0].problem, /registered with Cloudflare/);
+});
+
+test('mergeIndex keeps own_client of the latest scan, and drops it when the option is gone', () => {
+  const r = (more) => ({ key: 'k', url: 'https://api.seller.ai/a', method: 'GET', verdict: 'go', codes: [], price_usd: 0.01, networks: ['eip155:8453'], ms: 5, ...more });
+  const one = mergeIndex(null, [r({ own_client: { [INCENTIV]: ['incentiv-eoa-tx'] } })], { date: '2026-12-29' });
+  assert.deepEqual(Object.values(one.resources)[0].last.own_client, { [INCENTIV]: ['incentiv-eoa-tx'] });
+  assert.equal(Object.values(mergeIndex(one, [r()], { date: '2026-12-30' }).resources)[0].last.own_client, undefined);
 });
 
 test('byNetwork: endpoints offering XRPL, payable or not and why, grouped per seller site', async () => {

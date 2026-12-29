@@ -878,8 +878,8 @@ Space waits in `hf-mcp/`. Doctor's own MCP server is `https://x402-doctor.fizzl.
   `GET /api/trust/summary`: totals of the latest scan. `/trust`: the public page, with lookup and the scan's rules.
 - `GET /api/trust/network?network=xrpl` (or an id like `xrpl:0`, free): every scanned x402 endpoint that offers a network,
   payable there today or not and why (the scan records `unpayable` networks with their first problem, and in
-  `own_client` the networks where the check found nothing wrong but only a client built for the seller's scheme pays,
-  such as Incentiv's `incentiv-eoa-tx`: counted in `own_client_now`, not in `payable_now`), grouped per seller site.
+  `own_client` the networks where the check found nothing wrong but only a payment system's own client pays: Incentiv's two schemes,
+  Nevermined plans and Cloudflare pay per crawl; counted in `own_client_now`, not in `payable_now`), grouped per seller site.
   `/xrpl`: the public status page of x402 on the XRP Ledger, with the ledger checks of each payout account
   and who gets paid there: `GET /api/trust/payments?network=xrpl` (free) lists every watched XRPL payout address paid in
   the last 7 complete days, most money first, with its XRPL AI Hub merchant name or its endpoints' hosts, payments,
