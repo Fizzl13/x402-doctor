@@ -119,6 +119,9 @@ test('the list, each page and the JSON are served', async (t) => {
   assert.equal(CREDIT_TTL_DAYS, 365); // "valid for a year"
   assert.match(list.body, /<script src="\/recipes\.js\?v=\d+" defer>/);
   for (const text of connect) assert.ok(list.body.includes(text), text);
+  // the paid audit is offered once on the list and on every recipe, after the free check
+  const audit = (body) => body.split('<a class="btn" href="https://fizzl.eu/audit/">').length - 1;
+  assert.equal(audit(list.body), 1);
   assert.equal(list.status, 200);
   const descriptions = new Set();
   for (const r of recipeBook()) {
@@ -130,6 +133,8 @@ test('the list, each page and the JSON are served', async (t) => {
     for (const s of r.fix.steps) assert.ok(page.body.includes(esc(s).replace(/`([^`]+)`/g, '<code>$1</code>')), `${r.slug}: ${s}`);
     for (const c of r.fix.code) assert.ok(page.body.includes(`<code>${esc(c.snippet)}</code>`), `${r.slug}: ${c.label}`);
     for (const text of connect) assert.ok(page.body.includes(text), `${r.slug}: ${text}`);
+    assert.equal(audit(page.body), 1, `${r.slug}: the audit`);
+    assert.ok(page.body.indexOf('Check my endpoint') < page.body.indexOf('id="audit"'), `${r.slug}: the free check comes first`);
     assert.doesNotMatch(page.body, /\{\{[a-zA-Z]+\}\}/, `${r.slug}: a template name is left`);
     assert.ok(page.body.includes(`<link rel="canonical" href="https://x402-doctor.fizzl.eu/recipes/${r.slug}">`));
     assert.ok(page.body.includes(`property="og:url" content="https://x402-doctor.fizzl.eu/recipes/${r.slug}"`));
