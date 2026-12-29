@@ -1,0 +1,184 @@
+// Trust City (/trust/city): the map the daily scan writes (lib/trust-town.js), the doors (lib/homes.js), how the server hands it out, and the
+// ground plan the page makes of it (public/town/plan.js).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { createTown, quarterOf, nameOf, MIN_SELLERS } = require('../lib/trust-town');
+const { isPage, lookAt, refreshHomes } = require('../lib/homes');
+const { buildViews } = require('../lib/trust-views');
+const { createTrustReader } = require('../lib/trust-reader');
+const { siteOf } = require('../lib/site');
+const { createApp } = require('../server.js');
+
+const PUBLIC = path.join(__dirname, '..', 'public');
+const SOL = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
+const row = (url, payable = true, extra = {}) => ({ url, host: new URL(url).hostname, category: 'crypto', payable, verdict: payable ? 'go' : 'no_go', problem: null, ...extra });
+const many = (n, name) => Array.from({ length: n }, (_, i) => row(`https://${name}${i}.example/x`));
+
+test('town: a quarter per network, a house per seller on it, counts as in the network view', () => {
+  const keys = ['eip155', 'eip155:8453', 'eip155:84532', 'solana', SOL, 'xrpl'];
+  const t = createTown({ keys, updated: '2026-12-29T00:00:00Z' });
+  t.add('eip155', { resources: many(50, 'family') }); // the EVM family is no network of its own
+  t.add('eip155:84532', { resources: many(50, 'testnet') });
+  t.add('eip155:8453', { resources: [...many(MIN_SELLERS, 'b'), row('https://pay.big.example/1'), row('https://api.big.example/2', false, { problem: 'no signature domain' }), row('https://api.big.example/3', false, { problem: 'no signature domain' }), row('https://api.big.example/4', false), row('https://api.big.example/4')] });
+  t.add('solana', { resources: [...many(MIN_SELLERS, 's'), row('https://api.big.example/2', true)] });
+  t.add(SOL, { resources: many(50, 'double') }); // the same network again under its full name
+  t.add('xrpl', { resources: [row('https://few.example/x', false, { verdict: 'unreachable' })] });
+  const town = t.build({ homes: { sites: { 'big.example': { door: 1 }, 'b0.example': { door: 0 } } }, atlas: { sellers: [['big.example', 0, 4], ['retired.example', 0, 2], ['broken.example', 0, 3]], endpoints: [[0, '-n'], [1, 'g-'], [1, 'n-'], [2, '-n'], [2, 'gx'], [2, 'g-']] } });
+  assert.deepEqual(town.quarters.map((q) => [q.id, q.name, q.sellers, q.endpoints, q.payable]), [
+    ['eip155:8453', 'Base', MIN_SELLERS + 1, MIN_SELLERS + 4, MIN_SELLERS + 1],
+    ['solana', 'Solana', MIN_SELLERS + 1, MIN_SELLERS + 1, MIN_SELLERS + 1],
+    ['small', 'Smaller networks', 1, 1, 0],
+  ]);
+  const site = (h) => town.sites[h[0]];
+  const [big] = town.quarters[0].houses;
+  assert.deepEqual([...site(big), big[2], big[3], town.why[big[4]]], ['big.example', 1, 4, 1, 'no signature domain'], 'largest first, all hosts of a site in one house, the reason seen most');
+  assert.deepEqual(town.sites.find((s) => s[0] === 'b0.example'), ['b0.example', 0]);
+  assert.deepEqual(town.sites.find((s) => s[0] === 'b1.example'), ['b1.example', null], 'not looked at yet');
+  const [few] = town.quarters[2].houses;
+  assert.deepEqual([...site(few), few[2], few[3], town.why[few[4]], few[5]], ['few.example', null, 1, 0, 'unreachable', 'XRP Ledger'], 'the shared quarter names the network');
+  assert.deepEqual([town.sellers, town.endpoints, town.payable], [2 * MIN_SELLERS + 2, 2 * MIN_SELLERS + 5, 2 * MIN_SELLERS + 2], 'an endpoint on two networks counts once, and can be paid when one of them works');
+  assert.deepEqual(town.no_house, { sellers: 1, endpoints: 2 }, 'only what was looked at in this scan');
+  assert.deepEqual(createTown({ keys: [], updated: 'x' }).build().no_house, { sellers: 0, endpoints: 0 });
+});
+
+test('town: which key is which quarter', () => {
+  const keys = ['solana', SOL, 'eip155', 'eip155:42220', 'celo', 'near:mainnet'];
+  assert.equal(quarterOf('eip155', keys), null);
+  assert.equal(quarterOf(SOL, keys), null);
+  assert.equal(quarterOf('celo', keys), 'eip155:42220');
+  assert.equal(quarterOf('near:mainnet', keys), 'near:mainnet', 'no family key: it stands for itself');
+  for (const k of ['eip155:84532', 'eip155:1952', 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1']) assert.equal(quarterOf(k, []), null, k);
+  assert.equal(nameOf('eip155:8453'), 'Base');
+  assert.equal(nameOf('something:new'), 'something:new');
+});
+
+test('one name per customer on shared hosts, one seller per registered name elsewhere', () => {
+  for (const [host, site] of [['api.shop.example', 'shop.example'], ['one.duckdns.org', 'one.duckdns.org'], ['two.trycloudflare.com', 'two.trycloudflare.com'], ['a.b.workers.dev', 'a.b.workers.dev'], ['notduckdns.org', 'notduckdns.org']]) assert.equal(siteOf(host), site);
+});
+
+test('doors: what counts as a web page', async () => {
+  const html = (text, status = 200, type = 'text/html; charset=utf-8') => ({ status, text, headers: { 'content-type': type } });
+  const long = `<h1>Shop</h1><p>${'words '.repeat(60)}</p>`;
+  assert.equal(isPage(html(long)), true);
+  assert.equal(isPage(html('<div id="root"></div><script src="/app.js"></script>')), true, 'a page a script fills');
+  assert.equal(isPage(html(`<style>${'a{}'.repeat(200)}</style><h1>It works!</h1>`)), false);
+  assert.equal(isPage(html(long, 404)), false);
+  assert.equal(isPage(html(JSON.stringify({ a: long }), 200, 'application/json')), false);
+  assert.equal(isPage(null), false);
+  const asked = [];
+  const fetch = async (u) => { asked.push(u); if (u === 'https://www.b.example/') return html(long); if (u === 'https://a.example/') return html(long); throw new Error('down'); };
+  assert.deepEqual([await lookAt('a.example', { fetch }), await lookAt('b.example', { fetch }), await lookAt('x.y.example', { fetch })], [1, 2, 0]);
+  assert.ok(!asked.includes('https://www.x.y.example/'));
+});
+
+test('doors: new sellers first, then the ones seen longest ago; gone sellers drop out; the clock stops it', async () => {
+  const asked = [];
+  const fetch = async (u) => { asked.push(new URL(u).hostname); return { status: 200, text: '<script></script>', headers: { 'content-type': 'text/html' } }; };
+  const previous = { sites: { 'old.example': { door: 0, checked: '2026-12-01' }, 'recent.example': { door: 0, checked: '2026-12-28' }, 'gone.example': { door: 1, checked: '2026-12-01' } } };
+  const { homes, checked } = await refreshHomes(previous, ['new.example', 'recent.example', 'old.example'], { fetch, date: '2026-12-29', max: 2, concurrency: 1 });
+  assert.deepEqual([asked, checked], [['new.example', 'old.example'], 2]);
+  assert.deepEqual(homes.sites, { 'recent.example': { door: 0, checked: '2026-12-28' }, 'old.example': { door: 1, checked: '2026-12-29' }, 'new.example': { door: 1, checked: '2026-12-29' } });
+  assert.equal((await refreshHomes(null, ['a.example'], { fetch, date: 'x', until: 0 })).checked, 0);
+});
+
+// ---------- the server
+const listen = async (t, trustIndex) => {
+  const app = createApp({ env: {}, status: { snapshot: async () => ({}) }, trustIndex: { lookup: async () => null, seller: async () => ({ resources: 0 }), summary: () => null, refresh: async () => {}, ...trustIndex } });
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  t.after(() => server.close());
+  return `http://127.0.0.1:${server.address().port}`;
+};
+
+test('the scan writes the map, the reader keeps it gzipped, GET /api/trust/town sends it', async (t) => {
+  const index = { version: 1, updated: '2026-12-29T01:00:00.000Z', days: ['2026-12-29'], resources: { 'https://a.example/x': { url: 'https://a.example/x', m: 'GET', h: 'g', d: 'Price', last: { verdict: 'go', codes: [], price_usd: 0.01, networks: ['eip155:8453'] } }, 'https://b.example/y': { url: 'https://b.example/y', m: 'GET', h: 'n', d: 'Gone', last: { verdict: 'no_go', codes: ['no_402'], networks: [] } } } };
+  const files = await buildViews({ index, homes: { sites: { 'a.example': { door: 2, checked: '2026-12-29' } } } });
+  const expected = files.get('views/town.json');
+  assert.deepEqual([expected.sellers, expected.sites, expected.no_house], [1, [['a.example', 2]], { sellers: 1, endpoints: 1 }]);
+  const base = 'https://data.test/td/';
+  const get = (without) => async (u) => { const p = u.slice(base.length); return files.has(p) && p !== without ? new Response(JSON.stringify(files.get(p)), { headers: { etag: '"1"' } }) : new Response('', { status: 404 }); };
+  const reader = createTrustReader({ base, fetchImpl: get() });
+  assert.equal(reader.town(), null, 'nothing loaded yet');
+  await reader.refresh();
+  const url = await listen(t, { town: reader.town });
+  const res = await fetch(`${url}/api/trust/town`);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  assert.equal(res.headers.get('content-encoding'), 'gzip');
+  assert.deepEqual(await res.json(), JSON.parse(JSON.stringify(expected)));
+  const plain = await fetch(`${url}/api/trust/town`, { headers: { 'accept-encoding': 'identity' } });
+  assert.equal(plain.headers.get('content-encoding'), null);
+  assert.deepEqual(await plain.json(), JSON.parse(JSON.stringify(expected)));
+  // A scan from before the city: everything else works, the map is missing, and the page goes to the city of towers.
+  const older = createTrustReader({ base, fetchImpl: get('views/town.json') });
+  await older.refresh();
+  assert.ok(older.atlas());
+  assert.equal(older.town(), null);
+  assert.equal((await fetch(`${await listen(t, { town: older.town })}/api/trust/town`)).status, 503);
+  assert.equal((await fetch(`${await listen(t, {})}/api/trust/town`)).status, 503);
+});
+
+test('/trust/city and /city are the canal city, /trust/towers the older one, out of the search engines', async (t) => {
+  const url = await listen(t, {});
+  const html = async (p) => { const r = await fetch(url + p); assert.equal(r.status, 200, p); return r.text(); };
+  for (const p of ['/trust/city', '/city']) assert.match(await html(p), /src="\/town\/app\.js\?v=\d+"/);
+  const towers = await html('/trust/towers');
+  assert.match(towers, /src="\/trust-city\.js\?v=\d+"/);
+  assert.match(towers, /<meta name="robots" content="noindex">/);
+  assert.match(towers, /href="\/trust\/city"/);
+});
+
+// ---------- the page
+test('every file the city asks for is there, every import has a version, every id in the script is on the page', () => {
+  const dir = path.join(PUBLIC, 'town');
+  const all = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]);
+  const versions = new Set();
+  for (const [name, js] of all) {
+    for (const [, from] of js.matchAll(/^import .* from '([^']+)';/gm)) {
+      assert.match(from, /\?v=\d+$/, `${name}: ${from}`); // a cached old part next to a new one breaks the page
+      if (from.startsWith('./')) versions.add(from.split('?v=')[1]);
+      assert.ok(fs.existsSync(path.join(dir, from.split('?')[0])), `${name}: ${from}`);
+    }
+  }
+  const html = fs.readFileSync(path.join(PUBLIC, 'town.html'), 'utf8');
+  versions.add(html.match(/\/town\/app\.js\?v=(\d+)/)[1]);
+  assert.equal(versions.size, 1, 'one version for all parts of the page');
+  const media = path.join(PUBLIC, 'media', 'town');
+  const city = all.find(([n]) => n === 'city.js')[1];
+  const names = JSON.parse(city.match(/const TEXTURES = (\[[^\]]+\])/)[1].replaceAll("'", '"'));
+  for (const f of [...names.map((n) => `${n}.webp`), 'sky.hdr', 'sky.webp', 'people.json', 'people.bin', 'ROCKETBOX-LICENSE.txt', ...JSON.parse(fs.readFileSync(path.join(media, 'people.json'))).map((p) => p.map)]) assert.ok(fs.existsSync(path.join(media, f)), f);
+  const app = all.find(([n]) => n === 'app.js')[1];
+  for (const id of new Set([...app.matchAll(/\$\('#([A-Za-z]+)/g)].map((m) => m[1]))) assert.ok(html.includes(`id="${id}"`), `#${id}`);
+  assert.ok(!/innerHTML|insertAdjacentHTML|document\.write/.test(all.map((x) => x[1]).join('')), 'text of sellers is only ever set as text');
+  // The door: a new tab that knows nothing of the page it came from and is no recommendation to a search engine.
+  for (const a of [html.match(/<a id="cDoor"[^>]*>/)[0], html.match(/<div id="door"[^>]*><a[^>]*>/)[0]]) assert.match(a, /target="_blank" rel="noopener noreferrer nofollow"/);
+});
+
+test('ground plan: every seller has a house on dry land, the size follows the endpoints alone, only water between networks', async () => {
+  const { plan, size, landAt, inside, free, onBridge, groundY } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'plan.js')));
+  const endpoints = [1, 1, 1, 2, 3, 5, 9, 20, 60, 250, 1200, 11000];
+  const make = (counts) => { let s = 0; const quarters = counts.map((n, q) => ({ id: `q${q}`, name: `Q${q}`, houses: Array.from({ length: n }, (_, i) => [s++, i % 11, endpoints[(i * 7 + q) % 12], i % 9 ? 1 : 0]) })); return { sites: Array.from({ length: s }, (_, i) => [`s${i}.example`, null]), why: [], categories: [], quarters }; };
+  for (const counts of [[3400, 720, 330, 275, 222, 98, 96, 89, 75, 71, 47, 43, 34, 32, 27, 25, 22, 22, 20, 16, 12, 12, 9, 8, 60], [5000, 1500, 700, 500, 400, 200, 100, 80, 60, 40, 20, 10, 40], [900, 300, 40, 12, 9]]) {
+    const town = make(counts), P = plan(town), n = counts.reduce((a, b) => a + b, 0);
+    assert.equal(P.houses.length, n, counts.join());
+    assert.equal(new Set(P.houses.map((h) => h.site)).size, n);
+    for (const h of P.houses) {
+      const l = landAt(P, h.x, h.z);
+      assert.ok(l && l.q === h.q, `house ${h.i} stands in its own quarter`);
+      const s = size(h.n);
+      assert.ok(Math.abs(h.w / s.w - 1) < 0.35, `width ${h.w} for ${h.n} endpoints, ${s.w} expected`);
+    }
+    for (const q of P.quarters) if (!q.full) for (const o of P.quarters) if (o !== q && o.ri === q.ri) for (const r of [q.ri + 1, (q.ri + q.ro) / 2, q.ro - 1]) assert.equal(landAt(P, Math.cos(q.a1) * r, Math.sin(q.a1) * r), null, `water between ${q.name} and its neighbour`);
+    // You can walk in front of a house, not through it, over a bridge, not on water.
+    let front = 0; for (const h of P.houses) { if ([4.4, 3.4, 2.6].some((d) => free(P, h.x + h.nx * d, h.z + h.nz * d, 0.5))) front++; assert.equal(free(P, h.x - h.nx * h.d / 2, h.z - h.nz * h.d / 2), false); }
+    assert.ok(front >= n * 0.99, `${front} of ${n} fronts can be reached`);
+    assert.ok(P.bridges.length > 8);
+    for (const b of P.bridges) { assert.ok(onBridge(P, b.x, b.z)); assert.ok(free(P, b.x, b.z)); assert.ok(groundY(P, b.x, b.z) > 1); }
+    assert.equal(free(P, P.R * 3, 0), false);
+    assert.ok(P.land.every((l) => inside(l, P.R * 3, 0) < 0));
+  }
+  const w = endpoints.map((e) => size(e));
+  assert.ok(w.every((s, i) => !i || (s.w >= w[i - 1].w && s.h >= w[i - 1].h)), 'more endpoints is never a smaller house');
+  assert.ok(w.at(-1).w > w[0].w * 6);
+});

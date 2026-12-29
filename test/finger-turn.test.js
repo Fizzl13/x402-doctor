@@ -93,7 +93,7 @@ test('two fingers go to OrbitControls; the finger that stays turns on from where
   assert.deepEqual({ ...controls.object.position }, { x: 0, y: 5, z: 10 });
 });
 
-test('Trust City and the payer check load it before their own script and leave up and down to the page', () => {
+test('the city of towers and the payer check load it before their own script and leave up and down to the page', () => {
   for (const [page, script] of [['trust-city', 'stage'], ['payer-check', 'canvas']]) {
     const html = fs.readFileSync(path.join(PUBLIC, `${page}.html`), 'utf8');
     assert.ok(html.indexOf('/finger-turn.js') > 0 && html.indexOf('/finger-turn.js') < html.indexOf(`/${page}.js`), page);

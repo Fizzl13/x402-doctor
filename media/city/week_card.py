@@ -1,17 +1,18 @@
 # The weekly Trust City card: today's still with a caption bar, and the post text that goes with it.
-#   python3 week_card.py atlas.json sellers.json still.png trust-city-week.jpg post.txt
-# The numbers are today's verdicts from the atlas (day_totals: [go, caution, no_go, unreachable] per day, oldest
-# first), compared with the same day a week ago. ffmpeg draws the caption (fonts-ibm-plex, the site's own font).
+#   python3 week_card.py atlas.json town.json still.png trust-city-week.jpg post.txt
+# The sellers and what can be paid now come from the map of the city (/api/trust/town); what a careful agent won't pay from the
+# atlas (day_totals: [go, caution, no_go, unreachable] per day, oldest first), compared with the same day a week ago. ffmpeg draws the caption (fonts-ibm-plex, the site's own font).
 import json, subprocess, sys
 from datetime import date
 
-atlas_path, sellers_path, still, out_jpg, out_txt = sys.argv[1:6]
+atlas_path, town_path, still, out_jpg, out_txt = sys.argv[1:6]
 atlas = json.load(open(atlas_path))
 days, totals = atlas["days"], atlas["day_totals"]
 today = totals[-1]
 week_ago = totals[-8] if len(totals) >= 8 else None
-sellers = len(json.load(open(sellers_path)))  # the towers in the picture (build_sellers.py)
-paid = sum(today)
+town = json.load(open(town_path))
+sellers, payable = town["sellers"], town["payable"]  # the houses in the picture belong to these sellers
+houses = sum(len(q["houses"]) for q in town["quarters"])
 red = today[2]
 day = date.fromisoformat(days[-1])
 label = f"{day.day} {day.strftime('%b %Y')}"
@@ -27,7 +28,7 @@ def esc(s):  # drawtext text escaping
     return s.replace("\\", "\\\\").replace(":", "\\:").replace("'", "’").replace("%", "\\%")
 
 title = esc(f"x402 Trust City · week of {label}")
-sub = esc(f"{sellers:,} sellers · {paid:,} paid endpoints · {red:,} a careful agent won't pay")
+sub = esc(f"{sellers:,} sellers · {houses:,} houses · {payable:,} endpoints can be paid now")
 vf = (
     "scale=1920:1080,"
     "drawbox=x=0:y=ih-220:w=iw:h=220:color=0x020708@0.78:t=fill,"
@@ -39,9 +40,9 @@ subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", still, "-vf", vf, "-
 
 post = (
     f"The x402 Trust City, week of {label}.\n\n"
-    f"{sellers:,} sellers of paid APIs for AI agents, one tower each, lit by today's verdicts.\n"
-    f"{paid:,} paid endpoints; {red:,} of them a careful agent won't pay{change(red, week_ago[2] if week_ago else None)}.\n\n"
-    "Explore it in 3D: https://x402-doctor.fizzl.eu/trust/city\n"
+    f"{sellers:,} sellers of paid APIs for AI agents, a canal house on every network they sell on. Lights on: {payable:,} endpoints can be paid now.\n"
+    f"Another {red:,} endpoints a careful agent won't pay{change(red, week_ago[2] if week_ago else None)}.\n\n"
+    "Walk through it: https://x402-doctor.fizzl.eu/trust/city\n"
 )
 open(out_txt, "w").write(post)
 print(post)

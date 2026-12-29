@@ -1062,8 +1062,10 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   };
   const scanCount = onceper('count', () => countFill(trustIndex.summary()));
   app.get('/trust', page('trust.html', '/trust', liveTrust, onceper('trust', () => { const summary = trustIndex.summary(); return [...trustFill(summary), ...countFill(summary)]; })));
-  // The Trust Index as a 3D city, built in the browser from /api/trust/atlas (public/trust-city.js).
-  app.get(['/trust/city', '/city'], page('trust-city.html', '/trust/city'));
+  // The Trust Index as a 3D canal city, built in the browser from /api/trust/town (public/town.html, public/town/). The older city of
+  // towers (public/trust-city.js, from /api/trust/atlas) stays: the page opens it when there is no town map yet or no WebGL 2.
+  app.get(['/trust/city', '/city'], page('town.html', '/trust/city'));
+  app.get('/trust/towers', page('trust-city.html', '/trust/towers'));
   const llmsFile = path.join(__dirname, 'public', 'llms.txt');
   let llmsText = null;
   pagesWithCount.home = page('index.html', '/', undefined, onceper('home', () => { const summary = trustIndex.summary(); return [...homeFill(summary), ...countFill(summary)]; }));
@@ -1254,6 +1256,15 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     } catch (err) {
       res.set('Cache-Control', 'no-store').status(err.status || 500).json({ error: err.status ? err.message : 'failed' });
     }
+  });
+  // The map of Trust City (lib/trust-town.js, written by the daily scan): per network every seller with its number of endpoints and how many
+  // can be paid now. Kept gzipped as it came; free, public data.
+  app.get('/api/trust/town', trustLimit, (req, res) => {
+    const town = trustIndex.town?.();
+    if (!town) return res.status(503).json({ error: 'the map of the city comes with the next daily scan; try again later' });
+    res.set({ 'Cache-Control': 'public, max-age=1800', 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json; charset=utf-8', Vary: 'Accept-Encoding' });
+    if (/\bgzip\b/.test(req.get('accept-encoding') || '')) return res.set('Content-Encoding', 'gzip').send(town.gz);
+    res.send(zlib.gunzipSync(town.gz));
   });
   app.get('/api/trust/atlas', trustLimit, (req, res) => {
     if (!atlasState()) return res.status(503).json({ error: 'trust index loading, try again shortly' });
