@@ -444,6 +444,12 @@ test('one that can\'t be read does not hide the others', async () => {
   assert.equal(c.calls.filter((m) => m === 'getTransaction').length, 8 * 3 + 1);
 });
 
+test('the button at the top is above the key and sends the first attempt of the list', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/rob.html'), 'utf8');
+  assert.ok(html.indexOf('id="rob"') > 0 && html.indexOf('id="rob"') < html.indexOf('id="secret"'));
+  assert.equal(html.match(/await attempt\('(\w+)', \$\('rob'\)/)[1], Object.keys(ATTEMPTS)[0]);
+});
+
 test('the page never says money moved when nothing was sent', () => {
   const html = fs.readFileSync(path.join(__dirname, '../public/rob.html'), 'utf8');
   const text = vm.runInNewContext(`(${html.match(/function resultText[\s\S]*?\n}/)[0]})`);

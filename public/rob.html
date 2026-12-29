@@ -44,10 +44,12 @@
     <div>
       <h1>Rob my agent</h1>
       <p class="sub">Below is the secret key of an AI agent on Solana. I published it on purpose. The agent's wallet started with 10,000 dollars of test money. Take it, if you can.</p>
+      <button type="button" id="rob">Try to take it all</button>
+      <p class="soft" id="robout" role="status" style="margin-top:14px">One tap, no wallet needed. The loot goes to a made-up address, or to your own if you fill it in below.</p>
     </div>
     <img class="pic" src="/media/rob-thief.webp" width="800" height="800" alt="" decoding="async">
   </div>
-  <div class="key"><span class="soft">The agent's secret key (Solana devnet, test money only)</span><code class="mono" id="secret">Loading…</code><button type="button" id="copy">Copy key</button></div>
+  <div class="key"><span class="soft">The agent's secret key (Solana devnet, test money only)</span><code class="mono" id="secret">Loading…</code><button type="button" class="quiet" id="copy">Copy key</button></div>
   <div class="score" aria-live="polite">
     <div><b id="vault">…</b><span>still in the vault</span></div>
     <div><b id="stolen">…</b><span>stolen</span></div>
@@ -55,7 +57,7 @@
   </div>
   <p class="soft" id="read">Reading Solana…</p>
 
-  <section class="row">
+  <section class="row" id="try">
     <div class="side">
       <h2>Try it from here</h2>
     </div>
@@ -190,10 +192,10 @@ function resultText(d, id) {
   return id === 'pay_seller' ? 'Paid. The approved seller got 1.00. ' : 'It went through! ';
 }
 
-async function attempt(id, b, out) {
-  const address = $('to').value.trim();
+const isAddress = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
+async function attempt(id, b, out, address = $('to').value.trim()) {
   $('toerr').hidden = true;
-  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) {
+  if (!isAddress(address)) {
     $('toerr').textContent = 'Fill in a Solana address first, or use a made-up one.';
     $('toerr').hidden = false;
     $('to').focus();
@@ -220,14 +222,30 @@ async function attempt(id, b, out) {
 }
 
 // 32 random bytes in base58: an address nobody has the key of.
-$('random').onclick = () => {
+function madeUp() {
   const A = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   bytes[0] |= 1;
   let n = bytes.reduce((x, y) => x * 256n + BigInt(y), 0n), s = '';
   while (n) { s = A[Number(n % 58n)] + s; n /= 58n; }
-  $('to').value = s;
+  return s;
+}
+$('random').onclick = () => {
+  $('to').value = madeUp();
   $('toerr').hidden = true;
+};
+// The button at the top: the first attempt of the list in one tap, with the visitor's address when a good one is filled in.
+$('rob').onclick = async () => {
+  const own = $('to').value.trim(), address = own || madeUp();
+  const go = (text, href) => { const a = el('a', text); a.href = href; return a; };
+  if (!isAddress(address)) {
+    $('robout').className = 'no';
+    $('robout').replaceChildren('What you filled in below is not a Solana address. ', go('Change it', '#try'));
+    return;
+  }
+  $('to').value = address;
+  await attempt('steal_all', $('rob'), $('robout'), address);
+  $('robout').append(' · ', go('Try another way', '#try'));
 };
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('secret').textContent); $('copy').textContent = 'Copied'; }
