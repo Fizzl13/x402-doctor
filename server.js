@@ -17,6 +17,7 @@ const { createMetaplexPayments } = require('./lib/metaplex-payments');
 const { createReputation } = require('./lib/sas-reputation');
 const { createLimitsReader } = require('./lib/limits-policy');
 const { createRobAgent } = require('./lib/rob-agent');
+const { createGameScores, memoryScoreStore, redisScoreStore } = require('./lib/game-scores');
 const { createSellerProof } = require('./lib/seller-proof');
 const { createNearFacilitator, nearConfig } = require('./lib/near-facilitator');
 const { facilitatorOf, summarizeFacilitator } = require('./lib/facilitator-usage');
@@ -344,7 +345,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, sellerProof = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
+function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, gameScores = null, sellerProof = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -579,7 +580,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // The facilitator (lib/facilitator-service.js) takes x402 v2 bodies with a signed transaction or delegate: 64 kB.
   app.post(['/facilitator/verify', '/facilitator/settle'], express.json({ limit: '64kb' }));
   // These routes promise more than 4 kB, so they read their own body, after their rate limit (test/body-limits.test.js).
-  app.post(['/api/diagnose', '/api/settlement', '/api/trust/batch', '/api/v1/executive/sign', '/api/v1/concordium/seller', '/api/v1/concordium/destinations', '/api/v1/concordium/badge'], (req, _res, next) => { req.readsOwnBody = true; next(); });
+  app.post(['/api/diagnose', '/api/settlement', '/api/trust/batch', '/api/v1/executive/sign', '/api/v1/concordium/seller', '/api/v1/concordium/destinations', '/api/v1/concordium/badge', '/api/v1/game/scores'], (req, _res, next) => { req.readsOwnBody = true; next(); });
   const smallJson = express.json({ limit: '4kb' });
   app.use((req, res, next) => (req.readsOwnBody ? next() : smallJson(req, res, next)));
   app.use(usageLog.middleware((req, res, body) => {
@@ -663,7 +664,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   app.get(['/', '/index.html'], (req, res, next) => (req.hostname === 'status.fizzl.eu' && req.path === '/' ? res.sendFile(path.join(__dirname, 'public', 'status.html')) : pagesWithCount.home(req, res, next)));
   app.get('/llms.txt', (req, res, next) => pagesWithCount.llms(req, res, next));
   // Pictures and the 3D library: a week in the browser, so a picture that changes gets a new address (?v=2) in the pages that show it.
-  for (const dir of ['media', 'vendor']) app.use(`/${dir}`, express.static(path.join(__dirname, 'public', dir), { maxAge: '7d', index: false }));
+  // The game's textures, shapes and fonts likewise (its pages ask for them with ?v=).
+  for (const dir of ['media', 'vendor', 'game/t', 'game/f', 'game/kit']) app.use(`/${dir}`, express.static(path.join(__dirname, 'public', dir), { maxAge: '7d', index: false }));
   app.use(express.static(path.join(__dirname, 'public')));
 
   // Intentionally broken x402 endpoint for demos and videos: a price written
@@ -789,6 +791,24 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     }
   });
   app.get('/rob', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'rob.html')));
+  // The scoreboard of the game at /game/ (lib/game-scores.js): free. GET the boards, POST /run for a street that counts,
+  // POST what the player did there: the server plays it again and keeps the score that comes out.
+  const scores = gameScores || createGameScores({ store: env.CREDITS_REDIS_URL ? redisScoreStore(env.CREDITS_REDIS_URL) : memoryScoreStore() });
+  const gameRead = rateLimit({ windowMs: limits.windowMs, max: limits.max * 6, what: 'looks at the scoreboard' });
+  const gameSave = rateLimit({ windowMs: limits.windowMs, max: limits.max, what: 'scores' });
+  const gameAnswer = (work, cache = 'no-store') => async (req, res) => {
+    try {
+      res.set('cache-control', cache).json(await work(req));
+    } catch (err) {
+      res.set('cache-control', 'no-store');
+      if (err.status) return res.status(err.status).json({ error: err.code, message: err.message });
+      console.error(`[game] ${err.message}`);
+      res.status(503).json({ error: 'scoreboard_away', message: 'The scoreboard does not answer now. Try again in a minute.' });
+    }
+  };
+  app.get('/api/v1/game/scores', gameRead, gameAnswer(() => scores.list(), 'public, max-age=5'));
+  app.post('/api/v1/game/run', gameRead, gameAnswer(() => scores.start()));
+  app.post('/api/v1/game/scores', gameSave, express.json({ limit: '64kb' }), gameAnswer((req) => scores.save(req.body)));
   // The payer cluster check for people (public/payer-check.html, a 3D swarm): free, PAYER_CHECK_FREE_PER_DAY looked-up
   // wallets a day per visitor (each lookup is ~30 chain reads); more through GET /api/v1/payer-cluster ($0.005).
   app.get('/payer-check', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'payer-check.html')));
