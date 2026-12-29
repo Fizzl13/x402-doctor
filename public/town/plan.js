@@ -95,10 +95,12 @@ export function plan(town) {
     for (const [q, th] of w) { const bl = blocks(r, a, a + th, np, court, false), s = fill(q.list, bl, q.i + 1); parks.push(...place(s, bl, q.i, q.i * 31 + 7, houses)); quarters.push({ q: q.i, id: q.id, name: q.name, ri: r, ro, a0: a, a1: a + th, full: false, np, blocks: bl }); a += th + gap; }
     rings.push({ ri: r, ro, open: true }); r = ro + CANAL; return null;
   };
-  const GATE = -Math.PI / 2, back = GATE + Math.PI, wide = others.filter((q) => q.list.length >= 60), narrow = others.filter((q) => q.list.length < 60); let left = wide;
-  for (const np of [2, 3, 4, 5, 6]) { left = share(wide, np, back, .55); if (!left) break; } if (left) throw new Error('the third ring does not fit');
+  const GATE = -Math.PI / 2, back = GATE + Math.PI, wide = others.filter((q) => q.list.length >= 60), narrow = others.filter((q) => q.list.length < 60);
+  // As narrow as they fit in one ring; too many for one ring get a second one outside it.
+  const around = (list, nps, room) => { for (const np of nps) if (!share(list, np, back, room)) return; if (list.length < 2) throw new Error('a quarter does not fit'); const half = list.length >> 1; around(list.slice(0, half), nps, room); around(list.slice(half), nps, room); };
+  around(wide, [2, 3, 4, 5, 6], .55);
   const gateRing = rings.at(-1) && rings.at(-1).open ? rings.at(-1) : { ri: r, ro: r + 45 };
-  for (const np of [1, 2, 3]) { left = share(narrow, np, back, .8); if (!left) break; } if (left) throw new Error('the last ring does not fit');
+  around(narrow, [1, 2, 3], .8);
   const R = r - CANAL;
   const P = { houses, quarters, parks, rings, core: CORE, R, gate: { a: GATE, r: (gateRing.ri + gateRing.ro) / 2, ri: gateRing.ri, ro: gateRing.ro, half: 30 / gateRing.ri } };
   // what stands in the way besides houses: the tower on the square and the two round towers of the gate

@@ -58,6 +58,29 @@ test('town: endpoints on a testnet only build no house, a seller that works over
   assert.deepEqual(town.no_house, { sellers: 3, endpoints: 4, otherwise: 2 });
 });
 
+test('town: networks a seller made up get no quarter and put no text on the map', async () => {
+  const invented = Array.from({ length: 100 }, (_, i) => `free-money${i}:visit-evil-example`);
+  const t = createTown({ keys: ['eip155:8453', ...invented], updated: 'x' });
+  t.add('eip155:8453', { resources: many(MIN_SELLERS, 'b') });
+  for (const n of invented) t.add(n, { resources: many(MIN_SELLERS, 'evil').map((r) => ({ ...r, networks: [n] })) });
+  const town = t.build();
+  assert.deepEqual(town.quarters.map((q) => [q.name, q.houses.length]), [['Base', MIN_SELLERS], ['Smaller networks', MIN_SELLERS]], 'one house per seller for all of them together');
+  assert.ok(town.quarters[1].houses.every((h) => h[5] === 'another network'));
+  assert.ok(!JSON.stringify(town).includes('free-money'));
+  // However many networks there are, the page can lay out the city.
+  const { plan } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'plan.js')));
+  const all = createTown({ keys: [], updated: 'x' });
+  for (const id of Object.keys(require('../lib/networks').NETWORKS)) all.add(id, { resources: many(MIN_SELLERS, 'n') });
+  all.add('eip155:8453', { resources: many(400, 'm') });
+  const most = all.build();
+  assert.ok(most.quarters.length > 15 && most.quarters.length <= 41);
+  assert.equal(plan(most).houses.length, most.quarters.reduce((n, q) => n + q.houses.length, 0));
+  // A bare address never has a door, also before it was looked at.
+  const ip = createTown({ keys: ['solana'], updated: 'x' });
+  ip.add('solana', { resources: [row('https://203.0.113.5/x')] });
+  assert.deepEqual(ip.build().sites, [['203.0.113.5', 0, 0, 0]]);
+});
+
 test('town: which key is which quarter', () => {
   const keys = ['solana', SOL, 'eip155', 'eip155:42220', 'celo', 'near:mainnet'];
   assert.equal(quarterOf('eip155', keys), null);
@@ -92,10 +115,11 @@ test('doors: a firewall, a full server or a timeout is not "no web page", and wh
   const long = `<p>${'words '.repeat(60)}</p>`;
   const answer = (status, text = '', type = 'text/html') => async () => ({ status, text, headers: { 'content-type': type } });
   const fails = (message) => async () => { throw new Error(message); };
-  for (const [fetch, door] of [[answer(403), null], [answer(429), null], [answer(503), null], [answer(500), null], [fails('timed out after 8s'), null], [answer(404), 0], [answer(402), 0], [answer(200, '{}', 'application/json'), 0], [fails('getaddrinfo ENOTFOUND a.example'), 0]]) assert.equal(await lookAt('a.b.example', { fetch }), door);
+  for (const [fetch, door] of [[answer(403), null], [answer(429), null], [answer(503), null], [answer(500), null], [fails('timed out after 8s'), null], [answer(404), 0], [answer(402), 0], [answer(200, '{}', 'application/json'), 0], [fails('getaddrinfo ENOTFOUND a.example'), 0], [fails('Client network socket disconnected before secure TLS connection was established'), null], [fails('unable to verify the first certificate'), null], [fails('certificate has expired'), 0], [async () => { throw Object.assign(new Error('Cannot diagnose a local/internal address.'), { code: 'EBLOCKED' }); }, 0]]) assert.equal(await lookAt('a.b.example', { fetch }), door);
   const previous = { sites: { 'a.example': { door: 1, checked: '2026-12-01' }, 'b.example': { door: null, checked: '2026-12-01' } } };
   const { homes } = await refreshHomes(previous, ['a.example', 'b.example', 'c.example'], { fetch: fails('timed out after 8s'), date: '2026-12-29' });
   assert.deepEqual(homes.sites, { 'a.example': { door: 1, checked: '2026-12-29' }, 'b.example': { door: null, checked: '2026-12-29' }, 'c.example': { door: null, checked: '2026-12-29' } });
+  assert.equal(await lookAt('a.example', { fetch: async (u) => (u.includes('//www.') ? { status: 403, text: '', headers: {} } : fails('getaddrinfo ENOTFOUND a.example')()) }), null, 'a firewall in front of www.');
   // It asks as a browser does, and www. only where a registered name has one.
   const asked = [];
   const only = (host) => async (u, o) => { asked.push(new URL(u).hostname); assert.match(o.headers.accept, /^text\/html/); return new URL(u).hostname === host ? { status: 200, text: long, headers: { 'content-type': 'text/html' } } : { status: 404, text: '', headers: {} }; };
@@ -159,7 +183,7 @@ test('the scan writes the map, the reader keeps it gzipped, GET /api/trust/town 
   assert.equal((await fetch(`${await listen(t, { town: older.town })}/api/trust/town`)).status, 503);
   const loading = await fetch(`${await listen(t, {})}/api/trust/town`);
   assert.deepEqual([loading.status, (await loading.json()).code], [503, 'loading'], 'the page waits');
-  const notYet = await fetch(`${await listen(t, { town: older.town, updated: older.updated })}/api/trust/town`);
+  const notYet = await fetch(`${await listen(t, { town: older.town, townPending: older.townPending, updated: older.updated })}/api/trust/town`);
   assert.deepEqual([notYet.status, (await notYet.json()).code], [503, 'not_yet'], 'the page opens the city of towers');
   // One failed download of the map: it is asked again at the next refresh, though the scan is the same.
   let down = true;
@@ -167,6 +191,8 @@ test('the scan writes the map, the reader keeps it gzipped, GET /api/trust/town 
   await flaky.refresh();
   assert.ok(flaky.atlas());
   assert.equal(flaky.town(), null);
+  const failed = await fetch(`${await listen(t, { town: flaky.town, townPending: flaky.townPending, updated: flaky.updated })}/api/trust/town`);
+  assert.equal((await failed.json()).code, 'loading', 'not "tomorrow": it is there, the download failed');
   down = false;
   await flaky.refresh();
   assert.ok(flaky.town());
