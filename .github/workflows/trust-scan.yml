@@ -178,6 +178,15 @@ jobs:
           node scripts/namesakes.js --dir trust-data --previous prev-namesakes.json
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+      # Which sellers have a web page at their own address, for the doors in Trust City (lib/homes.js): the new ones, and
+      # the ones looked at longest ago. A failure here must not stop the publish.
+      - name: Web pages of the sellers
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          { git fetch --depth 1 origin trust-data 2>/dev/null && git show FETCH_HEAD:homes.json > prev-homes.json 2>/dev/null; } || echo "{}" > prev-homes.json
+          cp prev-homes.json trust-data/homes.json # in place first: a step that is stopped halfway keeps yesterday's
+          node scripts/homes.js --dir trust-data --previous prev-homes.json --max 800 || rm -f trust-data/homes.json.new
       # The small files the Doctor reads instead of the whole index. A failure here must not stop the publish: the
       # Doctor then keeps reading the previous views (or the full index).
       - name: Views for the Doctor
@@ -214,7 +223,7 @@ jobs:
           hourly on-chain payment count; `paytos-solana.json` the same for USDC payout addresses on Solana, with the
           facilitators that pay their fees (`fee_payers`), and `paytos-xrpl.json` for payout addresses on the XRP
           Ledger, `paytos-stellar.json` for USDC payout accounts on Stellar, `paytos-algorand.json` for USDC payout addresses on Algorand, `paytos-xlayer.json` for USD₮0 or USDC payout addresses on X Layer, `paytos-monad.json` for USDC payout addresses on Monad. `regions.json`: the hosting region each payable seller declares in its /.well-known/x402 (`hosting_region`) or OpenAPI (`info["x-hosting-region"]`), as `{ host: { region, source, checked } }` (region null when none; the seller's claim, not verified; lib/hosting-region.js). `namesakes.json`: brand names listed by more than one seller (lib/namesakes.js); the namesakes'
-          resources carry `ns` in the index. `submitted.json`: the same history for endpoints their sellers added on
+          resources carry `ns` in the index. `homes.json`: whether a seller has a web page at its own address (lib/homes.js). `submitted.json`: the same history for endpoints their sellers added on
           Doctor (POST /api/trust/submit), kept apart from the registry listings in the index. `delivery-nohumans.json`:
           the endpoints nohumans.directory bought with real USDC and got an answer from, by key, as [day of that
           purchase, the listing's status, its id] (from its CC BY 4.0 catalogue); `delivery-payapi.json` the same for the
@@ -230,7 +239,7 @@ jobs:
           if [ -n "$big" ]; then echo "::error::too large to publish: $big"; exit 1; fi
           git init -q -b trust-data
           git add index summary.json categories.json paytos.json submitted.json README.md
-          for f in index.json index.ndjson namesakes.json paytos-solana.json paytos-xrpl.json paytos-stellar.json paytos-algorand.json paytos-xlayer.json paytos-monad.json paytos-polygon.json paytos-arbitrum.json paytos-avalanche.json paytos-optimism.json paytos-celo.json paytos-bsc.json delivery-nohumans.json delivery-payapi.json seller-list.json regions.json; do
+          for f in index.json index.ndjson namesakes.json paytos-solana.json paytos-xrpl.json paytos-stellar.json paytos-algorand.json paytos-xlayer.json paytos-monad.json paytos-polygon.json paytos-arbitrum.json paytos-avalanche.json paytos-optimism.json paytos-celo.json paytos-bsc.json delivery-nohumans.json delivery-payapi.json seller-list.json regions.json homes.json; do
             if [ -f "$f" ]; then git add "$f"; fi
           done
           if [ -f views/meta.json ]; then git add views keys; fi

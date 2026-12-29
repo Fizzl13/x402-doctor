@@ -188,7 +188,7 @@ test('every page shows a picture of its own when it is shared, and the file is t
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   t.after(() => server.close());
   const root = path.join(__dirname, '..');
-  const ROUTES = { index: '/', 'trust-city': '/trust/city' };
+  const ROUTES = { index: '/', town: '/trust/city', 'trust-city': '/trust/towers' };
   for (const n of ['agent-wallet', 'concordium-agent', 'concordium-kit', 'concordium-payto', 'concordium-proof']) ROUTES[n] = `/${n}.html`;
   const pages = fs.readdirSync(path.join(root, 'public')).filter((f) => f.endsWith('.html')).map((f) => f.slice(0, -5));
   assert.ok(pages.length >= 20);

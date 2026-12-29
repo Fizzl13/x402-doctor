@@ -21,7 +21,7 @@ async function main() {
   const dir = arg('dir', 'trust-data');
   const index = readIndexDir(dir);
   if (!index?.resources) throw new Error(`no index in ${dir}`);
-  const files = await buildViews({ index, categories: read(path.join(dir, 'categories.json')), submitted: read(path.join(dir, 'submitted.json')) });
+  const files = await buildViews({ index, categories: read(path.join(dir, 'categories.json')), submitted: read(path.join(dir, 'submitted.json')), homes: read(path.join(dir, 'homes.json')) });
   let bytes = 0;
   for (const [rel, value] of files) {
     const file = path.join(dir, rel);

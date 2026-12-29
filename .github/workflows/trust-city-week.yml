@@ -1,8 +1,8 @@
 name: Trust City of the week
 
-# Takes a 1080p still of /trust/city as the page draws it now (media/city/still.js, in Chrome), with the free atlas of
-# today's scan, and adds the caption and a post text with this week's numbers (media/city/build_sellers.py and
-# week_card.py). The result is an artifact (trust-city-week: the JPG, the bare PNG, post.txt, sellers.json); nothing is
+# Takes a 1080p still of /trust/city as the page draws it now (media/city/still.js, in Chrome), with the free map and
+# atlas of today's scan, and adds the caption and a post text with this week's numbers (media/city/week_card.py). The
+# result is an artifact (trust-city-week: the JPG, the bare PNG, post.txt); nothing is
 # published or posted from here. Every Monday at 07:17 UTC, after the day's scan. Frits asked for it on 20 Nov 2026.
 # Until 21 Dec 2026 Blender drew it (city_hd.py), which still shows the city from before its island and water.
 # GitHub often fires the 07:17 schedule hours late or not at all (14 and 21 Dec 2026: nothing on Monday, a run on
@@ -55,21 +55,20 @@ jobs:
           npm install --silent --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.63.0
           google-chrome --version
           sudo apt-get update -qq && sudo apt-get install -y -qq fonts-ibm-plex ffmpeg > /dev/null
-      - name: Today's sellers
+      - name: Today's map
         run: |
           curl -sf --compressed --retry 3 -o atlas.json https://x402-doctor.fizzl.eu/api/trust/atlas
-          python3 media/city/build_sellers.py atlas.json media/city/sellers.json
+          curl -sf --compressed --retry 3 -o town.json https://x402-doctor.fizzl.eu/api/trust/town
       - name: Still (1920x1080)
         env:
           NODE_PATH: ${{ runner.temp }}/driver/node_modules
           CHROME_CHANNEL: chrome
         run: |
           mkdir -p out
-          node media/city/still.js atlas.json out/trust-city-week.png
+          node media/city/still.js town.json out/trust-city-week.png
       - name: Caption and post text
         run: |
-          python3 media/city/week_card.py atlas.json media/city/sellers.json out/trust-city-week.png out/trust-city-week.jpg out/post.txt
-          cp media/city/sellers.json out/
+          python3 media/city/week_card.py atlas.json town.json out/trust-city-week.png out/trust-city-week.jpg out/post.txt
           { echo '## Trust City of the week'; echo; echo '```'; cat out/post.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
