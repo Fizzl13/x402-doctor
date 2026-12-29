@@ -119,9 +119,11 @@ test('the list, each page and the JSON are served', async (t) => {
   assert.equal(CREDIT_TTL_DAYS, 365); // "valid for a year"
   assert.match(list.body, /<script src="\/recipes\.js\?v=\d+" defer>/);
   for (const text of connect) assert.ok(list.body.includes(text), text);
-  // the paid audit is offered once on the list and on every recipe, after the free check
+  // the paid audit is offered once on every page: on the list after the recipes, on a recipe after the free check
   const audit = (body) => body.split('<a class="btn" href="https://fizzl.eu/audit/">').length - 1;
   assert.equal(audit(list.body), 1);
+  assert.ok(list.body.lastIndexOf('href="/recipes/') < list.body.indexOf('id="audit"') && list.body.indexOf('id="audit"') < list.body.indexOf('id="connect"'));
+  assert.match(list.body, /within 3 working days\. .*€149 for one API, or €349 and I make the changes too\./); // as on fizzl.eu/audit
   assert.equal(list.status, 200);
   const descriptions = new Set();
   for (const r of recipeBook()) {
@@ -148,6 +150,7 @@ test('the list, each page and the JSON are served', async (t) => {
   assert.equal(unknown.status, 404);
   assert.doesNotMatch(unknown.body, /alert\(1\)/);
   assert.match(unknown.body, /<h1>Repair recipes for x402<\/h1>\s*<p class="sub"><b>There is no recipe at this address/);
+  assert.equal(audit(unknown.body), 1);
   assert.doesNotMatch(list.body, /There is no recipe/);
   const raw = await fetch(`${base}/recipes.json`);
   assert.equal(raw.headers.get('access-control-allow-origin'), '*');
