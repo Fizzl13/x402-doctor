@@ -102,12 +102,16 @@ const { createDescribe } = require('./lib/jev-describe');
 const { createPriceCheck } = require('./lib/jev-price');
 const { createPoisonCheck } = require('./lib/jev-poison');
 const { onrampRoute } = require('./lib/onramp');
+const { createQuantumCheck, quantumCheckRoute } = require('./lib/quantum-check');
 
 const PORT = process.env.PORT || 3001;
 // Payout addresses shown by /demo/broken (it never settles, so nothing is paid).
 const DEMO_PAY_TO_BASE = '0x6B0F4651eD42893ab58139938175E4a69f175F25';
 const DEMO_PAY_TO_SOLANA = 'ATWJ82T8nRdQwZnaysB68N5EpaSvLRsQP4h6eWmaJBH9';
 const RATE_LIMIT = { windowMs: 60 * 1000, max: 10 };
+// The free quantum check reads at most nine chains a time (lib/quantum-check.js).
+const QUANTUM_CHECKS_PER_VISITOR = 10;
+const QUANTUM_CHECKS_PER_DAY = 1000;
 
 // Tiny per-IP limiter: every diagnosis makes several outbound requests, so
 // the public instance must not become a free scanner.
@@ -256,6 +260,10 @@ function describeDoctorCall(req, _res, body) {
   if (req.method === 'POST' && req.path === '/api/payer-check') {
     return { route: 'payer check', via: 'web', input: { address: req.body && typeof req.body.address === 'string' ? req.body.address.slice(0, 42) : null }, result: { status: _res.statusCode, verdict: b.verdict, reasons: Array.isArray(b.reasons) ? b.reasons.join(', ') || 'none' : undefined, error: b.error } };
   }
+  // The address is not logged: which chain and what came out is all the counting needs.
+  if ((req.method === 'POST' && req.path === '/api/quantum-check') || (req.method === 'GET' && req.path === '/api/v1/quantum-check')) {
+    return { route: 'quantum check', via: req.method === 'POST' ? 'web' : 'api', input: { chain: b.chain }, result: { status: _res.statusCode, outcome: b.outcome, error: b.error } };
+  }
   if (req.method === 'GET' && req.path === CLUSTER_ROUTE) {
     return { route: 'payer cluster', via: 'api', input: { address: req.query.address, network: req.query.network }, result: { verdict: b.verdict, reasons: Array.isArray(b.reasons) ? b.reasons.join(', ') || 'none' : undefined, funder_kind: b.funder && b.funder.kind, error: b.error } };
   }
@@ -351,7 +359,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere({ listed: (url) => trustIndex.lookup(url, { waitMs: 2000 }).then((r) => Boolean(r && !r.listed_as)) }), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, gameScores = null, sellerProof = null, listSignatures, vaultList = null, vaultAfuel = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
+function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./contracts/agent-vault/deployments.json').xlayer?.code }), allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere({ listed: (url) => trustIndex.lookup(url, { waitMs: 2000 }).then((r) => Boolean(r && !r.listed_as)) }), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, gameScores = null, sellerProof = null, listSignatures, vaultList = null, vaultAfuel = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -927,6 +935,14 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       webRunning--;
     }
   });
+  // The quantum check (lib/quantum-check.js): is a wallet's public key already visible on chain? Free, only reads.
+  app.get('/quantum-check', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'quantum-check.html')));
+  const quantumRoute = quantumCheckRoute({
+    check: (address) => quantumCheck.check(address), visitorOf, perMinute: quantumCheck.perMinute,
+    perVisitor: createDailyQuota({ perDay: QUANTUM_CHECKS_PER_VISITOR }), perDay: createDailyQuota({ perDay: QUANTUM_CHECKS_PER_DAY }),
+  });
+  app.post('/api/quantum-check', quantumRoute);
+  app.get('/api/v1/quantum-check', quantumRoute);
   // Instructions an AI agent can read and follow ("Connect to x402-doctor.fizzl.eu/skill.md").
   app.get('/skill.md', (_req, res) => res.set('cache-control', 'public, max-age=300').type('text/markdown; charset=utf-8').sendFile(path.join(__dirname, 'public', 'skill.md')));
   app.get('/openapi.json', (req, res) => res.json(openApi(`${req.protocol}://${req.get('host')}`, paidApi.paymentInfo)));

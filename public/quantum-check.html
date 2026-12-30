@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Quantum check for wallets</title>
+<link rel="canonical" href="https://x402-doctor.fizzl.eu/quantum-check">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22%23020708%22/%3E%3Cpath d=%22M78 30 A22 22 0 0 0 52 52 V104%22 fill=%22none%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M36 68 H72%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22%2361f5c3%22%3E%3Ccircle cx=%2292%22 cy=%2272%22 r=%228%22/%3E%3Ccircle cx=%22100%22 cy=%2252%22 r=%225%22/%3E%3Ccircle cx=%22104%22 cy=%2238%22 r=%223%22/%3E%3C/g%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Is your wallet's public key already visible on chain? A free check for EVM, Solana, Algorand, XRP Ledger, Stellar and Concordium addresses, with the transaction or block that shows it.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="fizzl">
+<meta property="og:url" content="https://x402-doctor.fizzl.eu/quantum-check">
+<meta property="og:title" content="Is your wallet's public key visible?">
+<meta property="og:description" content="Is your wallet's public key already visible on chain? A free check for EVM, Solana, Algorand, XRP Ledger, Stellar and Concordium addresses, with the transaction or block that shows it.">
+<meta property="og:image" content="https://x402-doctor.fizzl.eu/media/og/quantum-check.jpg?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Quantum check: a gold key under a magnifying glass.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Is your wallet's public key visible?">
+<meta name="twitter:description" content="Is your wallet's public key already visible on chain? A free check for EVM, Solana, Algorand, XRP Ledger, Stellar and Concordium addresses, with the transaction or block that shows it.">
+<meta name="twitter:image" content="https://x402-doctor.fizzl.eu/media/og/quantum-check.jpg?v=1">
+<link rel="preload" href="/media/fonts/ibm-plex-sans-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/media/fonts/plex.css?v=1">
+<meta name="theme-color" content="#020708">
+<link rel="stylesheet" href="/pages.css?v=4">
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><rect x="1.5" y="1.5" width="125" height="125" rx="29" fill="#020708" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><path d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><path d="M36 68 H72" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><g fill="#61f5c3"><circle cx="92" cy="72" r="8"/><circle cx="100" cy="52" r="5"/><circle cx="104" cy="38" r="3"/></g></svg><span><b>x402 Doctor</b><small>by fizzl</small></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/trust">Trust Index</a>
+      <a href="/trust/city">Trust City</a>
+      <a href="/recipes">Repair recipes</a>
+      <a href="/payer-check">Payer check</a>
+      <a href="/sellers">For sellers</a>
+      <a href="/status">Status</a>
+      <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
+    </nav>
+    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+  </header>
+
+  <main>
+  <div class="hero">
+    <div>
+      <h1>Is your wallet's public key already visible?</h1>
+      <p class="sub">Most chains use signatures that a large enough quantum computer could break, if it knows your public key. No such computer exists today. This check only reads the chain, and shows whether your public key is out there and where.</p>
+      <form id="ask"><input id="who" class="mono" aria-label="Wallet address" placeholder="Wallet address" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120"> <button id="go">Check</button></form>
+      <p class="note">Free, 10 checks a day. An address is all it takes: never type a recovery phrase or a private key, here or anywhere else that asks.</p>
+      <p class="note">Or see one of mine: <a href="#" id="mine">my test wallet</a> never sent a transaction, and its key is visible all the same.</p>
+    </div>
+    <img class="pic" src="/media/quantum-key.webp" width="800" height="800" alt="" decoding="async">
+  </div>
+  <div id="answer" aria-live="polite"></div>
+
+  <section class="row">
+    <div class="side">
+      <h2>What the answer means</h2>
+    </div>
+    <div class="main">
+      <ul>
+        <li><b>The public key is visible.</b> That is normal, and nobody can do anything with it today. On some chains the address is the key; on others it shows with your first signature.</li>
+        <li><b>I haven't seen the public key.</b> There was no signature where I looked. The answer says where I looked and where I didn't, because it is no proof that the key was never shown.</li>
+        <li><b>I can't say.</b> A contract, a program address, or a chain that didn't answer. For a contract, look at the keys of its owners.</li>
+        <li><b>It signs with a post-quantum key.</b> Then it doesn't matter that the key is visible.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>Zero transactions isn't zero signatures</h2>
+    </div>
+    <div class="main">
+      <p>Many wallet checks look at the number of transactions. On EVM chains that misses a lot. When an agent pays over x402, or you sign a permit, you only sign a message, and somebody else puts it on chain. Your transaction count stays at 0, but anyone can work out your public key from that signature.</p>
+      <p>So this check also looks for permits on Circle's own USDC, and for signed USDC payments on Base in the last 3 days.</p>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>What you can do now</h2>
+    </div>
+    <div class="main">
+      <p>There is no hurry, and moving everything today mostly costs fees. A few things do help:</p>
+      <ul>
+        <li>On EVM chains and the XRP Ledger, an address that never signed shows less than one you use every day. That can matter for money you keep for years, and it ends with the first signature.</li>
+        <li>Pick wallets and chains that say how they will move to post-quantum signatures. Below is where each one stands.</li>
+        <li>Be careful with anyone who sells a "quantum upgrade" for your wallet and asks for your recovery phrase. That is theft.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>Where each chain stands</h2>
+      <p class="note">Looked up on 30 December 2026.</p>
+    </div>
+    <div class="main">
+      <div class="card"><div class="top"><b>Ethereum, Base and other EVM chains</b><a href="https://pq.ethereum.org/faq/">Source</a></div><p class="note">An ordinary account signs with secp256k1 (ECDSA) on all of these chains. Ethereum plans accounts that can choose another signature (EIP-8141, frame transactions), without a mainnet date yet. X Layer contracts can already check ML-DSA signatures, so a smart account there can use one; an ordinary X Layer account can't.</p></div>
+      <div class="card"><div class="top"><b>Solana</b><a href="https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0759-typed-transaction-signers.md">Source</a></div><p class="note">A Solana account signs with Ed25519. Post-quantum signatures (ML-DSA-44) run on the public test network Edgenet; the proposal for mainnet is SIMD-0759. A new kind of address goes with it, so moving over means moving the money.</p></div>
+      <div class="card"><div class="top"><b>Algorand</b><a href="https://algorand.co/blog/how-algorand-uses-post-quantum-signatures">Source</a></div><p class="note">Algorand mainnet has accounts that sign with Falcon-1024, a post-quantum signature, since August 2026. An existing account can hand its signing over to one (rekeying) and keep its address. Ordinary accounts still sign with Ed25519.</p></div>
+      <div class="card"><div class="top"><b>XRP Ledger</b><a href="https://xrpl.org/docs/concepts/accounts/cryptographic-keys">Source</a></div><p class="note">An XRP Ledger account signs with secp256k1 or Ed25519. It can swap its key and keep its address (a regular key), and a new key stays unseen until it signs. Post-quantum signatures are being tried on a test network; they are not on mainnet.</p></div>
+      <div class="card"><div class="top"><b>Stellar</b><a href="https://github.com/stellar/stellar-protocol/blob/master/core/cap-0087.md">Source</a></div><p class="note">A G… account signs with Ed25519. Stellar contracts can check ML-DSA signatures since protocol 30 (CAP-0087), so a contract account can use one. Post-quantum signers for G… accounts are planned.</p></div>
+      <div class="card"><div class="top"><b>Concordium</b><a href="https://docs.concordium.com/">Source</a></div><p class="note">A Concordium account signs with Ed25519. I know of no post-quantum account signature on its mainnet yet.</p></div>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>For agents and scripts</h2>
+    </div>
+    <div class="main">
+      <p>The same check as JSON, free and without a key: <span class="mono">GET /api/v1/quantum-check?address=&lt;address&gt;</span>. It answers with <span class="mono">outcome</span> (<span class="mono">visible</span>, <span class="mono">not_seen</span>, <span class="mono">post_quantum</span>, <span class="mono">split</span> or <span class="mono">cannot_say</span>), <span class="mono">evidence</span>, and what it did and didn't look at. The ten free checks a day count for the page and the JSON together. I count which chain was asked about and what came out, not the address.</p>
+      <p>My own records are signed twice, the second time with ML-DSA-65, a post-quantum signature: <a href="/api/v1/seller-list/signature">the live seller list</a> and <a href="https://fizzl.eu/concordium/">the daily test records</a>. On X Layer I made <a href="/vault">a vault for agents</a> whose owner's key is post-quantum.</p>
+    </div>
+  </section>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/recipes">Repair recipes</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a></div>
+      <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a><a href="https://github.com/Fizzl13/x402-doctor">GitHub</a><a href="/status">Status</a></div>
+      <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
+      <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>
+    </div>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
+  </footer>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const DOT = { visible: 'degraded', not_seen: 'not_checked', post_quantum: 'ok', split: 'ok', cannot_say: 'not_checked' };
+const KEY = { visible: 'it sent transactions there, so its key is visible', not_seen: 'no transaction seen there', contract: 'a contract itself', no_key: 'an address without a key', unknown: 'could not be read' };
+const link = (href, text) => { const a = el('a', '', text); if (/^https:\/\//.test(href)) { a.href = href; a.rel = 'noopener'; a.target = '_blank'; } return a; };
+let asks = 0;
+function show(...nodes) { const box = el('div', 'result'); box.append(...nodes); $('answer').replaceChildren(box); }
+function list(title, items) { const d = el('details'); d.append(el('summary', '', title)); const u = el('ul'); for (const i of items) u.append(el('li', '', i)); d.append(u); return d; }
+function draw(d) {
+  const head = el('p', 'verdict'); const dot = el('span', `dot ${DOT[d.outcome] || ''}`); dot.style.cssText = 'display:inline-block;margin-right:12px';
+  head.append(dot, d.title);
+  const who = el('p', 'note mono', d.address); who.style.marginBottom = '12px';
+  const out = [head, who, el('p', '', d.why)];
+  if (d.evidence.length) {
+    const u = el('ul');
+    for (const e of d.evidence) { const li = el('li', '', `${e.what}: `); li.append(e.link ? link(e.link, e.tx ? `${e.tx.slice(0, 10)}…${e.tx.slice(-6)}` : e.where) : e.where); if (e.tx) li.append(` (${e.where})`); u.append(li); }
+    // Nine chains with nothing on them are one line, with the readings behind it.
+    if (d.evidence.length > 3) { const f = el('details'); f.append(el('summary', '', `How I know: ${d.evidence.length} readings`), u); out.push(f); } else out.push(el('h3', '', 'How I know'), u);
+  }
+  if (d.owners) { const u = el('ul'); for (const o of d.owners) { const li = el('li'); li.append(el('span', 'mono', o.address), `: ${KEY[o.key] || o.key}`); u.append(li); } out.push(el('h3', '', 'Its owners'), u); }
+  out.push(el('h3', '', 'What this chain has today'), el('p', '', d.today.text));
+  if (d.looked_at.length) out.push(list('What I looked at', d.looked_at));
+  if (d.not_looked_at.length) out.push(list('What I did not look at', d.not_looked_at));
+  out.push(el('p', 'note', `Checked ${d.checked_at.slice(0, 16).replace('T', ' ')} UTC. ${d.free_left} free ${d.free_left === 1 ? 'check' : 'checks'} left today.`));
+  show(...out);
+}
+async function check(address) {
+  const mine = ++asks; // an answer that comes after a newer question is not shown
+  $('go').disabled = true;
+  show(el('p', 'note', 'Reading the chain…'));
+  try {
+    const r = await fetch('/api/quantum-check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address }) });
+    const d = await r.json();
+    if (mine !== asks) return;
+    if (r.ok) draw(d); else show(el('p', '', d.message || 'The check failed. Try again in a minute.'));
+    if (r.ok) $('answer').scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  } catch { if (mine === asks) show(el('p', '', 'Could not reach x402 Doctor. Try again in a minute.')); }
+  finally { if (mine === asks) $('go').disabled = false; }
+}
+$('ask').addEventListener('submit', (e) => { e.preventDefault(); const v = $('who').value.trim(); if (v) check(v); else $('who').focus(); });
+$('mine').addEventListener('click', (e) => { e.preventDefault(); $('who').value = '0xA12871853F653F76EC303B94AC4fb6C46578a3F1'; check($('who').value); });
+</script>
+</body></html>
