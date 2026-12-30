@@ -79,8 +79,8 @@ daily test on at least 7 days, at a payout address on Base that the test has kno
 
 **Free checks for who holds AFUEL.** AFUEL is the token of AgentFuel, launched on Pump.fun. A wallet with at least 100,000 of it has some checks at x402 Doctor free each day. Its owner can link it to a vault on
 [/vault](https://x402-doctor.fizzl.eu/vault#afuel); then `{ max, afuel: true }` (`--afuel`) lets the vault's agent use them, and pays only when they are used up. The link needs two signatures: the Solana wallet's, and the
-vault owner's post-quantum one. So a stolen agent key can't link the vault to another wallet or take the free calls to another vault, and once the owner stops the agent it has none. Whoever has the agent's key can use up the day's free calls,
-no more. AFUEL itself and the wallet that holds it are ordinary Solana (Ed25519).
+vault owner's post-quantum one. So a stolen agent key can't link the vault to another wallet or take the free calls to another vault, and once the owner stops the agent it has none. Until then, whoever has the agent's key can use
+up each day's free calls, no more. Either of the two ends the link; the vault's owner needs only the key file for that. AFUEL itself and the wallet that holds it are ordinary Solana (Ed25519).
 
 **Agents from other chains.** The agent only signs. It needs no account, no OKB and no node on X Layer, so any agent that can hold a key can use a vault, whatever chain it lives on
 otherwise. The money in the vault has to be USD₮0 on X Layer.

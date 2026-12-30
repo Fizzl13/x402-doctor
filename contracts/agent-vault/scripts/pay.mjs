@@ -1,6 +1,6 @@
 // One payment out of a vault, from the command line:
 //   VAULT_AGENT_KEY=0x… node scripts/pay.mjs <vault> <url> --max 0.01 [--method POST] [--body '{"q":"…"}'] [--fizzl-pay] [--afuel] [--dry-run]
-// --afuel: first the free calls at x402 Doctor of the AFUEL wallet that is linked to the vault.
+// --afuel: first the free calls at x402 Doctor of the AFUEL wallet that is linked to the vault. Not with --dry-run: that shows what the call costs without them.
 // --fizzl-pay: a seller that takes only USDC on Base is paid through Fizzl Pay (agent.mjs).
 // --dry-run asks the seller and X Layer and signs, but sends nothing. The key is the agent's: it can pay listed sellers and nothing else.
 // Ends with 0 when the seller answered well and the money moved (or none was asked), with 1 otherwise.

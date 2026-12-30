@@ -152,7 +152,7 @@
           <h3>Take money out</h3>
           <form id="out"><input id="outto" class="mono" placeholder="Where the money goes: an address" aria-label="Address to withdraw to" autocomplete="off" autocapitalize="off" spellcheck="false"><input id="outby" inputmode="decimal" placeholder="Dollars" aria-label="Dollars to withdraw" autocomplete="off"><button type="submit" class="quiet" id="take">Withdraw</button></form>
           <h3>Free checks with AFUEL</h3>
-          <p class="soft" id="afuelsays">Link the Solana wallet that holds your AFUEL. Nothing is moved and it costs nothing: you sign one text with that wallet, and this page signs it with your key file.</p>
+          <p class="soft" id="afuelsays"></p>
           <p class="go"><button type="button" class="quiet" id="link">Link my AFUEL wallet</button><button type="button" class="quiet" id="unlink" hidden>End the link</button></p>
         </div>
         <p id="actout" role="status"></p>
@@ -169,6 +169,7 @@
       <p>Link the wallet that holds it to your vault, and your agent gets free checks at x402 Doctor: is this seller safe, before it pays.</p>
       <ul class="tiers"><li><b>100,000 AFUEL</b><span>20 free checks a day</span></li><li><b>250,000 AFUEL</b><span>100 a day</span></li><li><b>1,000,000 AFUEL</b><span>500 a day</span></li></ul>
       <p>Two keys have to agree: the Solana wallet's, and your vault's post-quantum key. So somebody who steals the agent's key can't move the link to a wallet or vault of their own. Stop the agent, and its free checks stop too.</p>
+      <p>No AFUEL yet? From USD₮0 on X Layer you get it on Solana in one step with a bridge, for example <a href="https://relay.link/bridge/solana?fromChainId=196&amp;fromCurrency=0x779Ded0c9e1022225f8E0630b35a9b54bE713736&amp;toCurrency=8Qj1i5Q8DJ1HJW2rEpdzED47jNi2f5XvaqwykqQQpump" target="_blank" rel="noopener">Relay</a>. That is another company: look at what it asks before you sign. You do that from your own wallet, not from the vault.</p>
       <p>There is a discount too: whoever pays in AFUEL on Solana pays 25% less at AgentFuel, x402 Doctor and Presign Guard. A vault pays in dollars (USD₮0), so for your agent it is the free checks that count.</p>
       <p class="soft">Only the vault's side is post-quantum: AFUEL and the wallet that holds it use Solana's ordinary signatures. All holders together have at most 2,000 free checks a day, for checks of up to $0.01. To link, open your vault above with its key file. x402 Doctor then remembers which wallet belongs to which vault, for 400 days at most, and tells nobody.</p>
     </div>

@@ -251,6 +251,7 @@ test("free checks for who holds AFUEL: the agent shows who it is at x402 Doctor,
   assert.equal(await recoverMessageAddress({ message: `fizzl-vault-agent:${x.w.vault.toLowerCase()}:${h.get("x-vault-timestamp")}`, signature: h.get("x-vault-signature") }), agent.address);
   assert.ok(Math.abs(Number(h.get("x-vault-timestamp")) - Date.now() / 1000) < 5);
   for (const [url, opts] of [[`${doctor}/api/v1/preflight`, {}], [URL_, { afuel: true }], ["https://x402-doctor.fizzl.eu.example/x", { afuel: true }], [`${doctor}:444/x`, { afuel: true }]]) assert.equal((await last(url, opts)).get("x-vault"), null, url);
+  await x.pay.look(`${doctor}/api/v1/preflight`, {}, { max: "0.01", afuel: true }); assert.equal(x.seen.at(-1).headers.get("x-vault"), null, "only looking uses up no free call");
   // Used up: the server asks money after all, and the payment goes without them.
   x.s.free = false; const r = await x.pay(`${doctor}/api/v1/preflight`, {}, { max: "0.01", afuel: true });
   assert.deepEqual([r.payment.paid, x.seen.at(-1).headers.get("x-vault")], [true, null]);

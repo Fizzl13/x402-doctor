@@ -37,10 +37,10 @@ test('the script uses what the bundle has, and so does the example for an agent'
   for (const text of [js, snippet]) for (const [, name] of text.matchAll(/\bW\.(\w+)/g)) assert.ok(box.names.includes(name), name);
 });
 
-test('the key stays in the page: the script stores nothing and sends a server only two signatures, to link an AFUEL wallet', () => {
+test('the key stays in the page: the script stores nothing and sends a server only signatures, to link an AFUEL wallet', () => {
   assert.doesNotMatch(js, /localStorage|sessionStorage|indexedDB|document\.cookie|sendBeacon|XMLHttpRequest|WebSocket/);
-  assert.deepEqual([...js.matchAll(/fetch\(([^)]*)\)/g)].map((m) => m[1]), ["'/api/v1/vault/list'", '`/api/v1/vault/afuel?vault=${vault}`', "'/api/v1/vault/afuel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ vault, wallet, at, unlink, wallet_signature: W.base58(signature"]);
-  assert.match(js, /wallet_signature: W\.base58\(signature\), \.\.\.W\.ownerLinks\(k, text\) \}\) \}\);/); // what that is: a public key and a signature (contracts/agent-vault/tests/wallet.spec.mjs)
+  assert.deepEqual([...js.matchAll(/fetch\(([^)]*)\)/g)].map((m) => m[1]), ["'/api/v1/vault/list'", '`/api/v1/vault/afuel?vault=${vault}`', "'/api/v1/vault/afuel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ vault, wallet, at: time, unlink, ...(signature ? { wallet_signature: W.base58(signature"]);
+  assert.match(js, /wallet_signature: W\.base58\(signature\) \} : \{\}\), \.\.\.W\.ownerLinks\(k, text\) \}\) \}\);/); // what that is: a public key and a signature (contracts/agent-vault/tests/wallet.spec.mjs)
   assert.doesNotMatch(js, /innerHTML|insertAdjacentHTML|document\.write/);
 });
 
@@ -55,7 +55,9 @@ test('the list tells the page where the contracts are, and the demo only when th
 test('the addresses on the page and in the README are those of deployments.json', () => {
   const { list, factory, code } = require('../contracts/agent-vault/deployments.json').xlayer;
   const at = (text) => [...new Set(text.match(/0x[0-9a-fA-F]{40}\b/g) || [])];
-  assert.deepEqual(at(html), [list]);
+  // The only other one is USD₮0, in the link to a bridge.
+  assert.match(html, /relay\.link\/bridge\/solana\?fromChainId=196&amp;fromCurrency=0x779Ded0c9e1022225f8E0630b35a9b54bE713736&amp;toCurrency=8Qj1i5Q8DJ1HJW2rEpdzED47jNi2f5XvaqwykqQQpump"/);
+  assert.deepEqual(at(html.replace(/fromCurrency=0x[0-9a-fA-F]{40}/, '')), [list]);
   assert.deepEqual(at(fs.readFileSync(path.join(__dirname, '../contracts/agent-vault/README.md'), 'utf8')).filter((a) => !/^0x786C61/i.test(a)).sort(), [list, factory, code].sort());
 });
 

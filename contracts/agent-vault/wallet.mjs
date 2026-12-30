@@ -51,10 +51,10 @@ export function openOwner(text) {
 
 // ---- free calls at x402 Doctor for who holds AFUEL (lib/vault-afuel.js there)
 
-/** What the AFUEL wallet and the vault's owner both sign. The wallet shows this text to its owner. */
+/** What the AFUEL wallet and the vault's owner both sign. The wallet shows this text to its owner. To end a link, one of the two is enough; the vault's owner then names no wallet. */
 export const linkMessage = ({ vault, wallet, at, unlink = false }) => [
   unlink ? "Fizzl: end the link between my AFUEL wallet and an agent vault on X Layer" : "Fizzl: link my AFUEL wallet to an agent vault on X Layer", "",
-  `Vault: ${vault.toLowerCase()}`, `AFUEL wallet: ${wallet}`, `Time: ${at}`, "",
+  `Vault: ${vault.toLowerCase()}`, `AFUEL wallet: ${wallet ?? "the one that is linked now"}`, `Time: ${at}`, "",
   unlink ? "The vault's agent no longer gets this wallet's free calls at x402 Doctor." : "The vault's agent gets this wallet's free calls at x402 Doctor. This moves nothing, and gives no access to the wallet or the vault.",
 ].join("\n");
 /** The owner's side of it: { owner_key, owner_signature }. The words in front keep it from ever being a signature for the vault's contract. */

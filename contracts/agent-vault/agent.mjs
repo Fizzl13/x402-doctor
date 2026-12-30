@@ -136,8 +136,8 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
     const { first, payment } = await prepare(url, init, max, through, afuel);
     return payment ? send(payment) : { response: first, error: null, payment: null };
   }
-  /** Asks the seller and X Layer, signs, and sends nothing. The number it took is not given out again by this program. */
-  pay.look = (url, init = {}, { max, through, afuel } = {}) => prepare(url, init, max, through, afuel);
+  /** Asks the seller and X Layer, signs, and sends nothing. The number it took is not given out again by this program. Leaves out `afuel`: that would use up a free call. */
+  pay.look = (url, init = {}, { max, through } = {}) => prepare(url, init, max, through);
   /** The same payment once more, for when no answer came. It can't cost twice. A seller without payment ids can refuse it as already paid. */
   pay.again = (payment) => send(payment);
   /** Did this payment move the money? true, false (and it can't any more) or null (not known yet). */
