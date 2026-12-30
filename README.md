@@ -36,32 +36,41 @@ Paid calls need no account or API key: the agent pays per call over x402, in USD
 
 An agent that pays by itself can be tricked, and its key can be stolen. [`programs/fizzl-limits`](programs/fizzl-limits) is a
 Solana program that holds the owner's rules for a [Metaplex Core](https://www.metaplex.com/docs/smart-contracts/core) agent: how much per payment, how much per day, and only to
-sellers on a list. The agent can only ask; the program pays, or refuses.
+sellers on a list. The agent can only ask; the program pays, or refuses. A stolen agent key can still spend up to the day
+limit, but only at sellers on the list.
 
 ```
-daily test of every x402 endpoint  ->  list of Solana sellers that keep passing  ->  one Merkle root on chain, every day
-                                                                                          |
-agent asks to pay  ->  fizzl-limits: amount, day total, token, seller on today's list  ->  Metaplex Core Execute  ->  USDC
+daily test of the x402 endpoints it can find  ->  list of Solana sellers that keep passing  ->  one Merkle root on chain
+                                                                                                        |
+                                                                                +-----------------------+
+                                                                                v
+agent asks to pay  ->  fizzl-limits: amount, day total, token, seller on the current list  ->  Metaplex Core Execute  ->  test dollars
 ```
 
-- **No executive key exists.** The agent's owner delegates to an address of the program, so no server holds a second key that could pay around the rules.
-- **The list is alive.** A seller joins after seven good test days and drops off after three failed ones in a row. From the next update
-  on, the program refuses payments to it, and the owner signs nothing for that. A list that is too old or paused pays nobody.
+- **No executive key exists.** The agent's owner delegates to an address of the program, which has no private key, so there is no
+  second key to steal. This holds as long as the owner delegates to nobody else and the program isn't replaced (see the upgrade key below).
+- **The list is alive** (policy v3). A seller joins after seven good test days, with at least 90% of its tested days good. It drops off
+  after three failed days in a row or a week without a good test, and at once when it is sanctioned or blocked. From the next update on, the program
+  refuses payments to it, and the owner signs nothing for that. A list that is paused, or older than the owner allows, pays nobody.
+  Being listed means that a seller's endpoints kept passing the test, not that its work is good.
 - **Try to break it:** [Rob my agent](https://x402-doctor.fizzl.eu/rob) publishes the secret key of a devnet agent with 10,000 test dollars.
-  The page counts, from the chain, what was refused and what was stolen.
-- **Check a seller:** `GET /api/v1/seller-list?pay_to=<address>` (free, with a rate limit) says whether it is on the list, why not, and gives the proof an agent needs.
+  The page shows, from the chain, how many attempts failed and how much was stolen.
+- **Check a seller:** `GET /api/v1/seller-list?pay_to=<address>` (free, with a rate limit) says whether it is on the list, why not, and gives
+  the proof an agent needs when it is.
 - **Read a policy:** [x402-doctor.fizzl.eu/limits](https://x402-doctor.fizzl.eu/limits).
 
 | Where | What |
 |---|---|
 | [`programs/fizzl-limits/src/lib.rs`](programs/fizzl-limits/src/lib.rs) | the program (native Rust), with its unit tests |
-| [`programs/fizzl-limits/tests`](programs/fizzl-limits/tests) | the built program in LiteSVM |
+| [`programs/fizzl-limits/tests`](programs/fizzl-limits/tests) | the built program in LiteSVM: refusals and policy changes (a successful payment is tested on devnet) |
 | [`programs/fizzl-limits/THREAT-MODEL.md`](programs/fizzl-limits/THREAT-MODEL.md) | who can attack it, and what stops them |
 | [`lib/seller-list.js`](lib/seller-list.js), [`lib/list-publisher.js`](lib/list-publisher.js) | who is on the list, and the robot that publishes it after the daily test |
 | [`lib/rob-agent.js`](lib/rob-agent.js) | Rob my agent |
-| [`scripts/metaplex-devnet`](scripts/metaplex-devnet) | every devnet run in the program's README, to repeat yourself |
+| [`scripts/metaplex-devnet`](scripts/metaplex-devnet) | the scripts behind the devnet runs (they make their own throwaway keys) |
 
-Where it stands: devnet only, with test dollars. No outside audit has been done, and mainnet waits for one. The devnet program can still be upgraded by a test key.
+Where it stands: devnet only, with test dollars. The list holds real mainnet sellers; on devnet the demo agents pay Fizzl's own test
+sellers, which are added to the list by hand and are not part of the daily test. No outside audit has been done, and mainnet waits for one. The devnet
+program with the live list (`3pBgMkEn…`) can still be upgraded by a single test key, so whoever holds that key could remove the limits.
 
 ## What it checks
 

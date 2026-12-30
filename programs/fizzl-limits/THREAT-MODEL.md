@@ -1,7 +1,7 @@
 # fizzl-limits: threat model
 
 What the program protects, who can attack it, and what stops them. Written for a reviewer before an audit. Devnet only
-so far (program `HJXqJq92…RM1Q`); mainnet waits on an outside audit.
+so far: `HJXqJq92…RM1Q` runs v1 and v2, `3pBgMkEn…GU3D` runs v3 with the live seller list. Mainnet waits on an outside audit.
 
 ## What it protects
 
