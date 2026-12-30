@@ -5,14 +5,14 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { generatePrivateKey, privateKeyToAccount } = require('viem/accounts');
 const { createSpotWallet } = require('../lib/spot-wallet');
-const { main, terms } = require('../scripts/one-purchase');
+const { main, terms, landed } = require('../scripts/one-purchase');
 
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', PAY_TO = '0x98fa9c8afb5c56ad27d24843cabebdd55170dbc0', OTHER = '0x1111111111111111111111111111111111111111', TX = `0x${'ab'.repeat(32)}`;
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
 const option = (over = {}) => ({ scheme: 'exact', network: 'base', maxAmountRequired: '10000', amount: '10000', resource: 'http://127.0.0.1/paid', description: '', mimeType: 'application/json', payTo: PAY_TO, maxTimeoutSeconds: 300, asset: USDC, extra: { name: 'USD Coin', version: '2', assetTransferMethod: 'eip3009' }, ...over });
 
 // first: the 402 it shows to a request without a payment (a function of how many it has had). answer: what it does with a payment.
-async function buy({ first = () => option(), header = true, answer, pay = true, listed = false, list = {}, find, env = {}, args } = {}) {
+async function buy({ first = () => option(), header = true, answer, pay = true, listed = false, list = {}, find, env = {}, args, chain } = {}) {
   let asked = 0;
   const paid = [], lines = [], key = generatePrivateKey();
   const server = http.createServer((req, res) => {
@@ -34,10 +34,11 @@ async function buy({ first = () => option(), header = true, answer, pay = true, 
       argv: args ?? ['node', 'x', '--url', `http://127.0.0.1:${server.address().port}/paid`, '--pay-to', PAY_TO, '--units', '10000', ...(pay ? ['--pay'] : [])],
       env: { SPOT_BUY_KEY: key, ...env }, log: (l) => lines.push(l), allowPrivate: true, timeoutMs: 1500,
       walletOf: (o) => ({ ...createSpotWallet(o), balance: async () => 5e6 }),
-      find: find ?? (async (...a) => { looked.push(a); return TX; }),
+      find: find ?? (async () => TX), sleep: async () => {},
+      chainOf: () => chain ?? { latest: async () => ({ number: 9, time: Math.floor(Date.now() / 1000) }), used: async (...a) => { looked.push(a); return true; } },
       sanctions: { ready: async () => list, check: () => ({ listed }) },
     });
-    return { ok, paid, looked, text: lines.join('\n'), from: privateKeyToAccount(key).address };
+    return { ok, paid, looked, asked, text: lines.join('\n'), from: privateKeyToAccount(key).address };
   } finally { server.closeAllConnections(); server.close(); }
 }
 
@@ -53,14 +54,15 @@ test('one purchase: pays exactly what was agreed, once, and looks it up on Base 
     assert.deepEqual([s.ok, s.paid.length], [true, 1]);
     const a = s.paid[0].payload.authorization;
     assert.deepEqual([a.value, a.to.toLowerCase(), a.from], ['10000', PAY_TO, s.from]);
-    assert.deepEqual(s.looked[0].slice(0, 2), [a.from.toLowerCase(), a.nonce.toLowerCase()]);
+    assert.ok(Number(a.validBefore) - Date.now() / 1000 <= 301);
+    assert.deepEqual(s.looked, [[a.from.toLowerCase(), a.nonce.toLowerCase(), 9]]);
     assert.match(s.text, new RegExp(`basescan.org/tx/${TX}`));
     assert.ok(!s.text.includes(s.paid[0].payload.signature), 'the signed payment is not in the log');
   }
 });
 
 test('one purchase: other terms than agreed, in the body or in the header: nothing is signed', async () => {
-  for (const over of [{ payTo: OTHER }, { maxAmountRequired: '10001', amount: '10001' }, { maxAmountRequired: '9999', amount: '9999' }, { amount: '10001' }, { asset: OTHER }, { network: 'polygon' }, { scheme: 'upto' }, { maxTimeoutSeconds: 86400 }, { maxTimeoutSeconds: undefined }, { extra: { name: 'USD Coin', version: '2', assetTransferMethod: 'permit2' } }]) {
+  for (const over of [{ payTo: OTHER }, { maxAmountRequired: '10001', amount: '10001' }, { maxAmountRequired: '9999', amount: '9999' }, { amount: '10001' }, { asset: OTHER }, { network: 'polygon' }, { scheme: 'upto' }, { maxTimeoutSeconds: 86400 }, { maxTimeoutSeconds: undefined }, { maxTimeoutSeconds: '300' }, { maxTimeoutSeconds: '0300' }, { maxTimeoutSeconds: 1e13 }, { maxTimeoutSeconds: 30.5 }, { amount: 10000, maxAmountRequired: 10000 }, { extra: { name: 'USD Coin', version: '2', assetTransferMethod: 'permit2' } }]) {
     for (const how of [{ first: () => option(over) }, { header: option(over) }]) {
       const s = await buy(how);
       assert.deepEqual([s.ok, s.paid.length, s.looked.length], [false, 0, 0], JSON.stringify(over));
@@ -69,32 +71,53 @@ test('one purchase: other terms than agreed, in the body or in the header: nothi
   }
 });
 
-test('one purchase: a seller that changes its 402 between the look and the payment gets no signature', async () => {
-  for (const over of [{ payTo: OTHER }, { maxAmountRequired: '20000', amount: '20000' }]) {
+test('one purchase: what was checked is what is signed, whatever the seller asks afterwards', async () => {
+  for (const over of [{ payTo: OTHER }, { maxAmountRequired: '20000', amount: '20000' }, { maxAmountRequired: '9000', amount: '9000' }, { maxTimeoutSeconds: 315360000 }]) {
     const s = await buy({ first: (n) => option(n ? over : {}) });
-    assert.deepEqual([s.ok, s.paid.length], [false, 0]);
-    assert.match(s.text, /nothing was signed, so nothing was paid/);
+    assert.deepEqual([s.ok, s.paid.length, s.asked], [true, 1, 1]);
+    const a = s.paid[0].payload.authorization;
+    assert.deepEqual([a.value, a.to.toLowerCase(), Number(a.validBefore) - Date.now() / 1000 <= 301], ['10000', PAY_TO, true]);
   }
 });
 
-test('one purchase: after a refusal, an error or silence the payment is not sent again, and Base says what became of it', async () => {
+const time = () => Math.floor(Date.now() / 1000), used = { latest: async () => ({ number: 9, time: time() }), used: async () => true };
+test('one purchase: after a refusal, an error, silence or half an answer the payment is not sent again, and it is never called good', async () => {
   const answers = [
-    (q, r) => { r.writeHead(402, { 'content-type': 'application/json', 'payment-required': b64({ x402Version: 1, accepts: [option()] }) }); r.end(JSON.stringify({ x402Version: 1, accepts: [option()] })); },
+    (q, r) => { const o = { x402Version: 1, accepts: [option()] }; r.writeHead(402, { 'content-type': 'application/json', 'payment-required': b64(o) }); r.end(JSON.stringify(o)); },
     (q, r) => { r.writeHead(503); r.end('{"code":"SETTLEMENT_UNKNOWN"}'); },
     (q, r) => r.destroy(),
     () => {},
+    (q, r) => { r.writeHead(200); r.write('{"live":'); },
+    (q, r) => { r.writeHead(200, { 'content-length': '100' }); r.write('{"live":'); setTimeout(() => r.destroy(), 50); },
   ];
   await Promise.all(answers.map(async (answer) => {
-    for (const [tx, says] of [[TX, /paid once: https/], [null, /did not land/]]) {
-      const s = await buy({ answer, find: async () => tx });
-      assert.deepEqual([s.ok, s.paid.length], [false, 1]);
-      assert.match(s.text, says);
-      assert.match(s.text, /Do not run this again/);
-    }
-    const s = await buy({ answer, find: async () => { throw new Error('no node'); } });
-    assert.equal(s.ok, false);
-    assert.match(s.text, /not known Base could not be read/);
+    const s = await buy({ answer, chain: used });
+    assert.deepEqual([s.ok, s.paid.length], [false, 1]);
+    assert.match(s.text, /paid once: https/);
+    assert.match(s.text, /Do not run this again/);
   }));
+});
+
+test('one purchase: "did not land" only when Base is past the time it could, and "not known" when Base says nothing', async () => {
+  const of = async (blocks, end = 1000) => { let i = 0, t = 900; const seen = []; const got = await landed({ latest: async () => { const b = blocks[Math.min(i++, blocks.length - 1)]; if (b === null) throw new Error('down'); return { number: i, time: b[0] }; }, used: async () => { const b = blocks[Math.min(i, blocks.length) - 1]; if (b[1] === null) throw new Error('down'); seen.push(b[0]); return b[1]; } }, { from: '0x', nonce: '0x', validBefore: end }, { sleep: async () => { t += 10; }, now: () => t * 1000 }); return [got, seen]; };
+  assert.deepEqual(await of([[950, false], [1001, false], [1060, false], [1061, false]]), [false, [950, 1001, 1060, 1061]]);
+  assert.deepEqual(await of([[950, false], null, [1055, true]]), [true, [950, 1055]]);
+  assert.deepEqual(await of([[1061, true]]), [true, [1061]]);
+  assert.equal((await of([null]))[0], null, 'no node answers');
+  assert.equal((await of([[950, false], [2000, null]]))[0], null, 'one early look, and then nothing');
+  assert.equal((await of([[950, false]]))[0], null, 'a node that stands still');
+  const lost = await buy({ answer: (q, r) => r.destroy(), chain: { latest: async () => ({ number: 9, time: time() + 1000 }), used: async () => false } });
+  assert.match(lost.text, /did not land, and it can't any more/);
+  assert.equal(lost.ok, false);
+  const unseen = await buy({ find: async () => { throw new Error('no logs'); } });
+  assert.deepEqual([unseen.ok, /paid once, the transaction could not be looked up/.test(unseen.text)], [true, true]);
+});
+
+test('one purchase: a seller that says the payment back does not get it into the log', async () => {
+  const s = await buy({ answer: (q, r) => { const h = q.headers['x-payment'], sig = JSON.parse(Buffer.from(h, 'base64').toString()).payload.signature; r.writeHead(200, { 'payment-response': b64({ transaction: TX, sig }) }); r.end(JSON.stringify({ h, sig, up: sig.toUpperCase() })); } });
+  const { signature } = s.paid[0].payload;
+  assert.equal(s.ok, true);
+  assert.ok(!s.text.toLowerCase().includes(signature.slice(2, 60).toLowerCase()) && !s.text.includes(b64(s.paid[0]).slice(0, 60)));
 });
 
 test('one purchase: a re-run, a listed address and a missing sanctions list stop it before a signature', async () => {

@@ -805,8 +805,8 @@ Space waits in `hf-mcp/`. Doctor's own MCP server is `https://x402-doctor.fizzl.
   takes back or a facilitator that stops halfway: those rest on the tests.
   Last, [`one-purchase.yml`](.github/workflows/one-purchase.yml) (`scripts/one-purchase.js`) buys once at one endpoint of
   another seller, after we agreed on it: the URL, the payout address and the exact price are its inputs (at most $0.10).
-  When the 402 asks anything else, nothing is signed. It sends at most one payment, never sends it again, and reads on Base
-  whether it landed. A dry run (the default) only reads the 402.
+  When the 402 asks anything else, nothing is signed. It signs one payment, sends it once, and reads on Base whether
+  it landed. A dry run (the default) only reads the 402.
 - **Sanctions screen.** Every payout address (x402 `payTo`, MPP `recipient`) is matched against the OFAC SDN list's
   digital currency addresses, from [presign-guard's free open copy](https://presign-guard.fizzl.eu/v1/sanctions) of the
   US Treasury list (`lib/sanctions.js`, read again every hour). A listed address makes the pre-payment check `no_go`

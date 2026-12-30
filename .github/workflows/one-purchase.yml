@@ -4,8 +4,8 @@ name: One purchase
 # address, this price. With the spot-buy wallet (the secret SPOT_BUY_KEY), in USDC on Base, at most $0.10.
 #
 # Started by hand, a dry run unless told otherwise: then it only reads the 402. When the 402 asks anything else than what was
-# agreed, nothing is signed. It signs and sends at most one payment, never sends it again, and reads on Base what became of it.
-# The log is public: what the seller answers is in it (the first 1,000 characters), the signed payment is not.
+# agreed, nothing is signed. It signs one payment, sends it once, and reads on Base what became of it.
+# The log is public: what the seller answers is in it (the first 1,000 characters), with the signed payment taken out.
 on:
   workflow_dispatch:
     inputs:
@@ -29,7 +29,9 @@ on:
 permissions:
   contents: read
 
-# Live it uses the wallet of the spot-buy, so never both at once: other runs measure what left the wallet. A dry run waits for nothing.
+# Live it uses the wallet of the spot-buy, so never both at once: other runs measure what left the wallet. GitHub lets
+# one run wait for its turn, and the newest one gets that place. So when this one is cancelled before it began (the delivery check
+# starts every ten minutes), nothing was paid: start it again. A dry run waits for nothing.
 concurrency:
   group: ${{ github.event.inputs.dry_run == 'false' && 'spot-buy' || format('one-purchase-{0}', github.run_id) }}
   cancel-in-progress: false
@@ -37,7 +39,7 @@ concurrency:
 jobs:
   buy:
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # the payment is looked for on Base until it can't land any more, at most ten minutes
+    timeout-minutes: 30 # until the payment can't land any more on Base, at most about 21 minutes
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
