@@ -1353,7 +1353,7 @@ export const PIECES = [
   ["bare: an answer that couldn't be given is lost", RETRY, "      if (!mine) was = null;", "      if (mine !== true || was?.state === \"sent\") was = null;"],
   ["bare: a store that can't be read pays a seller", RETRY, "if (unread && (payFirst || stands === \"used\")) return later();", "if (unread && stands === \"used\") return later();", "test/answer-recovery.test.js"],
   ["bare: a store that can't be read, and the payment is called used", RETRY, "if (unread && (payFirst || stands === \"used\")) return later();", "if (unread && payFirst) return later();"],
-  ["bare: a store that hangs is an empty one", RETRY, "await soon(used.before(buyer), lookMs, UNREAD);", "await soon(used.before(buyer), lookMs, null);"],
+  ["bare: a store that hangs is an empty one", RETRY, "await soon(used.before(buyer), lookMs, UNREAD);", "await soon(used.before(buyer), lookMs, null);", "test/answer-recovery.test.js"],
   ["bare: the chain's word when the store can't be read", RETRY, "(was?.terms || unread ? \"chain\" : null)", "(was?.terms ? \"chain\" : null)"],
   ["bare: a given answer that can't be read is gone", RETRY, "      if (a === UNREAD) return later();\n", ""],
   ["bare: an answer that waits and can't be read is gone", RETRY, "    if (answer === UNREAD) return later();\n", ""],

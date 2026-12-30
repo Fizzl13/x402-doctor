@@ -1052,6 +1052,8 @@ test("without an id: two processes that each made an answer give one and the sam
     const inner = shared(), rail = chain(), done = [];
     let late = false;
     const store = { ...inner, get: async (k) => { if (late && k.startsWith("id-use")) throw new Error("late"); return inner.get(k); }, claim: async (k, v, o) => { if (full && o?.kind === "waiting") throw new Error("used up"); return inner.claim(k, v); } };
+    // As far away as a real one, so the two are at it at the same time.
+    for (const name of ["get", "put", "claim"]) { const real = store[name]; store[name] = async (...a) => { await new Promise((r) => setTimeout(r, 5)); return real(...a); }; }
     const options = { store, rail, settleOk: gone, onLanded: async ({ work }) => { done.push(work.order); } };
     const s = await boot(options), t = await boot(options);
     try {
