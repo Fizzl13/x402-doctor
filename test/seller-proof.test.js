@@ -280,6 +280,17 @@ test('a file that does not add up or is gone: the one before stays; without one:
   await assert.rejects(stand(await fileOf(1), { env: { LIMITS_CLUSTER: 'mainnet' } }).proofs.summary(), { code: 'not_on_this_network' });
 });
 
+test('the version on chain, for the signature under it: current only when its root is the one worked out here', async (t) => {
+  quiet(t);
+  const w = stand(await fileOf(5)), v = await w.proofs.version();
+  assert.deepEqual([v.current, v.cluster, v.list, v.sequence, v.total, v.index_day, v.root], [true, 'devnet', LIST, 7, 6, '2026-12-23', (await w.proofs.summary()).on_chain.root]);
+  assert.deepEqual(w.proofs.where(), { cluster: 'devnet', list: LIST });
+  w.chain = account({ root: 'ee'.repeat(32), total: 6, sequence: 8n }); w.clock += 20_000; // somebody else has the robot's key
+  const other = await w.proofs.version();
+  assert.deepEqual([other.current, other.root], [false, 'ee'.repeat(32)]);
+  assert.match(other.why_not_current, /not the last one read here/);
+});
+
 test('blocked since the file was built: off the list right away, and the others keep a proof', async () => {
   const list = await fileOf(5);
   const blocked = { [addr(2)]: 'key stolen' };

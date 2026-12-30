@@ -168,6 +168,12 @@ by hand. On devnet the tree also holds Fizzl's three test sellers (`lib/seller-l
 how it gets back, and the proof against the root on chain (`current: false`, and no proof, when the list on
 chain is paused or is not the file read there, or when its scan is of before yesterday). For a test seller, ask by its token account.
 
+`GET https://x402-doctor.fizzl.eu/api/v1/seller-list/signature` (free): the ML-DSA-65 (FIPS 204) signature under the version on
+chain now, `?sequence=20` for an older one (kept for 400 days, from the day this went live). `message` is one line of JSON with
+the cluster, program, list account, sequence, root, total, publishing time and scan day; the signature is over
+`domainPrefix` + the SHA-256 of `message`. 409 with a reason when the list on chain is not the one worked out from the
+daily scan. The program does not read this signature.
+
 Tested on devnet on 22 Dec 2026 (`node limits.mjs live`): program
 `3pBgMkEnMMeH7qj3nJbM6uzWyR3sDQwJDoMieLxXGU3D`, list `CYVBHKk4FKWuZQHAxqCVPKPNB5YpYNq1xRwnkccwtync` with 487 real sellers
 and 2 test sellers, policy `AZHBUNuAgL3Tp2163VHZBz83HB6JzJwB6f9ksibqmiuc`:

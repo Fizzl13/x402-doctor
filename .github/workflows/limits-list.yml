@@ -84,3 +84,16 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
           LIST_UPDATER_KEY: ${{ secrets.LIST_UPDATER_KEY }}
+      - name: The second signature, by x402 Doctor
+        # Doctor signs a version when somebody asks for it (lib/seller-list-pq.js): this asks, so that every version gets one.
+        # The list is on chain already, and pays without it: a server that is away is a warning, not a failure.
+        if: steps.key.outputs.set == 'true' && (inputs.mode || 'publish') == 'publish'
+        run: |
+          url=https://x402-doctor.fizzl.eu/api/v1/seller-list/signature
+          for wait in 40 40 40 40 40 0; do
+            if curl -s --max-time 20 "$url" -o signature.json && jq -e '.signed == true and .current == true and .kept != false' signature.json > /dev/null; then
+              jq -r '"Version \(.statement.sequence), root \(.statement.root), signed \(.pq_cosignature.signedAt)"' signature.json; exit 0
+            fi
+            sleep "$wait"
+          done
+          echo "::warning::No second signature under this version of the list yet: $(head -c 300 signature.json 2>/dev/null)"
