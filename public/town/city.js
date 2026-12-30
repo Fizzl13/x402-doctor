@@ -1,10 +1,10 @@
 // Trust City: every seller in x402 Doctor's daily scan as a canal house, every network a quarter with water around it. This file sets the
 // town on its ground plan (plan.js): houses, quays, canals, bridges, elms, lamps, boats, bicycles, the old gate and the tower on the square.
 import * as THREE from '../vendor/three-town.js?v=1';
-import { Engine, WATER, NOISE } from './engine.js?v=1';
-import { plan, hash, near, groundY, landAt, TAU, SIDE, RISE } from './plan.js?v=1';
-import { buildHouses, Buf, KIND, HOUSE_VERTEX, HOUSE_FRAGMENT } from './houses.js?v=1';
-import { People } from './people.js?v=1';
+import { Engine, WATER, NOISE } from './engine.js?v=2';
+import { plan, hash, near, groundY, landAt, TAU, SIDE, RISE } from './plan.js?v=2';
+import { buildHouses, Buf, KIND, HOUSE_VERTEX, HOUSE_FRAGMENT } from './houses.js?v=2';
+import { People } from './people.js?v=2';
 const V3 = THREE.Vector3, M4 = THREE.Matrix4, C = THREE.Color, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 // One colour per kind of service (lib/services.js CATEGORIES, in that order), for the name boards and the list.
 export const TINT = ['#c8743f', '#2f7f78', '#a8433a', '#3f6ea5', '#8a6a35', '#5c8a4a', '#7a5aa0', '#b98a2e', '#a84f78', '#4a7f9a', '#97603f'];
@@ -15,7 +15,7 @@ export class City extends Engine {
   async load(progress = () => {}) { await super.load(TEXTURES, (p) => progress(p * .8)); await new Promise((r) => setTimeout(r, 0)); this.build(); progress(1); }
   build() {
     const P = this.plan = plan(this.data); this.houses = P.houses; this.E = P.R + 40; this.lod = [];
-    this.lampSpots(); this.lightMap(); this.houseMeshes(); this.ground(); this.water(); this.trees(); this.lamps(); this.boats(); this.bikes(); this.boards(); this.pin(); this.arcsOut(); this.passes(); this.people = new People(this); this.shadows(0, 0, P.R + 30, true); this.follow(new V3(0, 900, 0), true); this.resize();
+    this.lampSpots(); this.lightMap(); this.houseMeshes(); this.ground(); this.water(); this.trees(); this.lamps(); this.boats(); this.bikes(); this.boards(); this.pin(); this.arcsOut(); this.vault(); this.passes(); this.people = new People(this); this.shadows(0, 0, P.R + 30, true); this.follow(new V3(0, 900, 0), true); this.resize();
   }
   onSize(W, H) { if (this.haloM) this.haloM.uniforms.uH.value = H; }
 
@@ -204,13 +204,49 @@ export class City extends Engine {
     all.sort((a, b) => b.n - a.n).slice(0, 28).forEach((h, i) => { for (let k = 0; k < N; k++) { const t0 = k / N, t1 = (k + 1) / N, a = pt(h, t0), b = pt(h, t1), e = pt(h, t1 + 1 / N); for (const [p, q, t, s] of [[a, b, t0, -1], [b, e, t1, -1], [b, e, t1, 1], [a, b, t0, -1], [b, e, t1, 1], [a, b, t0, 1]]) { pos.push(...p); nxt.push(...q); at.push(t, s, hash(i * 3.7 + 1)); } } }); const g = new THREE.BufferGeometry(); for (const [n, l] of [['position', pos], ['aN', nxt], ['aT', at]]) g.setAttribute(n, new THREE.Float32BufferAttribute(l, 3));
     this.arcO = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: this.u.uTime }, vertexShader: 'attribute vec3 aN,aT;varying vec3 v;void main(){vec4 a=projectionMatrix*viewMatrix*vec4(position,1.),b=projectionMatrix*viewMatrix*vec4(aN,1.);vec2 d=normalize(b.xy/b.w-a.xy/a.w+1e-6);float asp=projectionMatrix[1][1]/projectionMatrix[0][0];d=normalize(vec2(d.x*asp,d.y));gl_Position=a;gl_Position.xy+=vec2(-d.y/asp,d.x)*aT.y*.0036*a.w;v=aT;}', fragmentShader: 'uniform float uTime;varying vec3 v;void main(){float e=1.-abs(v.y),p=fract(uTime*.13+v.z),q=v.x-p,s=smoothstep(-.10,0.,q)*step(q,0.)+exp(-q*q*9000.)*2.5;gl_FragColor=vec4(vec3(.16,.95,.62)*e*(.20+.35*pow(abs(v.x-.5)*2.,3.)+s*1.5),1.);}' })); this.arcO.frustumCulled = false; this.arcO.renderOrder = 7; this.arcO.layers.set(1); this.scene.add(this.arcO);
   }
+  // The vault on its islet: a safe of dark steel on a stone step, its round door with the wheel towards the quarter.
+  vault() {
+    const v = this.plan.vault; if (!v) return; const T = (g, ...c) => this.tint(g, ...c), steel = [.030, .062, .058], dark = [.012, .024, .023], brass = [.30, .21, .085], cyl = (r0, r1, h, n = 40) => new THREE.CylinderGeometry(r0, r1, h, n).rotateX(Math.PI / 2), F = 4.05;
+    const parts = [T(new THREE.BoxGeometry(12, .32, 12).translate(0, .16, 0), .26, .245, .22), T(new THREE.BoxGeometry(10.6, .3, 10.6).translate(0, .46, 0), .23, .215, .19), T(new THREE.BoxGeometry(8, 8, 8).translate(0, 4.6, 0), ...steel)];
+    for (const x of [-1, 1]) for (const z of [-1, 1]) parts.push(T(new THREE.BoxGeometry(.62, 8.3, .62).translate(x * 3.85, 4.72, z * 3.85), ...dark)); for (const y of [.75, 8.7]) for (const [w, d, x, z] of [[8.3, .5, 0, 3.9], [8.3, .5, 0, -3.9], [.5, 8.3, 3.9, 0], [.5, 8.3, -3.9, 0]]) parts.push(T(new THREE.BoxGeometry(w, .5, d).translate(x, y, z), ...dark));
+    parts.push(T(cyl(3.05, 3.05, .34).translate(0, 4.6, F), ...dark), T(cyl(2.7, 2.8, .5).translate(0, 4.6, F + .2), ...steel), T(cyl(.52, .6, .5).translate(0, 4.6, F + .7), ...brass)); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; parts.push(T(cyl(.13, .13, .16, 10).translate(Math.cos(a) * 2.35, 4.6 + Math.sin(a) * 2.35, F + .5), ...brass)); }
+    for (let i = 0; i < 4; i++) parts.push(T(new THREE.CylinderGeometry(.075, .075, 3.3, 8).rotateZ(i * Math.PI / 4).translate(0, 4.6, F + .85), ...brass)); parts.push(T(new THREE.TorusGeometry(1.42, .1, 10, 44).translate(0, 4.6, F + .85), ...brass)); for (const y of [2.7, 6.5]) parts.push(T(new THREE.BoxGeometry(.5, 1.1, .5).translate(-3.05, y, F + .15), ...brass));
+    const M = new M4().makeRotationY(Math.atan2(-Math.cos(v.a), -Math.sin(v.a))).setPosition(v.x, 0, v.z), add = (g, m) => { const o = new THREE.Mesh(g, m); o.applyMatrix4(M); this.scene.add(o); return o; };
+    const o = add(this.join(parts), this.std('vault', { roughness: .42, envMapIntensity: .9 })); o.castShadow = o.receiveShadow = true;
+    // the mint light: a ring round the door and a line under the roof
+    add(this.join([new THREE.TorusGeometry(2.92, .06, 8, 64).translate(0, 4.6, F + .2), new THREE.BoxGeometry(6.6, .07, .06).translate(0, 8.15, 4.03), new THREE.TorusGeometry(2.4, .09, 8, 56).translate(0, 4.6, -4.08), new THREE.TorusGeometry(2.4, .09, 8, 56).rotateX(Math.PI / 2).translate(0, 8.7, 0)].map((g) => T(g, 1, 1, 1))), this.mint()); this.vaultTop = new V3(v.x, 13, v.z); this.vaultAt = new V3(v.x, 0, v.z);
+  }
+  // A line of mint light round one network, with a low curtain of light standing on it. i: index of the quarter, -1 for none.
+  edge(i) {
+    if (this.edgeI === i) return; this.edgeI = i; if (this.edgeO) { this.scene.remove(this.edgeO); this.edgeO.geometry.dispose(); this.edgeO = null; } const l = i >= 0 && this.plan.land.find((x) => x.q === i); if (!l) return;
+    const path = [], arc = (r, a0, a1) => { const n = Math.ceil(Math.abs(a1 - a0) * r / 5), p = []; for (let k = 0; k <= n; k++) { const a = a0 + (a1 - a0) * k / n; p.push([Math.cos(a) * r, Math.sin(a) * r]); } return p; };
+    if (l.full) path.push(arc(l.ri, 0, TAU), arc(l.ro, 0, TAU)); else { const e = (r) => SIDE / 2 / r, p = [...arc(l.ri, l.a0 + e(l.ri), l.a1 - e(l.ri)), ...arc(l.ro, l.a1 - e(l.ro), l.a0 + e(l.ro))]; path.push([...p, p[0]]); }
+    const top = l.full ? 2 : 1, pos = [], up = [], quad = (a, b, y0, y1, u0, u1) => { for (const [p, y, u] of [[a, y0, u0], [b, y0, u0], [b, y1, u1], [a, y0, u0], [b, y1, u1], [a, y1, u1]]) { pos.push(p[0], y, p[1]); up.push(u); } }; for (const p of path) for (let k = 1; k < p.length; k++) { quad(p[k - 1], p[k], .1, top, 2, 2); quad(p[k - 1], p[k], top, top * 13, 1, 0); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aU', new THREE.Float32BufferAttribute(up, 1)); this.edgeM ||= new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, vertexShader: 'attribute float aU;varying float u;void main(){u=aU;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}', fragmentShader: 'varying float u;void main(){float k=u>1.5?1.:.20*u*u;gl_FragColor=vec4(vec3(.32,2.3,1.45)*k,1.);}' });
+    this.edgeO = new THREE.Mesh(g, this.edgeM); this.edgeO.frustumCulled = false; this.edgeO.renderOrder = 4; this.scene.add(this.edgeO);
+  }
+  // the ring on the ground under the little figure: mint where you can walk, red where you can't
+  spot(p, ok) { if (!this.spotO) { if (!p) return; this.spotO = new THREE.Mesh(new THREE.TorusGeometry(1, .13, 8, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ depthTest: false, transparent: true })); this.spotO.renderOrder = 9; this.scene.add(this.spotO); } const o = this.spotO; o.visible = Boolean(p); if (!p) return; o.material.color.setRGB(...(ok ? [.55, 3.4, 2.1] : [3.4, .5, .3])); o.position.set(p.x, .4 + groundY(this.plan, p.x, p.z), p.z); o.scale.setScalar(clamp(this.cam.position.distanceTo(o.position) * .014, .8, 9)); }
+  mint() { return this.mintM ||= new THREE.MeshBasicMaterial({ color: new C(.55, 3.4, 2.1) }); }
+  // The mint seal at every house in `list`: a round sign with a tick, hung out over the street as shop signs are, and over the roof on the map.
+  seals(list) {
+    if (this.sealO || !list.length) return; const T = (g) => this.tint(g, 1, 1, 1), bar = (x0, y0, x1, y1) => new THREE.BoxGeometry(Math.hypot(x1 - x0, y1 - y0) + .12, .13, .1).rotateZ(Math.atan2(y1 - y0, x1 - x0)).translate((x0 + x1) / 2, (y0 + y1) / 2, 0), sign = this.join([T(new THREE.TorusGeometry(.46, .055, 8, 36)), T(bar(-.21, .0, -.05, -.17)), T(bar(-.05, -.17, .24, .17))]);
+    const back = new THREE.CylinderGeometry(.46, .46, .05, 32).rotateX(Math.PI / 2), H = list.map((i) => this.houses[i]), put = (g, m) => { const o = new THREE.InstancedMesh(g, m, H.length); o.frustumCulled = false; this.scene.add(o); return o; }, ink = this.std('seal', { roughness: .5 });
+    const arm = this.join([this.tint(new THREE.BoxGeometry(.05, .05, 1.25).translate(0, .62, -.28), .02, .03, .028)]), all = [put(sign, this.mint()), put(this.join([this.tint(back, .012, .03, .027)]), ink), put(arm, ink)];
+    H.forEach((h, k) => { const s = -h.w / 2 + .42, M = new M4().makeBasis(new V3(h.nx, 0, h.nz), new V3(0, 1, 0), new V3(-h.nz, 0, h.nx)).setPosition(h.x + h.nx * .85 + h.nz * s, this.boardY(h) + 1.15, h.z + h.nz * .85 - h.nx * s), A = new M4().makeBasis(new V3(h.nz, 0, -h.nx), new V3(0, 1, 0), new V3(h.nx, 0, h.nz)).setPosition(h.x + h.nx * .85 + h.nz * s, this.boardY(h) + 1.15, h.z + h.nz * .85 - h.nx * s); all[0].setMatrixAt(k, M); all[1].setMatrixAt(k, M); all[2].setMatrixAt(k, A); });
+    this.sealH = H; this.sealStreet = all; this.sealO = put(sign, this.mint()); this.sealB = put(all[1].geometry, ink); this.sealO.visible = this.sealB.visible = false;
+  }
+  sealStep(c, street) {
+    if (!this.sealO) return; for (const o of this.sealStreet) o.visible = c.y < 120; const show = !street && c.y > 24; this.sealO.visible = this.sealB.visible = show; if (!show) return; const q = this.cam.quaternion, M = new M4(), p = new V3(), z = new V3();
+    this.sealH.forEach((h, i) => { p.set(h.x - h.nx * h.d / 2, 0, h.z - h.nz * h.d / 2); const s = clamp(c.distanceTo(p) * .018, 1.5, 12); p.y = h.h * 1.28 + s * .8; M.compose(p, q, z.setScalar(s)); this.sealO.setMatrixAt(i, M); this.sealB.setMatrixAt(i, M); }); this.sealO.instanceMatrix.needsUpdate = this.sealB.instanceMatrix.needsUpdate = true;
+  }
   // a glass marble floats over the chosen house
   pin() { const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uTime: this.u.uTime, tS: { value: this.skyCube } }, vertexShader: 'varying vec3 n,w;void main(){n=normalize(mat3(modelMatrix)*normal);vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}', fragmentShader: 'uniform samplerCube tS;uniform float uTime;varying vec3 n,w;void main(){vec3 V=normalize(w-cameraPosition),N=normalize(n);float f=pow(1.-abs(dot(V,N)),2.2);vec3 c=.5+.5*cos(6.28*(f*1.3+N.y*.4+uTime*.06+vec3(0.,.33,.62)));vec3 s=textureLod(tS,reflect(V,N),1.).rgb*.6;float hi=pow(max(dot(N,normalize(vec3(-.4,.8,.4))),0.),60.);gl_FragColor=vec4(mix(vec3(.38,.96,.76),c,.45)*(f*1.7+.14)+s*f+hi*2.,clamp(f*1.1+.20+hi,0.,1.));}' }); this.pinO = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), m); this.pinO.visible = false; this.pinO.renderOrder = 6; this.pinO.layers.set(1); this.scene.add(this.pinO); }
   select(i) { this.u.uSel.value = i ?? -1; const h = i == null ? null : this.houses[i]; this.pinH = h; }
   tick(dt, street) {
     if (this.motion) this.time += dt; const c = this.cam.position; this.dome.position.copy(c); this.dip.value = (c.y - WATER) / 3900; this.u.uTime.value = this.time; this.follow(c); this.boardStep(c); if (c.y < 60) this.shadows(c.x, c.z, 95); else this.shadows(0, 0, this.plan.R + 30);
     this.pinO.visible = Boolean(this.pinH) && !street; if (this.pinO.visible) { const h = this.pinH, s = street ? .30 : clamp(c.distanceTo(new V3(h.x, 0, h.z)) * .012, .9, 7), y = street ? this.boardY(h) + 1.1 : h.h * 1.35 + s * 1.7 + Math.sin(this.time * 1.6) * s * .18, o = street ? .9 : -4.5; this.pinO.scale.setScalar(s); this.pinO.position.set(h.x + h.nx * o, y, h.z + h.nz * o); }
-    const m = new M4(); this.tours.forEach((t, i) => { if (this.motion) t.a += t.d * 2.1 * dt / t.r; m.makeRotationY(-t.a - t.d * Math.PI / 2 + Math.PI).setPosition(Math.cos(t.a) * t.r, WATER, Math.sin(t.a) * t.r); this.tour.setMatrixAt(i, m); }); this.tour.instanceMatrix.needsUpdate = true; this.people.step(dt, c);
+    this.sealStep(c, street); const m = new M4(); this.tours.forEach((t, i) => { if (this.motion) t.a += t.d * 2.1 * dt / t.r; m.makeRotationY(-t.a - t.d * Math.PI / 2 + Math.PI).setPosition(Math.cos(t.a) * t.r, WATER, Math.sin(t.a) * t.r); this.tour.setMatrixAt(i, m); }); this.tour.instanceMatrix.needsUpdate = true; this.people.step(dt, c);
   }
 }
 const LAMP = `{vec3 g_=normalize(cross(dFdx(vWp),dFdy(vWp)));vec2 u_=(vWp.xz+g_.xz*1.3)/(2.*uE)+.5;vec2 q_=texture2D(uLM,u_).rg;float y_=max(vWp.y,0.);lamp_=vec3(1.,.55,.21)*q_.r*q_.r*3.4*exp(-pow(max(y_-2.8,0.)/2.5,2.))*(.45+.55*smoothstep(-.9,.4,g_.y+step(.5,abs(g_.x)+abs(g_.z))*.8));amb_=1.-.74*smoothstep(.10,.72,q_.g)*exp(-y_*y_/150.);}`;

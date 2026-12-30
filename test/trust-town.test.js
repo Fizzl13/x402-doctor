@@ -267,3 +267,48 @@ test('ground plan: every seller has a house on dry land, the size follows the en
   assert.ok(w.every((s, i) => !i || (s.w >= w[i - 1].w && s.h >= w[i - 1].h)), 'more endpoints is never a smaller house');
   assert.ok(w.at(-1).w > w[0].w * 6);
 });
+
+test('the vault stands on an islet off the X Layer quarter, behind a bridge you can walk over; without room or quarter there is none', async () => {
+  const { plan, landAt, free, onBridge } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'plan.js')));
+  const make = (counts, x) => { let s = 0; const quarters = counts.map((n, q) => ({ id: q === x ? 'eip155:196' : `q${q}`, name: `Q${q}`, houses: Array.from({ length: n }, () => [s++, 0, 3, 1]) })); return { sites: Array.from({ length: s }, (_, i) => [`s${i}.example`, null]), why: [], categories: [], quarters }; };
+  const real = [3400, 720, 330, 275, 222, 98, 96, 89, 75, 71, 47, 43, 34, 32, 27, 25, 22, 22, 20, 16, 12, 12, 9, 8, 60];
+  const P = plan(make(real, 16)), v = P.vault, q = P.quarters.find((x) => x.id === 'eip155:196'), at = (r) => [Math.cos(v.a) * r, Math.sin(v.a) * r];
+  assert.equal(landAt(P, v.x, v.z).q, -3); assert.equal(free(P, v.x, v.z), false, 'not through the vault');
+  assert.equal(landAt(P, ...at(q.ro + 6)), null, 'water between'); assert.ok(onBridge(P, ...at(q.ro + 6)));
+  for (let r = q.ro - 2; r < v.ri + 4; r += 0.5) assert.ok(free(P, ...at(r)), `you can walk there at ${r - q.ro}`);
+  for (const l of P.land) if (l.q !== -3) for (const k of [-1, 0, 1]) for (const r of [v.ri, v.ro]) assert.notEqual(landAt(P, Math.cos(v.a + k * v.half) * r, Math.sin(v.a + k * v.half) * r), l, 'it touches nothing else');
+  assert.equal(plan(make(real, -1)).vault, null, 'no X Layer in the scan'); assert.equal(plan(make(real, 0)).vault, null, 'a full ring has no side to the sea');
+  assert.equal(plan(make(real, 2)).vault, null, 'another ring lies outside it');
+});
+
+test('mint seals: only in the X Layer quarter, only for hosts on the list on chain, and none when that list is empty or not known', async () => {
+  const { listed } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'listed.js')));
+  const data = { sites: [['a.example'], ['b.example'], ['shop.workers.dev'], ['c.example']], quarters: [{ id: 'eip155:8453' }, { id: 'eip155:196' }] };
+  const houses = [[0, 0], [0, 1], [1, 1], [2, 1], [3, 1]].map(([site, q], i) => ({ i, site, q })), s = (hosts, good, tested) => ({ hosts, good_days: good, tested_days: tested });
+  const answer = { known: true, on_chain: { total: 4, tested: '2026-12-31' }, sellers: [s(['api.a.example'], 30, 30), s(['x.a.example'], 9, 10), s(['shop.workers.dev'], 7, 7), s(['notb.example', 'b.example.evil'], 8, 8)] };
+  const r = listed(answer, data, houses);
+  assert.deepEqual([...r.on], [[1, { good: 9, tested: 10, addresses: 2 }], [3, { good: 7, tested: 7, addresses: 1 }]]); assert.deepEqual([r.total, r.day], [4, '2026-12-31']);
+  for (const bad of [null, undefined, {}, { ...answer, known: false }, { ...answer, on_chain: { total: 0 } }, { ...answer, sellers: undefined }]) assert.equal(listed(bad, data, houses).on.size, 0);
+  assert.equal(listed(answer, { ...data, quarters: [{ id: 'eip155:8453' }] }, houses).on.size, 0);
+});
+
+test('searching a network: by name, id or the usual short name, the best first; an address of the page can name one', async () => {
+  const { networksLike, quarterNamed } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'listed.js')));
+  const Q = [['eip155:8453', 'Base', 90], ['solana', 'Solana', 50], ['eip155:196', 'X Layer', 22], ['small', 'Smaller networks', 60], ['eip155:56', 'BNB Chain', 30], ['eip155:480', 'World Chain', 40], ['xrpl', 'XRP Ledger', 35]].map(([id, name, n]) => ({ id, name, houses: Array(n).fill(0) })), like = (t) => networksLike(t, Q).map((i) => Q[i].name);
+  for (const t of ['x layer', 'xlayer', 'X-Layer', '196', 'eip155:196', 'okx']) assert.equal(like(t)[0], 'X Layer', t);
+  assert.deepEqual(like('sol'), ['Solana']); assert.deepEqual(like('chain'), ['World Chain', 'BNB Chain']); assert.deepEqual(like('bsc'), ['BNB Chain']); assert.deepEqual(like('x'), ['XRP Ledger', 'X Layer']); assert.deepEqual(like('fizzl'), []);
+  assert.deepEqual(like(''), ['Base', 'Solana', 'World Chain', 'XRP Ledger', 'BNB Chain', 'X Layer', 'Smaller networks']);
+  assert.deepEqual(['x-layer', 'X Layer', 'eip155:196', 'nothing', '', null].map((t) => quarterNamed(t, Q)), [2, 2, 2, -1, -1, -1]);
+});
+
+test('the little figure stands only where you can walk: not on a roof, not in the water, and never with its nose to a wall', async () => {
+  const { plan, putDown, free, landAt } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'plan.js')));
+  let s = 0; const counts = [900, 300, 40, 22, 12, 9], P = plan({ sites: Array.from({ length: 1400 }, (_, i) => [`s${i}.example`, null]), why: [], categories: [], quarters: counts.map((n, q) => ({ id: q === 3 ? 'eip155:196' : `q${q}`, name: `Q${q}`, houses: Array.from({ length: n }, () => [s++, 0, 1 + (s * 7) % 90, 1]) })) });
+  for (const h of P.houses) assert.equal(putDown(P, h.x - h.nx * h.d / 2, h.z - h.nz * h.d / 2), null, 'a roof');
+  const g = P.rings[0]; assert.equal(putDown(P, 0, (P.core + g.ri) / 2 + 0.01) === null || Boolean(landAt(P, 0, (P.core + g.ri) / 2)) || P.bridges.some((b) => Math.hypot(b.x, b.z - (P.core + g.ri) / 2) < 15), true, 'a canal');
+  assert.equal(putDown(P, P.R * 2, 0), null, 'the sea');
+  let n = 0, wall = 0; for (let i = 0; i < 4000; i++) { const a = i * 2.399, r = P.R * Math.sqrt(i / 4000), x = Math.cos(a) * r, z = Math.sin(a) * r, p = putDown(P, x, z, 1, 0); if (free(P, x, z, 0.5)) assert.deepEqual([p.x, p.z], [x, z]); if (!p) continue; n++;
+    assert.ok(free(P, p.x, p.z, 0.5)); assert.ok(Math.hypot(p.x - x, p.z - z) <= 1.51, 'at most a step aside');
+    if (P.houses.some((h) => { const dx = p.x - Math.sin(p.yaw) * 5 - h.x, dz = p.z - Math.cos(p.yaw) * 5 - h.z, v = -(dx * h.nx + dz * h.nz); return Math.abs(dx * h.nz - dz * h.nx) < h.w / 2 && v > 0 && v < h.d; })) wall++; }
+  assert.ok(n > 800, `${n} places`); assert.ok(wall < n * 0.01, `${wall} of ${n} look at a wall`);
+});

@@ -102,17 +102,25 @@ export function plan(town) {
   const gateRing = rings.at(-1) && rings.at(-1).open ? rings.at(-1) : { ri: r, ro: r + 45 };
   around(narrow, [1, 2, 3], .8);
   const R = r - CANAL;
-  const P = { houses, quarters, parks, rings, core: CORE, R, gate: { a: GATE, r: (gateRing.ri + gateRing.ro) / 2, ri: gateRing.ri, ro: gateRing.ro, half: 30 / gateRing.ri } };
+  const P = { houses, quarters, parks, rings, core: CORE, R, vault: islet(quarters, rings), gate: { a: GATE, r: (gateRing.ri + gateRing.ro) / 2, ri: gateRing.ri, ro: gateRing.ro, half: 30 / gateRing.ri } };
   // what stands in the way besides houses: the tower on the square and the two round towers of the gate
-  const g = P.gate, gr = g.ri + 21, at = (u) => ({ x: Math.cos(g.a) * gr + Math.sin(g.a) * u, z: Math.sin(g.a) * gr - Math.cos(g.a) * u, r: 4.4 }); P.solid = [{ x: 0, z: 0, half: 5.1 }, at(-7.4), at(7.4)];
+  const g = P.gate, gr = g.ri + 21, at = (u) => ({ x: Math.cos(g.a) * gr + Math.sin(g.a) * u, z: Math.sin(g.a) * gr - Math.cos(g.a) * u, r: 4.4 }); P.solid = [{ x: 0, z: 0, half: 5.1 }, at(-7.4), at(7.4)]; if (P.vault) P.solid.push({ x: P.vault.x, z: P.vault.z, r: 5.6 });
   P.land = land(P); P.bridges = bridges(P); P.grid = grid(P); return P;
+}
+
+// ---------- the islet of the vault
+// The Agent Vault (/vault) stands on X Layer, so it stands on an islet of its own off that quarter, behind a bridge. Only where the open
+// water is: when another ring lies outside the quarter there is no room, and no islet.
+function islet(quarters, rings) {
+  const q = quarters.find((x) => x.id === 'eip155:196' && !x.full); if (!q || rings.some((g) => g.ri > q.ro)) return null;
+  const a = (q.a0 + q.a1) / 2, ri = q.ro + 13, ro = ri + 21, r = (ri + ro) / 2 + 1.5; return { a, ri, ro, half: (11 + SIDE / 2) / ri, x: Math.cos(a) * r, z: Math.sin(a) * r, from: q.ro };
 }
 
 // ---------- land and water
 // Every piece of land is a slice of a ring: { ri, ro, a0, a1, full }. A side that looks at another network ends half a canal earlier.
 function land(P) {
   const L = [{ ri: 0, ro: P.core, a0: 0, a1: TAU, full: true, q: -1 }]; for (const q of P.quarters) L.push({ ri: q.ri, ro: q.ro, a0: q.a0, a1: q.a1, full: q.full, q: q.q });
-  const g = P.gate; L.push({ ri: g.ri, ro: g.ro, a0: g.a - g.half, a1: g.a + g.half, full: false, q: -2 }); return L;
+  const g = P.gate; L.push({ ri: g.ri, ro: g.ro, a0: g.a - g.half, a1: g.a + g.half, full: false, q: -2 }); const v = P.vault; if (v) L.push({ ri: v.ri, ro: v.ro, a0: v.a - v.half, a1: v.a + v.half, full: false, q: -3 }); return L;
 }
 const turn = (a) => ((a % TAU) + TAU) % TAU;
 // How far inside this piece of land a point is (negative: outside).
@@ -125,6 +133,7 @@ function bridges(P) {
   const radii = [P.core, ...P.rings.map((g) => g.ro)], next = P.rings.map((g) => g.ri); for (let i = 0; i < next.length; i++) { const r0 = radii[i], r1 = next[i], n = Math.max(4, Math.round(TAU * r1 / 122)); for (let k = 0; k < n; k++) { const a = P.gate.a + (k + (i % 2 && i !== 2 ? .5 : 0)) / n * TAU; if (both(a, r0, r1, 5)) B.push({ a, r0, r1, w: 7.6, x: Math.cos(a) * (r0 + r1) / 2, z: Math.sin(a) * (r0 + r1) / 2, dx: Math.cos(a), dz: Math.sin(a), len: r1 - r0 }); } }
   // over the straight canals between two networks: along both quays
   const open = P.quarters.filter((q) => !q.full); for (const q of open) for (const o of open) if (q !== o && q.ri === o.ri && Math.abs(q.a1 - o.a0) < 1e-6) for (const r of [q.ri + 4.2, q.ro - 4.2]) { const a = q.a1; B.push({ side: true, a, w: 6.4, x: Math.cos(a) * r, z: Math.sin(a) * r, dx: -Math.sin(a), dz: Math.cos(a), len: SIDE }); }
+  const v = P.vault; if (v) B.push({ side: true, a: v.a, w: 5, x: Math.cos(v.a) * (v.from + v.ri) / 2, z: Math.sin(v.a) * (v.from + v.ri) / 2, dx: Math.cos(v.a), dz: Math.sin(v.a), len: v.ri - v.from });
   const g = P.gate, a = g.a; B.push({ long: true, a, r0: g.ro, r1: g.ro + 120, w: 9, x: Math.cos(a) * (g.ro + 60), z: Math.sin(a) * (g.ro + 60), dx: Math.cos(a), dz: Math.sin(a), len: 120 }); return B;
 }
 
@@ -142,3 +151,13 @@ export function free(P, x, z, m = .5) {
 // The height of the ground: bridges are humped.
 export const RISE = 1.35;
 export function groundY(P, x, z) { const o = onBridge(P, x, z, 0); if (!o) return 0; const t = Math.min(1, Math.abs(o.u) / (o.b.len / 2)); return (o.b.long ? 1.6 : RISE) * (1 - t * t); }
+// Where the little figure may be put down: on a street, a quay, a square or a bridge. Not on a roof, not in the water. A point that is just
+// off (a kerb, a tree of a quay) moves up to 1.5 m. -> { x, z, yaw }, looking where the view is free, or null.
+// (vx, vz): the way the map looked, so you don't end up facing back.
+export function putDown(P, x, z, vx = 0, vz = -1) {
+  let at = free(P, x, z, .5) ? [x, z] : null; for (let r = .5; !at && r <= 1.5; r += .5) for (let k = 0; !at && k < 12; k++) { const a = k / 12 * TAU, p = [x + Math.cos(a) * r, z + Math.sin(a) * r]; if (free(P, ...p, .5)) at = p; } if (!at) return null; [x, z] = at;
+  // The way with the longest free view, and of two that are as good the one the map looked along. Water doesn't stand in the way, a house does.
+  let best = -1, yaw = 0; for (let k = 0; k < 24; k++) { const a = k / 24 * TAU, dx = -Math.sin(a), dz = -Math.cos(a); let d = 1; while (d < 40 && !indoors(P, x + dx * d, z + dz * d)) d++; const s = d * (1 + .4 * (dx * vx + dz * vz)); if (s > best) { best = s; yaw = a; } }
+  return { x, z, yaw };
+}
+const indoors = (P, x, z) => near(P, x, z).some((h) => { const dx = x - h.x, dz = z - h.z, v = -(dx * h.nx + dz * h.nz); return Math.abs(dx * h.nz - dz * h.nx) < h.w / 2 + .4 && v > -.4 && v < h.d + .4; });
