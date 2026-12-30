@@ -1,0 +1,168 @@
+// The page /vault as a person uses it, without a browser: its own script and bundle against the real bytecode in memory, with a page that is
+// only the elements it asks for, a stand-in wallet, and a node that can be slow, silent or lie. What it looks like is tried by hand.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { decodeFunctionData, encodeFunctionResult, toFunctionSelector } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import * as V from "../vault.mjs";
+import * as W from "../wallet.mjs";
+import { chain, listAnswer } from "./chain.mjs";
+import { AgentVault, AgentVaultFactory, HOME, MockToken, usd, world } from "./world.mjs";
+
+const file = (f) => readFileSync(new URL(`../../../public/${f}`, import.meta.url), "utf8");
+const HTML = file("vault.html"), JS = new vm.Script(file("vault.js")), BUNDLE = new vm.Script(file("vendor/agent-vault.js"));
+const TO = "0x1111111111111111111111111111111111111111", BAD = "0xbad0000000000000000000000000000000000bad";
+
+class El {
+  constructor(tag, page) { Object.assign(this, { tag, page, kids: [], attrs: {}, hidden: false, disabled: false, v: "", className: "", files: null, classList: { add() {} } }); }
+  get value() { return this.v; } set value(x) { this.v = String(x); } // as in a browser: always text
+  get textContent() { return this.kids.map((k) => (k instanceof El ? k.textContent : k)).join(""); }
+  set textContent(t) { this.kids = [String(t)]; }
+  get childElementCount() { return this.kids.filter((k) => k instanceof El).length; }
+  append(...k) { this.kids.push(...k); } replaceChildren(...k) { this.kids = k; }
+  setAttribute(n, v) { this.attrs[n] = v; } getAttribute(n) { return this.attrs[n] ?? null; }
+  remove() {} scrollIntoView() {}
+  click() { if (this.download) this.page.log.push({ saved: this.download, text: this.href.text }); }
+}
+async function open({ hash = "", hook = () => {}, server, refuse } = {}) {
+  const w = await world({ rules: { perPayment: usd(0.01), perDay: 3 } }), answer = chain(w);
+  w.now = Math.floor(Date.now() / 1000);
+  await w.publish({ sequence: 2, scanDay: Math.floor(w.now / V.DAY) });
+  await w.call(MockToken, w.token, "mint", [HOME, usd(100)]);
+  const code = (await w.call(AgentVaultFactory, w.factory, "code")).result, p = { w, code, log: [], hook, chainId: "0xc4", refuse };
+  const els = new Map([...HTML.matchAll(/<(\w+)\b([^>]*?)\bid="([^"]+)"([^>]*)>/g)].map(([, tag, a, id, b]) => { const e = new El(tag, p); e.hidden = /\bhidden\b/.test(a + b); e.disabled = /\bdisabled\b/.test(a + b); e.value = /\bvalue="([^"]*)"/.exec(a + b)?.[1] ?? ""; return [id, e]; }));
+  const $ = p.$ = (id) => els.get(id) ?? assert.fail(`no #${id}`), json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+  p.text = (id) => $(id).textContent;
+  p.press = async (id) => { const e = $(id); if (e.disabled) return; await (e.onclick ?? e.onsubmit)({ preventDefault() {} }); };
+  p.give = async (id, text) => { $(id).files = [{ text: async () => text }]; await $(id).onchange(); };
+  p.sent = () => p.log.filter((l) => l.sent).map((l) => l.sent); p.saved = () => p.log.filter((l) => l.saved);
+  const wallet = { request: async ({ method, params }) => {
+    if (method === "eth_chainId") return p.chainId;
+    if (method === "eth_sendTransaction") { if (p.refuse) throw Object.assign(new Error("no"), { code: 4001 }); p.log.push({ sent: params[0] }); }
+    return answer(method, params);
+  } };
+  const box = vm.createContext({ TextEncoder, TextDecoder, crypto, AbortSignal, Response, console, location: { hash: hash && hash(w) }, history: { replaceState: (_a, _b, h) => { box.location.hash = h; } }, ethereum: wallet,
+    setTimeout: (f, ms) => setTimeout(f, ms / 1000), Blob: class { constructor([text]) { this.text = text; } }, URL: { createObjectURL: (b) => b, revokeObjectURL() {} }, addEventListener: (n, f) => { p[n] = f; },
+    document: { getElementById: $, createElement: (t) => new El(t, p), body: new El("body", p), activeElement: null }, getSelection: () => ({ selectAllChildren() {} }),
+    fetch: async (url, init) => {
+      if (url === "/api/v1/vault/list") return server ? server(w, code, json) : json(listAnswer(w, code));
+      const { id, method, params } = JSON.parse(init.body);
+      try {
+        const said = await p.hook(method, params[0], () => answer(method, params)); // undefined: the honest answer
+        return json({ jsonrpc: "2.0", id, result: said !== undefined ? said : await answer(method, params) });
+      } catch (e) { if (e.silent) throw e; return json({ jsonrpc: "2.0", id, error: { code: e.code ?? -32000, message: e.message, data: e.data } }); }
+    } });
+  box.window = box; p.location = box.location;
+  BUNDLE.runInContext(box); JS.runInContext(box);
+  for (let i = 0; i < 400 && /^Reading/.test(p.text("read") || "Reading"); i++) await new Promise((r) => setTimeout(r, 5));
+  p.balance = (who) => w.balance(who); p.state = (vault) => W.readVault(answer, vault, { code });
+  return p;
+}
+const silent = () => { throw Object.assign(new Error("no network"), { silent: true }); };
+const newVault = async (p, { per = "0.02", day = "5" } = {}) => {
+  await p.press("newkey"); p.key = p.saved().at(-1).text;
+  await p.give("check", p.key); p.$("per").value = per; p.$("day").value = day;
+  await p.press("create"); return p.$("at").value;
+};
+
+test("from no key to a vault with money, and back: every amount and address is the one that was typed", async () => {
+  const p = await open();
+  assert.equal(p.$("create").disabled, true);
+  await p.press("newkey"); assert.equal(p.$("create").disabled, true); // made, but not shown to be saved
+  await p.give("check", "{}"); assert.equal(p.$("create").disabled, true); assert.match(p.text("keyout"), /not an owner's key file/);
+  await p.give("check", W.newOwner().file); assert.equal(p.$("create").disabled, true); assert.match(p.text("keyout"), /another key file/);
+  const vault = await newVault(p), s = await p.state(vault), agent = JSON.parse(p.saved().at(-1).text);
+  assert.deepEqual([s.rules.perPayment, s.rules.perDay, s.ownerHash, s.rules.agent, agent.vault], [usd(0.02), 5, W.openOwner(p.key).hash, privateKeyToAccount(agent.agent_key).address, vault]);
+  assert.ok(p.log.findIndex((l) => l.text?.includes("agent_key")) < p.log.findIndex((l) => l.sent), "the agent's key is saved before there is a vault");
+  assert.equal(p.sent()[0].chainId, "0xc4");
+  assert.equal(p.$("owneracts").hidden, false); // its owner is here
+  p.$("fundby").value = "3.5"; await p.press("fund"); assert.match(p.text("actout"), /^\$3\.50 added/); assert.equal(await p.balance(vault), usd(3.5));
+  p.$("outto").value = TO; p.$("outby").value = "9"; await p.press("out"); // more than there is
+  assert.match(p.text("actout"), /^There is \$3\.50 in this vault/); assert.equal(p.sent().length, 2);
+  p.$("outby").value = "1.25"; await p.press("out");
+  assert.match(p.text("actout"), /Send \$1\.25 on X Layer to 0x1{40}\?/); assert.equal(p.sent().length, 2); // asked first
+  await p.press("out"); assert.match(p.text("actout"), /^\$1\.25 went to/);
+  assert.deepEqual([await p.balance(TO), await p.balance(vault)], [usd(1.25), usd(2.25)]);
+  const { args } = decodeFunctionData({ abi: AgentVault.abi, data: p.sent()[2].data }), left = Number(args.at(-1).deadline) - Date.now() / 1000;
+  assert.ok(left > 800 && left <= 900, `the signature is good for ${left} seconds`);
+});
+
+test("the rules, another agent and the stop button", async () => {
+  const p = await open(), vault = await newVault(p);
+  p.$("per2").value = "0.10"; p.$("day2").value = "7"; await p.press("rules");
+  assert.match(p.text("actout"), /new rules hold/);
+  await p.press("newagent"); await p.press("rules"); assert.match(p.text("actout"), /new rules hold/);
+  const s = await p.state(vault), agent = JSON.parse(p.saved().at(-1).text);
+  assert.deepEqual([s.rules.perPayment, s.rules.perDay, s.rules.agent], [usd(0.1), 7, privateKeyToAccount(agent.agent_key).address]);
+  await p.press("stop"); assert.equal((await p.state(vault)).rules.perDay, 0); assert.match(p.text("facts"), /stopped/);
+  p.$("agent2").value = W.zeroAddress; await p.press("rules"); assert.match(p.text("actout"), /not an address/);
+});
+
+test("a node that lies about the rules or the time gets nothing signed", async () => {
+  const p = await open(), vault = await newVault(p), n = p.sent().length, { rules } = await p.state(vault);
+  const RULES = toFunctionSelector("rules()"), lie = encodeFunctionResult({ abi: AgentVault.abi, functionName: "rules", result: { ...rules, agent: BAD } });
+  p.hook = (m, a) => (m === "eth_call" && a.data === RULES ? lie : undefined);
+  await p.press("stop"); assert.match(p.text("actout"), /not as it was shown/); assert.match(p.text("facts"), /bad0/i);
+  p.hook = () => {}; await p.press("open");
+  p.hook = async (m, _a, real) => (m === "eth_getBlockByNumber" ? { ...(await real()), timestamp: `0x${Math.floor(Date.now() / 1000 + 86400).toString(16)}` } : undefined);
+  await p.give("keyfile", p.key); await p.press("stop"); assert.match(p.text("actout"), /5 minutes apart/);
+  assert.equal(p.sent().length, n);
+});
+
+test("a slow X Layer: the agent's key and the address are kept, and trying again makes no second vault", async () => {
+  const p = await open(); let slow = true;
+  p.hook = (m) => (slow && p.sent().length && (m === "eth_getTransactionReceipt" ? null : m === "eth_getCode" ? "0x" : undefined)) || (slow && p.sent().length && m === "eth_getTransactionReceipt" ? null : undefined);
+  await newVault(p);
+  const agent = JSON.parse(p.saved().at(-1).text);
+  assert.match(p.text("createout"), /doesn't show the vault yet/); assert.match(p.text("createat"), new RegExp(agent.vault));
+  slow = false; await p.press("create");
+  assert.equal(p.$("at").value, agent.vault); assert.equal(p.sent().length, 1);
+  assert.equal((await p.state(agent.vault)).rules.agent, privateKeyToAccount(agent.agent_key).address);
+  // Also when only the reading fails after the money arrived.
+  p.hook = (m) => { if (m === "eth_getBlockByNumber") silent(); };
+  p.$("fundby").value = "2"; await p.press("fund");
+  assert.match(p.text("actout"), /^\$2\.00 added.*could not read/); assert.equal(await p.balance(agent.vault), usd(2));
+});
+
+test("nothing is sent on another network, after a no, without a wallet's yes, or twice at once", async () => {
+  const p = await open(), vault = await newVault(p), n = p.sent().length;
+  p.chainId = "0x1"; await p.press("stop"); assert.match(p.text("actout"), /Switch your wallet/);
+  p.chainId = "0xc4"; p.refuse = true; await p.press("stop"); assert.match(p.text("actout"), /You said no.*signed with your key file already/);
+  assert.equal(p.sent().length, n); p.refuse = false;
+  p.$("day2").value = "9"; await Promise.all([p.press("rules"), p.press("stop"), p.press("rules")]);
+  assert.equal(p.sent().length, n + 1); assert.equal((await p.state(vault)).rules.perDay, 9);
+});
+
+test("somebody else's vault, by a link: shown, and no button to put money in it", async () => {
+  const p = await open({ hash: (w) => `#${w.vault}` }), demo = p.w.vault;
+  assert.match(p.text("whose"), /demo vault.*Don't add any/); assert.deepEqual([p.$("mine").hidden, p.$("owneracts").hidden], [false, true]);
+  const mine = await newVault(p), key = p.key; assert.equal(p.$("whose").hidden, true);
+  p.$("at").value = demo; await p.press("open"); assert.equal(p.$("owneracts").hidden, true);
+  await p.give("keyfile", key); assert.match(p.text("keysays"), /not of this vault's owner/); assert.equal(p.$("owneracts").hidden, true);
+  p.$("at").value = TO; await p.press("open"); assert.match(p.text("openout"), /no vault of this kind/); assert.equal(p.$("mine").hidden, true);
+  // Another link in the same tab.
+  p.location.hash = `#${mine}`; await p.hashchange(); assert.match(p.text("facts"), new RegExp(mine)); assert.match(p.text("whose"), /send nothing to it/);
+});
+
+test("when the server can't read X Layer an owner still gets to the vault; before deployment the page says so", async () => {
+  const p = await open({ server: (w, code, json) => json({ error: "chain_unreachable", message: "X Layer gave no answer", contracts: { list: w.list, factory: w.factory, vault_code: code } }, 503) });
+  assert.match(p.text("read"), /Your vault can/); assert.equal(p.$("rob").hidden, true);
+  const vault = await newVault(p); await p.press("stop"); assert.equal((await p.state(vault)).rules.perDay, 0);
+  const q = await open({ server: (_w, _c, json) => json({ error: "not_deployed" }, 503) });
+  assert.match(q.text("read"), /not on X Layer yet/); await q.press("newkey"); await q.give("check", q.saved()[0].text); assert.equal(q.$("create").disabled, true);
+});
+
+test("the demo: seven robberies refused, one honest payment; when its payments are used up the page says that and nothing else", async () => {
+  const p = await open(), tries = () => p.$("tries").kids.map((li) => [li.kids[0].textContent, li.kids[1], li.kids[2]]);
+  assert.equal(tries().length, 8);
+  for (const [label, b, out] of tries()) { await b.onclick(); assert.match(out.textContent, /^Pay a listed seller \$/.test(label) ? /would let this through\. This is/ : /refuses it: (signature|BadSignature)\. \w+/, label); }
+  for (let n = 0; n < 3; n++) assert.ok((await p.w.pay({ n, value: usd(0.01) })).ok);
+  const said = []; for (const [, b, out] of tries()) { await b.onclick(); said.push(/^All its payments of today are used/.test(out.textContent)); }
+  assert.deepEqual(said, [true, true, true, false, false, false, false, true]);
+  // Refused by something else than the vault: then the page doesn't say that the vault did it.
+  const other = await open({ hook: (m, a) => { if (m === "eth_call" && a.from) throw Object.assign(new Error("execution reverted: paused"), { code: 3 }); } }), first = other.$("tries").kids[0];
+  await first.kids[1].onclick(); assert.equal(first.kids[2].textContent, "X Layer refuses it: paused. ");
+  await p.press("pq"); assert.deepEqual(p.$("pqout").kids.map((li) => /^Valid/.test(li.kids[1].textContent)), [true, false, false]);
+});

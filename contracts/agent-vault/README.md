@@ -3,7 +3,11 @@
 An agent that pays by itself can be tricked, and its key can be stolen. This is a wallet that keeps the damage small, and whose rules only a
 **post-quantum key** can change. X Layer checks that key itself: since 23 December 2026 it has a precompile for ML-DSA-65 (NIST FIPS 204).
 
-**Status: written and tested, not deployed, not audited.** Use it with small amounts only, once it is there.
+**Status: on X Layer mainnet since 30 December 2026, not audited.** Use it with small amounts only. The addresses are in
+[deployments.json](deployments.json): the seller list [`0x66fb…BDB8`](https://www.oklink.com/x-layer/address/0x66fb228a33cd120b7B295A8CD3442362c58aBDB8),
+the factory [`0x763F…00b3`](https://www.oklink.com/x-layer/address/0x763F0E7d91C65D29d0d4d41133CD696E5bCf00b3) and the code of every vault
+[`0x02ee…2A46`](https://www.oklink.com/x-layer/address/0x02eeA0E066faC7F2b2082F07Ad115a7675852A46). `node scripts/check.mjs` compares every byte there with
+what `src/` gives.
 
 | Who | Key | Can |
 |---|---|---|

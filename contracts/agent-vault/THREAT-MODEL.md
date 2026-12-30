@@ -1,6 +1,6 @@
 # Agent vault: threat model
 
-For whoever reviews the contracts. Not deployed yet, no outside audit.
+For whoever reviews the contracts. On X Layer mainnet since 30 December 2026, no outside audit.
 
 **The promise:** without the owner's ML-DSA-65 key, tokens leave a vault only as an x402 payment that the agent signed, of at most `perPayment`, with
 one of the day's `perDay` numbers, to an address on the seller list of that moment, while that list is not older than `maxListAge`.

@@ -74,7 +74,7 @@
         <tbody>
           <tr><th scope="row">empty the wallet</th><td class="no">yes</td><td class="ok">no, that takes your <span class="nb">ML-DSA-65</span> key</td></tr>
           <tr><th scope="row">change the rules</th><td class="no">there are none</td><td class="ok">no, that takes your <span class="nb">ML-DSA-65</span> key</td></tr>
-          <tr><th scope="row">pay itself</th><td class="no">yes</td><td class="ok">no, only sellers on the list</td></tr>
+          <tr><th scope="row">pay itself</th><td class="no">yes</td><td class="ok">no, only sellers that passed a week of tests</td></tr>
           <tr><th scope="row">pay a listed seller</th><td class="no">any amount</td><td>up to your limits, until you stop it</td></tr>
         </tbody>
       </table>
@@ -103,6 +103,7 @@
       <h2>Make your own</h2>
       <p class="note">You need a browser wallet, such as OKX Wallet or MetaMask, with a little OKB on X Layer for the network fee: well under a cent.</p>
       <p class="note">The contracts have not been audited by an outside firm. Use small amounts.</p>
+      <p class="note">Use a computer: the browser inside a wallet app on a phone often can't save the files.</p>
     </div>
     <div class="main">
       <ol class="steps">
@@ -110,7 +111,7 @@
           <p class="vact"><button type="button" id="newkey">Make my key and save it</button></p>
           <p class="vact" id="again" hidden><label for="check">Now open the file you saved, so we both know it is there</label><input type="file" id="check" accept=".json,application/json"></p>
           <p class="soft" id="keyout" role="status"></p></li>
-        <li><b>The rules.</b> What your agent may do. You can change them later with your key.
+        <li><b>The rules.</b> What your agent may do. You can change them later with your key, the agent too.
           <div class="fields">
             <label>At most per payment, in dollars<input id="per" inputmode="decimal" value="0.05" autocomplete="off"></label>
             <label>Payments a day<input id="day" inputmode="numeric" value="20" autocomplete="off"></label>
@@ -121,6 +122,7 @@
           <p class="soft">It only pays sellers on the <a href="https://github.com/Fizzl13/x402-doctor/tree/master/contracts/agent-vault#the-seller-list-every-day">live list</a>: they passed the daily x402 test, and drop off when they stop passing.</p></li>
         <li><b>Put it on X Layer.</b> Your wallet asks you to confirm one transaction.
           <p class="vact"><button type="button" id="create" disabled>Make the vault</button></p>
+          <p class="soft" id="createat"></p>
           <p class="soft" id="createout" role="status"></p></li>
       </ol>
     </div>
@@ -132,20 +134,23 @@
       <p class="note">Anyone may look. For changes you need the key file, and a wallet that pays the network fee.</p>
     </div>
     <div class="main">
-      <form id="open"><input id="at" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="The vault's address" aria-label="The vault's address"><button type="submit" class="quiet">Look</button></form>
+      <form id="open"><input id="at" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="The vault's address" aria-label="The vault's address"><button type="submit" class="quiet" id="look">Look</button></form>
       <p class="soft" id="openout" role="status"></p>
       <div id="mine" hidden>
         <dl class="mono" id="facts"></dl>
-        <h3>Add money</h3>
-        <p class="soft">Send USD₮0 on X Layer to the vault's address, or from the wallet in this browser:</p>
-        <form id="fund"><input id="fundby" inputmode="decimal" placeholder="Dollars, for example 1.00" aria-label="Dollars to add" autocomplete="off"><button type="submit" class="quiet">Add</button></form>
-        <h3>Change it, with your key</h3>
+        <p class="soft" id="whose"></p>
         <p class="vact"><label for="keyfile">Your key file</label><input type="file" id="keyfile" accept=".json,application/json"></p>
         <p class="soft" id="keysays" role="status"></p>
         <div id="owneracts" hidden>
-          <form id="rules" class="fields"><label>At most per payment, in dollars<input id="per2" inputmode="decimal" autocomplete="off"></label><label>Payments a day<input id="day2" inputmode="numeric" autocomplete="off"></label><button type="submit" class="quiet">Change the rules</button></form>
-          <p class="vact"><button type="button" class="quiet" id="stop">Stop the agent now</button></p>
-          <form id="out"><input id="outto" class="mono" placeholder="Where the money goes: an address" aria-label="Address to withdraw to" autocomplete="off" autocapitalize="off" spellcheck="false"><input id="outby" inputmode="decimal" placeholder="Dollars" aria-label="Dollars to withdraw" autocomplete="off"><button type="submit" class="quiet">Withdraw</button></form>
+          <h3>Add money</h3>
+          <p class="soft">Send USD₮0 on X Layer to the vault's address, or from the wallet in this browser:</p>
+          <form id="fund"><input id="fundby" inputmode="decimal" placeholder="Dollars, for example 1.00" aria-label="Dollars to add" autocomplete="off"><button type="submit" class="quiet" id="add">Add</button></form>
+          <h3>The rules</h3>
+          <form id="rules" class="fields"><label>At most per payment, in dollars<input id="per2" inputmode="decimal" autocomplete="off"></label><label>Payments a day<input id="day2" inputmode="numeric" autocomplete="off"></label>
+            <label class="wide">The agent's address<input id="agent2" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <p class="wide go"><button type="submit" id="change">Change the rules</button><button type="button" class="quiet" id="newagent">Make a new key for the agent</button><button type="button" class="quiet" id="stop">Stop the agent now</button></p></form>
+          <h3>Take money out</h3>
+          <form id="out"><input id="outto" class="mono" placeholder="Where the money goes: an address" aria-label="Address to withdraw to" autocomplete="off" autocapitalize="off" spellcheck="false"><input id="outby" inputmode="decimal" placeholder="Dollars" aria-label="Dollars to withdraw" autocomplete="off"><button type="submit" class="quiet" id="take">Withdraw</button></form>
         </div>
         <p id="actout" role="status"></p>
       </div>
@@ -162,6 +167,7 @@
 
 const state = await W.readVault(W.rpc(), VAULT, { code });
 const { next } = await W.today(W.rpc(), state);
+if (next === null) throw new Error("used up until midnight UTC");
 const { payload } = await W.payment(state, W.privateKeyToAccount(AGENT_KEY),
   { to: option.payTo, value: BigInt(option.amount), n: next, proof });</code>
       <p class="soft"><code>code</code>, the sellers and their proofs: <a href="/api/v1/vault/list">/api/v1/vault/list</a>, free. The contracts, tests and threat model: <a href="https://github.com/Fizzl13/x402-doctor/tree/master/contracts/agent-vault">contracts/agent-vault</a>.</p>
@@ -176,7 +182,7 @@ const { payload } = await W.payment(state, W.privateKeyToAccount(AGENT_KEY),
       <ul>
         <li><b>You:</b> set the rules, take money out, replace the agent. With an <span class="nb">ML-DSA-65</span> key (NIST FIPS 204), which X Layer checks since 23 December 2026.</li>
         <li><b>Your agent:</b> pay listed sellers, up to your limit per payment and your number of payments a day.</li>
-        <li><b>x402 Doctor:</b> decide who is on the list, with a post-quantum key of its own. Not how much is paid, and never where your money goes otherwise.</li>
+        <li><b>x402 Doctor:</b> decide who is on the list, with a post-quantum key of its own. It can't set amounts and can't take money out.</li>
         <li><b>Whoever sends a transaction:</b> nothing. The signatures decide.</li>
       </ul>
     </div>
@@ -189,12 +195,13 @@ const { payload } = await W.payment(state, W.privateKeyToAccount(AGENT_KEY),
     <div class="main">
       <ul>
         <li>With the agent's key: pay sellers on the list, up to your limits, until you stop the agent. Around midnight UTC two days' worth can go in a few minutes.</li>
+        <li>Become a seller on the list: that takes a working shop that passes the tests for a week. Then your limits are what stops the thief.</li>
         <li>With your key file: everything. Keep it offline.</li>
         <li>The agent's key and every transaction are still ordinary cryptography. Only your key and the list are post-quantum. That is why the agent's key can do so little.</li>
         <li>A quantum computer that broke the keys of X Layer itself, or of the maker of USD₮0, would get around any contract. This vault protects your side of it.</li>
         <li>USD₮0 has a maker who can change the token or block an address. A vault can't help that.</li>
       </ul>
-      <p class="soft">Your browser reads X Layer through rpc.xlayer.tech. Keys never leave this page. Made by <a href="https://fizzl.eu">Fizzl</a>. The same idea on Solana devnet: <a href="/rob">Rob my agent</a>.</p>
+      <p class="soft">Your browser reads X Layer through rpc.xlayer.tech, or xlayerrpc.okx.com when that one doesn't answer. Keys never leave this page, except in the files you save. Made by <a href="https://fizzl.eu">Fizzl</a>. The same idea on Solana devnet: <a href="/rob">Rob my agent</a>.</p>
     </div>
   </section>
   </main>

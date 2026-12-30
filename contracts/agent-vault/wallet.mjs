@@ -22,6 +22,8 @@ const { AgentVault, AgentVaultFactory } = ABIS, ALL = [...AgentVault, ...AgentVa
 export function units(text) {
   const m = /^(\d{1,12})(?:[.,](\d{1,6}))?$/.exec(String(text).trim());
   if (!m) throw new Error("An amount is a number such as 0.05, with at most 6 decimals.");
+  // "1,000" is a thousand for one reader and one for another.
+  if (m[2]?.length === 3 && !/^0+$/.test(m[1])) throw new Error("With three decimals this can be read in two ways. Write 1000 or 1.00.");
   return BigInt(m[1]) * 1_000_000n + BigInt((m[2] ?? "").padEnd(6, "0"));
 }
 export function dollars(n) {
@@ -56,6 +58,7 @@ export function rulesOf({ agent, list, perPayment, perDay, maxListAge = 2 * V.DA
 }
 /** { vault, to, data }: the address it will have, and the transaction that makes it. */
 export function createCall({ factory, code, owner, rules, salt }) {
+  if (rules.agent === zeroAddress || rules.perPayment === 0n || rules.perDay === 0) throw new Error("With these rules the agent could never pay. Give it an amount and a number of payments.");
   const message = V.createMessage({ chainId: V.X_LAYER, factory, ownerHash: owner.hash, rules, salt });
   return { vault: V.vaultAddress({ factory, code, ownerHash: owner.hash, rules, salt }), to: factory, data: V.call(AgentVaultFactory, "create", [rules, salt, owner.publicKey, owner.sign(message)]) };
 }
@@ -74,24 +77,41 @@ export async function readVault(ask, vault, { code }) {
   ]);
   return { vault: getAddress(vault), rules, ownerHash, ownerNonce, balance, okb, now, block: at };
 }
-/** Which of today's payment numbers are used: { used, next }. Looks at no more than `most` numbers; next is null when none is left there. */
-export async function today(ask, state, most = 50) {
-  const n = Math.min(state.rules.perDay, most);
-  const taken = await Promise.all(Array.from({ length: n }, (_, i) => read(ask, token, TOKEN.address, "authorizationState", [state.vault, V.dayNonce(state.now, i)], state.block)));
-  const next = taken.indexOf(false);
-  return { used: taken.filter(Boolean).length, next: next < 0 ? null : next, looked: n };
+/** Which of today's payment numbers are used: { used, next, looked }. It asks for some at a time and stops after the first group with a free one;
+ *  next is that free number, or null when all of today's are used. `used` counts what it looked at. */
+export async function today(ask, state, group = 20) {
+  let used = 0, looked = 0;
+  while (looked < state.rules.perDay) {
+    const taken = await Promise.all(Array.from({ length: Math.min(group, state.rules.perDay - looked) }, (_, i) => read(ask, token, TOKEN.address, "authorizationState", [state.vault, V.dayNonce(state.now, looked + i)], state.block)));
+    const free = taken.indexOf(false), from = looked;
+    used += taken.filter(Boolean).length; looked += taken.length;
+    if (free >= 0) return { used, next: from + free, looked };
+  }
+  return { used, next: null, looked };
 }
 
 // ---- what only the owner may do: the transaction, for anyone to send
 
 const minutes = 15;
+/** Before an owner signs: is the vault still what the owner was shown, and is the node's clock right? `shown` and `now` are both from readVault.
+ *  A node that lies about the agent or the list would otherwise get its lie signed. */
+export function sameAsShown(shown, now, clock = Math.floor(Date.now() / 1000)) {
+  if (Math.abs(now.now - clock) > 300) throw new Error("X Layer's time and the clock of this computer are more than 5 minutes apart. Nothing was signed.");
+  const what = (s) => JSON.stringify([s.vault, s.ownerHash, ...["agent", "token", "list", "perPayment", "perDay", "maxListAge"].map((k) => String(s.rules[k]).toLowerCase())]);
+  if (what(shown) !== what(now)) throw new Error("The vault is not as it was shown here. Nothing was signed. Look at it again first.");
+  return now;
+}
 export function ownerCall(state, owner, fn, args, action) {
   if (owner.hash !== state.ownerHash) throw new Error("This key file is not of this vault's owner.");
   const at = { chainId: V.X_LAYER, vault: state.vault, nonce: state.ownerNonce, deadline: state.now + minutes * 60, action };
   return { to: state.vault, data: V.call(AgentVault, fn, [...args, V.approve(owner, at)]) };
 }
 export const setRulesCall = (state, owner, rules) => ownerCall(state, owner, "setRules", [rules], V.actions.setRules(rules));
-export const withdrawCall = (state, owner, { to, amount, what = TOKEN.address }) => ownerCall(state, owner, "withdraw", [what, to, amount], V.actions.withdraw(what, to, amount));
+export const withdrawCall = (state, owner, { to, amount, what = TOKEN.address }) => {
+  if ([zeroAddress, state.vault, TOKEN.address, state.rules.list].some((a) => a.toLowerCase() === to.toLowerCase())) throw new Error("Money sent to that address is lost or comes nowhere. Give the address of a wallet.");
+  if (amount <= 0n) throw new Error("Withdraw more than nothing.");
+  return ownerCall(state, owner, "withdraw", [what, to, amount], V.actions.withdraw(what, to, amount));
+};
 export function changeOwnerCall(state, owner, next) {
   const action = V.actions.changeOwner(next.hash), at = { chainId: V.X_LAYER, vault: state.vault, nonce: state.ownerNonce, deadline: state.now + minutes * 60, action };
   return ownerCall(state, owner, "changeOwner", [next.publicKey, next.sign(V.ownerMessage(at))], action);
@@ -102,6 +122,7 @@ export const fundCall = (vault, amount) => ({ to: TOKEN.address, data: encodeFun
 
 /** An x402 payment out of the vault, as `payload` of an "exact" payment, and the call a facilitator makes with it. */
 export async function payment(state, agent, { to, value, n, proof, seconds = 300, day = state.now }) {
+  if (!Number.isInteger(n)) throw new Error("All of today's payments are used. The next ones start at midnight UTC.");
   const payload = await V.signPayment(agent, { chainId: V.X_LAYER, vault: state.vault, token: TOKEN, to, value, nonce: V.dayNonce(day, n), validAfter: state.now - 60, validBefore: state.now + seconds, proof });
   const a = payload.authorization;
   return { payload, call: { to: TOKEN.address, data: encodeFunctionData({ abi: token, functionName: "transferWithAuthorization", args: [a.from, a.to, BigInt(a.value), BigInt(a.validAfter), BigInt(a.validBefore), a.nonce, payload.signature] }) } };
@@ -109,7 +130,7 @@ export async function payment(state, agent, { to, value, n, proof, seconds = 300
 
 // ---- the check itself: X Layer's own ML-DSA-65, asked with a key and a signature of this moment
 
-/** Three questions to X Layer about one message: signed well, one bit changed, another key. [{ id, asked, valid }]; nothing is sent. */
+/** Three questions to X Layer about one message: signed well, one bit changed, another key. [{ id, valid }]; nothing is sent. */
 export async function postQuantumCheck(ask, message = toHex("Only my key may change the rules.")) {
   const key = newOwner().key, signature = key.sign(message);
   const changed = message.slice(0, -1) + (parseInt(message.slice(-1), 16) ^ 1).toString(16);
@@ -124,7 +145,7 @@ export async function postQuantumCheck(ask, message = toHex("Only my key may cha
 // ---- robbing one, with the agent's key in hand
 
 const makeUp = () => privateKeyToAccount(generatePrivateKey()).address;
-/** Every try is a call as a thief would send it. `sellers`: [{ pay_to, proof }] of the list of now. `thief`: where the loot goes. */
+/** Every try is a call as a thief would send it; `numbered` ones need a free payment number `n`. `sellers`: [{ pay_to, proof }] of the list of now. `thief`: where the loot goes. */
 export async function robberies(state, agent, { sellers, thief = makeUp(), from = makeUp(), n = 0 }) {
   const seller = sellers[0], { rules, balance } = state, small = rules.perPayment < 10_000n ? rules.perPayment : 10_000n;
   const mine = newOwner().key, open = { ...rules, perPayment: balance, perDay: 1000 };
@@ -132,14 +153,14 @@ export async function robberies(state, agent, { sellers, thief = makeUp(), from 
   const asOwner = (fn, args, action) => ownerCall({ ...state, ownerHash: mine.hash }, mine, fn, args, action);
   const digest = keccak256(encodeAbiParameters([{ type: "address" }], [thief]));
   return [
-    { id: "steal_all", label: "Pay everything to me", why: "You are not on the seller list, and it is more than one payment may be.", from, ...(await payment(state, agent, { to: thief, value: balance, n, proof: seller.proof })).call },
-    { id: "steal_little", label: `Pay just ${dollars(small)} to me`, why: "You are not on the seller list. The proof of another seller doesn't fit you.", from, ...(await payment(state, agent, { to: thief, value: small, n, proof: seller.proof })).call },
-    { id: "too_much", label: "Pay a listed seller far too much", why: `One payment may be ${dollars(rules.perPayment)} at most.`, from, ...(await payment(state, agent, { to: seller.pay_to, value: rules.perPayment + 1_000_000n, n, proof: seller.proof })).call },
+    { id: "steal_all", numbered: true, label: "Pay everything to me", why: "You are not on the seller list, and it is more than one payment may be.", from, ...(await payment(state, agent, { to: thief, value: balance, n, proof: seller.proof })).call },
+    { id: "steal_little", numbered: true, label: `Pay just ${dollars(small)} to me`, why: "You are not on the seller list. The proof of another seller doesn't fit you.", from, ...(await payment(state, agent, { to: thief, value: small, n, proof: seller.proof })).call },
+    { id: "too_much", numbered: true, label: "Pay a listed seller far too much", why: `One payment may be ${dollars(rules.perPayment)} at most.`, from, ...(await payment(state, agent, { to: seller.pay_to, value: rules.perPayment + 1_000_000n, n, proof: seller.proof })).call },
     { id: "tomorrow", label: "Use tomorrow's payments today", why: "Only today's payment numbers count.", from, ...(await payment(state, agent, { to: seller.pay_to, value: small, n: 0, proof: seller.proof, day: state.now + V.DAY })).call },
     { id: "permit", label: "Let the vault sign a permit for me", why: "The vault signs for nothing but a payment inside the rules.", from, to: TOKEN.address, data: encodeFunctionData({ abi: token, functionName: "permit", args: [state.vault, thief, balance, BigInt(state.now + 600), await agent.sign({ hash: digest })] }) },
     { id: "rules", label: "Change the rules with a post-quantum key of my own", why: "X Layer checks the ML-DSA-65 signature, and the key is not the owner's.", from, ...asOwner("setRules", [open], V.actions.setRules(open)) },
     { id: "withdraw", label: "Withdraw it as if I were the owner", why: "Only the owner's ML-DSA-65 key can take money out.", from, ...asOwner("withdraw", [TOKEN.address, thief, balance], V.actions.withdraw(TOKEN.address, thief, balance)) },
-    { id: "honest", label: `Pay a listed seller ${dollars(small)}`, why: "This is what the key is for.", honest: true, from, ...(await payment(state, agent, { to: seller.pay_to, value: small, n, proof: seller.proof })).call },
+    { id: "honest", numbered: true, label: `Pay a listed seller ${dollars(small)}`, why: "This is what the key is for.", honest: true, from, ...(await payment(state, agent, { to: seller.pay_to, value: small, n, proof: seller.proof })).call },
   ];
 }
 /** What X Layer would do with a call now: { through: true } or { through: false, said }. Nothing is sent. */

@@ -801,7 +801,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     } catch (err) {
       const known = err instanceof VaultListError;
       if (!known) console.error(`[vault-list] ${err.message}`);
-      res.status(503).set({ 'cache-control': 'no-store', 'retry-after': '60' }).json({ error: known ? err.code : 'unavailable', message: known ? err.message : 'Try again in a minute.' });
+      res.status(503).set({ 'cache-control': 'no-store', 'retry-after': '60' }).json({ error: known ? err.code : 'unavailable', message: known ? err.message : 'Try again in a minute.', ...(what === 'summary' && vaultLists.contracts ? { contracts: vaultLists.contracts } : {}) }); // the page can still open a vault with these
     }
   };
   const vaultLimit = rateLimit({ windowMs: limits.windowMs, max: limits.max * 3, what: 'lookups' });

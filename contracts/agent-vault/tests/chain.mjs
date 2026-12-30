@@ -1,0 +1,35 @@
+// The EVM of world.mjs as a node and a browser wallet see it: JSON-RPC methods with X Layer's errors. For the page, on this machine and in tests.
+import { bytesToHex, createAddressFromString as at } from "@ethereumjs/util";
+import { keccak256, toHex } from "viem";
+import * as V from "../vault.mjs";
+import { HOME } from "./world.mjs";
+
+export function chain(w) {
+  const sent = new Map(), state = w.evm.stateManager;
+  const answer = async (method, [a] = []) => {
+    w.now = Math.floor(Date.now() / 1000);
+    if (method === "eth_chainId") return "0xc4";
+    if (method === "eth_requestAccounts") return [HOME];
+    if (method === "wallet_switchEthereumChain") return null;
+    if (method === "eth_getBlockByNumber") return { number: toHex(sent.size + 1), timestamp: toHex(w.now) };
+    if (method === "eth_getCode") return bytesToHex(await state.getCode(at(a)));
+    if (method === "eth_getBalance") return toHex((await state.getAccount(at(a)))?.balance ?? 0n);
+    if (method === "eth_getTransactionReceipt") return sent.get(a) ?? null;
+    const send = method === "eth_sendTransaction";
+    if (!send && method !== "eth_call") throw Object.assign(new Error(`no ${method} here`), { code: -32601 });
+    if (!send) await state.checkpoint();
+    const r = await w.raw(a.to, a.data, a.from ? { caller: at(a.from), origin: at(a.from) } : {}), data = bytesToHex(r.execResult.returnValue);
+    if (!send) await state.revert();
+    if (send) { const hash = keccak256(toHex(`${sent.size}${a.data}`)); sent.set(hash, { status: r.execResult.exceptionError ? "0x0" : "0x1" }); return hash; }
+    if (r.execResult.exceptionError) throw Object.assign(new Error("execution reverted"), { code: 3, data });
+    return data;
+  };
+  let turn = Promise.resolve(); // one at a time: the EVM in memory has one state
+  return (...q) => (turn = turn.catch(() => {}).then(() => answer(...q)));
+}
+
+/** What x402 Doctor's /api/v1/vault/list would say about this world. The key of the demo's agent is the one of world.mjs. */
+export const listAnswer = (w, code) => ({
+  on_chain: { network: "eip155:196", list: w.list, sequence: 2, root: w.sellers.root, total: w.sellers.total, tested: new Date(w.now * 1000).toISOString().slice(0, 10) }, token: V.USDT.address, known: true,
+  factory: w.factory, vault_code: code, demo: { vault: w.vault, agent_key: `0x${"b2".repeat(32)}` }, sellers: w.sellers.sellers.map((s) => ({ pay_to: s, hosts: ["shop.example"], proof: w.sellers.proof(s) })), off: [],
+});
