@@ -26,7 +26,7 @@ test('knownPayTo: only where a scan of a week ago already saw this address', () 
   assert.deepEqual(of({ a, s: '2026-10-01' }), ['eip155:8453', 'solana:x']);
   assert.deepEqual(of({ a: payToMap([two[1]]), s: '2026-10-01' }), ['solana:x'], 'never seen on Base');
   assert.deepEqual(of({ a, s: '2026-10-01', f: { 'eip155:8453': '2026-10-15' } }), ['solana:x'], 'on Base for five days');
-  assert.deepEqual(of({ a, s: '2026-10-15', c: ['eip155:8453'] }), ['solana:x'], 'moved on Base five days ago');
+  assert.deepEqual(of({ a, s: '2026-10-15', c: ['eip155:8453'] }), [], 'something moved five days ago: an earlier move elsewhere could hide behind it');
   assert.deepEqual(of({ a, s: '2026-10-15' }), [], 'the first addresses it has are five days old');
   assert.deepEqual(of({ a, s: '2026-10-01' }, [opt('eip155:8453', B)]), [], 'another address now');
   assert.deepEqual([of(undefined), knownPayTo({ record: null, options: two }), of({ a, s: '2026-10-01' }, [])], [[], [], []]);
