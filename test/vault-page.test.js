@@ -1,6 +1,6 @@
 'use strict';
 // The page /vault: every file and element it needs is there, it says so when the contracts are not on X Layer, and what the example for an agent
-// uses exists. What the page does with a chain is tried by hand with contracts/agent-vault/tests/page-server.mjs. No network.
+// uses exists. What the page does with a chain is in contracts/agent-vault/tests/page.spec.mjs. No network.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -49,4 +49,20 @@ test('the list tells the page where the contracts are, and the demo only when th
   const s = await make();
   assert.deepEqual([s.factory, s.vault_code, 'demo' in s], [`0x${'b2'.repeat(20)}`, `0x${'c3'.repeat(20)}`, false]);
   assert.deepEqual((await make({ demo: { vault: '0x1', agent_key: '0x2' } })).demo, { vault: '0x1', agent_key: '0x2' });
+});
+
+test('the addresses on the page and in the README are those of deployments.json', () => {
+  const { list, factory, code } = require('../contracts/agent-vault/deployments.json').xlayer;
+  const at = (text) => [...new Set(text.match(/0x[0-9a-fA-F]{40}\b/g) || [])];
+  assert.deepEqual(at(html), [list]);
+  assert.deepEqual(at(fs.readFileSync(path.join(__dirname, '../contracts/agent-vault/README.md'), 'utf8')).filter((a) => !/^0x786C61/i.test(a)).sort(), [list, factory, code].sort());
+});
+
+test('when X Layer can\'t be read the server still says where the contracts are', async (t) => {
+  const where = { list: `0x${'a1'.repeat(20)}`, factory: `0x${'b2'.repeat(20)}`, code: `0x${'c3'.repeat(20)}` };
+  const vaultList = createVaultList({ env: {}, blocked: {}, where, fetchImpl: async () => { throw new Error('no network'); } });
+  const server = createApp({ env: {}, vaultList }).listen(0); t.after(() => server.close());
+  await new Promise((r) => server.once('listening', r));
+  const r = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/vault/list`), d = await r.json();
+  assert.deepEqual([r.status, d.error, d.contracts], [503, 'chain_unreachable', { list: where.list, factory: where.factory, vault_code: where.code }]);
 });

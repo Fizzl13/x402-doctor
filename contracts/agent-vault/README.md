@@ -64,6 +64,7 @@ ok  $0.06, above the limit per payment: refused (TetherToken: invalid signature)
 4. A seller whose key was stolen goes into [`seller-list-blocked.json`](../../lib/seller-list-blocked.json): that starts the same workflow, which waits for x402 Doctor
    to have it (some minutes) and takes the seller off, also when the last scan is old.
 5. An agent gets the sellers and their proofs from `GET /api/v1/vault/list`. A wrong proof is refused by the chain.
+6. The list stands on its own: any contract on X Layer can ask `listed(seller, maxAge, proof)`, with the same proofs.
 
 On 30 December 2026, 14 of the 15 payout addresses found on X Layer pass. The seven good days before that day are those of the sellers' endpoints on any network:
 X Layer by itself is only looked at from then on. A few sellers may take only USDC; a vault for USD₮0 can't pay those.

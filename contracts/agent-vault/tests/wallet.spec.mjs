@@ -134,6 +134,8 @@ test("what wallet.mjs refuses before anything is signed", async () => {
   const w = await setup(), s = await w.read(), code = w.code, key = W.newOwner().key, salt = `0x${"00".repeat(32)}`;
   for (const text of ["1,000", "1.000", "12.345", "", "-1", "1e3", "0.0000001"]) assert.throws(() => W.units(text), undefined, text);
   assert.deepEqual([W.units("0.005"), W.units("0,125"), W.units("1000"), W.units("1.5")], [5000n, 125000n, 1000000000n, 1500000n]);
+  for (const n of [0n, 1n, 5000n, 125000n, 1234000n, 1000000n, 1234567n, 1234n * 10n ** 6n, 1234100n, 10000n]) assert.equal(W.units(W.typed(n)), n, String(n)); // what a field is filled with is read as the same amount
+  assert.throws(() => W.units("1.234"), /Write 1234 or 1\.2340\./);
   const rules = W.rulesOf({ agent: agent.address, list: w.list, perPayment: 1n, perDay: 1 });
   for (const bad of [{ agent: zeroAddress }, { perPayment: 0n }, { perDay: 0 }]) assert.throws(() => W.createCall({ factory: w.factory, code, owner: key, rules: { ...rules, ...bad }, salt }), /never pay/);
   await assert.rejects(W.payment(s, agent, { to: SHOP, value: 1n, n: null, proof: [] }), /used/);

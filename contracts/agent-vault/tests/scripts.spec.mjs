@@ -159,6 +159,14 @@ test("publish: a list that stands still is an error, not \"up to date\"", async 
   assert.deepEqual([r.code, S.asked, /^::error::made up/m.test(r.out)], [1, 4, false], r.out);
 });
 
+test("publish: before the very first list a missing file is no fault, after it it is", async () => {
+  await start(); const none = { status: 503, body: { error: "no_file", message: "can't be read" } };
+  S.asked = 0; S.answers = [none]; const r = await run("publish-list.mjs", ["--patient"]);
+  assert.deepEqual([r.code, S.asked, S.sent.length], [0, 1, 0], r.out); assert.match(r.out, /nothing published/);
+  S.answers = [signed()]; assert.equal((await run("publish-list.mjs")).code, 0);
+  S.answers = [none]; assert.equal((await run("publish-list.mjs")).code, 1);
+});
+
 test("publish: waits for the server to know the scan or the blocklist, and sends an old scan only to take a seller off", async () => {
   await start(); S.answers = [current(iso(today - 1)), current(iso(today - 1)), signed()];
   assert.equal((await run("publish-list.mjs", ["--patient"])).code, 0);

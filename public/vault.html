@@ -6,12 +6,12 @@
 <link rel="canonical" href="https://x402-doctor.fizzl.eu/vault">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22%23020708%22/%3E%3Cpath d=%22M78 30 A22 22 0 0 0 52 52 V104%22 fill=%22none%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M36 68 H72%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22%2361f5c3%22%3E%3Ccircle cx=%2292%22 cy=%2272%22 r=%228%22/%3E%3Ccircle cx=%22100%22 cy=%2252%22 r=%225%22/%3E%3Ccircle cx=%22104%22 cy=%2238%22 r=%223%22/%3E%3C/g%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="A wallet for AI agents on X Layer. The money and the rules are under an ML-DSA-65 key, made to withstand quantum computers and checked by X Layer itself.">
+<meta name="description" content="A wallet for AI agents on X Layer. The money and the rules are under an ML-DSA-65 key, made to withstand quantum computers and checked by X Layer itself. It only pays tested sellers.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="fizzl">
 <meta property="og:url" content="https://x402-doctor.fizzl.eu/vault">
 <meta property="og:title" content="A post-quantum wallet for AI agents">
-<meta property="og:description" content="A wallet for AI agents on X Layer. The money and the rules are under an ML-DSA-65 key, made to withstand quantum computers and checked by X Layer itself.">
+<meta property="og:description" content="A wallet for AI agents on X Layer. The money and the rules are under an ML-DSA-65 key, made to withstand quantum computers and checked by X Layer itself. It only pays tested sellers.">
 <meta property="og:image" content="https://x402-doctor.fizzl.eu/og-vault.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -44,7 +44,7 @@
   <div class="hero">
     <div>
       <h1>A post-quantum wallet for AI agents</h1>
-      <p class="sub">Your money and your rules are under an <span class="nb">ML-DSA-65</span> key, the signature standard made to withstand quantum computers. X Layer checks it itself. Your agent pays with an ordinary key. Whoever steals or breaks that one can only pay tested sellers, up to your limits.</p>
+      <p class="sub">Your money and your rules are under an <span class="nb">ML-DSA-65</span> key, the signature standard made to withstand quantum computers. X Layer checks it itself. Your agent pays with an ordinary key, and the vault only pays tested sellers. Whoever steals or breaks that key can pay nobody else, and no more than your limits.</p>
       <p class="go"><a class="btn" href="#quantum">Check it on X Layer</a> <a class="btn quiet" href="#rob" id="gorob">Try to rob one</a> <a class="btn quiet" href="#make">Make your own</a></p>
     </div>
     <svg class="pic safe" viewBox="0 0 400 400" role="img" aria-label="A vault. The agent's key opens a small slot for payments, the owner's key opens the door.">
@@ -171,6 +171,19 @@ if (next === null) throw new Error("used up until midnight UTC");
 const { payload } = await W.payment(state, W.privateKeyToAccount(AGENT_KEY),
   { to: option.payTo, value: BigInt(option.amount), n: next, proof });</code>
       <p class="soft"><code>code</code>, the sellers and their proofs: <a href="/api/v1/vault/list">/api/v1/vault/list</a>, free. The contracts, tests and threat model: <a href="https://github.com/Fizzl13/x402-doctor/tree/master/contracts/agent-vault">contracts/agent-vault</a>.</p>
+    </div>
+  </section>
+
+  <section class="row" id="list">
+    <div class="side">
+      <h2>For your own contract</h2>
+      <p class="note">The seller list stands on its own. A wallet, a budget or a shop on X Layer can ask it too.</p>
+    </div>
+    <div class="main">
+      <p>x402 Doctor tests the sellers every day and signs the list with an <span class="nb">ML-DSA-65</span> key. Any contract can ask whether an address is on it, free and without asking me:</p>
+      <code class="snippet">// 0x66fb228a33cd120b7B295A8CD3442362c58aBDB8 on X Layer
+bool ok = sellerList.listed(seller, 2 days, proof);</code>
+      <p class="soft">False when the seller is not on it, or when the newest tests are older than the time you give. The proofs are in <a href="/api/v1/vault/list">/api/v1/vault/list</a>. The tests read what a shop asks for and don't buy anything: being on the list doesn't say that its answers are good.</p>
     </div>
   </section>
 

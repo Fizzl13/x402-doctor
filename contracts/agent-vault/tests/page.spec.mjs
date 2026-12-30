@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { decodeFunctionData, encodeFunctionResult, toFunctionSelector } from "viem";
+import { decodeFunctionData, decodeFunctionResult, encodeFunctionResult, toFunctionSelector } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import * as V from "../vault.mjs";
 import * as W from "../wallet.mjs";
@@ -93,14 +93,25 @@ test("the rules, another agent and the stop button", async () => {
   const p = await open(), vault = await newVault(p);
   p.$("per2").value = "0.10"; p.$("day2").value = "7"; await p.press("rules");
   assert.match(p.text("actout"), /new rules hold/);
-  await p.press("newagent"); await p.press("rules"); assert.match(p.text("actout"), /new rules hold/);
-  const s = await p.state(vault), agent = JSON.parse(p.saved().at(-1).text);
-  assert.deepEqual([s.rules.perPayment, s.rules.perDay, s.rules.agent], [usd(0.1), 7, privateKeyToAccount(agent.agent_key).address]);
+  // A stolen key: a new one, stop, some money, and only then the rules again. The old key must not come back.
+  const old = (await p.state(vault)).rules.agent; await p.press("newagent");
+  const agent = JSON.parse(p.saved().at(-1).text), fresh = privateKeyToAccount(agent.agent_key).address;
+  await p.press("stop"); p.$("fundby").value = "1"; await p.press("fund"); await p.press("open");
+  assert.equal(p.$("agent2").value, fresh); p.$("day2").value = "7"; await p.press("rules");
+  assert.match(p.text("actout"), new RegExp(`new rules hold.*by the agent ${fresh}`)); assert.notEqual(fresh, old);
+  const s = await p.state(vault);
+  assert.deepEqual([s.rules.perPayment, s.rules.perDay, s.rules.agent], [usd(0.1), 7, fresh]);
+  // What is on X Layer now is what the fields follow again; a limit with three decimals can be sent as it is filled in.
+  p.$("per2").value = "1,2340"; await p.press("rules"); assert.equal(p.$("per2").value, "1.2340"); p.$("day2").value = "8"; await p.press("rules");
+  assert.deepEqual([(await p.state(vault)).rules.perPayment, (await p.state(vault)).rules.perDay], [usd(1.234), 8]);
   await p.press("stop"); assert.equal((await p.state(vault)).rules.perDay, 0); assert.match(p.text("facts"), /stopped/);
+  // What was typed for one vault is not carried to another.
+  await p.press("newagent"); p.$("day2").value = "99"; await newVault(p);
+  assert.deepEqual([p.$("day2").value, p.$("agent2").value], ["5", (await p.state(p.$("at").value)).rules.agent]);
   p.$("agent2").value = W.zeroAddress; await p.press("rules"); assert.match(p.text("actout"), /not an address/);
 });
 
-test("a node that lies about the rules or the time gets nothing signed", async () => {
+test("a node that changes its story about the rules, or lies about the time, gets nothing signed", async () => {
   const p = await open(), vault = await newVault(p), n = p.sent().length, { rules } = await p.state(vault);
   const RULES = toFunctionSelector("rules()"), lie = encodeFunctionResult({ abi: AgentVault.abi, functionName: "rules", result: { ...rules, agent: BAD } });
   p.hook = (m, a) => (m === "eth_call" && a.data === RULES ? lie : undefined);
@@ -165,4 +176,38 @@ test("the demo: seven robberies refused, one honest payment; when its payments a
   const other = await open({ hook: (m, a) => { if (m === "eth_call" && a.from) throw Object.assign(new Error("execution reverted: paused"), { code: 3 }); } }), first = other.$("tries").kids[0];
   await first.kids[1].onclick(); assert.equal(first.kids[2].textContent, "X Layer refuses it: paused. ");
   await p.press("pq"); assert.deepEqual(p.$("pqout").kids.map((li) => /^Valid/.test(li.kids[1].textContent)), [true, false, false]);
+});
+
+test("a transaction X Layer would refuse is not sent, one it refused did not happen, and one it never confirmed is not called done", async () => {
+  const p = await open(), vault = await newVault(p), n = p.sent().length, BALANCE = toFunctionSelector("balanceOf(address)");
+  // The page thinks there is money; X Layer's simulation says no.
+  p.hook = (m, a) => (m === "eth_call" && a.data.startsWith(BALANCE) ? `0x${usd(5).toString(16).padStart(64, "0")}` : undefined);
+  await p.press("open"); await p.give("keyfile", p.key); p.$("outto").value = TO; p.$("outby").value = "2"; await p.press("out"); await p.press("out");
+  assert.match(p.text("actout"), /would refuse this.*Nothing was sent.*signed with your key file already/); assert.equal(p.sent().length, n);
+  p.hook = (m) => (m === "eth_getTransactionReceipt" ? { status: "0x0" } : undefined);
+  p.$("fundby").value = "1"; await p.press("fund"); assert.match(p.text("actout"), /^X Layer refused it/); assert.equal(p.$("actout").className, "no");
+  p.hook = (m) => (m === "eth_getTransactionReceipt" ? null : undefined);
+  await p.press("fund"); assert.match(p.text("actout"), /not confirmed it yet, and it can still happen/); assert.equal(p.$("actout").className, "no");
+});
+
+test("a withdrawal is asked again when the address or the amount changed", async () => {
+  const p = await open(), vault = await newVault(p); p.$("fundby").value = "5"; await p.press("fund"); const n = p.sent().length;
+  p.$("outto").value = TO; p.$("outby").value = "1"; await p.press("out"); p.$("outto").value = HOME; await p.press("out"); p.$("outby").value = "2"; await p.press("out");
+  assert.match(p.text("actout"), new RegExp(`Send \\$2\\.00 on X Layer to ${HOME}\\?`, "i")); assert.equal(p.sent().length, n); assert.equal(await p.balance(vault), usd(5));
+});
+
+test("trying again with other rules makes the vault with those rules; a node with another story about them is not believed", async () => {
+  const p = await open(); p.refuse = true; await newVault(p); const first = p.text("createat");
+  p.refuse = false; p.$("day").value = "9"; await p.press("create");
+  assert.notEqual(p.text("createat"), first); assert.equal((await p.state(p.$("at").value)).rules.perDay, 9);
+  const q = await open(), RULES = toFunctionSelector("rules()");
+  q.hook = async (m, a, real) => (m === "eth_call" && a.data === RULES && a.to !== q.w.vault ? encodeFunctionResult({ abi: AgentVault.abi, functionName: "rules", result: { ...decodeFunctionResult({ abi: AgentVault.abi, functionName: "rules", data: await real() }), agent: BAD } }) : undefined);
+  await newVault(q); assert.match(q.text("createout"), /other rules than you set.*Send no money/); assert.equal(q.$("mine").hidden, true);
+});
+
+test("a vault that follows another list or pays in another token is marked", async () => {
+  const p = await open(), vault = await newVault(p), { rules } = await p.state(vault), RULES = toFunctionSelector("rules()");
+  assert.doesNotMatch(p.text("facts"), /not (the one|USD)/);
+  p.hook = (m, a) => (m === "eth_call" && a.data === RULES ? encodeFunctionResult({ abi: AgentVault.abi, functionName: "rules", result: { ...rules, list: TO, token: BAD } }) : undefined);
+  await p.press("open"); assert.match(p.text("facts"), /not the one of x402 Doctor: 0x1{40}/); assert.match(p.text("facts"), /not USD₮0: 0xbad0/i);
 });

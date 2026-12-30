@@ -23,9 +23,11 @@ export function units(text) {
   const m = /^(\d{1,12})(?:[.,](\d{1,6}))?$/.exec(String(text).trim());
   if (!m) throw new Error("An amount is a number such as 0.05, with at most 6 decimals.");
   // "1,000" is a thousand for one reader and one for another.
-  if (m[2]?.length === 3 && !/^0+$/.test(m[1])) throw new Error("With three decimals this can be read in two ways. Write 1000 or 1.00.");
+  if (m[2]?.length === 3 && !/^0+$/.test(m[1])) throw new Error(`With three decimals this can be read in two ways. Write ${m[1]}${m[2]} or ${m[1]}.${m[2]}0.`);
   return BigInt(m[1]) * 1_000_000n + BigInt((m[2] ?? "").padEnd(6, "0"));
 }
+/** The amount as text that units() reads as the same amount: for filling in a field. */
+export const typed = (n) => dollars(n).replace(/[$,]/g, "").replace(/^(\d*[1-9]\d*\.\d{3})$/, "$10");
 export function dollars(n) {
   const v = BigInt(n), cents = String(v % 1_000_000n).padStart(6, "0").replace(/0{1,4}$/, "");
   return `$${(v / 1_000_000n).toLocaleString("en-US")}.${cents}`;
