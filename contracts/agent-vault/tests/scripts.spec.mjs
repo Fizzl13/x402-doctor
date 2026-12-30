@@ -40,6 +40,7 @@ const rpc = async (node, { method, params: [a] = [] }) => {
   if (method === "eth_blockNumber") return toHex(S.sent.length + 1);
   if (method === "eth_getBalance") return toHex((await state.getAccount(at(a)))?.balance ?? 0n);
   if (method === "eth_getTransactionCount") return toHex((await state.getAccount(at(a)))?.nonce ?? 0n);
+  if (method === "eth_getCode" && S.deaf?.(node)) throw new Error("busy");
   if (method === "eth_getCode") return S.code?.(node, a.toLowerCase()) ?? bytesToHex(await state.getCode(at(a)));
   if (method === "eth_getTransactionReceipt") return S.receipts.get(a) ?? null;
   if (method === "eth_call") { const r = await w.raw(a.to, a.data); return bytesToHex(r.execResult.returnValue); }
@@ -61,7 +62,7 @@ let turn = Promise.resolve();
 const server = createServer(async (req, res) => {
   let text = ""; for await (const c of req) text += c;
   const json = (body, status = 200) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
-  if (req.url === "/key") return json({ key_hash: listKey.hash, public_key: listKey.publicKey });
+  if (req.url === "/key") return S.key ? json(S.key, 503) : json({ key_hash: listKey.hash, public_key: listKey.publicKey });
   if (req.url === "/next") { const a = S.answers[Math.min(S.asked++, S.answers.length - 1)]; return json(a.body ?? a, a.status); }
   const one = JSON.parse(text);
   try { json({ jsonrpc: "2.0", id: one.id, result: await (turn = turn.catch(() => {}).then(() => rpc(req.url, one))) }); } catch (e) { json({ jsonrpc: "2.0", id: one.id, error: { code: -32000, message: e.message } }); }
@@ -92,6 +93,10 @@ test("deploy: both contracts stand where the account's numbers say, whatever a n
     assert.equal(bad.code, 1); assert.match(bad.out, new RegExp(`${xlayer[which]} is not what src/ gives`));
   }
   S.code = undefined;
+  // Without the Doctor's key there is nothing to compare with: that is no "all right".
+  for (const key of [{ error: "not_configured" }, { key_hash: listKey.hash }]) { S.key = key; const r = await run("check.mjs"); assert.equal(r.code, 1); assert.match(r.out, /nothing compared/); }
+  S.key = { public_key: `0x${"07".repeat(1952)}` }; assert.match((await run("check.mjs")).out, /has another key/);
+  S.key = undefined;
   writeFileSync(DEPLOYED, JSON.stringify({ xlayer: { ...xlayer, code: xlayer.list } }));
   assert.match((await run("check.mjs")).out, /not the one this factory made/);
   rmSync(DEPLOYED);
@@ -101,6 +106,11 @@ test("deploy: nothing is written when the code is another, the key is another, t
   await reset({ code: (_n, a) => (a === getContractAddress({ from: payer, nonce: 7n }).toLowerCase() ? `0x${"fe".repeat(4972)}` : undefined) });
   const bad = await run("deploy.mjs", [listKey.hash]);
   assert.deepEqual([bad.code, existsSync(DEPLOYED)], [1, false]); assert.match(bad.out, /Don't use it/);
+  await reset({ deaf: (node) => node === "/b" }); // could not compare is another thing than wrong: the addresses are there, and nobody must deploy twice
+  const deaf = await run("deploy.mjs", [listKey.hash]);
+  assert.deepEqual([deaf.code, existsSync(DEPLOYED), S.sent.length], [1, false, 2]);
+  assert.match(deaf.out, /Don't deploy again/); assert.doesNotMatch(deaf.out, /Don't use it/);
+  assert.equal(JSON.parse(deaf.out.slice(deaf.out.indexOf("{\n"), deaf.out.indexOf("\n}\n") + 3)).xlayer.list, getContractAddress({ from: payer, nonce: 7n }));
   await reset();
   assert.match((await run("deploy.mjs", [`0x${"12".repeat(32)}`])).out, /not the key x402 Doctor has/);
   S.price = 10n ** 12n; assert.match((await run("deploy.mjs", [listKey.hash])).out, /above the cap/);

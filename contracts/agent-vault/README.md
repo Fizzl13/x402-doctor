@@ -54,7 +54,7 @@ ok  $0.06, above the limit per payment: refused (TetherToken: invalid signature)
 1. The daily scan of x402 Doctor tests every x402 endpoint. [`lib/seller-list.js`](../../lib/seller-list.js) turns that into the list for X Layer, by the
    same rule as Solana's: on after seven good days, off after three failed days in a row, off at the next scan when it is on the sanctions list.
 2. x402 Doctor signs the next version with an ML-DSA-65 key it uses for nothing else: `GET /api/v1/vault/list/next` gives the whole transaction. It signs a file
-   that adds up, on a scan of today or yesterday. What is in it, the scan decides: whoever can write its `trust-data` branch chooses the sellers.
+   that adds up, on a scan of today or yesterday (an older one only to take a seller off). What is in it, the scan decides: whoever can write its `trust-data` branch chooses the sellers.
 3. Anyone can send it. [`vault-list.yml`](../../.github/workflows/vault-list.yml) does, with an account that only pays the gas. It fails when the list on chain is
    older than yesterday, so that a list that stands still is noticed before vaults stop paying.
 4. A seller whose key was stolen goes into [`seller-list-blocked.json`](../../lib/seller-list-blocked.json): that starts the same workflow, which waits for x402 Doctor

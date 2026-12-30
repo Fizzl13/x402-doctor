@@ -2,11 +2,17 @@
 //   node scripts/check.mjs
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { getContractAddress, isAddressEqual } from "viem";
+import { getContractAddress, isAddressEqual, keccak256 } from "viem";
 import { compile } from "../build.mjs";
 import { fail, line, nodes } from "./chain.mjs";
 
 export const KEY_URL = process.env.VAULT_KEY_URL ?? "https://x402-doctor.fizzl.eu/api/v1/vault/list/key";
+
+// The key x402 Doctor has for the list now, as its hash. Without a whole key there is no hash: a comparison with nothing would always be right.
+export async function doctorsKey() {
+  const key = await (await fetch(KEY_URL)).json().catch(() => ({}));
+  return key.public_key?.length === 2 + 2 * 1952 ? keccak256(key.public_key) : null;
+}
 
 // What is wrong, as sentences; [] = all as it should be. keyHash: the key the list must have (left out: not looked at).
 export async function problems({ list, factory, code }, { keyHash, clients = nodes(), contracts = compile("src", { code: true }).contracts } = {}) {
@@ -28,8 +34,9 @@ export async function problems({ list, factory, code }, { keyHash, clients = nod
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const file = new URL("../deployments.json", import.meta.url);
   if (!existsSync(file)) fail("there is no deployments.json: nothing is deployed yet");
-  const where = JSON.parse(readFileSync(file, "utf8")).xlayer, { key_hash } = await (await fetch(KEY_URL)).json();
-  const wrong = await problems(where, { keyHash: key_hash });
+  const where = JSON.parse(readFileSync(file, "utf8")).xlayer, keyHash = await doctorsKey();
+  if (!keyHash) fail("x402 Doctor doesn't give its key now: nothing compared, try again later");
+  const wrong = await problems(where, { keyHash });
   for (const w of wrong) console.error(line(w));
   if (wrong.length) process.exit(1);
   console.log(`The code at ${where.list} (seller list), ${where.factory} (factory) and ${where.code} (vault) is what src/ gives, and the list has the key of x402 Doctor.`);

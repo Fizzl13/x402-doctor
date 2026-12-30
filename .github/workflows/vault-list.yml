@@ -10,7 +10,7 @@ on:
     branches: [master]
   schedule:
     - cron: "47 6,12,18 * * *"
-  push: # a blocked seller goes off at once: --patient waits until the server has the new blocklist
+  push: # a blocked seller goes off in some minutes, not tomorrow: --patient waits until the server has the new blocklist
     branches: [master]
     paths: [lib/seller-list-blocked.json]
   workflow_dispatch:
@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: vault-gas-account
+  group: ${{ inputs.dry_run && 'vault-list-dry-run' || 'vault-gas-account' }} # a waiting run gives way to a newer one: a dry run may not take the place of a real one
   cancel-in-progress: false
 
 jobs:
