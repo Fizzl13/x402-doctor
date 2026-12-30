@@ -1197,11 +1197,20 @@ facilitator is asked and any work is done.
 | `payment_unknown` | `retention_expired` | it ran out longer ago than used payments are remembered: nobody here can tell whether it paid for something |
 | `payment_unknown` | `settlement_unclear` | it was sent, for this request or an earlier one, and it isn't known whether it went through |
 
-**A payment that was sent, and nobody said how that ended**, may be sent again as it is: when it goes through then, it buys. When
-the facilitator refuses it that second time (it ran out, or there is no money for it any more), that can be because it went
-through the first time. So that is a 409 `settlement_unclear` too, and only one that was never sent, or was refused with a clear
-reason, gets a 402. The first answer over HTTP is x402's own 402 with the facilitator's reason in `PAYMENT-RESPONSE`, and nothing
-in it to sign.
+**A payment that was sent, and nobody said how that ended** (the facilitator timed out, for example), gets a 409
+`settlement_unclear` at once, with `Retry-After` and the facilitator's own reason in `PAYMENT-RESPONSE`. Don't sign a new payment.
+Send the same request again, with the same payment:
+
+- With an id it goes as described above.
+- Without one, the service has kept the answer it made. When the chain shows that the payment landed, you get that answer, for a
+  day. While it can still land it may be sent once more as it is: when it goes through then, it buys. Fizzl Buy and Fizzl Pay give the
+  answer that was bought the first time, so the seller is paid once.
+- When the chain shows that it never landed and can't any more, you get new terms.
+- Another request with that payment is refused until then, also with a 409 `settlement_unclear`.
+
+Where the chain can't be read (every network but the EVM ones above), nobody can tell. A facilitator that refuses the payment the second
+time (it ran out, or there is no money for it any more) may do so because it went through the first time, so that stays a 409. Only a
+payment that was never sent, or was refused with a clear reason, gets a 402.
 
 **A Concordium payment that your wallet sent already** (`submittedTransaction`) buys once it is final on the chain. Until then
 the answer is a 402 with the facilitator's reason, and new terms like in every 402 (over MCP: an error with `accepts`). When the
@@ -1221,7 +1230,7 @@ X-Payment-Retention: used-payment=604800, payment-id=604800, answer=86400
   never that it was used, and never "sign a new one". (An end more than a year away counts as a year.)
 - That a payment was sent and nobody said how it ended is remembered as long.
 - `payment-id` and `answer`: how long an id stays with its purchase, and its answer is kept. Both are 0 for a payment without an
-  id, and in a refusal over MCP or MPP: there an answer can't be fetched again.
+  id (the answer to one that nobody knows the end of is kept all the same, see above), and in a refusal over MCP or MPP: there an answer can't be fetched again.
 - On Solana, Stellar, Algorand, NEAR and the XRP Ledger a payment doesn't say when it runs out in a way that is read here. There
   the week counts from its use, and an older one goes to the facilitator, that refuses what the chain has.
 - `used_on_chain` depends on the facilitator's word for it (`…_nonce_already_used`, `permit2_invalid_nonce`), and so does
@@ -1240,7 +1249,7 @@ the transaction up before you pay again.
 
 The id is what proves the retry is the buyer's, so pick a random one. A CCD transfer must be repeated
 with the same transaction, and its hash alone, which is public on chain, gets no answer. Without an id there is no way
-to tell a retry from someone else, so it stays refused.
+to tell a retry from someone else, so once that payment paid for an answer it stays refused.
 
 X Layer: Fizzl Pay takes USD₮0 there (`XLAYER_PAY_TO`), so an agent that pays out of a [vault](contracts/agent-vault) can buy at sellers on Base
 too. Only at endpoints that passed the daily test on at least 7 days (90% of those tested), at a payout address on Base that the test has known as long, as strict as the vaults' own seller list;

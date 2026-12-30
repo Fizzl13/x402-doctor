@@ -253,6 +253,26 @@ test('x402_buy: a settlement that failed offers a new payment, one that nobody k
   await c.close();
 });
 
+test('x402_buy: a payment that was sent and may have landed pays no seller a second time, over MCP or HTTP', async () => {
+  const c = await plainClient();
+  await c.listTools();
+  const need = 'current bitcoin price in usd';
+  const unpaid = await c.callTool({ name: 'x402_buy', arguments: { need } });
+  const payment = await payments(privateKeyToAccount(generatePrivateKey())).createPaymentPayload(unpaid.structuredContent);
+  const call = async () => (await c.callTool({ name: 'x402_buy', arguments: { need }, _meta: { 'x402/payment': payment } })).structuredContent;
+  state.fails = 'unexpected_settle_error';
+  assert.equal((await call()).reason, 'settlement_unclear');
+  const before = [paid.length, state.verify, state.settle];
+  state.fails = null;
+  const again = await call();
+  assert.deepEqual([again.code, again.reason, again.accepts, again.retention.answer_seconds], ['payment_unknown', 'settlement_unclear', undefined, 0]);
+  assert.match(again.error, /No seller was paid for it again/);
+  const http = await fetch(`${api}/v1/buy`, { method: 'POST', headers: { 'content-type': 'application/json', 'payment-signature': Buffer.from(JSON.stringify(payment)).toString('base64') }, body: JSON.stringify({ need }) });
+  assert.deepEqual([http.status, (await http.json()).reason], [409, 'settlement_unclear']);
+  assert.deepEqual([paid.length, state.verify, state.settle], before);
+  await c.close();
+});
+
 // Fizzl Pass vault (lib/fizzl-vault.js): a paid x402_buy by a pass wallet earns 10% back; a call with the proof on
 // the request and no payment is paid from the vault, and given back when no seller delivers.
 test('x402_buy: a paid purchase earns credit back; then purchases with the proof and no payment are paid from the vault', async () => {

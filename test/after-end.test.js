@@ -158,7 +158,7 @@ test('the Doctor says how often it found a verdict before, for itself, and the c
     const url = `${d.api}/api/v1/pass/gold`;
     for (const before of [0, 1]) {
       const header = await d.pay(url, `pay_0123456789abcdef012${before}`);
-      assert.equal((await fetch(url, { headers: { 'payment-signature': header } })).status, 402);
+      assert.equal((await fetch(url, { headers: { 'payment-signature': header } })).status, 409);
       const again = await fetch(url, { headers: { 'payment-signature': header } });
       assert.equal(again.status, 409);
       assert.match(again.headers.get('x-payment-id-check'), new RegExp(`verdict=held, .*evidence=${before ? 'live_observed' : 'test_only'}, live-count=${before}, live-scope=x402-doctor, `));
@@ -169,12 +169,12 @@ test('the Doctor says how often it found a verdict before, for itself, and the c
   assert.equal(bare.paymentVerdicts(), null, 'nothing is sold, so nothing is counted');
 });
 
-test('a pass and a delivery check that only the chain knows are paid: the retry gets the answer, and the sale and the job go on', async () => {
+for (const id of [true, false]) test(`a pass and a delivery check that only the chain knows are paid${id ? '' : ', without a payment id'}: the retry gets the answer, and the sale and the job go on`, async () => {
   const d = await doctor({ onSettle: lost, rail: landed });
   try {
     const pass = `${d.api}/api/v1/pass/gold`;
-    const header = await d.pay(pass, 'pay_0123456789abcdef0123');
-    assert.equal((await fetch(pass, { headers: { 'payment-signature': header } })).status, 402);
+    const header = await d.pay(pass, id && 'pay_0123456789abcdef0123');
+    assert.equal((await fetch(pass, { headers: { 'payment-signature': header } })).status, 409);
     assert.equal(d.seen.handedIn.length, 0);
     for (let i = 0; i < 2; i++) {
       const r = await fetch(pass, { headers: { 'payment-signature': header } });
@@ -187,8 +187,8 @@ test('a pass and a delivery check that only the chain knows are paid: the retry 
     assert.equal(d.seen.handedIn.length, 1);
 
     const check = `${d.api}/api/v1/delivery-check?url=${encodeURIComponent(TARGET)}`;
-    const order = await d.pay(check, 'pay_0123456789abcdef0124');
-    assert.equal((await fetch(check, { headers: { 'payment-signature': order } })).status, 402);
+    const order = await d.pay(check, id && 'pay_0123456789abcdef0124');
+    assert.equal((await fetch(check, { headers: { 'payment-signature': order } })).status, 409);
     assert.deepEqual(await d.jobs(), [], 'refused as far as anyone knew: it holds no place and is on no list');
     const r = await fetch(check, { headers: { 'payment-signature': order } });
     assert.equal(r.status, 200);
@@ -196,8 +196,8 @@ test('a pass and a delivery check that only the chain knows are paid: the retry 
     assert.deepEqual([(await r.json()).id, job.settled, job.payment_tx], [job.id, true, `0x${'ab'.repeat(32)}`]);
 
     // With the store away the buyer doesn't wait for it: told that it is paid, they ask again, and meanwhile it goes on.
-    const next = await d.pay(check, 'pay_0123456789abcdef0125');
-    assert.equal((await fetch(check, { headers: { 'payment-signature': next } })).status, 402);
+    const next = await d.pay(check, id && 'pay_0123456789abcdef0125');
+    assert.equal((await fetch(check, { headers: { 'payment-signature': next } })).status, 409);
     const { update } = d.deliveryStore;
     let back;
     d.deliveryStore.update = (...args) => new Promise((ok) => { back = ok; }).then(() => update(...args));
