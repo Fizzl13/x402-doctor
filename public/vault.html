@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="/media/fonts/plex.css?v=1">
 <meta name="theme-color" content="#020708">
 <link rel="stylesheet" href="/pages.css?v=4">
-<link rel="stylesheet" href="/vault.css?v=2">
+<link rel="stylesheet" href="/vault.css?v=4">
 </head>
 <body>
 <div class="wrap">
@@ -37,7 +37,7 @@
       <a href="/status">Status</a>
       <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
     </nav>
-    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+    <a class="nav-cta" href="#wallets">Choose a wallet</a>
   </header>
 
   <main>
@@ -86,6 +86,19 @@
     </div>
   </section>
 
+  <section class="row" id="city">
+    <div class="side">
+      <h2>See who your agent may pay</h2>
+      <p class="note">Every house in the X Layer quarter of Trust City is a real seller, tested every day. A mint seal means it is on the list, and the vault may pay there. No seal, no payment.</p>
+      <p class="vact"><a class="btn" href="/trust/city?network=x-layer" target="_blank" rel="noopener">Walk into Trust City</a></p>
+    </div>
+    <div class="main">
+      <a class="view" href="/trust/city?network=x-layer" target="_blank" rel="noopener" aria-hidden="true" tabindex="-1"><img src="/vault-city.webp?v=1" width="1440" height="810" loading="lazy" alt=""></a>
+      <ul class="marks" aria-label="Trust City"><li>Anchored on chain every day</li><li>Signed with a post-quantum key</li></ul>
+      <p>The city is drawn from my daily test records. One fingerprint of all of them goes on Concordium every day, signed with an <span class="nb">ML-DSA-65</span> key. So if anybody changes a record afterwards, me included, you can see it. <a href="https://fizzl.eu/concordium/" target="_blank" rel="noopener">Check a record yourself</a>.</p>
+    </div>
+  </section>
+
   <section class="row" id="rob">
     <div class="side">
       <h2>Rob this one</h2>
@@ -95,6 +108,20 @@
       <p>I published the key of this agent on purpose: a quantum computer that broke it would have just as much. Each button signs with it, or with a post-quantum key a thief would make, and asks X Layer.</p>
       <div class="key"><span class="soft">The demo agent's secret key. Never send money to it.</span><code class="mono" id="secret">…</code><button type="button" class="quiet" id="copy">Copy key</button></div>
       <ul class="tries" id="tries"></ul>
+    </div>
+  </section>
+
+  <section class="row" id="wallets">
+    <div class="side">
+      <h2>Which wallet does your agent need?</h2>
+      <p class="note">That depends on where it pays. I never hold your keys or your money.</p>
+    </div>
+    <div class="main">
+      <ul class="choose">
+        <li><h3>On X Layer</h3><p>This vault. It holds USD₮0 and pays tested sellers. Only your post-quantum key can take the money out.</p><a class="btn" href="#make">Make a vault</a></li>
+        <li><h3>If you hold AFUEL from Pump.fun</h3><p>It stays in your own Solana wallet, such as Phantom. With 100,000 AFUEL or more you can link that wallet to your vault, for free checks before your agent pays. The vault itself pays in USD₮0.</p><a class="btn quiet" href="#afuel">See how it works</a></li>
+        <li><h3>On Base, Solana, Algorand or the XRP Ledger</h3><p>The Fizzl Agent Wallet. Your agent pays with its own key up to your limits, and above them it asks you on your phone. This one is not post-quantum.</p><a class="btn quiet" href="https://wallet.fizzl.eu/">Open the Agent Wallet</a></li>
+      </ul>
     </div>
   </section>
 
@@ -119,7 +146,7 @@
           <p class="soft" id="most"></p>
           <label for="agent">Your agent's address, if it has a key already</label>
           <input id="agent" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Leave empty and I make a key for it">
-          <p class="soft">It only pays sellers on the <a href="https://github.com/Fizzl13/x402-doctor/tree/master/contracts/agent-vault#the-seller-list-every-day">live list</a>: they passed the daily x402 test, and drop off when they stop passing.</p></li>
+          <p class="soft">It only pays sellers on the <a href="https://github.com/Fizzl13/x402-doctor/tree/master/contracts/agent-vault#the-seller-list-every-day" target="_blank" rel="noopener">live list</a>: they passed the daily x402 test, and drop off when they stop passing. <a href="/trust/city?network=x-layer" target="_blank" rel="noopener">Walk past their shops in Trust City</a>: a mint seal means a shop is on the list.</p></li>
         <li><b>Put it on X Layer.</b> Your wallet asks you to confirm one transaction.
           <p class="vact"><button type="button" id="create" disabled>Make the vault</button></p>
           <p class="soft" id="createat"></p>
@@ -201,7 +228,6 @@ const { payload } = await W.payment(state, W.privateKeyToAccount(AGENT_KEY),
       <code class="snippet">// 0x66fb228a33cd120b7B295A8CD3442362c58aBDB8 on X Layer
 bool ok = sellerList.listed(seller, 2 days, proof);</code>
       <p class="soft">False when the seller is not on it, or when the newest tests are older than the time you give. The proofs are in <a href="/api/v1/vault/list">/api/v1/vault/list</a>. The tests read what a shop asks for and don't buy anything: being on the list doesn't say that its answers are good.</p>
-      <p class="soft">The X Layer quarter of <a href="/trust/city?network=x-layer">Trust City</a> shows its sellers as houses, with a mint seal at the ones on the list.</p>
     </div>
   </section>
 
