@@ -3,7 +3,11 @@
 An agent that pays by itself can be tricked, and its key can be stolen. This is a wallet that keeps the damage small, and whose rules only a
 **post-quantum key** can change. X Layer checks that key itself: since 23 December 2026 it has a precompile for ML-DSA-65 (NIST FIPS 204).
 
-**Status: written and tested, not deployed, not audited.** Use it with small amounts only, once it is there.
+**Status: on X Layer mainnet since 30 December 2026, not audited.** Use it with small amounts only. The addresses are in
+[deployments.json](deployments.json): the seller list [`0x66fb…BDB8`](https://www.oklink.com/x-layer/address/0x66fb228a33cd120b7B295A8CD3442362c58aBDB8),
+the factory [`0x763F…00b3`](https://www.oklink.com/x-layer/address/0x763F0E7d91C65D29d0d4d41133CD696E5bCf00b3) and the code of every vault
+[`0x02ee…2A46`](https://www.oklink.com/x-layer/address/0x02eeA0E066faC7F2b2082F07Ad115a7675852A46). `node scripts/check.mjs` compares every byte there with
+what `src/` gives.
 
 | Who | Key | Can |
 |---|---|---|
@@ -60,6 +64,7 @@ ok  $0.06, above the limit per payment: refused (TetherToken: invalid signature)
 4. A seller whose key was stolen goes into [`seller-list-blocked.json`](../../lib/seller-list-blocked.json): that starts the same workflow, which waits for x402 Doctor
    to have it (some minutes) and takes the seller off, also when the last scan is old.
 5. An agent gets the sellers and their proofs from `GET /api/v1/vault/list`. A wrong proof is refused by the chain.
+6. The list stands on its own: any contract on X Layer can ask `listed(seller, maxAge, proof)`, with the same proofs.
 
 On 30 December 2026, 14 of the 15 payout addresses found on X Layer pass. The seven good days before that day are those of the sellers' endpoints on any network:
 X Layer by itself is only looked at from then on. A few sellers may take only USDC; a vault for USD₮0 can't pay those.
@@ -85,5 +90,7 @@ key (`listKeyDigest` and `signDigest` in [`vault.mjs`](vault.mjs)), then the new
 | [`src/MLDSA65.sol`](src/MLDSA65.sol) | the call to X Layer's precompile |
 | [`scripts/`](scripts) | the rehearsal on the real chain, deploying, comparing what is there, publishing the list |
 | [`vault.mjs`](vault.mjs) | keys, signatures, payments and proofs for a program or page |
+| [`wallet.mjs`](wallet.mjs) | what the page [x402-doctor.fizzl.eu/vault](https://x402-doctor.fizzl.eu/vault) and an agent do with a vault: make one, read it, pay, change it. `npm run build` puts it in one file for the page |
+| [`tests/page-server.mjs`](tests/page-server.mjs) | that page on your own machine, with X Layer replaced by an EVM in memory |
 | [`out/contracts.json`](out/contracts.json) | ABI and bytecode; `node build.mjs --check` rebuilds and compares |
 | [`THREAT-MODEL.md`](THREAT-MODEL.md) | who can attack it, what stops them, and what is left |

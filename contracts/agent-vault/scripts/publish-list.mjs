@@ -23,6 +23,10 @@ for (let i = 1; ; i++) {
   // The list on chain can be yesterday's because the server has not seen today's scan yet: then look again, and at the end that is fine.
   const soon = !not && body.current && body.on_chain.tested < day(0);
   if (!not && !(soon && !last && tries > 4)) { answer = body; break; }
+  // Before the very first list there may be no scan that made one yet. Once there was one, a list that is gone is a fault.
+  if (body.error === "no_file" && await client.readContract({ address: list, abi: SellerList.abi, functionName: "sequence" }) === 0n) {
+    console.log("::notice::no scan has made a list for X Layer yet: nothing published"); process.exit(0);
+  }
   if (last) fail(not);
   console.log(line(`${not ?? `the list on chain is of ${body.on_chain.tested}`}: looking again in a minute`));
   await wait(60);

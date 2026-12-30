@@ -801,7 +801,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     } catch (err) {
       const known = err instanceof VaultListError;
       if (!known) console.error(`[vault-list] ${err.message}`);
-      res.status(503).set({ 'cache-control': 'no-store', 'retry-after': '60' }).json({ error: known ? err.code : 'unavailable', message: known ? err.message : 'Try again in a minute.' });
+      res.status(503).set({ 'cache-control': 'no-store', 'retry-after': '60' }).json({ error: known ? err.code : 'unavailable', message: known ? err.message : 'Try again in a minute.', ...(what === 'summary' && vaultLists.contracts ? { contracts: vaultLists.contracts } : {}) }); // the page can still open a vault with these
     }
   };
   const vaultLimit = rateLimit({ windowMs: limits.windowMs, max: limits.max * 3, what: 'lookups' });
@@ -832,6 +832,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     }
   });
   app.get('/rob', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'rob.html')));
+  app.get('/vault', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'vault.html')));
   // The scoreboard of the game at /game/ (lib/game-scores.js): free. GET the boards, POST /run for a street that counts,
   // POST what the player did there: the server plays it again and keeps the score that comes out.
   const scores = gameScores || createGameScores({ store: env.CREDITS_REDIS_URL ? redisScoreStore(env.CREDITS_REDIS_URL) : memoryScoreStore() });

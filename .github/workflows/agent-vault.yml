@@ -4,10 +4,10 @@ name: Agent vault (X Layer)
 # every refusal). No network after npm ci, no keys.
 on:
   pull_request:
-    paths: ['contracts/agent-vault/**', '.github/workflows/agent-vault.yml']
+    paths: ['contracts/agent-vault/**', 'public/vault.*', 'public/vendor/agent-vault.js', '.github/workflows/agent-vault.yml']
   push:
     branches: [master]
-    paths: ['contracts/agent-vault/**', '.github/workflows/agent-vault.yml']
+    paths: ['contracts/agent-vault/**', 'public/vault.*', 'public/vendor/agent-vault.js', '.github/workflows/agent-vault.yml']
 
 permissions:
   contents: read

@@ -6,7 +6,7 @@
   "license": "AGPL-3.0-only",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test tests/vault.spec.mjs tests/scripts.spec.mjs"
+    "test": "node --test tests/vault.spec.mjs tests/scripts.spec.mjs tests/wallet.spec.mjs tests/page.spec.mjs"
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1",
@@ -16,6 +16,7 @@
     "@ethereumjs/common": "10.2.0",
     "@ethereumjs/evm": "10.2.0",
     "@ethereumjs/util": "10.2.0",
+    "esbuild": "0.28.1",
     "solc": "0.8.39"
   }
 }

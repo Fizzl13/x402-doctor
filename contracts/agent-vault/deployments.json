@@ -1,0 +1,12 @@
+{
+  "xlayer": {
+    "list": "0x66fb228a33cd120b7B295A8CD3442362c58aBDB8",
+    "factory": "0x763F0E7d91C65D29d0d4d41133CD696E5bCf00b3",
+    "code": "0x02eeA0E066faC7F2b2082F07Ad115a7675852A46",
+    "block": 79864869,
+    "transactions": [
+      "0x63fb0bbcf1e624082d8c2343214a5c858a2573636b33367ee485ad3dae6e45e5",
+      "0x3b16d8fa596363b6810d178ede7aefeab347b38a82f497362dbb97be1fb091d0"
+    ]
+  }
+}
