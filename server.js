@@ -18,7 +18,8 @@ const { createReputation } = require('./lib/sas-reputation');
 const { createLimitsReader } = require('./lib/limits-policy');
 const { createRobAgent } = require('./lib/rob-agent');
 const { createGameScores, memoryScoreStore, redisScoreStore } = require('./lib/game-scores');
-const { createSellerProof } = require('./lib/seller-proof');
+const { createSellerProof, ListError } = require('./lib/seller-proof');
+const { createSellerListPq, redisListSignatures, memoryListSignatures } = require('./lib/seller-list-pq');
 const { createNearFacilitator, nearConfig } = require('./lib/near-facilitator');
 const { facilitatorOf, summarizeFacilitator } = require('./lib/facilitator-usage');
 const PAYEE_DELEGATIONS = require('./lib/payee-delegations.json');
@@ -347,7 +348,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, gameScores = null, sellerProof = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
+function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, gameScores = null, sellerProof = null, listSignatures = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -467,7 +468,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/v1/outcome' ? examJson(req, res, () => examForward(req, res, next)) : examForward(req, res, next)));
 
   // The post-quantum receipt key (lib/pq-cosign.js): published even when off, so a client can see it is off.
-  const pqKeys = () => (signer && signer.pq ? signer.pq.keyFile(SERVICE) : { service: SERVICE, keys: [], note: 'Post-quantum cosignatures are off (no PQ_SIGNER_SEED).' });
+  const retiredPqKeys = String(env.PQ_RETIRED_KEY_IDS || '').split(',').map((s) => s.trim().toLowerCase()).filter((s) => /^[0-9a-f]{64}$/.test(s));
+  const pqKeys = () => (signer && signer.pq ? { ...signer.pq.keyFile(SERVICE), ...(retiredPqKeys.length ? { retired_key_ids: retiredPqKeys } : {}) } : { service: SERVICE, keys: [], note: 'Post-quantum cosignatures are off (no PQ_SIGNER_SEED).' });
   app.get('/.well-known/fizzl-pq-keys.json', (_req, res) => res.set('cache-control', 'public, max-age=300').set('access-control-allow-origin', '*').json({ ...pqKeys(), how: 'Ask for a cosignature with the header X-Fizzl-PQ: 1 or ?pq=1 on a paid route; it is in receipt.pq_cosignature. Signed bytes: UTF-8 of domainPrefix + payload_digest, payload_digest = SHA-256 of the message the EIP-191 signature covers (canonical JSON of the body with the receipt minus signature and pq_cosignature). key id = SHA-256 of the public key. POST /api/v1/verify checks both signatures.' }));
   // did:web for the x402 Offer and Receipt extension (lib/offer-receipt.js): who signs the standard receipts.
   app.get('/.well-known/did.json', (_req, res) => res.set('cache-control', 'public, max-age=300').set('access-control-allow-origin', '*').json(didDocument(env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu', signer)));
@@ -767,6 +769,25 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     } catch (err) {
       if (!err.code) console.error(`[seller-proof] ${err.message}`);
       res.status(503).set({ 'cache-control': 'no-store', 'retry-after': '60' }).json({ error: err.code || 'unavailable', message: err.code ? err.message : 'Try again in a minute.' });
+    }
+  });
+  // The ML-DSA-65 signature under the list on chain (lib/seller-list-pq.js), or under an older version: ?sequence=20. Free.
+  // PQ_RETIRED_KEY_IDS: the ids (SHA-256 of the public key, with commas) of keys that signed here before a change of PQ_SIGNER_SEED.
+  const listPq = createSellerListPq({ pq: signer?.pq ?? null, proofs: sellerProofs, retired: retiredPqKeys, store: listSignatures || (env.CREDITS_REDIS_URL && signer?.pq ? redisListSignatures(env.CREDITS_REDIS_URL) : memoryListSignatures()) });
+  app.get('/api/v1/seller-list/signature', openToAll, rateLimit({ windowMs: limits.windowMs, max: limits.max * 3, what: 'lookups' }), async (req, res) => {
+    const n = req.query.sequence;
+    if (n !== undefined && !(typeof n === 'string' && /^[1-9]\d{0,14}$/.test(n))) return res.status(400).json({ error: 'sequence must be a whole number, as in on_chain.sequence' });
+    res.set('cache-control', 'no-store');
+    if (!listPq.enabled) return res.status(503).json({ error: 'not_configured', message: 'This server has no post-quantum key.' });
+    try {
+      const answer = n === undefined ? await listPq.now() : await listPq.at(Number(n));
+      if (!answer) return res.status(404).json({ signed: false, reason: `No signature is kept for version ${n}.` });
+      if (answer.signed && answer.kept !== false) res.set('cache-control', `public, max-age=${n === undefined ? 30 : 86400}`);
+      res.status(answer.signed ? 200 : 409).json(answer);
+    } catch (err) {
+      const known = err instanceof ListError; // not the codes of Node's own errors (ECONNRESET)
+      if (!known) console.error(`[seller-list-pq] ${err.message}`);
+      res.status(503).set('retry-after', '60').json({ error: known ? err.code : 'unavailable', message: known ? err.message : 'Try again in a minute.' });
     }
   });
   // "Rob my agent" (lib/rob-agent.js, public/rob.html): a devnet agent whose key is published on purpose. Free. GET:

@@ -29,17 +29,19 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  # One group for publishing. A look (address, dry-run) has its own: only one run waits per group, and it would take
-  # the place of a waiting publish.
-  group: limits-list-${{ github.ref }}-${{ inputs.mode || 'publish' }}
-  cancel-in-progress: false
-
 jobs:
   publish:
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 30 # a slow node with every retry used
+    concurrency:
+      # One group for publishing. A look (address, dry-run) has its own: only one run waits per group, and it would take
+      # the place of a waiting publish.
+      group: limits-list-${{ github.ref }}-${{ inputs.mode || 'publish' }}
+      cancel-in-progress: false
+    outputs:
+      sequence: ${{ steps.publish.outputs.sequence }}
+      root: ${{ steps.publish.outputs.root }}
     steps:
       - name: Is there a key?
         id: key
@@ -73,6 +75,7 @@ jobs:
             echo '{}' > seller-list.json
           fi
       - name: Publish
+        id: publish
         if: steps.key.outputs.set == 'true'
         run: |
           case "$MODE" in
@@ -84,3 +87,27 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
           LIST_UPDATER_KEY: ${{ secrets.LIST_UPDATER_KEY }}
+
+  # x402 Doctor signs a version when somebody asks for it (lib/seller-list-pq.js): this asks, so that every version gets a second
+  # signature. A job of its own, outside the group above: a blocked seller doesn't wait for it. The list is on chain already
+  # and pays without it, so a server that is away is a warning, not a failure.
+  second-signature:
+    needs: publish
+    if: needs.publish.outputs.sequence != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask x402 Doctor for it
+        run: |
+          url=https://x402-doctor.fizzl.eu/api/v1/seller-list/signature
+          for wait in 45 45 45 45 45 45 45 45 0; do # GitHub can serve the file before this one for five minutes
+            if curl -s --max-time 20 "$url" -o signature.json && jq -e --arg s "$SEQUENCE" --arg r "$ROOT" \
+              '.signed == true and .kept != false and (.statement.sequence | tostring) == $s and .statement.root == $r' signature.json > /dev/null; then
+              jq -r '"Version \(.statement.sequence), root \(.statement.root), key \(.key.key_id)"' signature.json; exit 0
+            fi
+            sleep "$wait"
+          done
+          echo "::warning::No second signature under version $SEQUENCE of the list yet: $(head -c 300 signature.json 2>/dev/null)"
+        env:
+          SEQUENCE: ${{ needs.publish.outputs.sequence }}
+          ROOT: ${{ needs.publish.outputs.root }}

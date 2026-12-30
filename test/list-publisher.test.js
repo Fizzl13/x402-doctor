@@ -340,8 +340,9 @@ test('the command: publishes, looks, proves, and ends in an error after a pause'
   await once(server, 'listening');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'list-'));
   const save = (name, x) => { const f = path.join(dir, name); fs.writeFileSync(f, JSON.stringify(x)); return f; };
+  const outputs = path.join(dir, 'outputs'), told = () => (fs.existsSync(outputs) ? fs.readFileSync(outputs, 'utf8') : '');
   const cmd = (...args) => new Promise((resolve) => {
-    execFile(process.execPath, [path.join(__dirname, '../scripts/publish-seller-list.js'), ...args], { env: { ...process.env, GITHUB_STEP_SUMMARY: '', LIST_UPDATER_KEY: KEY, LIMITS_RPC_URL: `http://127.0.0.1:${server.address().port}` } }, (err, out, errOut) => resolve({ code: err?.code || 0, out: out + errOut }));
+    execFile(process.execPath, [path.join(__dirname, '../scripts/publish-seller-list.js'), ...args], { env: { ...process.env, GITHUB_STEP_SUMMARY: '', GITHUB_OUTPUT: outputs, LIST_UPDATER_KEY: KEY, LIMITS_RPC_URL: `http://127.0.0.1:${server.address().port}` } }, (err, out, errOut) => resolve({ code: err?.code || 0, out: out + errOut }));
   });
   try {
     const f = save('list.json', file), seller = file.sellers[0];
@@ -351,6 +352,11 @@ test('the command: publishes, looks, proves, and ends in an error after a pause'
     assert.match((await cmd('--list', f, '--proof', seller.pay_to)).out, /not the one of this file/);
     const done = await cmd('--list', f);
     assert.deepEqual([done.code, chain.s.sent, chain.s.total], [0, 1, 3 + 3], done.out);
+    // What the job for the second signature gets: the version on chain, after a publish, and never after a look.
+    assert.equal(told(), `sequence=${chain.s.sequence}\nroot=${chain.s.root.toString('hex')}\n`);
+    fs.rmSync(outputs);
+    assert.match((await cmd('--list', f, '--dry-run')).out, /already has this list/);
+    assert.equal(told(), '');
     const p = JSON.parse((await cmd('--list', f, '--proof', seller.pay_to)).out);
     let node = leafOf(seller.token_account);
     for (const x of p.proof) node = nodeOf(node, Buffer.from(x, 'hex'));
@@ -358,6 +364,7 @@ test('the command: publishes, looks, proves, and ends in an error after a pause'
     assert.match((await cmd('--proof', seller.pay_to)).out, /name the list file/);
     const paused = await cmd('--list', save('broken.json', {}), '--urgent');
     assert.deepEqual([paused.code, chain.s.total], [1, 0], paused.out);
+    assert.equal(told(), '');
     assert.match(paused.out, /is paused because a seller was blocked/);
     fs.writeFileSync(path.join(dir, 'half.json'), '{"version":1,');
     chain.s.root = Buffer.alloc(32, 1); chain.s.total = 3;
@@ -378,5 +385,13 @@ test('the workflow: on master, no write rights, the key only where it is used, a
   assert.match(yml, /if \[ -n "\$LIST_UPDATER_KEY" \]; then echo "set=true"/);
   assert.match(yml, /ref: master/);
   assert.match(yml, /push:\n {4}branches: \[master\]\n {4}paths: \[lib\/seller-list-blocked\.json\]\n/, 'a push is urgent, so only the blocklist');
+  // The second signature: outside the publishing group, and only for a version that is on chain.
+  const [publish, second] = yml.split('  second-signature:\n');
+  assert.match(publish, /\n {4}concurrency:\n/);
+  assert.doesNotMatch(yml, /\nconcurrency:/);
+  assert.match(publish, /\n {4}outputs:\n {6}sequence: \$\{\{ steps\.publish\.outputs\.sequence \}\}\n {6}root: \$\{\{ steps\.publish\.outputs\.root \}\}\n/);
+  assert.match(publish, /- name: Publish\n {8}id: publish\n/);
+  assert.match(second, /if: needs\.publish\.outputs\.sequence != ''/);
+  assert.doesNotMatch(second, /concurrency|secrets/);
   assert.match(yml, / {12}address\) node scripts\/publish-seller-list\.js --address ;;\n {12}dry-run\) node \S+ --list seller-list\.json --dry-run ;;/);
 });

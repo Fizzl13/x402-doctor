@@ -280,6 +280,33 @@ test('a file that does not add up or is gone: the one before stays; without one:
   await assert.rejects(stand(await fileOf(1), { env: { LIMITS_CLUSTER: 'mainnet' } }).proofs.summary(), { code: 'not_on_this_network' });
 });
 
+test('what may be signed: only the newest list worked out here, read again, with the right number of sellers', async (t) => {
+  quiet(t);
+  const w = stand(await fileOf(5, { index_day: '2026-12-22' }), {}), old = w.file, may = async () => (await w.proofs.toSign()).why;
+  const s = await w.proofs.toSign(), v = await w.proofs.version();
+  assert.deepEqual([s.why, s.cluster, s.list, s.sequence, s.total, s.root], [null, 'devnet', LIST, 7, 6, (await w.proofs.summary()).on_chain.root]);
+  assert.deepEqual([v.current, v.root], [true, s.root]);
+  assert.deepEqual(w.proofs.where(), { cluster: 'devnet', program: PROGRAM, list: LIST });
+  const chain = (o) => { w.clock += 20_000; w.chain = publish(o.file ?? w.file, o); };
+  chain({ sequence: 8n, total: 999_999 }); // the right root, with another number of sellers
+  assert.match(await may(), /number of sellers/);
+  w.file = await fileOf(7); chain({ sequence: 9n });
+  assert.equal(await may(), null, 'the new file is read before the question is answered');
+  chain({ sequence: 10n, file: old }); // the robot's key puts yesterday's list back
+  assert.deepEqual([(await w.proofs.version()).current, await may()], [true, 'There is a newer scan, and its list is not on chain yet.']);
+  w.clock += 20_000; w.chain = account({ root: 'ee'.repeat(32), total: 6, sequence: 11n });
+  assert.match(await may(), /not the last one read here/);
+  assert.equal((await w.proofs.version()).current, false);
+  chain({ sequence: 12n }); w.fileStatus = 500;
+  assert.match(await may(), /can't be read right now/);
+  w.fileStatus = 200; w.clock += 20_000;
+  assert.equal(await may(), null);
+  const n = w.files; await may(); await may();
+  assert.equal(w.files, n, 'at most one read in ten seconds');
+  chain({ sequence: 13n, paused: true, root: '00'.repeat(32), total: 0 });
+  assert.ok(await may());
+});
+
 test('blocked since the file was built: off the list right away, and the others keep a proof', async () => {
   const list = await fileOf(5);
   const blocked = { [addr(2)]: 'key stolen' };
