@@ -319,6 +319,25 @@ want to know whether a payer is one of many wallets run by one operator (a swarm
   (`busy` when too many wait, `chain_unavailable` otherwise), and the search is stopped.
 - A bad address or another network is a 400 before the 402; a failed chain read is a 503 and is not charged.
 
+### Is a wallet's public key visible: `GET /api/v1/quantum-check`
+
+`GET /api/v1/quantum-check?address=<address>`, **free, 10 a day per visitor** (and 1,000 a day for everyone together), also
+as a page at [/quantum-check](https://x402-doctor.fizzl.eu/quantum-check). Most chains use signatures that a large enough
+quantum computer could break if it knows the public key; no such computer exists today. The check only reads the chain
+([`lib/quantum-check.js`](lib/quantum-check.js)):
+
+- `outcome`: `visible`, `not_seen`, `post_quantum` (an Algorand account that signs with Falcon-1024), `split` (a Fizzl agent
+  vault on X Layer: the owner's key is ML-DSA-65, the agent's is ECDSA) or `cannot_say` (a contract, a program address, a
+  chain that didn't answer), with `title`, `why` and `evidence` (a transaction, or the block it was read at).
+- `not_seen` is no proof that the key was never shown: `looked_at` and `not_looked_at` say what was read and what wasn't.
+- EVM: transactions sent and code (contracts, EIP-7702) on nine chains, USDC permits, and signed USDC payments (EIP-3009, as
+  in x402) on Base in the last 3 days. A transaction count of 0 says nothing about those. A contract names its owners when
+  it has `getOwners()` or `owner()`.
+- Solana and Stellar: the address is the key. Algorand: how the account signs, also after rekeying. XRP Ledger: the first
+  transaction signed with a key that may sign for the account now. Concordium: the keys stand in the account.
+- `today`: what post-quantum signatures the chain has, with the date it was looked up and a source.
+- A chain that doesn't answer is a 502 and doesn't count. The usage log keeps the chain and the outcome, not the address.
+
 ### Before an expensive call: `GET /api/v1/preflight/deep`
 
 `GET /api/v1/preflight/deep?url=<endpoint>&max_usd=0.5`, **$0.01 USDC per call**: everything the preflight answers,
