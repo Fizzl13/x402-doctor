@@ -109,6 +109,16 @@ returns `{ url, method, overall, checks[], challenge, share_url }`. `body` is an
 16 KB) for a POST that checks its input before the 402; it implies POST, and the report says which body reached the 402
 (`body`, and `body_source` when it came from the seller's `/openapi.json`). `share_url` is the page link above, to paste into an issue or a chat. Rate-limited to 10 diagnoses per minute per IP.
 
+### The game
+
+`/game/` is "Pay or walk away?", a free 3D browser game about the faults this service finds; play money only. The scoreboard
+takes no score from the page. `POST /api/v1/game/run` hands out a street (a seed, signed), `POST /api/v1/game/scores` takes the
+moves and the tick of each, and the server plays them again with the same `public/game/rules.js`. A street counts once, within six
+hours, and not sooner than the game can have lasted. `GET /api/v1/game/scores` shows today and all time. Scores are kept in the
+credits Redis (`CREDITS_REDIS_URL`) under `fizzl-game:`; without it until the next restart. After a change to a rule `RULES` goes
+up, and after a new texture or shape `data-v` in `public/game/index.html`. One visitor (an IPv6 one per /64) can send 60 scores a day; a program that
+plays well still counts. `TAKEN_OFF` in `lib/game-scores.js` takes a score off for good.
+
 ## Paid API for agents (x402)
 
 `GET /api/v1/diagnose?url=<endpoint>&method=GET|POST` returns the same report, **$0.01 USDC per call** on Base or
@@ -1546,6 +1556,8 @@ lib/trust-index.js     Reads the published index for preflight and /api/trust
 lib/index-files.js     The index in parts (index/meta.json, index/<nn>.ndjson): written, read, loaded over HTTP
 scripts/trust-scan.js  Daily scan entry point (trust-scan.yml): plan, one share of the sellers, merge
 public/trust.html      /trust page
+public/game/           /game/: "Pay or walk away?", a 3D browser game with play money. rules.js is the game without pictures
+lib/game-scores.js     Its scoreboard: hands out a street, plays the sent moves again and keeps the score that comes out
 lib/media.js           Serves the explainer and paid-fix videos from their branches (/media/explainer.mp4, /media/fix.mp4)
 media/explainer/       Explainer video pipeline (script, voice, recording, encoding)
 lib/diagnose.js        The checks

@@ -25,6 +25,8 @@ The on-chain program in `programs/fizzl-limits` has a [threat model of its own](
    ichimoku-signal use too.
 5. **The verdict**: an endpoint can't talk its way into a "go", and what is signed is what was found.
 6. **The servers**: what they can reach that the internet can't, and their memory.
+7. **The game's scoreboard** (`lib/game-scores.js`): play money, but a score is only what the server finds when it plays the
+   sent moves again, on a street it handed out itself, once. It shares the Redis with the credits, under `fizzl-game:` only.
 
 ## Who is on the other side
 

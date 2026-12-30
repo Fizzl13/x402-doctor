@@ -108,7 +108,7 @@
   }
   .fine { color: var(--soft); font-size: 15px; margin: 18px 0 0; max-width: 78ch; }
 
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 20px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 20px; }
   .tile { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--ink-2); color: var(--text); text-decoration: none; transition: border-color .2s, transform .2s; }
   .tile:hover { border-color: var(--mint-line); transform: translateY(-3px); }
   .tile .pic { aspect-ratio: 16/9; width: 100%; height: auto; object-fit: cover; display: block; background: var(--ink); }
@@ -267,7 +267,7 @@
   .film li { padding: 14px 0; border-top: 1px solid var(--line); color: var(--soft); }
   .film li b { color: var(--text); font-weight: 600; }
   .tile .pic.type { display: grid; align-content: center; padding: 0 20px; background: radial-gradient(120% 120% at 90% 0%, rgba(97,245,195,.18), transparent 60%), var(--ink); }
-  .tile .pic.type b { font: 700 clamp(60px, 7vw, 88px)/.9 var(--head); letter-spacing: -.03em; color: transparent; -webkit-text-stroke: 1.5px var(--mint); }
+  .tile .pic.type b { font: 700 clamp(56px, 5.4vw, 88px)/.9 var(--head); letter-spacing: -.03em; color: transparent; -webkit-text-stroke: 1.5px var(--mint); }
   .tile .pic.type span { color: var(--soft); font-size: 16px; margin-top: 8px; }
 </style>
 <script type="application/ld+json">
@@ -493,11 +493,12 @@
 
   <section aria-labelledby="lookTitle">
     <h2 id="lookTitle">Walk through the market</h2>
-    <p class="intro">Three things to try, all free.</p>
+    <p class="intro">Four things to try, all free.</p>
     <div class="tiles">
       <a class="tile" href="/trust/city"><img class="pic" src="/media/trust-town-card.webp?v=1" width="720" height="405" alt="A round canal city at sunset, its houses in rings with water between them" loading="lazy" decoding="async"><div class="txt"><h3>Trust City</h3><p>Every seller is a canal house. Lights on: it can be paid today. Walk through it in 3D.</p></div></a>
       <a class="tile" href="/payer-check"><img class="pic" src="/media/payer-check-card.webp?v=2" width="720" height="405" alt="A wallet linked to its funder and to other wallets of the same funder" loading="lazy" decoding="async"><div class="txt"><h3>Payer check</h3><p>Who funded the wallet that pays you? See if many payers share one funder, and screen both against OFAC.</p></div></a>
       <a class="tile" href="/rob"><div class="pic type" aria-hidden="true"><b>10,000</b><span>test dollars, and the key is public</span></div><div class="txt"><h3>Rob my agent</h3><p>I published an AI agent's secret key on Solana's test network. Try to take its money.</p></div></a>
+      <a class="tile" href="/game/"><img class="pic" src="/media/game-card.webp?v=1" width="720" height="405" alt="A soap bubble with eight small green agents in front of a lit shop on a rainy night" loading="lazy" decoding="async"><div class="txt"><h3>Pay or walk away?</h3><p>A game in 3D. Lead eight agents down a street where not every shop is real, and get on the scoreboard.</p></div></a>
     </div>
     <div class="links">
       <a href="/trust"><b>Trust Index</b>The 30-day record of every endpoint in the scan.</a>
