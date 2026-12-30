@@ -1,0 +1,29 @@
+name: Agent vault (X Layer)
+
+# contracts/agent-vault: the committed bytecode is what the sources give, and the contracts in an EVM in memory (rules, list, owner's key,
+# every refusal). No network after npm ci, no keys.
+on:
+  pull_request:
+    paths: ['contracts/agent-vault/**', '.github/workflows/agent-vault.yml']
+  push:
+    branches: [master]
+    paths: ['contracts/agent-vault/**', '.github/workflows/agent-vault.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: contracts/agent-vault
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: node build.mjs --check
+      - run: npm test

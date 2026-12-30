@@ -1,0 +1,60 @@
+# Agent vault: a wallet for AI agents on X Layer
+
+An agent that pays by itself can be tricked, and its key can be stolen. This is a wallet that keeps the damage small, and whose rules only a
+**post-quantum key** can change. X Layer checks that key itself: since 23 December 2026 it has a precompile for ML-DSA-65 (NIST FIPS 204).
+
+**Status: written and tested, not deployed, not audited.** Use it with small amounts only, once it is there.
+
+| Who | Key | Can |
+|---|---|---|
+| Owner | ML-DSA-65, checked by X Layer | set the rules, take money out, replace the agent's key or their own |
+| Agent | an ordinary key (secp256k1) on a server | pay over x402: at most so much a payment, so many payments a day, only sellers on the list |
+| List | ML-DSA-65, x402 Doctor's | say which sellers on X Layer keep passing the daily x402 test |
+| Anyone | none | send the transactions: the signatures decide, not the sender |
+
+```
+agent signs an x402 payment  ->  facilitator  ->  USD₮0: transferWithAuthorization  ->  "is this signature good?"  ->  the vault
+                                                                                          this very transfer · amount · today's number · seller on the list of now
+```
+
+The agent pays any x402 seller that takes USD₮0 on X Layer, with a normal "exact" payment. The seller and the facilitator need nothing new:
+the facilitator code of `@x402/evm` 2.34.0 takes these payments as they are. The vault answers the
+token's question (EIP-1271) **at the moment the money moves**, so a seller that went off the list a minute ago is not paid.
+
+## How the day limit works without bookkeeping
+
+The token asks a read-only question, so the vault can't count. It uses the token's own memory: every payment has a number (EIP-3009's nonce)
+that the token takes once. The vault only accepts today's numbers 0 … `perDay` − 1 (`nonce = UTC day × 2³² + number`). After those, nothing
+more moves until midnight UTC. The most a stolen agent key can spend is `perPayment × perDay` a day, at sellers on the list.
+
+## Try it
+
+```sh
+npm ci --ignore-scripts
+npm test                      # the contracts in an EVM in memory
+node scripts/on-x-layer.mjs   # the same on the real X Layer: real USD₮0, real ML-DSA-65 check, in one eth_call. Sends nothing
+```
+
+The second one, on 30 December 2026 (behind a proxy, put `NODE_USE_ENV_PROXY=1` in front):
+
+```
+ok  the seller list is published: done, 85775 gas
+ok  a vault is made: done, 188927 gas
+ok  the agent pays a listed seller $0.01: done, 98881 gas
+ok  the same payment again: refused (TetherToken: auth invalid)
+ok  a seller that is not on the list: refused (TetherToken: invalid signature)
+ok  $0.06, above the limit per payment: refused (TetherToken: invalid signature)
+…
+```
+
+## Files
+
+| File | What |
+|---|---|
+| [`src/AgentVault.sol`](src/AgentVault.sol) | the wallet: the owner's actions and the check on every payment |
+| [`src/AgentVaultFactory.sol`](src/AgentVaultFactory.sol) | makes one, with the owner's signature |
+| [`src/SellerList.sol`](src/SellerList.sol) | the list of sellers, as one Merkle root |
+| [`src/MLDSA65.sol`](src/MLDSA65.sol) | the call to X Layer's precompile |
+| [`vault.mjs`](vault.mjs) | keys, signatures, payments and proofs for a program or page |
+| [`out/contracts.json`](out/contracts.json) | ABI and bytecode; `node build.mjs --check` rebuilds and compares |
+| [`THREAT-MODEL.md`](THREAT-MODEL.md) | who can attack it, what stops them, and what is left |

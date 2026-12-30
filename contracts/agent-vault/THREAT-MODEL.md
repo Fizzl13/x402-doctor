@@ -1,0 +1,36 @@
+# Agent vault: threat model
+
+For whoever reviews the contracts. Not deployed yet, no outside audit.
+
+**The promise:** without the owner's ML-DSA-65 key, tokens leave a vault only as an x402 payment that the agent signed, of at most `perPayment`, with
+one of the day's `perDay` numbers, to an address on the seller list of that moment, while that list is not older than `maxListAge`.
+
+| # | Attack | Stopped by | Test |
+|---|---|---|---|
+| 1 | The agent's key is stolen: pay yourself | the seller must be on the list, proven at that moment | `a stolen agent key…` |
+| 2 | … one large payment, or many | `perPayment`; only today's numbers 0 … `perDay` − 1, each taken once by the token | `the agent pays…`, `a stolen agent key…` |
+| 3 | … sign a permit, an approval, a cancellation or anything else | the digest must be this very `TransferWithAuthorization`, in the token of the rules, from this vault | `the vault signs for nothing but…` |
+| 4 | Change a payment on its way | the digest is rebuilt from the transfer | `a stolen agent key…` |
+| 5 | A second form of the same signature, or one that recovers to address 0 | low `s` only; agent 0 is refused | `the vault signs…`, `only the owner's… changes the rules…` |
+| 6 | Pay a seller that dropped off, with an old proof | the proof is folded to the root of now | `the list: …` |
+| 7 | Stop the list's updates so that a bad seller stays on | an older list than `maxListAge` pays nobody | `the list: …` |
+| 8 | Publish a list of one's own, or an old one | ML-DSA-65 over chain, list, number, root, total and day; the next number only; no day before the last one | `the list changes only…` |
+| 9 | Use an owner's signature twice, or elsewhere | bound to the chain, the vault, `ownerNonce`, a deadline and the exact action | `only the owner's…`, `only the owner takes…` |
+| 10 | Move the borders between key, signature and message (the precompile gets them joined) | both lengths are fixed | `a key or signature of another length…` |
+| 11 | Set up someone else's vault, or the shared code | the factory sets up in the same transaction; a second setup is refused | `a vault is made only…` |
+| 12 | Make a vault with a key that nobody has | the owner's key signs the creation | `a vault is made only…` |
+| 13 | Hand over to a mistyped key | the new key signs too, for the owner and for the list | `another owner's key…`, `the list changes only…` |
+| 14 | Run it where the precompile doesn't exist | an empty answer verifies nothing | `on a chain without the precompile…` |
+
+## What is left
+
+- **The agent's key is ordinary ECDSA**, like every X Layer transaction. A quantum computer that breaks it has what a thief has: `perPayment × perDay` a day, at
+  listed sellers. Around midnight UTC two days' worth can go in a few minutes.
+- **The token.** USD₮0 can be upgraded, and its maker can block an address. The vault can't help that.
+- **The precompile** is X Layer's. If the chain changed it, the owner's checks would change with it.
+- **The list is Fizzl's.** Whoever has the list's key decides which sellers can be paid, not how much. An owner can name another list contract.
+- **The list says "passes the daily test"**, not "delivers what it sells".
+- **The owner's key can't be recovered.** Lost means: the agent can pay on, nothing else.
+- **A payment must settle on the day it was signed for.** One that is signed just before midnight UTC and sent after it is refused; nothing is lost.
+- **The day limit counts payments, not dollars.** A refused or unsent payment leaves its number free; two payments with one number can't both land.
+- **No outside audit.** Small amounts only.
