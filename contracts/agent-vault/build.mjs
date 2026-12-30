@@ -24,7 +24,7 @@ export function compile(dir = "src", { code = false } = {}) {
 export async function bundle() {
   const { build } = await import("esbuild");
   const { outputFiles } = await build({ entryPoints: [`${here}wallet.mjs`], bundle: true, write: false, minify: true, format: "iife", globalName: "AgentVault", target: "es2022", legalComments: "eof", charset: "utf8" });
-  return `// Built from contracts/agent-vault (npm run build): wallet.mjs with viem and @noble/post-quantum, both MIT.\n${outputFiles[0].text}`;
+  return `// Built from contracts/agent-vault (npm run build): wallet.mjs with viem and @noble/post-quantum, both MIT, and X Layer's post-quantum SDK (xlayer-pqc, MIT or Apache-2.0).\n${outputFiles[0].text}`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

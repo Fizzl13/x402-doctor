@@ -2,6 +2,7 @@
 
 An agent that pays by itself can be tricked, and its key can be stolen. This is a wallet that keeps the damage small, and whose rules only a
 **post-quantum key** can change. X Layer checks that key itself: since 23 December 2026 it has a precompile for ML-DSA-65 (NIST FIPS 204).
+The owner's key and signatures are made with [X Layer's own post-quantum SDK](xlayer-pqc/README.md).
 
 **Status: on X Layer mainnet since 30 December 2026, not audited.** Use it with small amounts only. The addresses are in
 [deployments.json](deployments.json): the seller list [`0x66fb…BDB8`](https://www.oklink.com/x-layer/address/0x66fb228a33cd120b7B295A8CD3442362c58aBDB8),
@@ -123,6 +124,7 @@ key (`listKeyDigest` and `signDigest` in [`vault.mjs`](vault.mjs)), then the new
 | [`src/SellerList.sol`](src/SellerList.sol) | the list of sellers, as one Merkle root |
 | [`src/MLDSA65.sol`](src/MLDSA65.sol) | the call to X Layer's precompile |
 | [`scripts/`](scripts) | the rehearsal on the real chain, deploying, comparing what is there, publishing the list |
+| [`xlayer-pqc/`](xlayer-pqc) | X Layer's post-quantum SDK, unchanged: the ML-DSA-65 key, its signatures, and the question to the precompile |
 | [`vault.mjs`](vault.mjs) | keys, signatures, payments and proofs for a program or page |
 | [`agent.mjs`](agent.mjs) | `fetch` for an agent that pays out of a vault |
 | [`wallet.mjs`](wallet.mjs) | what the page [x402-doctor.fizzl.eu/vault](https://x402-doctor.fizzl.eu/vault) and an agent do with a vault: make one, read it, pay, change it. `npm run build` puts it in one file for the page |

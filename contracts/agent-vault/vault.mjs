@@ -1,13 +1,16 @@
 // What a program needs around the contracts: the owner's ML-DSA-65 key and signatures, the agent's x402 payments, and the seller list.
 // Used by the tests, the scripts and the page. No network in here, and nothing that a browser lacks.
 import { concatHex, encodeAbiParameters, encodeFunctionData, getAddress, getContractAddress, keccak256, parseSignature, sha256, stringToHex, toHex } from "viem";
-import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+import * as sdk from "./xlayer-pqc/ml-dsa/index.js"; // X Layer's own post-quantum SDK, unchanged (xlayer-pqc/README.md)
 
 export const X_LAYER = 196;
 export const USDT = { address: "0x779Ded0c9e1022225f8E0630b35a9b54bE713736", name: "USD₮0", version: "1", decimals: 6 };
 
 /** Where X Layer checks ML-DSA-65: public key, signature and message in, 32 bytes with 1 or 0 out. */
-export const PRECOMPILE = "0x786C617965720000000000000000000000000100";
+export const PRECOMPILE = getAddress(sdk.ML_DSA_PRECOMPILE_ADDRESS_HEX);
+/** The question to it, as an eth_call; and its answer, true or false. Anything else than a 1 or a 0 throws. */
+export const askPrecompile = (publicKey, signature, message) => sdk.ethCallRequest(sdk.encodeVerifyInput(sdk.fromHex(publicKey), sdk.fromHex(signature), sdk.fromHex(message)));
+export const precompileSays = (output) => sdk.decodeOutput(output);
 
 const RULES = { type: "tuple", components: [{ name: "agent", type: "address" }, { name: "token", type: "address" }, { name: "list", type: "address" }, { name: "perPayment", type: "uint128" }, { name: "perDay", type: "uint32" }, { name: "maxListAge", type: "uint32" }] };
 const PAYMENT = { type: "tuple", components: [{ name: "to", type: "address" }, { name: "value", type: "uint256" }, { name: "validAfter", type: "uint256" }, { name: "validBefore", type: "uint256" }, { name: "nonce", type: "bytes32" }, { name: "proof", type: "bytes32[]" }, { name: "r", type: "bytes32" }, { name: "s", type: "bytes32" }, { name: "v", type: "uint8" }] };
@@ -19,8 +22,8 @@ const enc = (types, values) => encodeAbiParameters(t(...types), values);
 /** `seed`: 32 random bytes that only the owner has, and must keep. Without them there is no way to the money. */
 export function ownerKey(seed) {
   if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new Error("ownerKey needs a seed of 32 bytes: keep it, it is the only way to the vault");
-  const { publicKey, secretKey } = ml_dsa65.keygen(seed);
-  return { publicKey: toHex(publicKey), hash: keccak256(toHex(publicKey)), sign: (message) => toHex(ml_dsa65.sign(hexBytes(message), secretKey)) };
+  const { publicKey, secretKey } = sdk.keygenFromSeed(seed);
+  return { publicKey: toHex(publicKey), hash: keccak256(toHex(publicKey)), sign: (message) => toHex(sdk.sign(secretKey, hexBytes(message))) };
 }
 const hexBytes = (h) => Uint8Array.from(h.slice(2).match(/../g) ?? [], (x) => parseInt(x, 16));
 
