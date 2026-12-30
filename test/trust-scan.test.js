@@ -739,7 +739,7 @@ test('PayAI and Dexter: what the facilitator saw in the last 30 days, pages by w
     { resource: 'https://c.example/tool', type: 'mcp', toolName: 'quote', lastUpdated: at('2026-12-30') },
     { resource: 'https://c.example/mcp/', type: 'http', lastUpdated: at('2026-12-30') },
     null,
-    { resource: 'https://d.example/y', type: 'http', method: 'PUT', lastUpdated: at('2026-12-30') },
+    { resource: 'https://d.example/y', type: 'http', method: { toString: 1, valueOf: 1 }, description: { toString: 1, valueOf: 1 }, lastUpdated: at('2026-12-30') },
   ];
   const urls = [];
   const paged = async (u, o) => {
@@ -748,7 +748,7 @@ test('PayAI and Dexter: what the facilitator saw in the last 30 days, pages by w
     const offset = Number(new URL(u).searchParams.get('offset'));
     return Response.json({ items: items.slice(offset, offset + 4), pagination: { limit: 4, offset, total: items.length } });
   };
-  const list = await loadPayAiCatalog({ now, sleep: async () => {}, fetchImpl: paged });
+  const list = await loadPayAiCatalog({ now: () => now, sleep: async () => {}, fetchImpl: paged });
   assert.deepEqual(urls.map((u) => new URL(u).search), ['?limit=500&offset=0', '?limit=500&offset=4', '?limit=500&offset=8']);
   assert.ok(urls.every((u) => u.startsWith('https://facilitator.payai.network/discovery/resources?')));
   assert.deepEqual(list.map((r) => [r.url, r.method, r.template ?? false, r.description.length]), [
@@ -757,7 +757,15 @@ test('PayAI and Dexter: what the facilitator saw in the last 30 days, pages by w
     ['https://d.example/y', undefined, false, 0],
   ]);
   urls.length = 0;
-  assert.equal((await loadDexterCatalog({ now, sleep: async () => {}, fetchImpl: paged })).length, 3);
+  assert.equal((await loadDexterCatalog({ now: () => now, sleep: async () => {}, fetchImpl: paged })).length, 3);
+  // Out of time or out of pages: what was read so far counts.
+  const warn = console.warn; const said = []; console.warn = (l) => said.push(l);
+  let clock = now;
+  try {
+    assert.equal((await loadPayAiCatalog({ now: () => (clock += 1000), budgetMs: 2500, sleep: async () => {}, fetchImpl: paged })).length, 2);
+    assert.equal((await loadPayAiCatalog({ now: () => now, maxPages: 1, sleep: async () => {}, fetchImpl: paged })).length, 2);
+  } finally { console.warn = warn; }
+  assert.deepEqual(said, ['PayAI discovery: stopped after 8 entries', 'PayAI discovery: stopped after 4 entries']);
   assert.ok(urls[0].startsWith('https://facilitator.dexter.cash/discovery/resources?'));
   await assert.rejects(loadPayAiCatalog({ sleep: async () => {}, retryDelays: [], fetchImpl: async () => new Response('no', { status: 503 }) }), /PayAI discovery HTTP 503/);
   // No total, an empty list: it ends.
@@ -778,7 +786,7 @@ test('x402-list.com: only the records of services it has more of than the other 
   ];
   const second = [{ slug: 'last', status: 'online', base_url: 'https://last.example', endpoint_count: 1 }];
   const records = {
-    more: { data: { endpoints: [{ method: 'POST', path: '/v1/a?x=1', description: 'A' }, { method: 'POST', path: '/v1/a?x=2' }, { method: 'DELETE', path: '/v1/b' }, { method: 'GET', path: '/v1/old', is_active: false }] } },
+    more: { data: { endpoints: [{ method: 'POST', path: '/v1/a?x=1', description: 'A' }, { method: 'POST', path: '/v1/a?x=2' }, { method: 'DELETE', path: '/v1/b' }, { method: 'GET', path: '/v1/old', is_active: false }, { method: { toString: 1, valueOf: 1 }, path: '/v1/b', description: { toString: 1, valueOf: 1 } }] } },
     'new-one': { endpoints: [{ method: 'GET', path: '/mcp' }, { method: 'GET', path: '//evil.example/x' }, { method: 'GET', path: '/t/{id}' }, { method: 'GET' }, null] },
     last: { data: { endpoints: [{ method: 'GET', path: '/x' }] } },
   };
@@ -808,7 +816,7 @@ test('x402-list.com: only the records of services it has more of than the other 
   assert.equal(urls.length, 3, 'two pages and one record');
   let clock = 0;
   const real0 = console.warn; console.warn = () => {};
-  try { assert.equal((await run({}, { now: () => (clock += 1000), budgetMs: 2500 })).length, 2, 'a slow day: what was read in time'); } finally { console.warn = real0; }
+  try { assert.equal((await run({}, { now: () => (clock += 1000), budgetMs: 4500 })).length, 2, 'a slow day: what was read in time'); } finally { console.warn = real0; }
   // One record that fails is skipped; a 429 ends the reading, with what there is.
   const real = console.warn; console.warn = () => {};
   try {
@@ -819,7 +827,7 @@ test('x402-list.com: only the records of services it has more of than the other 
 });
 
 test('kept endpoints: tested on until a list has them or they were not payable at their last 14 checks; one letter a day', () => {
-  const { keptResources, nextKept } = require('../lib/trust-scan');
+  const { keptResources, nextKept, notListedYet } = require('../lib/trust-scan');
   const state = { updated: '2026-12-30', resources: [
     ['https://a.example/x', 'POST', 'gg'],
     ['https://b.example/listed', 'GET', 'g'],
@@ -830,25 +838,26 @@ test('kept endpoints: tested on until a list has them or they were not payable a
     ['http://plain.example/x', 'GET', 'g'], ['not a url', 'GET', 'g'], null, 'x',
   ] };
   const listed = [{ key: 'https://b.example/listed', url: 'https://b.example/listed' }, { key: 'https://f.example/tokens/:mint', url: 'https://f.example/tokens/:mint', template: true }];
-  const kept = keptResources(state, listed);
-  assert.deepEqual(kept.map((r) => r.url), ['https://a.example/x', 'https://d.example/nearly', 'https://e.example/w/:address']);
-  assert.deepEqual([kept[0].method, kept[1].method, kept[2].template], ['POST', undefined, true]);
-  const results = [{ key: 'https://a.example/x', verdict: 'go', method: 'GET' }, { key: 'https://d.example/nearly', verdict: 'error', method: 'POST' }];
+  const kept = keptResources(state);
+  assert.deepEqual(kept.map((r) => r.url), ['https://a.example/x', 'https://b.example/listed', 'https://d.example/nearly', 'https://e.example/w/:address', 'https://f.example/tokens/abc']);
+  assert.deepEqual([kept[0].method, kept[2].method, kept[3].template], ['POST', undefined, true]);
+  assert.deepEqual(notListedYet(kept, listed).map((r) => r.url), ['https://a.example/x', 'https://d.example/nearly', 'https://e.example/w/:address'], 'a listed one is checked once');
+  const results = [{ key: 'https://a.example/x', verdict: 'go', method: 'GET' }, { key: 'https://b.example/listed', verdict: 'caution' }, { key: 'https://d.example/nearly', verdict: 'error', method: 'POST' }];
   const next = nextKept(kept, results, { date: '2026-12-31', updated: '2026-12-30' });
-  assert.deepEqual(next, { version: 1, updated: '2026-12-31', resources: [['https://a.example/x', 'GET', 'ggg'], ['https://d.example/nearly', null, `g${'x'.repeat(14)}`], ['https://e.example/w/:address', null, '-']] });
-  assert.deepEqual(keptResources(next, listed).map((r) => r.url), ['https://a.example/x', 'https://e.example/w/:address'], 'the fourteenth failed check is the last');
+  assert.deepEqual(next, { version: 1, updated: '2026-12-31', resources: [['https://a.example/x', 'GET', 'ggg'], ['https://b.example/listed', 'GET', 'gc'], ['https://d.example/nearly', null, `g${'x'.repeat(14)}`], ['https://e.example/w/:address', null, '-'], ['https://f.example/tokens/abc', 'GET', 'g-']] }, 'a listed one stays: that list may lose it tomorrow');
+  assert.deepEqual(notListedYet(keptResources(next), []).map((r) => r.url), ['https://a.example/x', 'https://b.example/listed', 'https://e.example/w/:address', 'https://f.example/tokens/abc'], 'the fourteenth failed check is the last');
   // A second scan of the same day replaces that day's letter; the history stops at 30 days.
-  const again = nextKept(keptResources(next, listed), [{ key: 'https://a.example/x', verdict: 'no_go' }], { date: '2026-12-31', updated: '2026-12-31' });
+  const again = nextKept(keptResources(next), [{ key: 'https://a.example/x', verdict: 'no_go' }], { date: '2026-12-31', updated: '2026-12-31' });
   assert.equal(again.resources[0][2], 'ggn');
   assert.equal(nextKept([{ key: 'k', url: 'https://k.example/', history: 'g'.repeat(30) }], [], { date: '2027-01-01', updated: '2026-12-31' }).resources[0][2], `${'g'.repeat(29)}-`);
-  assert.deepEqual(keptResources(null, []), []);
+  assert.deepEqual(keptResources(null), []);
 });
 
-test('the first kept list: https addresses from the catalogue that was open until 30 Dec 2026, none of them long unpayable', () => {
+test('the first kept list: https addresses from the catalogue that was open until 30 Dec 2026, the long unpayable ones left out', () => {
   const { keptResources } = require('../lib/trust-scan');
   const first = require('../lib/kept-first.json');
-  assert.equal(first.resources.length, 4080);
-  assert.equal(keptResources(first, []).length, 4080);
+  assert.equal(first.resources.length, 4702);
+  assert.equal(keptResources(first).length, 4080);
   assert.ok(first.resources.every((r) => r.length === 3), 'the address, our method and our history: nothing the directory said about it');
 });
 
@@ -956,6 +965,8 @@ test('the plan: vet402 adds what no registry lists, and the scan goes on when it
   const rows = ['https://a.example/v4/tokens/test/holders', 'https://b.example/quote', 'https://c.example/celo/rate'].map((url) => ({ url, method: 'GET' }));
   assert.deepEqual(await run(() => Response.json({ rows, next_cursor: null })), [...registry, 'https://c.example/celo/rate', 'https://k.example/only-there']);
   assert.deepEqual(await run(() => new Response('no', { status: 404 })), [...registry, 'https://k.example/only-there']);
+  // On a list for a day: checked once, and still kept for when that list loses it.
+  assert.deepEqual(await run(() => Response.json({ rows: [{ url: 'https://k.example/only-there', method: 'GET' }], next_cursor: null })), [...registry, 'https://k.example/only-there']);
   // Yesterday's kept.json goes before the first list.
   require('node:fs').writeFileSync(require('node:path').join(out, 'kept.json'), JSON.stringify({ updated: '2026-12-31', resources: [] }));
   assert.deepEqual(await run(() => new Response('no', { status: 404 })), registry);

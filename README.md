@@ -665,8 +665,8 @@ Once a day, [`trust-scan.yml`](.github/workflows/trust-scan.yml) runs the pre-pa
 the CDP Bazaar, the MPP directory, the [GoPlausible](https://facilitator.goplausible.xyz/discovery/resources) facilitator's discovery list (x402 on Algorand, about 2,500 endpoints the Bazaar doesn't list) [Circle's Agent Marketplace](https://agents.circle.com/services) catalog (about 2,800 endpoints, many paid through Circle Gateway) and the [XRPL AI Hub](https://xrpl-ai.org/merchants) (the merchants paid through t54's XRPL facilitator; it has no listing API, so its merchant pages are read, about 190 pages a day) and [PayAPI Market](https://payapi.market)'s catalogue (its open `/agent/list`; about 940 listings and 1,000 routes, some 300 of them in no other registry on 25 Oct 2026) and [HIVE402](https://hive402.scriptmasterlabs.com)'s catalogue (its open `/.well-known/x402`, one document of about 32 MB; 30,890 endpoints on 13 Nov 2026, 268 of them in no other registry) and [vet402](https://vet402.com)'s [seller list](https://vet402.com/api/v1/delivery/sellers.json) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the endpoints it tried to buy from in the last 30 days; 2,496 rows on 26 Dec 2026, 187 endpoints in no other registry; only the address and the method are used) and the listings of the [PayAI](https://docs.payai.network/x402/facilitators/bazaar) and Dexter facilitators (their open `/discovery/resources`; only what they saw a payment for in the last 30 days: on 30 Dec 2026 about 6,200 and 1,500 endpoints in none of the lists above) and [x402-list.com](https://x402-list.com)'s directory ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); 2,059 services with 18,106 endpoints on 30 Dec 2026, 602 of them on a host in none of the lists above; it is read last, and only the records of services it has more of than those lists) (read-only: it stops at the 402 challenge, at most two requests per host at a time, one
 `/openapi.json` per origin, a User-Agent that links to `/trust`). Until 30 Dec 2026 [nohumans.directory](https://nohumans.directory)'s
 catalogue (CC BY 4.0 until that day) was a source too; it may not be copied any more and isn't read. The endpoints the
-index had only from there keep their daily check (`lib/kept-first.json`, then `kept.json` on `trust-data`) until a list
-that is read has them, or until they weren't payable at their last 14 checks. The results roll into a 30-day history per resource,
+index had only from there keep their daily check (`lib/kept-first.json`, then `kept.json` on `trust-data`) until they
+weren't payable at their last 14 checks. Descriptions that came from that catalogue are gone from the index. The results roll into a 30-day history per resource,
 one letter per day (`g` go, `c` caution, `n` no-go, `x` unreachable, `-` not scanned), published as
 `index/` + `summary.json` on the `trust-data` branch. The index is written in parts of at most 24 MB
 (`index/meta.json`, then `index/<nn>.ndjson` with one `[key, resource]` per line; `lib/index-files.js`), so no file
@@ -761,8 +761,9 @@ Space waits in `hf-mcp/`. Doctor's own MCP server is `https://x402-doctor.fizzl.
   the day of that purchase and a link to the listing), and [nohumans.directory](https://nohumans.directory), asked live
   about the one endpoint that is being checked (`GET https://api.nohumans.directory/v1/resolve?url=…`). Its records may be
   shown one at a time, with credit and a link, and not be copied ([terms](https://nohumans.directory/terms#data)): what it
-  answers is kept in memory for six hours and goes into no file and no dataset. Only an address that is itself in the
-  Trust Index is asked about, without its query. `NOHUMANS_LOOKUP=off` stops it. The paid pre-payment check adds
+  answers is kept in memory for six hours (inside a paid check that shows it, for a day, for a buyer who lost the answer)
+  and goes into no index and no dataset. Only an address that is itself in the
+  Trust Index is asked about, without its query, and a check of several endpoints at once doesn't ask. `NOHUMANS_LOOKUP=off` stops it. The paid pre-payment check adds
   `signals.delivered_elsewhere` (the latest purchase, every source's in `sources`) and an `info` line
   (`delivered_elsewhere`) for such an endpoint, `GET /api/trust?url=…` adds `delivered_elsewhere`, and the web check and
   `/trust` show it (`lib/delivery-elsewhere.js`). It is information next to the read-only check, never the verdict.

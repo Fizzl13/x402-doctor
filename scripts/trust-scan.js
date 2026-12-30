@@ -23,6 +23,7 @@ const fs = require('fs');
 const path = require('path');
 const { createSafeFetch } = require('../lib/safe-fetch');
 const { loadCatalog, loadMppCatalog, loadGoPlausibleCatalog, loadCircleCatalog, loadPayAiCatalog, loadDexterCatalog, loadX402ListCatalog, keptResources, nextKept, loadPayApiCatalog, loadHive402Catalog, loadVet402Catalog, notListedYet, loadXrplHub, loadSubmissions, submittedResources, scan, mergeIndex, outageOf, summarize, shareOf, hostOf, withoutRetired } = require('../lib/trust-scan');
+const { keyOf } = require('../lib/bazaar-index');
 const { mergePayTos } = require('../lib/onchain-payments');
 const { mergeSolanaPayTos } = require('../lib/onchain-payments-solana');
 const { mergeXrplPayTos } = require('../lib/onchain-payments-xrpl');
@@ -109,9 +110,10 @@ async function plan({ out, limit, keptFirst = require('../lib/kept-first.json') 
   resources = [...resources, ...x4listOnly];
   // The endpoints whose list is no longer read (lib/trust-scan.js keptResources).
   const keptBefore = read(path.join(out, 'kept.json')) || keptFirst;
-  const kept = withoutRetired(keptResources(keptBefore, resources));
-  console.log(`kept from a list no longer read: ${kept.length} of ${keptBefore?.resources?.length ?? 0} endpoints`);
-  resources = [...resources, ...kept.map(({ history, ...r }) => r)];
+  const kept = withoutRetired(keptResources(keptBefore));
+  const keptOnly = notListedYet(kept, resources);
+  console.log(`kept from a list no longer read: ${kept.length} of ${keptBefore?.resources?.length ?? 0} endpoints, ${keptOnly.length} in no list read today`);
+  resources = [...resources, ...keptOnly.map(({ history, ...r }) => r)];
   const listedAll = resources.length;
   resources = withoutRetired(resources);
   if (resources.length < listedAll) console.log(`left out: ${listedAll - resources.length} endpoints of our own retired services`);
@@ -121,7 +123,7 @@ async function plan({ out, limit, keptFirst = require('../lib/kept-first.json') 
     .catch((err) => (console.warn(`submissions: ${err.message}`), []));
   const added = withoutRetired(submittedResources(previousSubmitted, submissions, new Set(resources.map((r) => r.key))));
   console.log(`added by sellers: ${submissions.length} submissions, ${added.length} to scan`);
-  return { date: new Date().toISOString().slice(0, 10), resources, added, hub_merchants: hub.merchants, hub_names: hub.names || {}, kept: { updated: keptBefore?.updated ?? null, resources: kept }, delivery_payapi: Object.fromEntries(paidOnce) };
+  return { date: new Date().toISOString().slice(0, 10), resources, added, hub_merchants: hub.merchants, hub_names: hub.names || {}, kept: { updated: keptBefore?.updated ?? null, resources: kept, known: (keptBefore?.resources ?? []).map((r) => r?.[0]).filter((u) => typeof u === 'string' && u.startsWith('https://')) }, delivery_payapi: Object.fromEntries(paidOnce) };
 }
 
 function printSampled(rows) {
@@ -194,6 +196,12 @@ function merge(todo, done, { out }) {
   const previousSubmitted = read(submittedPath);
   const descriptions = new Map(todo.resources.map((r) => [r.key, r.description]));
   const index = mergeIndex(previous, results, { date: todo.date, descriptions });
+  // An endpoint that came from a list no longer read has no description of that list's any more, only one that a list read
+  // today gives it.
+  for (const url of todo.kept?.known ?? []) {
+    const entry = index.resources[keyOf(url)];
+    if (entry) entry.d = descriptions.get(keyOf(url)) || '';
+  }
   // Only what was scanned today stays: an endpoint a registry lists now, or that stopped being payable, drops out.
   const submitted = mergeIndex(previousSubmitted, all.filter((r) => addedKeys.has(r.key)), { date: todo.date });
   submitted.resources = Object.fromEntries(Object.entries(submitted.resources).filter(([key]) => addedKeys.has(key)));

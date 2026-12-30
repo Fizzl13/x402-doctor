@@ -71,6 +71,8 @@ test('nohumans.directory is asked live, per endpoint: only what the Trust Index 
   assert.equal(await delivery.forUrl('https://a.example/private/key-123', { waitMs: 1000 }), null);
   assert.equal(await delivery.forUrl('http://a.example/v1/fees', { waitMs: 1000 }), null);
   assert.equal(asked.length, 2, 'an address that is not in the index is not sent out');
+  // A check of many at once doesn't ask, and doesn't show what is kept either.
+  assert.equal(await delivery.forUrl('https://a.example/v1/fees', { waitMs: 1000, live: false }), null);
   time += TTL_MS + 1;
   await delivery.forUrl('https://a.example/v1/fees', { waitMs: 1000 });
   assert.equal(asked.length, 3);
@@ -90,6 +92,12 @@ test('nohumans.directory: one question at a time per endpoint, a slow answer wai
   assert.equal((await slow.forUrl('https://a.example/x', { waitMs: 1000 })).paid_on, '2026-10-11');
   assert.equal(calls, 1);
 
+  // Four questions out at a time; what comes on top waits for a later check.
+  let open = 0; let most = 0;
+  const many = createDeliveryElsewhere({ sources: [nohumansSource()], listed: async () => true, fetchImpl: async () => { most = Math.max(most, ++open); await new Promise((r) => setTimeout(r, 5)); open--; return known({ id: 'a', status: 'verified', paid_verified: true, paid_verified_at: T1 }); } });
+  const hundred = await Promise.all(Array.from({ length: 100 }, (_, i) => many.forUrl(`https://a.example/${i}`, { waitMs: 1000 })));
+  assert.deepEqual([most, hundred.filter(Boolean).length], [4, 4]);
+
   let answer = () => new Response('slow down', { status: 429 });
   calls = 0;
   const limited = createDeliveryElsewhere({ sources: [nohumansSource()], listed: async () => true, now: () => time, fetchImpl: async () => { calls++; return answer(); } });
@@ -106,9 +114,18 @@ test('nohumans.directory: one question at a time per endpoint, a slow answer wai
     assert.equal(await at(182.5, 'https://a.example/6'), 3);
     answer = () => { throw new Error('no connection'); };
     assert.equal(await at(184, 'https://a.example/7'), 4);
+    answer = () => known({ id: 'a', status: 'verified', paid_verified: true, paid_verified_at: T1 });
+    assert.equal(await at(1000, 'https://a.example/old'), 5);
+    answer = () => new Response('oops', { status: 503 });
+    time = 1000 * 60_000 + TTL_MS + 1;
+    assert.equal(await limited.forUrl('https://a.example/old', { waitMs: 1000 }), null, 'an answer older than six hours is not shown');
+    answer = () => new Response('<html>no such page</html>', { status: 404 });
+    calls = 4;
+    assert.equal(await at(3000, 'https://a.example/html'), 5);
+    assert.equal(await at(3000.1, 'https://a.example/html'), 5, 'not known there: kept');
     answer = unknown;
-    assert.equal(await at(184.5, 'https://a.example/8'), 4);
-    assert.equal(await at(186, 'https://a.example/8'), 5);
+    calls = 4;
+    assert.equal(await at(3000.2, 'https://a.example/8'), 5, 'and asking goes on');
   } finally { console.error = error; }
 });
 
@@ -413,4 +430,21 @@ test('vet402: two deliveries on one day, the later one wins in either order', ()
     const [entry] = [...vet402Source(VET402_URL).parse({ rows }).values()];
     assert.deepEqual(entry.slice(0, 3), ['2026-12-24', 'delivered', 'https://vet402.com/observatory/e/late']);
   }
+});
+
+test('the web routes: one endpoint may ask live, a batch may not', async () => {
+  const { createApp } = require('../server');
+  const asked = [];
+  const track = { days_checked: 1, days_payable: 1, payable_ratio: 1, last: 'g', streak: 1, days: ['2026-12-31'], updated: 'x', history: 'g' };
+  const app = createApp({
+    env: {}, status: { snapshot: async () => ({}) }, bazaarIndex: { lookup: async () => null },
+    trustIndex: { lookup: async () => ({ ...track }), summary: () => null, seller: async () => null, updated: () => null, refresh: async () => {} },
+    deliveryElsewhere: { refresh: async () => {}, forUrl: async (url, opts) => { asked.push([url, opts.live]); return null; } },
+  });
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); servers.push(s); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  assert.equal((await fetch(`${base}/api/trust?url=${encodeURIComponent('https://a.example/one')}`)).status, 200);
+  const batch = await fetch(`${base}/api/trust/batch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ urls: ['https://a.example/1', 'https://a.example/2'] }) });
+  assert.equal((await batch.json()).found, 2);
+  assert.deepEqual(asked, [['https://a.example/one', true], ['https://a.example/1', false], ['https://a.example/2', false]]);
 });

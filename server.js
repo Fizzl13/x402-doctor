@@ -1075,7 +1075,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       const { days: d, updated: u, ...rest } = record;
       days = days || d;
       updated = updated || u;
-      const { spot, elsewhere, delivery } = await deliveryFor(href);
+      const { spot, elsewhere, delivery } = await deliveryFor(href, { live: false });
       return { url: href, found: true, ...rest, ...(spot ? { spot_buy: spot } : {}), ...(elsewhere ? { delivered_elsewhere: elsewhere } : {}), ...(delivery ? { delivery } : {}) };
     }));
     res.json({ updated, days, found: results.filter((r) => r.found).length, results });
@@ -1083,10 +1083,10 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
 
   // What real purchases of one endpoint showed: the spot-buy and other buyers (shown as they are), plus the newest
   // purchase of the last 30 days from those and our own paid delivery checks, as one line (lib/delivery-evidence.js).
-  async function deliveryFor(href) {
+  async function deliveryFor(href, { live = true } = {}) {
     const [spot, elsewhere, own] = await Promise.all([
       spotResults.forUrl(href, { waitMs: 2000 }).catch(() => null),
-      deliveryElsewhere.forUrl(href, { waitMs: 2000 }).catch(() => null),
+      deliveryElsewhere.forUrl(href, { waitMs: 2000, live }).catch(() => null),
       Promise.resolve().then(() => deliveryReader.forUrl(href, { waitMs: 2000 })).catch(() => null),
     ]);
     return { spot, elsewhere, delivery: latestDelivery({ own, spot, elsewhere }) };
