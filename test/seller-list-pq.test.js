@@ -52,6 +52,17 @@ function forged(a) {
   return { message, payload_digest, statement: JSON.parse(message), pq_cosignature: { ...a.pq_cosignature, classicalPayloadDigest: payload_digest } };
 }
 
+test('many ask one after another while the store is slow: signed once, written down once, all the same answer', async () => {
+  for (const [getMs, putMs, fails] of [[2, 2], [20, 60], [30, 30, true]]) {
+    const w = stand(), inner = memoryListSignatures(), wait = (ms) => new Promise((ok) => setTimeout(ok, ms)); let puts = 0;
+    const list = w.make({ store: { durable: true, get: async (k) => { await wait(getMs); if (fails) throw new Error('away'); return inner.get(k); }, put: async (...a) => { puts++; await wait(putMs); if (fails) throw new Error('away'); return inner.put(...a); } } });
+    const all = await Promise.all(Array.from({ length: 25 }, async (_, i) => { await wait(i * 4); return list.now(); }));
+    assert.equal(w.signed, 1);
+    assert.equal(new Set(all.map((a) => a.pq_cosignature.signatureBase64Url)).size, 1);
+    if (!fails) assert.equal(puts, 1);
+  }
+});
+
 test('a list on chain that is not the one worked out here gets none', async () => {
   const w = stand();
   await w.list.now();
@@ -152,7 +163,8 @@ test('a store that is away: signed all the same, once, and kept when it is back'
 test('without a store that lasts it says so, and does not grow', async () => {
   const w = stand({ store: memoryListSignatures({ max: 2 }) });
   for (const sequence of [20, 21, 22]) { w.v = { ...ON, sequence }; assert.deepEqual([(await w.list.now()).kept, (await w.list.now()).kept, w.signed], [false, false, sequence - 19]); }
-  assert.deepEqual([await w.list.at(20), (await w.list.at(22)).statement.sequence], [null, 22]);
+  const kept = await w.list.at(22);
+  assert.deepEqual([await w.list.at(20), kept.statement.sequence, kept.kept], [null, 22, false]);
   assert.equal(redisListSignatures('nonsense', { log: quiet }).durable, false);
 });
 
