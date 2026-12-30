@@ -994,6 +994,84 @@ test("without an id: when what it paid for can't be released at once, a later re
   }
 });
 
+test("without an id: it landed, its answer couldn't be given just then, and next the chain can't be read: the buyer hears to ask again, not that it is used", async () => {
+  const inner = shared(), rail = chain();
+  let late = false;
+  const store = { ...inner, put: async (k, v) => { if (late && k.startsWith("answered-payment")) { late = false; throw new Error("late"); } return inner.put(k, v); } };
+  const s = await boot({ store, rail, settleOk: gone });
+  try {
+    const url = `${s.base}/signal/BTC-USDT`, header = await pay(url, privateKeyToAccount(generatePrivateKey()));
+    assert.deepEqual(await heardOf(await get(url, header)), SAME);
+    rail.says = { state: "landed", tx: tx9 };
+    late = true;
+    assert.deepEqual(await heardOf(await get(url, header)), [409, "payment_landed", null, false, "30"]);
+    rail.says = { state: "unknown" };
+    s.retry.forgetLooks();
+    assert.deepEqual(await heardOf(await get(url, header)), SAME);
+    rail.says = { state: "landed", tx: tx9 };
+    s.retry.forgetLooks();
+    assert.equal((await get(url, header)).status, 200);
+  } finally { s.close(); }
+});
+
+test("without an id: a store that can't be read is never a reason to call the answer gone, or the payment used", async () => {
+  const inner = shared(), rail = chain(), noStore = [409, "payment_unknown", "no_store", false, "10"];
+  let late = null;
+  const store = { ...inner, get: async (k) => { if (late?.test(k)) throw new Error("late"); return inner.get(k); } };
+  const s = await boot({ store: inner, rail, settleOk: gone });
+  const at = () => boot({ store, rail, settleOk: () => false, reason: "invalid_exact_evm_nonce_already_used" });
+  const [t, u, v] = [await at(), await at(), await at()];
+  try {
+    const url = (x) => `${x.base}/signal/BTC-USDT`, header = await pay(url(s), privateKeyToAccount(generatePrivateKey()));
+    assert.deepEqual(await heardOf(await get(url(s), header)), SAME);
+    late = /unpaid /;
+    assert.deepEqual(await heardOf(await get(url(t), header)), noStore, "the answer that waits");
+    late = /^id-use/;
+    assert.deepEqual(await heardOf(await get(url(u), header)), SAME, "what it was used for: the chain has it, so ask again");
+    late = null;
+    rail.says = { state: "landed", tx: tx9 };
+    s.retry.forgetLooks();
+    const given = await get(url(s), header), answer = await given.json();
+    assert.equal(given.status, 200, "sent again by a process that couldn't look, and still its answer");
+    const paid = () => [...inner.kept].some(([k, v]) => k.startsWith("id-use") && JSON.parse(v.body).state === "paid");
+    for (let i = 0; i < 200 && !paid(); i++) await new Promise((r) => setTimeout(r, 10)); // written just after the answer left
+    late = /^bare-answer/;
+    assert.deepEqual(await heardOf(await get(url(v), header)), noStore, "the answer that was given");
+    late = /^id-use/;
+    const w = await at();
+    try {
+      assert.deepEqual(await heardOf(await get(url(w), header)), noStore, "used, but for what");
+      late = null;
+      for (const x of [t, u, v, w]) assert.deepEqual(await (await get(url(x), header)).json(), answer);
+    } finally { w.close(); }
+  } finally { for (const x of [s, t, u, v]) x.close(); }
+});
+
+test("where the chain can't be read, the first word on a payment without an end says so, with and without an id", async () => {
+  for (const id of [null, "pay_0123456789abcdef"]) {
+    const s = await boot({ store: shared(), rail: { describe: () => null, outcome: async () => ({ state: "unknown" }) }, settleOk: gone });
+    try {
+      const url = `${s.base}/signal/BTC-USDT`, no = await get(url, await pay(url, privateKeyToAccount(generatePrivateKey()), id)), { error } = await no.json();
+      assert.deepEqual([no.status, no.headers.get("retry-after")], [409, "10"]);
+      assert.match(error, /can't look this network up itself/);
+      assert.doesNotMatch(error, /If the payment went through, you get your answer then/);
+    } finally { s.close(); }
+  }
+});
+
+test("whether a payment was sent before, while the store is away: nobody can say, until that has lasted a while", async () => {
+  const { createUsedIds } = require("../lib/payment-retry");
+  const no = async () => { throw new Error("away"); }, payment = { x402Version: 2, accepted: { scheme: "exact", network: BASE }, payload: { signature: "0x1", authorization: { from: PAY_TO, nonce: FIRST, validBefore: "9999999999" } } };
+  let clock = Date.now();
+  const used = createUsedIds({ store: { get: no, put: no, claim: no, replace: no, del: no }, now: () => clock, awayMs: 60_000, log: { warn() {} } });
+  assert.equal(await used.unsure(payment), null);
+  clock += 59_999;
+  assert.equal(await used.unsure(payment), null);
+  clock += 1;
+  assert.equal(await used.unsure(payment), false);
+  assert.equal(await createUsedIds({ log: { warn() {} } }).unsure(payment), false, "without a store its own memory is all there is");
+});
+
 test("without an id: nothing is written down for one that settled, that was refused with a clear reason, or whose request failed", async () => {
   const store = shared();
   let settles = () => true;

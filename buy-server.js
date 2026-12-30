@@ -88,7 +88,7 @@ const { refusalFor } = require('./lib/buy/refuse');
 const { createFiller } = require('./lib/buy/fill');
 const { createLivePrices } = require('./lib/buy/live-price');
 const { buy, createBudget, BuyError, MAX_TRIES } = require('./lib/buy/purchase');
-const { createOncePerPayment, canonicalPath, keyOf, endOf, payloadOf, REFUSED, CODES } = require('./lib/buy/once');
+const { createOncePerPayment, unsaid, canonicalPath, keyOf, endOf, payloadOf, REFUSED, CODES } = require('./lib/buy/once');
 const { createPaymentLock } = require('./lib/payment-lock');
 const { createVerdictEvidence } = require('./lib/verdict-evidence');
 const { createPayerGate, REFUSED: UNPAID } = require('./lib/buy/payer-gate');
@@ -752,9 +752,10 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
           return { content: [{ type: 'text', text: JSON.stringify(says) }], structuredContent: says, isError: true };
         }
         // Sent before, and nobody said how that ended: no seller is paid for it a second time.
-        if (hold && (await used.unsure(payload))) {
+        const no = hold && (await unsaid(used.unsure, payload));
+        if (no) {
           hold.done(false);
-          const says = { error: REFUSED.unsure, code: CODES.unsure, reason: 'settlement_unclear', retention: used.retention(0, 0) };
+          const says = { ...no, retention: used.retention(0, 0) };
           return { content: [{ type: 'text', text: JSON.stringify(says) }], structuredContent: says, isError: true };
         }
         let settled = false;
@@ -938,8 +939,8 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   // given free only when the chain says the money didn't move and no longer can (lib/payment-rail.js).
   const used = createUsedIds({ store: answerStore, rail: deps.rail ?? createRail(), lock });
   if (resourceServer) used.attach(resourceServer);
-  const paymentRetry = deps.paymentRetry ?? createPaymentRetry({ store: answerStore, used, evidence });
-  const payRetry = deps.payRetry ?? createPaymentRetry({ store: answerStore, maxBytes: PAY_ANSWER_BYTES, used, evidence });
+  const paymentRetry = deps.paymentRetry ?? createPaymentRetry({ store: answerStore, used, evidence, payFirst: true });
+  const payRetry = deps.payRetry ?? createPaymentRetry({ store: answerStore, maxBytes: PAY_ANSWER_BYTES, used, evidence, payFirst: true });
   app.use(BUY_ROUTE, express.json({ limit: '16kb' }), paymentRetry.middleware);
   app.use(PAY_ROUTE, express.json({ limit: '64kb' }), payRetry.middleware);
   app.use(deps.oncePerPayment ?? createOncePerPayment({ paths: [BUY_ROUTE, PAY_ROUTE], lock, unsure: used.unsure, retentionFor: paymentRetry.retentionFor }));

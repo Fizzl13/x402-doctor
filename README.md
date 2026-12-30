@@ -1209,7 +1209,8 @@ Send the same request again, with the same payment:
 - Another request with that payment is refused until then, also with a 409 `settlement_unclear`.
 
 Where the chain can't be read (every network but the EVM ones above), nobody can tell. A facilitator that refuses the payment the second
-time (it ran out, or there is no money for it any more) may do so because it went through the first time, so that stays a 409. Only a
+time (it ran out, or there is no money for it any more) may do so because it went through the first time, so that stays a 409. The
+first 409 says that as well: sending the same payment again is the only way to find out there. Only a
 payment that was never sent, or was refused with a clear reason, gets a 402.
 
 **A Concordium payment that your wallet sent already** (`submittedTransaction`) buys once it is final on the chain. Until then
