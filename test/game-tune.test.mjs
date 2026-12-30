@@ -15,6 +15,10 @@ test('a phone that draws at most 30 frames keeps its sharp picture', () => {
   assert.ok(changes <= 5, `${changes} changes`); // one trial down to 0.6, and back
 });
 
+test('a slow start does not fool the trial', () => {
+  for (const start of [[1], [1.5, 20], [10, 25]]) { let i = 0; assert.equal(play(() => start[i++] ?? 30).k, 1, String(start)); }
+});
+
 test('a device that gets faster by it is drawn less sharp, but never below 0.6', () => {
   const slow = play((k) => 18 / (k * k)); // 18 frames at full sharpness, more when smaller
   assert.ok(slow.k < 1 && slow.k >= 0.6, String(slow.k));
@@ -32,6 +36,13 @@ test('the game counts real time, so a very slow device is not measured as 10 fra
   const js = readFileSync(new URL('../public/game/game.js', import.meta.url), 'utf8');
   assert.match(js, /fps\.t \+= real/);
   assert.match(js, /dt = Math\.min\(\.1, real\)/);
+});
+
+test('no comment to the end of a line stands before code that belongs to that line', () => {
+  for (const f of ['game', 'world', 'tune']) {
+    const js = readFileSync(new URL(`../public/game/${f}.js`, import.meta.url), 'utf8');
+    for (const line of js.split('\n')) assert.doesNotMatch(line, /[;{})] \/\/ .*(?:\b(?:const|let|return) \w+ ?=|\bthis\.\w+ ?[=(].*;)/, `${f}: ${line.slice(0, 120)}`);
+  }
 });
 
 test('a fast device is left alone, and one slow moment is no reason', () => {

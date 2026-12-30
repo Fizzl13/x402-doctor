@@ -18,7 +18,8 @@ export class Tune {
       this.done = true; this.trial = null; return this.k = t.from;
     }
     this.slow = fps < this.want ? [...this.slow, fps] : []; if (this.slow.length < 4) return null;
-    const was = this.slow.reduce((a, b) => a + b, 0) / this.slow.length; this.slow = []; if (this.k <= .6) return null;
+    const was = Math.max(...this.slow); // the best of them: one bad moment, such as the very first, must not make the trial look good
+    this.slow = []; if (this.k <= .6) return null;
     this.trial = { from: this.k, fps: was, n: 0, sum: 0 }; return this.k = Math.max(.6, this.k * .85);
   }
 }
