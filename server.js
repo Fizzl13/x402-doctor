@@ -832,6 +832,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
     }
   });
   app.get('/rob', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'rob.html')));
+  app.get('/vault', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'vault.html')));
   // The scoreboard of the game at /game/ (lib/game-scores.js): free. GET the boards, POST /run for a street that counts,
   // POST what the player did there: the server plays it again and keeps the score that comes out.
   const scores = gameScores || createGameScores({ store: env.CREDITS_REDIS_URL ? redisScoreStore(env.CREDITS_REDIS_URL) : memoryScoreStore() });

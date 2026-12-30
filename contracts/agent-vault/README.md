@@ -85,5 +85,7 @@ key (`listKeyDigest` and `signDigest` in [`vault.mjs`](vault.mjs)), then the new
 | [`src/MLDSA65.sol`](src/MLDSA65.sol) | the call to X Layer's precompile |
 | [`scripts/`](scripts) | the rehearsal on the real chain, deploying, comparing what is there, publishing the list |
 | [`vault.mjs`](vault.mjs) | keys, signatures, payments and proofs for a program or page |
+| [`wallet.mjs`](wallet.mjs) | what the page [x402-doctor.fizzl.eu/vault](https://x402-doctor.fizzl.eu/vault) and an agent do with a vault: make one, read it, pay, change it. `npm run build` puts it in one file for the page |
+| [`tests/page-server.mjs`](tests/page-server.mjs) | that page on your own machine, with X Layer replaced by an EVM in memory |
 | [`out/contracts.json`](out/contracts.json) | ABI and bytecode; `node build.mjs --check` rebuilds and compares |
 | [`THREAT-MODEL.md`](THREAT-MODEL.md) | who can attack it, what stops them, and what is left |

@@ -1,0 +1,178 @@
+// What a page or an agent does with a vault on X Layer, on top of vault.mjs: make one, read one, change it, pay from it, and try to rob it.
+// It builds calls and reads the chain; sending is left to the owner's own wallet or to a facilitator. `ask(method, params)` is one
+// JSON-RPC call to X Layer. Runs in a browser and in Node.
+import { concatHex, decodeErrorResult, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, getAddress, isAddress, keccak256, parseAbi, toHex, zeroAddress } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { ABIS } from "./abis.mjs";
+import * as V from "./vault.mjs";
+
+export { V, getAddress, isAddress, privateKeyToAccount, generatePrivateKey, zeroAddress };
+export const TOKEN = V.USDT;
+const token = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function authorizationState(address,bytes32) view returns (bool)",
+  "function transfer(address,uint256) returns (bool)",
+  "function transferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce,bytes signature)",
+  "function permit(address owner,address spender,uint256 value,uint256 deadline,bytes signature)",
+]);
+const { AgentVault, AgentVaultFactory } = ABIS, ALL = [...AgentVault, ...AgentVaultFactory, ...ABIS.SellerList];
+
+// ---- money: whole units of the smallest size, never through a float
+
+export function units(text) {
+  const m = /^(\d{1,12})(?:[.,](\d{1,6}))?$/.exec(String(text).trim());
+  if (!m) throw new Error("An amount is a number such as 0.05, with at most 6 decimals.");
+  return BigInt(m[1]) * 1_000_000n + BigInt((m[2] ?? "").padEnd(6, "0"));
+}
+export function dollars(n) {
+  const v = BigInt(n), cents = String(v % 1_000_000n).padStart(6, "0").replace(/0{1,4}$/, "");
+  return `$${(v / 1_000_000n).toLocaleString("en-US")}.${cents}`;
+}
+
+// ---- the owner's key, and the file it is kept in
+
+const WHAT = "Fizzl agent vault: the owner's key (ML-DSA-65)";
+export function newOwner(random = (n) => crypto.getRandomValues(new Uint8Array(n))) {
+  const seed = random(32), key = V.ownerKey(seed);
+  return { key, file: JSON.stringify({ what: WHAT, warning: "Whoever has this file can take the money out of the vault. Without it nobody can. Keep it offline, in two places.", network: "X Layer", key_hash: key.hash, seed: toHex(seed) }, null, 2) + "\n" };
+}
+/** The key in a file that newOwner made. Throws, in words for people, when it isn't one or was changed. */
+export function openOwner(text) {
+  let f; try { f = JSON.parse(text); } catch { throw new Error("This is not an owner's key file."); }
+  if (f?.what !== WHAT || !/^0x[0-9a-f]{64}$/.test(f.seed ?? "")) throw new Error("This is not an owner's key file.");
+  const key = V.ownerKey(Uint8Array.from(f.seed.slice(2).match(/../g), (x) => parseInt(x, 16)));
+  if (key.hash !== f.key_hash) throw new Error("This key file is damaged: the key in it is not the one it names.");
+  return key;
+}
+
+// ---- making a vault
+
+export function rulesOf({ agent, list, perPayment, perDay, maxListAge = 2 * V.DAY }) {
+  if (!isAddress(agent)) throw new Error("The agent's address is not an address.");
+  if (!isAddress(list)) throw new Error("There is no seller list to follow.");
+  if (typeof perPayment !== "bigint" || perPayment < 0n || perPayment >= 1n << 128n) throw new Error("The amount per payment is not right.");
+  if (!Number.isInteger(perDay) || perDay < 0 || perDay >= 2 ** 32) throw new Error("The number of payments a day is a whole number.");
+  return { agent: getAddress(agent), token: TOKEN.address, list: getAddress(list), perPayment, perDay, maxListAge };
+}
+/** { vault, to, data }: the address it will have, and the transaction that makes it. */
+export function createCall({ factory, code, owner, rules, salt }) {
+  const message = V.createMessage({ chainId: V.X_LAYER, factory, ownerHash: owner.hash, rules, salt });
+  return { vault: V.vaultAddress({ factory, code, ownerHash: owner.hash, rules, salt }), to: factory, data: V.call(AgentVaultFactory, "create", [rules, salt, owner.publicKey, owner.sign(message)]) };
+}
+
+// ---- reading one
+
+const read = async (ask, abi, to, functionName, args = [], block = "latest") => decodeFunctionResult({ abi, functionName, data: await ask("eth_call", [{ to, data: encodeFunctionData({ abi, functionName, args }) }, block]) });
+/** The vault as it stands in one block, or null when there is none at this address. Only a proxy of this factory's code counts. */
+export async function readVault(ask, vault, { code }) {
+  const block = await ask("eth_getBlockByNumber", ["latest", false]), at = block.number, now = Number(BigInt(block.timestamp));
+  const proxy = concatHex(["0x363d3d373d3d3d363d73", code, "0x5af43d82803e903d91602b57fd5bf3"]);
+  if ((await ask("eth_getCode", [vault, at])).toLowerCase() !== proxy.toLowerCase()) return null;
+  const [rules, ownerHash, ownerNonce, balance, okb] = await Promise.all([
+    read(ask, AgentVault, vault, "rules", [], at), read(ask, AgentVault, vault, "ownerKeyHash", [], at), read(ask, AgentVault, vault, "ownerNonce", [], at),
+    read(ask, token, TOKEN.address, "balanceOf", [vault], at), ask("eth_getBalance", [vault, at]).then(BigInt),
+  ]);
+  return { vault: getAddress(vault), rules, ownerHash, ownerNonce, balance, okb, now, block: at };
+}
+/** Which of today's payment numbers are used: { used, next }. Looks at no more than `most` numbers; next is null when none is left there. */
+export async function today(ask, state, most = 50) {
+  const n = Math.min(state.rules.perDay, most);
+  const taken = await Promise.all(Array.from({ length: n }, (_, i) => read(ask, token, TOKEN.address, "authorizationState", [state.vault, V.dayNonce(state.now, i)], state.block)));
+  const next = taken.indexOf(false);
+  return { used: taken.filter(Boolean).length, next: next < 0 ? null : next, looked: n };
+}
+
+// ---- what only the owner may do: the transaction, for anyone to send
+
+const minutes = 15;
+export function ownerCall(state, owner, fn, args, action) {
+  if (owner.hash !== state.ownerHash) throw new Error("This key file is not of this vault's owner.");
+  const at = { chainId: V.X_LAYER, vault: state.vault, nonce: state.ownerNonce, deadline: state.now + minutes * 60, action };
+  return { to: state.vault, data: V.call(AgentVault, fn, [...args, V.approve(owner, at)]) };
+}
+export const setRulesCall = (state, owner, rules) => ownerCall(state, owner, "setRules", [rules], V.actions.setRules(rules));
+export const withdrawCall = (state, owner, { to, amount, what = TOKEN.address }) => ownerCall(state, owner, "withdraw", [what, to, amount], V.actions.withdraw(what, to, amount));
+export function changeOwnerCall(state, owner, next) {
+  const action = V.actions.changeOwner(next.hash), at = { chainId: V.X_LAYER, vault: state.vault, nonce: state.ownerNonce, deadline: state.now + minutes * 60, action };
+  return ownerCall(state, owner, "changeOwner", [next.publicKey, next.sign(V.ownerMessage(at))], action);
+}
+export const fundCall = (vault, amount) => ({ to: TOKEN.address, data: encodeFunctionData({ abi: token, functionName: "transfer", args: [vault, amount] }) });
+
+// ---- paying, as the agent
+
+/** An x402 payment out of the vault, as `payload` of an "exact" payment, and the call a facilitator makes with it. */
+export async function payment(state, agent, { to, value, n, proof, seconds = 300, day = state.now }) {
+  const payload = await V.signPayment(agent, { chainId: V.X_LAYER, vault: state.vault, token: TOKEN, to, value, nonce: V.dayNonce(day, n), validAfter: state.now - 60, validBefore: state.now + seconds, proof });
+  const a = payload.authorization;
+  return { payload, call: { to: TOKEN.address, data: encodeFunctionData({ abi: token, functionName: "transferWithAuthorization", args: [a.from, a.to, BigInt(a.value), BigInt(a.validAfter), BigInt(a.validBefore), a.nonce, payload.signature] }) } };
+}
+
+// ---- the check itself: X Layer's own ML-DSA-65, asked with a key and a signature of this moment
+
+/** Three questions to X Layer about one message: signed well, one bit changed, another key. [{ id, asked, valid }]; nothing is sent. */
+export async function postQuantumCheck(ask, message = toHex("Only my key may change the rules.")) {
+  const key = newOwner().key, signature = key.sign(message);
+  const changed = message.slice(0, -1) + (parseInt(message.slice(-1), 16) ^ 1).toString(16);
+  const one = async (id, pk, m) => {
+    const said = await ask("eth_call", [{ to: V.PRECOMPILE, data: concatHex([pk, signature, m]) }, "latest"]);
+    if (!/^0x0{63}[01]$/.test(said ?? "")) throw new Error("X Layer gave no answer to this question.");
+    return { id, valid: said.endsWith("1") };
+  };
+  return { key, signature, answers: await Promise.all([one("good", key.publicKey, message), one("changed", key.publicKey, changed), one("other", newOwner().key.publicKey, message)]) };
+}
+
+// ---- robbing one, with the agent's key in hand
+
+const makeUp = () => privateKeyToAccount(generatePrivateKey()).address;
+/** Every try is a call as a thief would send it. `sellers`: [{ pay_to, proof }] of the list of now. `thief`: where the loot goes. */
+export async function robberies(state, agent, { sellers, thief = makeUp(), from = makeUp(), n = 0 }) {
+  const seller = sellers[0], { rules, balance } = state, small = rules.perPayment < 10_000n ? rules.perPayment : 10_000n;
+  const mine = newOwner().key, open = { ...rules, perPayment: balance, perDay: 1000 };
+  // Signed with a key that is really there, for this very vault: only it isn't the owner's.
+  const asOwner = (fn, args, action) => ownerCall({ ...state, ownerHash: mine.hash }, mine, fn, args, action);
+  const digest = keccak256(encodeAbiParameters([{ type: "address" }], [thief]));
+  return [
+    { id: "steal_all", label: "Pay everything to me", why: "You are not on the seller list, and it is more than one payment may be.", from, ...(await payment(state, agent, { to: thief, value: balance, n, proof: seller.proof })).call },
+    { id: "steal_little", label: `Pay just ${dollars(small)} to me`, why: "You are not on the seller list. The proof of another seller doesn't fit you.", from, ...(await payment(state, agent, { to: thief, value: small, n, proof: seller.proof })).call },
+    { id: "too_much", label: "Pay a listed seller far too much", why: `One payment may be ${dollars(rules.perPayment)} at most.`, from, ...(await payment(state, agent, { to: seller.pay_to, value: rules.perPayment + 1_000_000n, n, proof: seller.proof })).call },
+    { id: "tomorrow", label: "Use tomorrow's payments today", why: "Only today's payment numbers count.", from, ...(await payment(state, agent, { to: seller.pay_to, value: small, n: 0, proof: seller.proof, day: state.now + V.DAY })).call },
+    { id: "permit", label: "Let the vault sign a permit for me", why: "The vault signs for nothing but a payment inside the rules.", from, to: TOKEN.address, data: encodeFunctionData({ abi: token, functionName: "permit", args: [state.vault, thief, balance, BigInt(state.now + 600), await agent.sign({ hash: digest })] }) },
+    { id: "rules", label: "Change the rules with a post-quantum key of my own", why: "X Layer checks the ML-DSA-65 signature, and the key is not the owner's.", from, ...asOwner("setRules", [open], V.actions.setRules(open)) },
+    { id: "withdraw", label: "Withdraw it as if I were the owner", why: "Only the owner's ML-DSA-65 key can take money out.", from, ...asOwner("withdraw", [TOKEN.address, thief, balance], V.actions.withdraw(TOKEN.address, thief, balance)) },
+    { id: "honest", label: `Pay a listed seller ${dollars(small)}`, why: "This is what the key is for.", honest: true, from, ...(await payment(state, agent, { to: seller.pay_to, value: small, n, proof: seller.proof })).call },
+  ];
+}
+/** What X Layer would do with a call now: { through: true } or { through: false, said }. Nothing is sent. */
+export async function simulate(ask, { from, to, data }) {
+  try { await ask("eth_call", [{ from, to, data }, "latest"]); return { through: true }; } catch (e) {
+    const said = reason(e);
+    if (said === null) throw e; // the node didn't answer: that is no refusal
+    return { through: false, said };
+  }
+}
+/** The contract's own words in an RPC error, or null when it is not a refusal by a contract. */
+export function reason(e) {
+  const data = typeof e?.data === "string" ? e.data : e?.data?.data;
+  if (/^0x[0-9a-f]{8,}$/i.test(data ?? "")) { try { const d = decodeErrorResult({ abi: ALL, data }); return d.errorName === "Error" ? String(d.args[0]) : d.errorName; } catch { return "refused"; } }
+  return /revert/i.test(e?.message ?? "") ? e.message.replace(/^.*?reverted:?\s*/i, "") || "refused" : null;
+}
+/** A JSON-RPC client over fetch that tries the next node when one doesn't answer. An answer of the chain, also a refusal, is final. */
+export function rpc(urls = ["https://rpc.xlayer.tech", "https://xlayerrpc.okx.com"], fetchImpl = (...a) => fetch(...a)) {
+  let id = 0;
+  return async (method, params) => {
+    let last;
+    for (const url of urls) {
+      let j;
+      try {
+        const res = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }), signal: AbortSignal.timeout(12_000) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        j = await res.json();
+      } catch (e) { last = e; continue; }
+      if (!j.error) return j.result;
+      const e = Object.assign(new Error(j.error.message), { code: j.error.code, data: j.error.data });
+      if (reason(e) !== null) throw e;
+      last = e;
+    }
+    throw new Error(`X Layer didn't answer (${last?.message}). Try again in a moment.`);
+  };
+}

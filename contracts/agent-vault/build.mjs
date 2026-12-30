@@ -1,4 +1,4 @@
-// Compiles src/ to out/contracts.json (ABI and bytecode). `node build.mjs --check` says whether what is committed is
+// Compiles src/ to out/contracts.json (ABI and bytecode) and abis.mjs, and puts wallet.mjs in one file for the page. `node build.mjs --check` says whether what is committed is
 // what the sources give. The compiler is pinned; its Yul optimizer is off (bug UnusedStoreEliminatorStaleOverlap in 0.8.13 – 0.9.0).
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -20,10 +20,24 @@ export function compile(dir = "src", { code = false } = {}) {
   return { compiler: solc.version(), settings: SETTINGS, contracts };
 }
 
+/** wallet.mjs and all it needs in one file for the page (public/vendor/agent-vault.js), as window.AgentVault. */
+export async function bundle() {
+  const { build } = await import("esbuild");
+  const { outputFiles } = await build({ entryPoints: [`${here}wallet.mjs`], bundle: true, write: false, minify: true, format: "iife", globalName: "AgentVault", target: "es2022", legalComments: "eof", charset: "utf8" });
+  return `// Built from contracts/agent-vault (npm run build): wallet.mjs with viem and @noble/post-quantum, both MIT.\n${outputFiles[0].text}`;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const text = JSON.stringify(compile(), null, 1) + "\n", path = `${here}out/contracts.json`;
-  if (process.argv.includes("--check")) {
-    if (readFileSync(path, "utf8") !== text) { console.error("out/contracts.json is not what src/ gives: run npm run build"); process.exit(1); }
-  } else { mkdirSync(`${here}out`, { recursive: true }); writeFileSync(path, text); }
+  const built = compile(), text = JSON.stringify(built, null, 1) + "\n", { contracts } = built;
+  const abis = `// Made by build.mjs from src/.\nexport const ABIS = ${JSON.stringify(Object.fromEntries(["AgentVault", "AgentVaultFactory", "SellerList"].map((n) => [n, contracts[n].abi])))};\n`;
+  const check = process.argv.includes("--check");
+  const put = (path, what) => {
+    if (!check) { mkdirSync(new URL(".", new URL(path, import.meta.url)), { recursive: true }); return writeFileSync(new URL(path, import.meta.url), what); }
+    let have = ""; try { have = readFileSync(new URL(path, import.meta.url), "utf8"); } catch { /* not there */ }
+    if (have !== what) { console.error(`${path} is not what the sources give: run npm run build`); process.exitCode = 1; }
+  };
+  put("out/contracts.json", text);
+  put("abis.mjs", abis);
+  put("../../public/vendor/agent-vault.js", await bundle());
   for (const [n, c] of Object.entries(JSON.parse(text).contracts)) if (!["MLDSA65"].includes(n)) console.log(n, c.size, "bytes");
 }

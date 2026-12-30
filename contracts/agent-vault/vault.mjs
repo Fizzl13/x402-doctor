@@ -6,6 +6,9 @@ import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 export const X_LAYER = 196;
 export const USDT = { address: "0x779Ded0c9e1022225f8E0630b35a9b54bE713736", name: "USD₮0", version: "1", decimals: 6 };
 
+/** Where X Layer checks ML-DSA-65: public key, signature and message in, 32 bytes with 1 or 0 out. */
+export const PRECOMPILE = "0x786C617965720000000000000000000000000100";
+
 const RULES = { type: "tuple", components: [{ name: "agent", type: "address" }, { name: "token", type: "address" }, { name: "list", type: "address" }, { name: "perPayment", type: "uint128" }, { name: "perDay", type: "uint32" }, { name: "maxListAge", type: "uint32" }] };
 const PAYMENT = { type: "tuple", components: [{ name: "to", type: "address" }, { name: "value", type: "uint256" }, { name: "validAfter", type: "uint256" }, { name: "validBefore", type: "uint256" }, { name: "nonce", type: "bytes32" }, { name: "proof", type: "bytes32[]" }, { name: "r", type: "bytes32" }, { name: "s", type: "bytes32" }, { name: "v", type: "uint8" }] };
 const t = (...types) => types.map((type) => (typeof type === "string" ? { type } : type));

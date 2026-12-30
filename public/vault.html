@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>A post-quantum wallet for AI agents</title>
+<link rel="canonical" href="https://x402-doctor.fizzl.eu/vault">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22%23020708%22/%3E%3Cpath d=%22M78 30 A22 22 0 0 0 52 52 V104%22 fill=%22none%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M36 68 H72%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22%2361f5c3%22%3E%3Ccircle cx=%2292%22 cy=%2272%22 r=%228%22/%3E%3Ccircle cx=%22100%22 cy=%2252%22 r=%225%22/%3E%3Ccircle cx=%22104%22 cy=%2238%22 r=%223%22/%3E%3C/g%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="A wallet for AI agents on X Layer. The money and the rules are under an ML-DSA-65 key, made to withstand quantum computers and checked by X Layer itself.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="fizzl">
+<meta property="og:url" content="https://x402-doctor.fizzl.eu/vault">
+<meta property="og:title" content="A post-quantum wallet for AI agents">
+<meta property="og:description" content="A wallet for AI agents on X Layer. The money and the rules are under an ML-DSA-65 key, made to withstand quantum computers and checked by X Layer itself.">
+<meta property="og:image" content="https://x402-doctor.fizzl.eu/og-vault.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="x402 Doctor by Fizzl">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://x402-doctor.fizzl.eu/og-vault.jpg">
+<link rel="preload" href="/media/fonts/ibm-plex-sans-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/media/fonts/plex.css?v=1">
+<meta name="theme-color" content="#020708">
+<link rel="stylesheet" href="/pages.css?v=4">
+<link rel="stylesheet" href="/vault.css?v=1">
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><rect x="1.5" y="1.5" width="125" height="125" rx="29" fill="#020708" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><path d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><path d="M36 68 H72" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><g fill="#61f5c3"><circle cx="92" cy="72" r="8"/><circle cx="100" cy="52" r="5"/><circle cx="104" cy="38" r="3"/></g></svg><span><b>x402 Doctor</b><small>by fizzl</small></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/trust">Trust Index</a>
+      <a href="/trust/city">Trust City</a>
+      <a href="/recipes">Repair recipes</a>
+      <a href="/payer-check">Payer check</a>
+      <a href="/sellers">For sellers</a>
+      <a href="/status">Status</a>
+      <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
+    </nav>
+    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+  </header>
+
+  <main>
+  <div class="hero">
+    <div>
+      <h1>A post-quantum wallet for AI agents</h1>
+      <p class="sub">Your money and your rules are under an <span class="nb">ML-DSA-65</span> key, the signature standard made to withstand quantum computers. X Layer checks it itself. Your agent pays with an ordinary key. Whoever steals or breaks that one can only pay tested sellers, up to your limits.</p>
+      <p class="go"><a class="btn" href="#quantum">Check it on X Layer</a> <a class="btn quiet" href="#rob" id="gorob">Try to rob one</a> <a class="btn quiet" href="#make">Make your own</a></p>
+    </div>
+    <svg class="pic safe" viewBox="0 0 400 400" role="img" aria-label="A vault. The agent's key opens a small slot for payments, the owner's key opens the door.">
+      <rect x="62" y="52" width="276" height="276" rx="44" fill="#0a1c1b" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/>
+      <rect x="92" y="82" width="216" height="216" rx="28" fill="#061413" stroke="#61f5c3" stroke-opacity=".22" stroke-width="2"/>
+      <g class="wheel"><circle cx="200" cy="178" r="54" fill="none" stroke="#61f5c3" stroke-width="12"/><circle cx="200" cy="178" r="13" fill="#61f5c3"/><path d="M200 112v132M134 178h132M153 131l94 94M247 131l-94 94" stroke="#61f5c3" stroke-width="7" stroke-linecap="round"/></g>
+      <rect x="152" y="264" width="96" height="13" rx="6.5" fill="#020708" stroke="#61f5c3" stroke-opacity=".5"/>
+      <g fill="#61f5c3"><circle class="coin c1" cx="176" cy="271" r="10"/><circle class="coin c2" cx="200" cy="271" r="7"/><circle class="coin c3" cx="224" cy="271" r="5"/></g>
+      <path d="M96 328v18M304 328v18" stroke="#61f5c3" stroke-opacity=".4" stroke-width="16" stroke-linecap="round"/>
+    </svg>
+  </div>
+  <div class="score" id="score" aria-live="polite" hidden>
+    <div><b id="balance">…</b><span>in the demo vault</span></div>
+    <div><b id="paid">…</b><span>payments by its agent today</span></div>
+    <div><b id="sellers">…</b><span>sellers it may pay</span></div>
+  </div>
+  <p class="soft" id="read" role="status">Reading X Layer…</p>
+
+  <section class="row" id="quantum">
+    <div class="side">
+      <h2>When a quantum computer comes</h2>
+      <p class="note">A large enough quantum computer can work out an ordinary private key from its public one. The keys of almost every wallet are of that kind.</p>
+    </div>
+    <div class="main">
+      <table class="versus">
+        <thead><tr><th scope="col">With your agent's key it can</th><th scope="col">Ordinary wallet</th><th scope="col">This vault</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">empty the wallet</th><td class="no">yes</td><td class="ok">no, that takes your <span class="nb">ML-DSA-65</span> key</td></tr>
+          <tr><th scope="row">change the rules</th><td class="no">there are none</td><td class="ok">no, that takes your <span class="nb">ML-DSA-65</span> key</td></tr>
+          <tr><th scope="row">pay itself</th><td class="no">yes</td><td class="ok">no, only sellers on the list</td></tr>
+          <tr><th scope="row">pay a listed seller</th><td class="no">any amount</td><td>up to your limits, until you stop it</td></tr>
+        </tbody>
+      </table>
+      <h3>Ask X Layer yourself</h3>
+      <p>This page makes a new <span class="nb">ML-DSA-65</span> key, signs a sentence with it, and lets X Layer check the signature three times. It is the same check every vault uses. Free, and nothing is sent.</p>
+      <p class="vact"><button type="button" id="pq">Sign and check</button></p>
+      <ul class="tries" id="pqout" role="status" hidden></ul>
+      <p class="soft" id="pqsays" role="status"></p>
+    </div>
+  </section>
+
+  <section class="row" id="rob">
+    <div class="side">
+      <h2>Rob this one</h2>
+      <p class="note">Real contracts and real dollars on X Layer. The tries are simulated by the chain: it says what would happen, and nothing is sent.</p>
+    </div>
+    <div class="main" id="robmain">
+      <p>I published the key of this agent on purpose: a quantum computer that broke it would have just as much. Each button signs with it, or with a post-quantum key a thief would make, and asks X Layer.</p>
+      <div class="key"><span class="soft">The demo agent's secret key. Never send money to it.</span><code class="mono" id="secret">…</code><button type="button" class="quiet" id="copy">Copy key</button></div>
+      <ul class="tries" id="tries"></ul>
+    </div>
+  </section>
+
+  <section class="row" id="make">
+    <div class="side">
+      <h2>Make your own</h2>
+      <p class="note">You need a browser wallet, such as OKX Wallet or MetaMask, with a little OKB on X Layer for the network fee: well under a cent.</p>
+      <p class="note">The contracts have not been audited by an outside firm. Use small amounts.</p>
+    </div>
+    <div class="main">
+      <ol class="steps">
+        <li><b>Your post-quantum key.</b> It is an <span class="nb">ML-DSA-65</span> key, made in this page and sent nowhere. Save the file: whoever has it can take the money out, and without it nobody can.
+          <p class="vact"><button type="button" id="newkey">Make my key and save it</button></p>
+          <p class="vact" id="again" hidden><label for="check">Now open the file you saved, so we both know it is there</label><input type="file" id="check" accept=".json,application/json"></p>
+          <p class="soft" id="keyout" role="status"></p></li>
+        <li><b>The rules.</b> What your agent may do. You can change them later with your key.
+          <div class="fields">
+            <label>At most per payment, in dollars<input id="per" inputmode="decimal" value="0.05" autocomplete="off"></label>
+            <label>Payments a day<input id="day" inputmode="numeric" value="20" autocomplete="off"></label>
+          </div>
+          <p class="soft" id="most"></p>
+          <label for="agent">Your agent's address, if it has a key already</label>
+          <input id="agent" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Leave empty and I make a key for it">
+          <p class="soft">It only pays sellers on the <a href="https://github.com/Fizzl13/x402-doctor/tree/master/contracts/agent-vault#the-seller-list-every-day">live list</a>: they passed the daily x402 test, and drop off when they stop passing.</p></li>
+        <li><b>Put it on X Layer.</b> Your wallet asks you to confirm one transaction.
+          <p class="vact"><button type="button" id="create" disabled>Make the vault</button></p>
+          <p class="soft" id="createout" role="status"></p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="row" id="manage">
+    <div class="side">
+      <h2>Open your vault</h2>
+      <p class="note">Anyone may look. For changes you need the key file, and a wallet that pays the network fee.</p>
+    </div>
+    <div class="main">
+      <form id="open"><input id="at" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="The vault's address" aria-label="The vault's address"><button type="submit" class="quiet">Look</button></form>
+      <p class="soft" id="openout" role="status"></p>
+      <div id="mine" hidden>
+        <dl class="mono" id="facts"></dl>
+        <h3>Add money</h3>
+        <p class="soft">Send USD₮0 on X Layer to the vault's address, or from the wallet in this browser:</p>
+        <form id="fund"><input id="fundby" inputmode="decimal" placeholder="Dollars, for example 1.00" aria-label="Dollars to add" autocomplete="off"><button type="submit" class="quiet">Add</button></form>
+        <h3>Change it, with your key</h3>
+        <p class="vact"><label for="keyfile">Your key file</label><input type="file" id="keyfile" accept=".json,application/json"></p>
+        <p class="soft" id="keysays" role="status"></p>
+        <div id="owneracts" hidden>
+          <form id="rules" class="fields"><label>At most per payment, in dollars<input id="per2" inputmode="decimal" autocomplete="off"></label><label>Payments a day<input id="day2" inputmode="numeric" autocomplete="off"></label><button type="submit" class="quiet">Change the rules</button></form>
+          <p class="vact"><button type="button" class="quiet" id="stop">Stop the agent now</button></p>
+          <form id="out"><input id="outto" class="mono" placeholder="Where the money goes: an address" aria-label="Address to withdraw to" autocomplete="off" autocapitalize="off" spellcheck="false"><input id="outby" inputmode="decimal" placeholder="Dollars" aria-label="Dollars to withdraw" autocomplete="off"><button type="submit" class="quiet">Withdraw</button></form>
+        </div>
+        <p id="actout" role="status"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>For your agent</h2>
+    </div>
+    <div class="main">
+      <p>The agent pays any x402 seller on the list that takes USD₮0 on X Layer. The seller and the facilitator need nothing new.</p>
+      <code class="snippet" id="snippet">import * as W from "./contracts/agent-vault/wallet.mjs";
+
+const state = await W.readVault(W.rpc(), VAULT, { code });
+const { next } = await W.today(W.rpc(), state);
+const { payload } = await W.payment(state, W.privateKeyToAccount(AGENT_KEY),
+  { to: option.payTo, value: BigInt(option.amount), n: next, proof });</code>
+      <p class="soft"><code>code</code>, the sellers and their proofs: <a href="/api/v1/vault/list">/api/v1/vault/list</a>, free. The contracts, tests and threat model: <a href="https://github.com/Fizzl13/x402-doctor/tree/master/contracts/agent-vault">contracts/agent-vault</a>.</p>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>Who can do what</h2>
+    </div>
+    <div class="main">
+      <ul>
+        <li><b>You:</b> set the rules, take money out, replace the agent. With an <span class="nb">ML-DSA-65</span> key (NIST FIPS 204), which X Layer checks since 23 December 2026.</li>
+        <li><b>Your agent:</b> pay listed sellers, up to your limit per payment and your number of payments a day.</li>
+        <li><b>x402 Doctor:</b> decide who is on the list, with a post-quantum key of its own. Not how much is paid, and never where your money goes otherwise.</li>
+        <li><b>Whoever sends a transaction:</b> nothing. The signatures decide.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>What a thief can still do</h2>
+    </div>
+    <div class="main">
+      <ul>
+        <li>With the agent's key: pay sellers on the list, up to your limits, until you stop the agent. Around midnight UTC two days' worth can go in a few minutes.</li>
+        <li>With your key file: everything. Keep it offline.</li>
+        <li>The agent's key and every transaction are still ordinary cryptography. Only your key and the list are post-quantum. That is why the agent's key can do so little.</li>
+        <li>A quantum computer that broke the keys of X Layer itself, or of the maker of USD₮0, would get around any contract. This vault protects your side of it.</li>
+        <li>USD₮0 has a maker who can change the token or block an address. A vault can't help that.</li>
+      </ul>
+      <p class="soft">Your browser reads X Layer through rpc.xlayer.tech. Keys never leave this page. Made by <a href="https://fizzl.eu">Fizzl</a>. The same idea on Solana devnet: <a href="/rob">Rob my agent</a>.</p>
+    </div>
+  </section>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/recipes">Repair recipes</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a></div>
+      <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a><a href="https://github.com/Fizzl13/x402-doctor">GitHub</a><a href="/status">Status</a></div>
+      <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
+      <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>
+    </div>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
+  </footer>
+</div>
+<script src="/vendor/agent-vault.js?v=1" defer></script>
+<script src="/vault.js?v=1" defer></script>
+</body></html>
