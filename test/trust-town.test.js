@@ -258,7 +258,7 @@ test('ground plan: every seller has a house on dry land, the size follows the en
     assert.ok(P.bridges.length > 8);
     for (const b of P.bridges) { assert.ok(onBridge(P, b.x, b.z)); assert.ok(free(P, b.x, b.z)); assert.ok(groundY(P, b.x, b.z) > 1); }
     assert.equal(free(P, P.R * 3, 0), false);
-    assert.equal(P.solid.length, 3);
+    assert.equal(P.solid.length, 4);
     for (const s of P.solid) assert.equal(free(P, s.x, s.z), false, 'not through the tower or the gate');
     { const g = P.gate, r = g.ri + 21; assert.ok(free(P, Math.cos(g.a) * r, Math.sin(g.a) * r), 'under the arch you can'); }
     assert.ok(P.land.every((l) => inside(l, P.R * 3, 0) < 0));
@@ -378,4 +378,27 @@ test('the boats lie clear of bridges, their ropes reach them whichever way they 
     for (const b of over) { const off = Math.abs(Math.hypot(b.x, b.z) - t.r), a = arches(b); assert.equal(a.na % 2, 1); assert.ok(off + half < a.half, `a canal boat of ${half.toFixed(2)} m to each side, ${off.toFixed(2)} m off the middle of an arch of ${a.half.toFixed(2)}`); }
     for (const o of tours) if (o !== t && o.r === t.r) { assert.equal(o.d, t.d); assert.ok(2 * t.r * Math.abs(Math.sin((o.a - t.a) / 2)) > 20); }
   }
+});
+
+test('the anchor stands on the square, clear of the tower: you walk round it, and can stand in front of it', async () => {
+  const { plan, free, landAt } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'plan.js')));
+  const P = plan({ quarters: [{ id: 'a', name: 'a', color: '#ffffff', houses: Array.from({ length: 300 }, (_, i) => [i, 1 + i % 9, 1, 0, 0]) }], sites: Array.from({ length: 300 }, (_, i) => [`s${i}.example`, 1, 9, 0]) }), A = P.anchor, r = Math.hypot(A.x, A.z), at = (d) => [Math.cos(A.a) * d, Math.sin(A.a) * d];
+  assert.equal(landAt(P, A.x, A.z).q, -1); assert.equal(free(P, A.x, A.z), false, 'not through the anchor');
+  assert.ok(r + 6 < P.core && r > 14, 'on the paving, and not in the tower'); for (const d of [11, 15]) assert.ok(free(P, ...at(r + d)), `a place to stand, ${d} m away`);
+});
+
+test('the card of the anchor gives a day only when its signature holds and is tied to it on chain', async () => {
+  const { anchorText, anchorOf } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'listed.js')));
+  const root = 'ab'.repeat(32), tx = 'cd'.repeat(32), good = { day: '2026-12-30', root, tx, check: { valid: true, algorithm: 'ML-DSA-65' }, on_chain: { binds: true }, pq_cosignature: { classicalPayloadDigest: root } };
+  assert.deepEqual(anchorText(good), { day: '30 December', root, tx: `https://ccdexplorer.io/mainnet/transaction/${tx}` });
+  for (const bad of [null, {}, { ...good, check: { valid: false, algorithm: 'ML-DSA-65' } }, { ...good, check: { valid: true, algorithm: 'ed25519' } }, { ...good, check: undefined }, { ...good, on_chain: { binds: false } }, { ...good, on_chain: null }, { ...good, tx: 'javascript:alert(1)' }, { ...good, tx: null }, { ...good, root: 'x' }, { ...good, day: 'today' }, { ...good, pq_cosignature: { classicalPayloadDigest: tx } }]) assert.equal(anchorText(bad), null, JSON.stringify(bad)?.slice(0, 80));
+  const asks = [], from = (days) => async (day) => { asks.push(day); if (days[day] === 'down') throw new Error('down'); return days[day] ?? null; }, old = { ...good, day: '2026-12-29' };
+  assert.deepEqual([(await anchorOf('2026-12-30T05:01:14Z', from({ '2026-12-30': good }))).same, asks.splice(0)], [true, ['2026-12-30']]);
+  for (const now of [null, 'down', { ...good, check: { valid: false } }]) { const a = await anchorOf('2026-12-30T05:01:14Z', from({ '2026-12-30': now, '2026-12-29': old })); assert.deepEqual([a.day, a.same, asks.splice(0)], ['29 December', false, ['2026-12-30', '2026-12-29']]); }
+  assert.equal(await anchorOf('2026-12-30T05:01:14Z', from({ '2026-12-30': 'down', '2026-12-29': 'down' })), null);
+});
+
+test('the anchor is reached from the button, its label and a click on it, and the button hands the keys back to the city', () => {
+  const app = fs.readFileSync(path.join(PUBLIC, 'town', 'app.js'), 'utf8');
+  assert.match(app, /\$\('#bAnchor'\)\.onclick = \(\) => \{ \$\('#view'\)\.focus\([^)]*\); anchor\(true\); \}/); assert.match(app, /add\('The anchor',[^\n]*=> anchor\(true\)\)/); assert.match(app, /if \(h === 'anchor'\) \{[^\n]*return anchor\(true\); \}/); assert.match(app, /card\('anchor'\);[^\n]*today\(\);/);
 });

@@ -2,7 +2,7 @@
 // cabin, an ark, an old barge people live on, and the canal boats with a glass roof that go round. Only shapes and colours: city.js puts them
 // in the water. In every boat x runs from bow (-) to stern (+), y = 0 is the water, z is across. They say nothing about a seller.
 import * as THREE from '../vendor/three-town.js?v=1';
-import { hash } from './plan.js?v=2';
+import { hash } from './plan.js?v=3';
 const V3 = THREE.Vector3, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), TAU = Math.PI * 2;
 const TEAK = [.30, .165, .075], MAHOGANY = [.20, .062, .026], DARK = [.022, .024, .026], CREAM = [.58, .53, .43], WHITE = [.62, .61, .57], ROPE = [.40, .33, .22], BRASS = [.42, .28, .09], IRON = [.045, .048, .05], GLOW = [1.9, 1.05, .42], PANE = [1.20, .64, .26], LEAF = [.030, .062, .018], CLOTH = [.42, .37, .29];
 

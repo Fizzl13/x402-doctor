@@ -34,7 +34,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;-
 button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#04120e}
 .panel{position:fixed;background:var(--glass);border:1px solid var(--line);border-radius:16px;padding:15px 17px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 #head{left:var(--l);top:var(--t);width:328px}#head h1{font-size:30px}#top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;font-size:13px}#top a{color:var(--soft);text-decoration:none}#top a:hover{color:var(--mint)}#top a b{color:var(--text)}#sum{margin:5px 0 11px;color:var(--soft);font-size:14px}#sum b{color:var(--text);font-variant-numeric:tabular-nums}
-#find{position:relative}#q{width:100%;font-weight:400;font-size:16px}#q::placeholder{color:#93a5a0}
+#proof{margin:0 0 11px}#proof button{width:100%;min-height:38px;padding:6px 4px;border-color:var(--mint);color:var(--mint);font-size:min(14px,3.9vw);white-space:nowrap}#cAnRoot{overflow-wrap:anywhere;font-size:12.5px;color:var(--soft)}#find{position:relative}#q{width:100%;font-weight:400;font-size:16px}#q::placeholder{color:#93a5a0}
 #list{list-style:none;margin:6px 0 0;padding:4px;position:absolute;left:0;right:0;top:100%;background:#061413;border:1px solid var(--line);border-radius:12px;z-index:3;max-height:44vh;overflow:auto}#list li{display:flex;justify-content:space-between;gap:12px;padding:8px 9px;border-radius:8px;cursor:pointer;font-size:14px}#list li span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#list li span:last-child{color:var(--soft);flex:none}#list li[aria-selected=true],#list li:hover{background:#12302b}
 #key{margin:12px 0 0;padding:0;list-style:none;font-size:13.5px;color:var(--soft)}#key li{display:flex;gap:9px;align-items:center;padding:3px 0}#key i{flex:none;width:13px;height:17px;border-radius:2px;border:1px solid #51645f;background:linear-gradient(#ffd08a,#e08a35)}#key li:nth-child(2) i{background:#0c1417}#key li:nth-child(3) i{background:none;border-width:0 0 0 0;box-shadow:inset 4px -7px 0 -1px #8d5a43,inset -5px -13px 0 -1px #a87659}#key li:nth-child(4) i{background:#25505a}#list .net span:first-child{color:var(--mint);font-weight:600}#kSeal i{width:15px;height:15px;margin:0 -1px;border-radius:50%;background:#061413;border:2px solid var(--mint)}#kSeal a,#cSeal a{color:var(--mint)}.nb{white-space:nowrap}#key b{color:var(--text)}
 #more{display:grid;gap:8px;margin-top:11px}#more select{width:100%}
@@ -65,6 +65,7 @@ button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:
   <div id="top"><a href="/"><b>x402 Doctor</b> by fizzl</a><a href="/trust">Trust Index</a></div>
   <h1>x402 Trust City</h1>
   <p id="sum">Every house is a seller of paid APIs for AI agents.</p>
+  <p id="proof"><button id="bAnchor" type="button">Records anchored, signed post-quantum</button></p>
   <form id="find" role="search"><input id="q" type="search" placeholder="Find a seller or a network" aria-label="Find a seller by its web address, or a network by its name" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list"><ul id="list" role="listbox" aria-label="Networks and sellers" hidden></ul></form>
   <ul id="key"><li><i></i><span><b>Lights on:</b> can be paid now</span></li><li><i></i><span><b>No light:</b> nothing can be paid now</span></li><li><i></i><span><b>Bigger house:</b> more endpoints</span></li><li><i></i><span><b>Water:</b> between the networks</span></li><li id="kSeal" hidden><i></i><span><b>Mint seal:</b> on X Layer’s <a href="/vault#list">signed seller list</a></span></li></ul>
   <div id="more"><select id="cats" aria-label="Kind of service"><option value="-1">All kinds of services</option></select><button id="bDark" type="button" aria-pressed="false">Show the dark houses</button></div>
@@ -89,6 +90,12 @@ button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:
     <p>The agent pays with an ordinary key, up to the owner’s limits, and only <span id="cVaultN"></span>. A thief with that key can pay nobody else.</p>
     <a class="btn main" href="/vault">Open the vault</a><p class="note">Not audited: only for small amounts.</p>
   </section>
+  <section data-for="anchor" hidden>
+    <p>The city is drawn from x402 Doctor’s daily test records. One fingerprint of all of them goes on Concordium every day. Change a record afterwards and the fingerprint no longer fits, also when I do it myself.</p>
+    <p>The fingerprint is signed with <span class="nb">ML-DSA-65</span>, a post-quantum signature.</p>
+    <p id="cAn" hidden>The anchor of <b id="cAnDay"></b>: <a id="cAnTx" target="_blank" rel="noopener">the transaction</a>, with fingerprint <code id="cAnRoot"></code><span id="cAnLate" hidden> That of the day of this scan is not there yet.</span></p>
+    <a class="btn main" href="https://fizzl.eu/concordium/" target="_blank" rel="noopener">Check a record yourself</a><p class="note">An anchor shows that a record was not changed, not that the test was right.</p>
+  </section>
 </aside>
 <div id="door" hidden><a target="_blank" rel="noopener noreferrer nofollow"></a><span></span></div>
 <nav id="walk" class="panel" aria-label="Walk" hidden><button id="bPrev" type="button">← Next door</button><button id="bUp" type="button">Up to the map</button><button id="bNext" type="button">Next door →</button></nav>
@@ -105,6 +112,7 @@ button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:
   <p>Stand in front of a house and go inside: that opens the seller's own website in a new tab. x402 Doctor checks the payment, not the website. Where x402 Doctor found no web page, only an API, the door stays closed.</p>
   <p>The old gate on the water is the <a href="https://wallet.fizzl.eu">Fizzl Agent Wallet</a>, where an agent comes in to buy. Its lines of light go only to sellers whose endpoints can all be paid now.</p>
   <p id="aSeal" hidden>In the quarter of X Layer a mint seal hangs at the sellers on x402 Doctor’s seller list there. That list is on chain with a post-quantum signature (<span class="nb">ML-DSA-65</span>), and rests on the tests up to <span id="aSealDay"></span>. An <a href="/vault">Agent Vault</a> pays only those. A seal says that the payment is in order, not that the answers are good.</p>
+  <p>The anchor on the square stands for the proof: every day one fingerprint of all test records goes on Concordium, with a post-quantum signature (<span class="nb">ML-DSA-65</span>). At <a href="https://fizzl.eu/concordium/">fizzl.eu/concordium</a> anybody can check a record against it.</p>
   <p>Gables, colours, shop windows, boats, bicycles and people are scenery and say nothing about a seller.</p>
   <h3>Before your agent pays</h3>
   <p>The scan reads an endpoint at most once a day; of sellers with thousands of endpoints it takes a part each day, and the house shows that part. Your agent can ask before every payment: <a href="/">x402 Doctor</a> checks one endpoint the way a paying agent would (free in the browser, $0.001 as a preflight for agents), and <a href="https://presign-guard.fizzl.eu">Presign Guard</a> checks the transaction or signature before it is signed.</p>
@@ -112,6 +120,6 @@ button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:
   <footer><a href="/trust">Trust Index</a><a href="/trust/towers">The city of towers</a><a href="https://atlas.fizzl.eu">Atlas</a><a href="/payer-check">Payer check</a><a href="/">Check an endpoint</a><a href="https://fizzl.eu">Fizzl</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></footer>
 </dialog>
 <div id="loading"><h2>x402 Trust City</h2><div id="bar"><i></i></div><span id="loadText">Reading today's scan…</span><noscript>This city needs JavaScript. The same data is in the <a href="/trust">Trust Index</a>.</noscript></div>
-<script type="module" src="/town/app.js?v=2"></script>
+<script type="module" src="/town/app.js?v=3"></script>
 </body>
 </html>
