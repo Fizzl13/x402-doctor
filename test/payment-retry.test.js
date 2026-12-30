@@ -1047,6 +1047,45 @@ test("without an id: a store that can't be read is never a reason to call the an
   } finally { for (const x of [s, t, u, v]) x.close(); }
 });
 
+test("without an id: two processes that each made an answer give one and the same, and release what goes with that one", async () => {
+  for (const full of [false, true]) {
+    const inner = shared(), rail = chain(), done = [];
+    let late = false;
+    const store = { ...inner, get: async (k) => { if (late && k.startsWith("id-use")) throw new Error("late"); return inner.get(k); }, claim: async (k, v, o) => { if (full && o?.kind === "waiting") throw new Error("used up"); return inner.claim(k, v); } };
+    const options = { store, rail, settleOk: gone, onLanded: async ({ work }) => { done.push(work.order); } };
+    const s = await boot(options), t = await boot(options);
+    try {
+      const url = (x) => `${x.base}/signal/WORK`;
+      await get(url(t), await pay(url(t), privateKeyToAccount(generatePrivateKey()))); // so its next answer has another number
+      const header = await pay(url(s), privateKeyToAccount(generatePrivateKey()));
+      assert.deepEqual(await heardOf(await get(url(s), header)), SAME);
+      late = true;
+      assert.deepEqual(await heardOf(await get(url(t), header)), SAME);
+      late = false;
+      if (full) for (const k of [...inner.kept.keys()]) if (k.startsWith("unpaid ")) inner.kept.delete(k);
+      rail.says = { state: "landed", tx: tx9 };
+      for (const x of [s, t]) x.retry.forgetLooks();
+      if (full) { assert.equal((await get(url(s), header)).status, 200, "no room to say who is first"); continue; }
+      const [a, b] = await Promise.all([s, t].map(async (x) => { const r = await get(url(x), header); return [r.status, await r.json()]; }));
+      assert.equal(a[0], 200);
+      assert.deepEqual(a, b);
+      assert.equal(new Set(done).size, 1, "the work of one of the two");
+    } finally { s.close(); t.close(); }
+  }
+});
+
+test("without an id: a payment that was sent for the same path at two services pays neither of them for sure", async () => {
+  const store = shared(), rail = chain(), s = await boot({ store, rail, service: "one", settleOk: gone }), t = await boot({ store, rail, service: "two", settleOk: gone });
+  try {
+    const header = await pay(`${s.base}/signal/BTC-USDT`, privateKeyToAccount(generatePrivateKey()));
+    for (const x of [s, t]) assert.equal((await get(`${x.base}/signal/BTC-USDT`, header)).status, 409);
+    rail.says = { state: "landed", tx: tx9 };
+    const said = [];
+    for (const x of [s, t]) { x.retry.forgetLooks(); said.push((await heardOf(await get(`${x.base}/signal/BTC-USDT`, header))).slice(0, 2)); }
+    assert.deepEqual(said, [[409, "payment_landed"], [409, "payment_already_used"]]);
+  } finally { s.close(); t.close(); }
+});
+
 test("where the chain can't be read, the first word on a payment without an end says so, with and without an id", async () => {
   for (const id of [null, "pay_0123456789abcdef"]) {
     const s = await boot({ store: shared(), rail: { describe: () => null, outcome: async () => ({ state: "unknown" }) }, settleOk: gone });
@@ -1065,8 +1104,9 @@ test("whether a payment was sent before, while the store is away: nobody can say
   let clock = Date.now();
   const used = createUsedIds({ store: { get: no, put: no, claim: no, replace: no, del: no }, now: () => clock, awayMs: 60_000, log: { warn() {} } });
   assert.equal(await used.unsure(payment), null);
-  clock += 59_999;
-  assert.equal(await used.unsure(payment), null);
+  clock += 62_000;
+  assert.equal(await used.unsure(payment), null, "two moments with a minute between them");
+  for (const wait of [30_000, 29_999]) { clock += wait; assert.equal(await used.unsure(payment), null); }
   clock += 1;
   assert.equal(await used.unsure(payment), false);
   assert.equal(await createUsedIds({ log: { warn() {} } }).unsure(payment), false, "without a store its own memory is all there is");
@@ -3152,7 +3192,9 @@ test("a process that remembers a payment, and doesn't know that another one foun
       clock = from + 7 * day; away = true;
       const wait = await get(other, await pay(other, buyer, id));
       assert.deepEqual([wait.status, (await wait.json()).code], [409, "payment_unknown"]);
-      clock += 60_000;
+      clock += 30_000;
+      assert.equal((await get(other, await pay(other, buyer, id))).status, 409);
+      clock += 30_000;
       assert.equal((await get(other, await pay(other, buyer, id))).status, 200);
     } finally { one.close(); two.close(); }
   }
@@ -3430,6 +3472,9 @@ test("the store doesn't answer for a moment: an id this process doesn't know may
     clock += 1000;
     assert.equal((await two.buy({ q: "c" }, other)).status, 409);
     clock += 60_000;
+    assert.equal((await two.buy({ q: "c" }, other)).status, 409, "nobody asked in that minute: it isn't known that the store was away all the time");
+    for (const wait of [30_000, 29_999]) { clock += wait; assert.equal((await two.buy({ q: "c" }, other)).status, 409); }
+    clock += 1;
     assert.equal((await two.buy({ q: "c" }, other)).status, 200, "a store that stays away stops nothing");
     down = false;
     assert.equal((await two.buy({ q: "d" }, { id: "pay_00000000000000000" })).status, 200);
