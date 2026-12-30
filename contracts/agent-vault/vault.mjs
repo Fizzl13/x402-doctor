@@ -9,7 +9,7 @@ export const USDT = { address: "0x779Ded0c9e1022225f8E0630b35a9b54bE713736", nam
 /** Where X Layer checks ML-DSA-65: public key, signature and message in, 32 bytes with 1 or 0 out. */
 export const PRECOMPILE = getAddress(sdk.ML_DSA_PRECOMPILE_ADDRESS_HEX);
 /** The question to it, as an eth_call; and its answer, true or false. Anything else than a 1 or a 0 throws. */
-export const askPrecompile = (publicKey, signature, message) => sdk.ethCallRequest(sdk.encodeVerifyInput(hexBytes(publicKey), hexBytes(signature), hexBytes(message)));
+export const askPrecompile = (publicKey, signature, message) => sdk.ethCallRequest(sdk.encodeVerifyInput(sdk.fromHex(publicKey), sdk.fromHex(signature), sdk.fromHex(message)));
 export const precompileSays = (output) => sdk.decodeOutput(output);
 
 const RULES = { type: "tuple", components: [{ name: "agent", type: "address" }, { name: "token", type: "address" }, { name: "list", type: "address" }, { name: "perPayment", type: "uint128" }, { name: "perDay", type: "uint32" }, { name: "maxListAge", type: "uint32" }] };

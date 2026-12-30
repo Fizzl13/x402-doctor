@@ -27,6 +27,7 @@ test("the question to X Layer is key, signature and message in one, and only a 1
   assert.equal(PRECOMPILE, "0x786C617965720000000000000000000000000100");
   assert.deepEqual(askPrecompile(key.publicKey, signature, message), { to: PRECOMPILE.toLowerCase(), data: `${key.publicKey}${signature.slice(2)}${message.slice(2)}` });
   assert.throws(() => askPrecompile(key.publicKey, signature.slice(0, -2), message), { code: "INVALID_LENGTH" });
+  assert.throws(() => askPrecompile(key.publicKey, signature, "0xabc"), { code: "INVALID_HEX" });
   const word = (end) => `0x${end.padStart(64, "0")}`;
   assert.deepEqual([precompileSays(word("1")), precompileSays(word("0"))], [true, false]);
   for (const other of ["0x", "0x1", word("2"), undefined, null]) assert.throws(() => precompileSays(other));
