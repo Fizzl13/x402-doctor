@@ -1,22 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { Tune } from '../public/game/tune.js';
 
 // what a device draws at a given sharpness; returns the sharpness after n moments and how often it changed
-const play = (device, n, t = new Tune()) => { let k = t.k, changes = 0; for (let i = 0; i < n; i++) { const v = t.see(device(k)); if (v) { k = v; changes++; } } return { k, changes, t }; };
+const play = (device, n = 400, t = new Tune()) => { let k = t.k, changes = 0; for (let i = 0; i < n; i++) { const v = t.see(device(k)); if (v) { k = v; changes++; } } return { k, changes, t, fps: device(k) }; };
+// a graphics chip that needs `ms` at full sharpness, on a screen that takes a frame 60 times a second or a part of that
+const screen = (ms) => (k) => 60 / Math.ceil((ms * k * k) / (1000 / 60) - 1e-9);
 
 test('a phone that draws at most 30 frames keeps its sharp picture', () => {
-  const { k, changes } = play(() => 30, 400);
+  const { k, changes, t } = play(() => 30);
   assert.equal(k, 1);
-  assert.equal(changes, 2); // one trial down, and back
+  assert.equal(t.done, true);
+  assert.ok(changes <= 5, `${changes} changes`); // one trial down to 0.6, and back
 });
 
 test('a device that gets faster by it is drawn less sharp, but never below 0.6', () => {
-  const slow = play((k) => 18 / (k * k), 400); // 18 frames at full sharpness, more when smaller
-  assert.ok(slow.k < 1 && slow.k >= .6, String(slow.k));
-  assert.ok(18 / (slow.k * slow.k) >= 38 || slow.k < .62);
-  const hopeless = play((k) => 5 / (k * k), 400);
-  assert.ok(hopeless.k >= .6);
+  const slow = play((k) => 18 / (k * k)); // 18 frames at full sharpness, more when smaller
+  assert.ok(slow.k < 1 && slow.k >= 0.6, String(slow.k));
+  assert.ok(slow.fps >= 38 || slow.k === 0.6);
+  const hopeless = play((k) => 3 / (k * k)); // 3 frames a second: every bit helps
+  assert.ok(hopeless.k >= 0.6 && hopeless.k < 0.62, String(hopeless.k));
+});
+
+test('a screen that only takes 60, 30 or 20 frames: several small steps count as one trial', () => {
+  for (const ms of [24, 28, 33, 36, 42]) assert.equal(play(screen(ms)).fps, 60, `${ms} ms`);
+  for (const ms of [48, 65]) assert.equal(play(screen(ms)).fps, 30, `${ms} ms`);
+});
+
+test('the game counts real time, so a very slow device is not measured as 10 frames', () => {
+  const js = readFileSync(new URL('../public/game/game.js', import.meta.url), 'utf8');
+  assert.match(js, /fps\.t \+= real/);
+  assert.match(js, /dt = Math\.min\(\.1, real\)/);
 });
 
 test('a fast device is left alone, and one slow moment is no reason', () => {
@@ -26,7 +41,7 @@ test('a fast device is left alone, and one slow moment is no reason', () => {
 });
 
 test('another quality starts the trial again', () => {
-  const { t } = play(() => 30, 50);
+  const { t } = play(() => 30);
   assert.equal(t.done, true);
   t.reset();
   assert.equal(t.done, false);
