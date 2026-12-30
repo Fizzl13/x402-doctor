@@ -45,16 +45,16 @@ test('the key stays in the page: the script stores nothing and sends a server on
 });
 
 // count.js in a browser that is only what it asks for: what it sends, what it shows, and what a press on a button keeps.
-function visit({ cookie = '', nav = {}, referrer = '', beacon = true, host = 'x402-doctor.fizzl.eu' } = {}) {
+function visit({ cookie = '', nav = {}, referrer = '', saves = true, host = 'x402-doctor.fizzl.eu' } = {}) {
   const sent = [], set = [], later = [];
-  const node = (tag) => ({ tag, children: [], attributes: {}, on: {}, append(...c) { this.children.push(...c); }, remove() { this.gone = true; }, setAttribute(k, v) { this.attributes[k] = v; }, addEventListener(k, f) { this.on[k] = f; } });
-  const document = { referrer, head: node('head'), body: node('body'), createElement: node, get cookie() { return cookie; }, set cookie(v) { set.push(v); } };
-  const window = {}, box = vm.createContext({ window, document, URL, navigator: { sendBeacon: (url, body) => (beacon ? sent.push([url, JSON.parse(body)]) : 0) > 0, ...nav },
+  const node = (tag) => ({ tag, children: [], attributes: {}, on: {}, style: {}, offsetHeight: 64, append(...c) { this.children.push(...c); }, prepend(...c) { this.children.unshift(...c); }, focus() { this.focused = true; }, remove() { this.gone = true; }, setAttribute(k, v) { this.attributes[k] = v; }, addEventListener(k, f) { this.on[k] = f; } });
+  const document = { referrer, head: node('head'), body: node('body'), createElement: node, get cookie() { return cookie; }, set cookie(v) { set.push(v); if (saves) cookie = v.split(';')[0]; } };
+  const window = {}, box = vm.createContext({ window, document, URL, navigator: nav,
     location: { hostname: host, pathname: '/vault' },
-    fetch: async (url, o) => { sent.push([url, JSON.parse(o.body)]); }, setTimeout: (f) => later.push(f) });
+    fetch: async (url, o) => { assert.equal(o.credentials, 'omit'); sent.push([url, JSON.parse(o.body)]); }, setTimeout: (f) => later.push(f) });
   vm.runInContext(read('count.js'), box);
   const bar = document.body.children[0], button = (text) => bar.children.find((c) => c.textContent === text);
-  return { sent, set, bar, button, later, says: bar?.children[0] };
+  return { sent, set, bar, page: document.body, button, later, says: bar?.children[0] };
 }
 
 test('the counter sends the page and the name of the site you came from, and nothing else', () => {
@@ -62,7 +62,6 @@ test('the counter sends the page and the name of the site you came from, and not
   assert.deepEqual(visit().sent, [[END, { kind: 'view', path: '/vault' }]]);
   assert.deepEqual(visit({ referrer: 'https://x.com/somebody/status/1?s=46' }).sent, [[END, { kind: 'view', path: '/vault', from: 'x.com' }]]);
   assert.deepEqual(visit({ referrer: 'https://fizzl.eu/' }).sent, [[END, { kind: 'view', path: '/vault' }]]);
-  assert.deepEqual(visit({ beacon: false }).sent, [[END, { kind: 'view', path: '/vault' }]]);
   // A vault's key can be on this page: the counter looks at no field, file or element of it.
   assert.doesNotMatch(read('count.js'), /querySelector|getElement|\.value\b|innerHTML|innerText|FileReader|\.search\b|\.hash\b|\.href\b(?!:)|Storage/);
 });
@@ -70,14 +69,16 @@ test('the counter sends the page and the name of the site you came from, and not
 test('Do Not Track, Global Privacy Control and an earlier "no" count nothing and show nothing', () => {
   for (const o of [{ nav: { doNotTrack: '1' } }, { nav: { globalPrivacyControl: true } }, { nav: { webdriver: true } }, { cookie: 'a=1; fizzl_count=no' }]) {
     const v = visit(o); assert.deepEqual([v.sent.length, v.bar], [0, undefined], JSON.stringify(o));
+    assert.equal(v.set.length, o.cookie ? 1 : 0); // a "no" is renewed: browsers drop the cookie sooner than asked
   }
 });
 
 test('the bar tells it once, and "Don\'t count me" holds on every Fizzl site', () => {
-  const v = visit(); assert.match(v.says.textContent, /^I count visits to this page/); assert.equal(v.set.length, 0); // nothing is kept before you press
+  const v = visit(); assert.match(v.says.textContent, /^I count visits to this page/); assert.equal(v.set.length, 0); assert.equal(v.page.style.paddingBottom, '88px'); // nothing is kept before you press
   v.button("Don't count me").on.click();
   assert.deepEqual(v.set, ['fizzl_count=no; max-age=157680000; path=/; SameSite=Lax; Secure; domain=.fizzl.eu']);
-  assert.match(v.says.textContent, /skips this browser now/); assert.ok(!v.bar.gone); v.later[0](); assert.ok(v.bar.gone);
+  assert.match(v.says.textContent, /^Done\. My counter skips this browser/); assert.ok(v.says.focused && !v.bar.gone); v.later[0](); assert.ok(v.bar.gone); assert.equal(v.page.style.paddingBottom, '');
+  const blocked = visit({ saves: false }); blocked.button("Don't count me").on.click(); assert.match(blocked.says.textContent, /did not let me save that/); // cookies are off: it doesn't say Done
   const y = visit(); y.button('Fine').on.click(); assert.match(y.set[0], /^fizzl_count=yes; max-age=31536000; /); assert.ok(y.bar.gone);
   const again = visit({ cookie: 'fizzl_count=yes' }); assert.deepEqual([again.sent.length, again.bar], [1, undefined]);
   assert.match(html, /<a href="https:\/\/wallet\.fizzl\.eu\/count-off">/); // and it can be turned off later
