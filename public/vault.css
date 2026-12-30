@@ -17,7 +17,7 @@ button[aria-disabled=true] { opacity: .5; cursor: default; }
 .choose li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 24px; margin: 0; padding: 20px; border: 1px solid var(--mint-line); border-radius: 18px; }
 .choose h3, .choose p { grid-column: 1; margin: 0; } .choose h3 { color: var(--text); } .choose p { color: var(--soft); max-width: 56ch; } .choose .btn { grid-column: 2; grid-row: 1 / 3; }
 .view { display: block; border-radius: 18px; overflow: hidden; border: 1px solid var(--mint-line); } .view img { display: block; width: 100%; height: auto; transition: transform .6s; } 
-.marks { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 10px; padding: 0; } ul.marks li { margin: 0; padding: 5px 14px; border: 1px solid var(--mint-line); border-radius: 999px; color: var(--mint); font: 600 15px/1.4 var(--body); }
+.marks { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 10px; padding: 0; } .row .main > .marks > li { margin: 0; padding: 5px 14px; border: 1px solid var(--mint-line); border-radius: 999px; color: var(--mint); font: 600 15px/1.4 var(--body); }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) { .view:hover img { transform: scale(1.03); } }
 .versus tbody th { font-weight: 400; font-size: inherit; vertical-align: top; color: var(--text); }
 #quantum h3 { margin-top: 34px; }
