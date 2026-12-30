@@ -151,16 +151,18 @@ function visitorKeyOf(ip) {
   return `${groups.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(':')}::/64`;
 }
 
-function rateLimit({ windowMs, max, what = 'diagnoses', said = null }, pass = null) {
+// keyOf: visitorKeyOf counts an IPv6 visitor per /64. said: the refusal in words of its own.
+function rateLimit({ windowMs, max, what = 'diagnoses', said = null, keyOf = (k) => k }, pass = null) {
   const hits = new Map();
   return async (req, res, next) => {
     const now = Date.now();
-    const { key, factor } = await limitKeyOf(pass, req);
+    const { key: from, factor } = await limitKeyOf(pass, req);
+    const key = keyOf(from);
     const limit = max * factor;
     const recent = (hits.get(key) || []).filter((t) => now - t < windowMs);
     if (recent.length >= limit) {
       res.set('Retry-After', String(Math.ceil(windowMs / 1000)));
-      return res.status(429).json({ error: said ?? `Too many ${what}; try again in a minute (limit ${limit}/min).` });
+      return res.status(429).json(said ? { error: 'too_many', message: said } : { error: `Too many ${what}; try again in a minute (limit ${limit}/min).` });
     }
     recent.push(now);
     hits.set(key, recent);
@@ -794,10 +796,11 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // The scoreboard of the game at /game/ (lib/game-scores.js): free. GET the boards, POST /run for a street that counts,
   // POST what the player did there: the server plays it again and keeps the score that comes out.
   const scores = gameScores || createGameScores({ store: env.CREDITS_REDIS_URL ? redisScoreStore(env.CREDITS_REDIS_URL) : memoryScoreStore() });
-  const gameRead = rateLimit({ windowMs: limits.windowMs, max: limits.max * 6, what: 'looks at the scoreboard' });
-  const gameSave = rateLimit({ windowMs: limits.windowMs, max: limits.max, what: 'scores' });
-  // a day's worth for one visitor, so that one address can't fill the board
-  const gameDay = rateLimit({ windowMs: 86_400_000, max: limits.max * 6, said: 'That is a lot of scores for one day. Come back tomorrow.' });
+  const gameLimit = (windowMs, max, said) => rateLimit({ windowMs, max, said, keyOf: visitorKeyOf });
+  const gameRead = gameLimit(limits.windowMs, limits.max * 6, 'That is a lot at once. Try again in a minute.');
+  const gameSave = gameLimit(limits.windowMs, limits.max, 'That is a lot of scores at once. Try again in a minute.');
+  // a day's worth for one visitor, so that one visitor can't fill the board in an hour
+  const gameDay = gameLimit(86_400_000, limits.max * 6, 'That is a lot of scores for one day. Come back tomorrow.');
   const gameAnswer = (work, cache = 'no-store') => async (req, res) => {
     try {
       res.set('cache-control', cache).json(await work(req));

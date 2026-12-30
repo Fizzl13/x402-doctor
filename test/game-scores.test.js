@@ -258,6 +258,16 @@ test('the routes: a street, a refusal in words, the boards, and 503 when the sto
   assert.doesNotMatch(await r.text(), /secret/);
 });
 
+test('one visitor can send so many scores a day, and an IPv6 visitor is a whole /64', async (t) => {
+  const base = await serve(t, { rateLimit: { windowMs: 1, max: 1 } }); // a minute of one millisecond: only the day counts
+  const from = (ip) => fetch(`${base}/api/v1/game/scores`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, body: '{}' });
+  const seen = [];
+  for (let i = 0; i < 7; i++) { seen.push(await from(`2001:db8:1:2::${i + 1}`)); await new Promise((s) => { setTimeout(s, 4); }); }
+  assert.deepEqual(seen.map((r) => r.status), [400, 400, 400, 400, 400, 400, 429]);
+  assert.match((await seen[6].json()).message, /for one day/);
+  assert.equal((await from('2001:db8:1:3::1')).status, 400, 'the neighbour plays on');
+});
+
 test('the page: every file it names is there, every script is a module that parses', async (t) => {
   const base = await serve(t);
   const page = await fetch(`${base}/game`);
