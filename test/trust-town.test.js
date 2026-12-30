@@ -87,7 +87,9 @@ test('town: which key is which quarter', () => {
   assert.equal(quarterOf(SOL, keys), null);
   assert.equal(quarterOf('celo', keys), 'eip155:42220');
   assert.equal(quarterOf('near:mainnet', keys), 'near:mainnet', 'no family key: it stands for itself');
-  for (const k of ['eip155:84532', 'eip155:1952', 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1']) assert.equal(quarterOf(k, []), null, k);
+  for (const k of ['eip155:84532', 'eip155:1952', 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1', 'starknet:SN_SEPOLIA']) assert.equal(quarterOf(k, []), null, k);
+  assert.equal(quarterOf('starknet', ['starknet']), 'starknet');
+  assert.equal(nameOf('starknet'), 'Starknet');
   assert.equal(nameOf('eip155:8453'), 'Base');
   assert.equal(nameOf('something:new'), 'something:new');
 });

@@ -1,7 +1,9 @@
 // The per-network view of the Trust Index (/api/trust/network, the /xrpl page) and what the scan records for it.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createTrustIndex } = require('../lib/trust-index');
+const { createTrustIndex, networkViewFor } = require('../lib/trust-index');
+const { buildViews } = require('../lib/trust-views');
+const { createTrustReader } = require('../lib/trust-reader');
 const { unpayableOf, mergeIndex } = require('../lib/trust-scan');
 const { preflight } = require('../lib/preflight');
 
@@ -126,4 +128,48 @@ test('GET /algorand and /xrpl: the per-network Trust Index pages, linked to each
   assert.match(algo, /opted in to USDC|USDC opt-in/);
   assert.match(algo, /href="\/xrpl"/);
   assert.match(await (await fetch(`${base}/xrpl`)).text(), /href="\/algorand"/);
+});
+
+const SOL = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
+const ALGO = 'algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=';
+
+test('networkViewFor: the full name of a mainnet with capitals gives its family, a testnet or a typo never does', () => {
+  for (const [asked, key] of [[' XRPL ', 'xrpl'], ['EIP155:8453', 'eip155:8453'], ['near:mainnet', 'near:mainnet'], [SOL, 'solana'], [SOL.toLowerCase(), 'solana'], [ALGO, 'algorand'], [ALGO.slice(0, 41), 'algorand'], ['starknet:SN_MAIN', 'starknet']]) assert.deepEqual(networkViewFor(asked), { key }, asked);
+  for (const [asked, family] of [['solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1', 'solana'], ['starknet:SN_SEPOLIA', 'starknet'], ['eip155:Base', 'eip155'], ['Hedera:Mainnet', null]]) assert.deepEqual(networkViewFor(asked), { key: asked.toLowerCase(), unlisted: true, family }, asked);
+  for (const bad of [undefined, null, '', 'x', 'a b', 'solana:', 'solana:a:b', '../x', 'solana:<b>', ['xrpl', 'solana'], { a: 1 }, `solana:${'A'.repeat(65)}`]) assert.equal(networkViewFor(bad), null, JSON.stringify(bad));
+});
+
+test('GET /api/trust/network: the full name of Solana, Algorand and Starknet finds what the family has, from the views and from the whole index', async (t) => {
+  const { createApp } = require('../server.js');
+  const one = (host, networks) => ({ url: `https://${host}/a`, m: 'GET', h: 'g', d: 'A', last: { verdict: 'go', price_usd: 0.01, networks } });
+  const index = { updated: '2026-12-30T04:20:00Z', days: ['2026-12-30'], resources: { a: one('sol.example', [SOL]), b: one('algo.example', [ALGO]), c: one('stark.example', ['starknet:SN_MAIN']), d: one('hedera.example', ['hedera:mainnet']), e: one('base.example', ['eip155:8453']) } };
+  const files = await buildViews({ index });
+  assert.ok(files.has('views/networks/starknet.json'));
+  assert.ok(files.get('views/meta.json').networks.includes('starknet'));
+  const town = files.get('views/town.json');
+  assert.ok(town.quarters.at(-1).houses.some((h) => town.sites[h[0]][0] === 'stark.example' && h[5] === 'Starknet'), 'the seller has a house');
+  assert.equal(town.no_house.sellers, 0);
+  assert.ok(!files.get('views/atlas.json').networks.includes('starknet'), 'the star map keeps its nine networks');
+  const fromFiles = createTrustReader({ base: 'https://views.test/', fetchImpl: async (u) => {
+    const path = String(u).slice('https://views.test/'.length);
+    return files.has(path) ? new Response(JSON.stringify(files.get(path))) : new Response('', { status: 404 });
+  } });
+  const whole = createTrustIndex({ url: 'http://index.test', fetchImpl: async () => new Response(JSON.stringify(index)) });
+  for (const trustIndex of [fromFiles, whole]) {
+    const server = await new Promise((resolve) => { const s = createApp({ env: {}, status: { snapshot: async () => ({}) }, trustIndex }).listen(0, '127.0.0.1', () => resolve(s)); });
+    t.after(() => server.close());
+    const ask = async (network) => { const r = await fetch(`http://127.0.0.1:${server.address().port}/api/trust/network?network=${encodeURIComponent(network)}`); return [r.status, await r.json()]; };
+    for (const [asked, network, host] of [[SOL, 'solana', 'sol.example'], [ALGO, 'algorand', 'algo.example'], ['starknet:SN_MAIN', 'starknet', 'stark.example'], ['starknet', 'starknet', 'stark.example'], ['Hedera:Mainnet', 'hedera:mainnet', 'hedera.example'], ['eip155:8453', 'eip155:8453', 'base.example']]) {
+      const [status, d] = await ask(asked);
+      assert.deepEqual([status, d.network, d.endpoints, d.resources?.[0]?.host], [200, network, 1, host], asked);
+    }
+    assert.deepEqual((await ask('eip155:999'))[1].endpoints, 0);
+    assert.deepEqual(await ask('hedera:Testnet'), [400, { error: 'no list for this network' }], 'no hint to a family without a view');
+    for (const [asked, family] of [['solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1', 'solana'], ['starknet:SN_SEPOLIA', 'starknet'], ['eip155:Base', 'eip155']]) {
+      const [status, d] = await ask(asked);
+      assert.equal(status, 400, asked);
+      assert.match(d.error, new RegExp(`network=${family},`), 'not the numbers of the family, and not 0');
+    }
+    assert.equal((await ask('solana:a:b'))[0], 400);
+  }
 });
