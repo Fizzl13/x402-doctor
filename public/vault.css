@@ -13,6 +13,9 @@ button[aria-disabled=true] { opacity: .5; cursor: default; }
 .versus td.ok { color: var(--mint); } .versus td.no { color: #ff9d91; }
 .nb { white-space: nowrap; }
 .tiers { list-style: none; margin: 18px 0; padding: 0; border-top: 1px solid var(--mint-line); max-width: 46ch; } .tiers li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 10px 0; border-bottom: 1px solid var(--mint-line); } .tiers span { color: var(--soft); }
+.choose { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.choose li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 24px; margin: 0; padding: 20px; border: 1px solid var(--mint-line); border-radius: 18px; }
+.choose h3, .choose p { grid-column: 1; margin: 0; } .choose h3 { color: var(--text); } .choose p { color: var(--soft); max-width: 56ch; } .choose .btn { grid-column: 2; grid-row: 1 / 3; }
 .versus tbody th { font-weight: 400; font-size: inherit; vertical-align: top; color: var(--text); }
 #quantum h3 { margin-top: 34px; }
 #mine h3 { margin-top: 34px; }
@@ -26,5 +29,5 @@ input[type=file]::file-selector-button { font: 600 15px/1.3 var(--body); color: 
 .safe .coin { animation: drop 4.8s ease-in infinite; } .safe .c2 { animation-delay: 1.6s; } .safe .c3 { animation-delay: 3.2s; }
 @keyframes turn { 0%, 70%, 100% { transform: rotate(0); } 80% { transform: rotate(38deg); } 90% { transform: rotate(-12deg); } }
 @keyframes drop { 0% { transform: none; opacity: 0; } 12% { opacity: 1; } 70% { opacity: 1; } 100% { transform: translateY(110px); opacity: 0; } }
-@media (max-width: 640px) { .fields { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .fields, .choose li { grid-template-columns: minmax(0, 1fr); } .choose .btn { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 8px; } }
 @media (prefers-reduced-motion: reduce) { .safe .wheel, .safe .coin { animation: none; } }

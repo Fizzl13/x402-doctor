@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="/media/fonts/plex.css?v=1">
 <meta name="theme-color" content="#020708">
 <link rel="stylesheet" href="/pages.css?v=4">
-<link rel="stylesheet" href="/vault.css?v=2">
+<link rel="stylesheet" href="/vault.css?v=3">
 </head>
 <body>
 <div class="wrap">
@@ -37,7 +37,7 @@
       <a href="/status">Status</a>
       <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
     </nav>
-    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+    <a class="nav-cta" href="#wallets">Choose a wallet</a>
   </header>
 
   <main>
@@ -95,6 +95,20 @@
       <p>I published the key of this agent on purpose: a quantum computer that broke it would have just as much. Each button signs with it, or with a post-quantum key a thief would make, and asks X Layer.</p>
       <div class="key"><span class="soft">The demo agent's secret key. Never send money to it.</span><code class="mono" id="secret">…</code><button type="button" class="quiet" id="copy">Copy key</button></div>
       <ul class="tries" id="tries"></ul>
+    </div>
+  </section>
+
+  <section class="row" id="wallets">
+    <div class="side">
+      <h2>Which wallet does your agent need?</h2>
+      <p class="note">That depends on where it pays. I never hold your keys or your money.</p>
+    </div>
+    <div class="main">
+      <ul class="choose">
+        <li><h3>On X Layer</h3><p>This vault. It holds USD₮0 and pays tested sellers. Only your post-quantum key can take the money out.</p><a class="btn" href="#make">Make a vault</a></li>
+        <li><h3>With AFUEL from Pump.fun</h3><p>AFUEL stays in your own Solana wallet, such as Phantom. Link that wallet to your vault, and your agent gets free checks before it pays.</p><a class="btn quiet" href="#afuel">See how it works</a></li>
+        <li><h3>On Base, Solana, Algorand or the XRP Ledger</h3><p>The Fizzl Agent Wallet. Your agent pays with its own key up to your limits, and above them it asks you on your phone. This one is not post-quantum.</p><a class="btn quiet" href="https://wallet.fizzl.eu/">Open the Agent Wallet</a></li>
+      </ul>
     </div>
   </section>
 

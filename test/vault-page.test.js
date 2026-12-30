@@ -30,6 +30,11 @@ test('every element the script asks for is on the page, once', () => {
   assert.deepEqual(asked.filter((id) => !ids.includes(id)), []);
 });
 
+test('a link within the page has somewhere to go, and the wallet button leads to the choice', () => {
+  for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) assert.ok(html.includes(` id="${id}"`), id);
+  assert.match(html, /class="nav-cta" href="#wallets"/);
+});
+
 test('the script uses what the bundle has, and so does the example for an agent', () => {
   const box = vm.createContext({ TextEncoder, TextDecoder, crypto: globalThis.crypto, URL, setTimeout, clearTimeout, fetch, console });
   vm.runInContext(`${read('vendor/agent-vault.js')}\n;globalThis.names = Object.keys(AgentVault);`, box);
