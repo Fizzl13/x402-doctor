@@ -378,5 +378,11 @@ test('the workflow: on master, no write rights, the key only where it is used, a
   assert.match(yml, /if \[ -n "\$LIST_UPDATER_KEY" \]; then echo "set=true"/);
   assert.match(yml, /ref: master/);
   assert.match(yml, /push:\n {4}branches: \[master\]\n {4}paths: \[lib\/seller-list-blocked\.json\]\n/, 'a push is urgent, so only the blocklist');
+  // The second signature: outside the publishing group, and only for a version that is on chain.
+  const [publish, second] = yml.split('  second-signature:\n');
+  assert.match(publish, /\n {4}concurrency:\n/);
+  assert.doesNotMatch(yml, /\nconcurrency:/);
+  assert.match(second, /if: needs\.publish\.outputs\.sequence != ''/);
+  assert.doesNotMatch(second, /concurrency|secrets/);
   assert.match(yml, / {12}address\) node scripts\/publish-seller-list\.js --address ;;\n {12}dry-run\) node \S+ --list seller-list\.json --dry-run ;;/);
 });

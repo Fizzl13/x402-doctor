@@ -51,6 +51,8 @@ async function main() {
     summary(text);
     throw new Error(text);
   }
+  // For the job that asks for the second signature under this version.
+  if (r.status !== 'would_publish' && process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `sequence=${r.sequence}\nroot=${r.root}\n`);
   const line = { published: `Update ${r.sequence} is on ${cluster}`, up_to_date: `Update ${r.sequence} on ${cluster} already has this list`, would_publish: `Dry run: update ${r.sequence} would go on ${cluster}` }[r.status];
   console.log(`::notice title=Seller list::${line}: ${r.total} sellers of the scan of ${r.index_day}, root ${r.root.slice(0, 16)}…${r.signature ? `, transaction ${r.signature}` : ''}`);
   summary(`${line}: **${r.total} sellers** of the scan of ${r.index_day} (was ${r.before.total}).${r.signature ? ` [Transaction](https://explorer.solana.com/tx/${r.signature}?cluster=${cluster})` : ''}`);

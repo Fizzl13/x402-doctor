@@ -81,8 +81,9 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
   one does not push that seller off (the list counts per host); a working one can keep an address on while its own host
   is down. On a platform where strangers share one host name, half of that host's endpoints must work.
 - **A second signature under the list (v3).** x402 Doctor signs each version of its list with ML-DSA-65 as well
-  (`lib/seller-list-pq.js`), only when the root on chain is the one it worked out from the daily scan's file. The key is on
-  the server, not in GitHub Actions: with only the updater's key a thief gets no signature under another list. The program doesn't read it, so it
+  (`lib/seller-list-pq.js`), only when the root and number of sellers on chain are those it worked out from the newest file of the daily scan. The key is on
+  the server, not in GitHub Actions: with only the updater's key a thief gets no signature under a list of their own. An older list of Fizzl's, put
+  back in the few minutes that GitHub can still serve the file before the newest, could get one. The program doesn't read it, so it
   stops no payment, and a policy's owner and agent key stay Ed25519. Who can change the scan's file as well (the repository) gets a signature.
 - **The robot (v3).** The updater's key is a GitHub Actions secret, read by one workflow with read-only rights on the
   repository. Whoever can push to the repository can read it, and can also change the list file or the blocklist: the

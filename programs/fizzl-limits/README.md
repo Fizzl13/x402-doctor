@@ -170,9 +170,9 @@ chain is paused or is not the file read there, or when its scan is of before yes
 
 `GET https://x402-doctor.fizzl.eu/api/v1/seller-list/signature` (free): the ML-DSA-65 (FIPS 204) signature under the version on
 chain now, `?sequence=20` for an older one (kept for 400 days, from the day this went live). `message` is one line of JSON with
-the cluster, program, list account, sequence, root, total, publishing time and scan day; the signature is over
+the cluster, program, list account, sequence, root, total and publishing time; the signature is over
 `domainPrefix` + the SHA-256 of `message`. 409 with a reason when the list on chain is not the one worked out from the
-daily scan. The program does not read this signature.
+newest daily scan. `kept: false`: signed, but not kept yet. The program does not read this signature.
 
 Tested on devnet on 22 Dec 2026 (`node limits.mjs live`): program
 `3pBgMkEnMMeH7qj3nJbM6uzWyR3sDQwJDoMieLxXGU3D`, list `CYVBHKk4FKWuZQHAxqCVPKPNB5YpYNq1xRwnkccwtync` with 487 real sellers
