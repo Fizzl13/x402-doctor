@@ -340,3 +340,42 @@ test('the boats: every shape is sound, fits its berth, and flies the flag from i
   const hoist = (g) => { const p = xyz(g); let x = Infinity, y = 0, z = 0; for (let i = 0; i < p.length; i += 3) if (p[i] < x) [x, y, z] = [p[i], p[i + 1], p[i + 2]]; return [x, y, z]; };
   for (const [list, flag] of [...f.flags.flatMap(([k, vs, g]) => vs.map((v) => [f.boats[k][v], g])), [f.tour.solid, f.tourFlag]]) { const [x, , z] = hoist(flag); assert.ok(list.some((g) => { const p = xyz(g); let near = true, top = -9; for (let i = 0; i < p.length; i += 3) { near = near && Math.abs(p[i] - x) < 0.06 && Math.abs(p[i + 2] - z) < 0.06; top = Math.max(top, p[i + 1]); } return near && top > 1.4; }), 'a flag without a pole'); }
 });
+
+test('the boats lie clear of bridges, their ropes reach them whichever way they lie, and the canal boats fit under the arches', async () => {
+  const { fleet, berths, rounds, SIZE } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'boats.js')));
+  const { plan, arches } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'plan.js')));
+  const up = 2, f = fleet(up), xyz = (g) => g.attributes.position.array;
+  const points = (g) => { const p = xyz(g), out = []; for (let i = 0; i < p.length; i += 3) out.push([p[i], p[i + 1], p[i + 2]]); return out; };
+  // In the frame of the ropes the quay is at +z; a boat that is turned lies half a circle round.
+  for (const turn of [0, 1]) for (const kind of [0, 1]) for (const list of f.boats[kind]) {
+    const hull = list.slice(0, 5).flatMap(points).map(([x, y, z]) => (turn ? [-x, y, -z] : [x, y, z])), at = `kind ${kind}, turn ${turn}`;
+    const ropes = f.rigs[turn][kind].filter((g) => { const p = points(g); return Math.max(...p.map((q) => q[2])) > SIZE[kind][1] / 2 + 0.9 && Math.min(...p.map((q) => q[2])) < SIZE[kind][1] / 2; });
+    assert.equal(ropes.length, 2, at);
+    for (const r of ropes) {
+      const p = points(r), end = p.filter((q) => q[2] < Math.min(...p.map((v) => v[2])) + 0.04), near = Math.min(...end.flatMap((q) => hull.map((h) => Math.hypot(q[0] - h[0], q[1] - h[1], q[2] - h[2]))));
+      assert.ok(near < 0.2, `${at}: a rope stops ${near.toFixed(2)} m from the boat`);
+      assert.ok(p.some((q) => q[2] > SIZE[kind][1] / 2 + 0.9 && Math.abs(q[1] - up) < 0.1), `${at}: a rope that does not reach the quay`);
+    }
+  }
+  // An ark's gangplank ends at its door, on both sides.
+  const middle = (g, k) => { const v = points(g).map((q) => q[k]); return (Math.min(...v) + Math.max(...v)) / 2; }, wide = (g, k) => { const v = points(g).map((q) => q[k]); return Math.max(...v) - Math.min(...v); };
+  for (const turn of [0, 1]) {
+    const plank = f.rigs[turn][2].find((g) => Math.abs(wide(g, 0) - 0.78) < 0.01 && wide(g, 2) > 1), s = turn ? -1 : 1;
+    assert.ok(plank, 'a gangplank'); assert.ok(f.boats[2][0].some((g) => Math.abs(wide(g, 0) - 0.96) < 0.01 && Math.abs(wide(g, 1) - 1.92) < 0.01 && middle(g, 2) * s > 1.8 && Math.abs(middle(g, 0) - s * middle(plank, 0)) < 0.01), `a door at the plank, turn ${turn}`);
+  }
+  const counts = [3400, 720, 330, 275, 222, 98, 96, 89, 75, 71, 47, 43, 34, 32, 27, 25, 22, 22, 20, 16, 12, 12, 9, 8, 60]; let n = 0;
+  const quarters = counts.map((c, q) => ({ id: q === 16 ? 'eip155:196' : `q${q}`, name: `Q${q}`, houses: Array.from({ length: c }, () => [n++, 0, 3, 1]) }));
+  const P = plan({ sites: Array.from({ length: n }, (_, i) => [`s${i}.example`, null]), why: [], categories: [], quarters }), all = berths(P);
+  assert.ok(all.length > 60 && all.some((b) => b.turn) && all.some((b) => !b.turn));
+  for (const b of all) { const [L, W] = SIZE[b.kind], c = Math.cos(b.y), s = Math.sin(b.y); for (const br of P.bridges) for (let i = -L / 2; i <= L / 2; i += 0.25) for (const w of [-W / 2, W / 2]) {
+    const x = b.x + c * i + s * w - br.x, z = b.z - s * i + c * w - br.z; assert.ok(Math.abs(x * br.dx + z * br.dz) > br.len / 2 || Math.abs(-x * br.dz + z * br.dx) > br.w / 2 + 0.4, 'a boat in a bridge');
+  } }
+  // The middle arch is over the middle of the canal, where the canal boats go, all one way on a canal and never into each other.
+  const tours = rounds(P), half = Math.max(...f.tour.solid.flatMap((g) => points(g).map((q) => Math.abs(q[2]))));
+  assert.ok(tours.length >= 4);
+  for (const t of tours) {
+    const over = P.bridges.filter((b) => !b.side && Math.abs(Math.hypot(b.x, b.z) - t.r) < b.len / 2 && Math.abs(b.x * b.dz - b.z * b.dx) < 1); assert.ok(over.length, 'a canal without a bridge says nothing here');
+    for (const b of over) { const off = Math.abs(Math.hypot(b.x, b.z) - t.r), a = arches(b); assert.equal(a.na % 2, 1); assert.ok(off + half < a.half, `a canal boat of ${half.toFixed(2)} m to each side, ${off.toFixed(2)} m off the middle of an arch of ${a.half.toFixed(2)}`); }
+    for (const o of tours) if (o !== t && o.r === t.r) { assert.equal(o.d, t.d); assert.ok(2 * t.r * Math.abs(Math.sin((o.a - t.a) / 2)) > 20); }
+  }
+});

@@ -2,6 +2,7 @@
 // cabin, an ark, an old barge people live on, and the canal boats with a glass roof that go round. Only shapes and colours: city.js puts them
 // in the water. In every boat x runs from bow (-) to stern (+), y = 0 is the water, z is across. They say nothing about a seller.
 import * as THREE from '../vendor/three-town.js?v=1';
+import { hash } from './plan.js?v=2';
 const V3 = THREE.Vector3, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), TAU = Math.PI * 2;
 const TEAK = [.30, .165, .075], MAHOGANY = [.20, .062, .026], DARK = [.022, .024, .026], CREAM = [.58, .53, .43], WHITE = [.62, .61, .57], ROPE = [.40, .33, .22], BRASS = [.42, .28, .09], IRON = [.045, .048, .05], GLOW = [1.9, 1.05, .42], PANE = [1.20, .64, .26], LEAF = [.030, .062, .018], CLOTH = [.42, .37, .29];
 
@@ -76,7 +77,7 @@ function saloon({ hull, cabin = MAHOGANY }) {
 function ark({ wall, trim = WHITE }) {
   const o = [box(17, 1.25, 4.4, 0, .22, 0, [.115, .115, .11]), box(17.08, .10, 4.48, 0, .82, 0, [.05, .052, .054]), box(3.5, .05, 4.1, 6.65, .90, 0, TEAK), box(1.2, .05, 4.1, -7.8, .90, 0, TEAK)], X0 = -7.1, X1 = 4.8, xc = (X0 + X1) / 2, w = X1 - X0;
   o.push(box(w, 2.15, 3.72, xc, 1.95, 0, wall), box(w + .5, .14, 4.2, xc, 3.08, 0, [.055, .058, .06]), box(w + .56, .05, 4.26, xc, 3.17, 0, trim)); // body, eaves, edge
-  for (const s of [1, -1]) { const z = s * 1.875; for (const x of [-5.9, -3.7, -1.5, .7, 2.9]) { const door = s > 0 && x === .7, h = door ? 1.92 : 1.12, y = door ? 1.86 : 2.12, ww = door ? .96 : 1.52; o.push(box(ww + .18, h + .18, .05, x, y, z, trim), box(ww, h, .05, x, y, z + s * .012, door ? [.030, .075, .070] : PANE)); if (door) o.push(box(.5, .62, .05, x, 2.36, z + s * .022, GLOW), ball(.035, x + .36, 1.85, z + s * .06, BRASS, 1, 6)); else { o.push(box(.05, h, .05, x, y, z + s * .03, trim), box(ww, .045, .05, x, y + .20, z + s * .03, trim), box(ww + .3, .06, .20, x, y - h / 2 - .10, z + s * .08, trim)); for (const q of [-1, 1]) o.push(box(.22, h, .02, x + q * (ww / 2 - .11), y, z + s * .034, CLOTH)); if (hashy(x * s) < .6) for (let k = 0; k < 5; k++) o.push(ball(.12, x - .6 + k * .3, y - h / 2 + .06, z + s * .12, k % 2 ? LEAF : [.05, .085, .025], 1, 7), ball(.035, x - .5 + k * .27, y - h / 2 + .17, z + s * .19, [[.48, .05, .07], [.52, .40, .42], [.50, .26, .04]][k % 3], 1, 5)); } } }
+  for (const s of [1, -1]) { const z = s * 1.875; for (const x of [-5.9, -3.7, -1.5, .7, 2.9]) { const door = x === .7, h = door ? 1.92 : 1.12, y = door ? 1.86 : 2.12, ww = door ? .96 : 1.52; o.push(box(ww + .18, h + .18, .05, x, y, z, trim), box(ww, h, .05, x, y, z + s * .012, door ? [.030, .075, .070] : PANE)); if (door) o.push(box(.5, .62, .05, x, 2.36, z + s * .022, GLOW), ball(.035, x + .36, 1.85, z + s * .06, BRASS, 1, 6)); else { o.push(box(.05, h, .05, x, y, z + s * .03, trim), box(ww, .045, .05, x, y + .20, z + s * .03, trim), box(ww + .3, .06, .20, x, y - h / 2 - .10, z + s * .08, trim)); for (const q of [-1, 1]) o.push(box(.22, h, .02, x + q * (ww / 2 - .11), y, z + s * .034, CLOTH)); if (hashy(x * s) < .6) for (let k = 0; k < 5; k++) o.push(ball(.12, x - .6 + k * .3, y - h / 2 + .06, z + s * .12, k % 2 ? LEAF : [.05, .085, .025], 1, 7), ball(.035, x - .5 + k * .27, y - h / 2 + .17, z + s * .19, [[.48, .05, .07], [.52, .40, .42], [.50, .26, .04]][k % 3], 1, 5)); } } }
   o.push(box(.05, 1.95, 2.4, X1 + .012, 1.86, 0, trim), box(.05, 1.80, 1.08, X1 + .03, 1.84, .58, PANE), box(.05, 1.80, 1.08, X1 + .03, 1.84, -.58, PANE), box(1.6, .22, 1.1, -3, 3.30, .3, trim), box(1.45, .03, .95, -3, 3.42, .3, [.10, .16, .20]), rod([1.6, 3.1, -1], [1.6, 4.0, -1], .09, IRON, 10), paint(new THREE.CylinderGeometry(.17, .17, .05, 12).translate(1.6, 4.06, -1), IRON)); // glass doors, a skylight, the stove pipe
   for (let k = 0; k < 3; k++) o.push(box(1.5, .05, .95, 3.4 - k * 1.62 - (k ? 0 : 0), 3.42, .9, [.018, .026, .055], .0)); // solar panels
   for (const z of [-2.05, 2.05]) { for (let k = 0; k < 4; k++) o.push(rod([5.0 + k * 1.1, .92, z], [5.0 + k * 1.1, 1.85, z], .022, IRON, 5)); for (const y of [1.38, 1.85]) o.push(rod([5.0, y, z], [8.3, y, z], .016, IRON, 5)); } for (const y of [1.38, 1.85]) o.push(rod([8.3, y, -2.05], [8.3, y, 2.05], .016, IRON, 5));
@@ -110,11 +111,27 @@ function tour() {
   return { solid: o, glass: [skin(Array.from({ length: 25 }, (_, i) => arch(X0 + (X1 - X0) * i / 24)), [.55, .75, .80]), ...[[X0, false], [X1, true]].map(([x, b]) => { const a = arch(x); return skin([a, a.map((p) => [p[0] + (b ? 0 : -.0), .82, p[2]])], [.55, .75, .80], !b); })] };
 }
 
-// Ropes and fenders between a boat and the quay, which lies on the +z side; `up` is how high the quay is over the water.
-function rig(L, W, up, { plank = false, high = .72, l = null } = {}) {
-  const o = [], q = W / 2 + .95; for (const s of [1, -1]) { const x = s * L * .38, a = l ? [x, l.high(.5 + s * .38) + .06, l.wide(.5 + s * .38) - .05] : [x, high, W * .42], e = [x + s * .85, up + .035, W / 2 + .47]; /* a slack rope to the edge of the quay, and over it to a ring */ o.push(tube([...Array.from({ length: 9 }, (_, i) => { const t = i / 8; return [a[0] + (e[0] - a[0]) * t, a[1] + (e[1] - a[1]) * t - .16 * Math.sin(t * Math.PI), a[2] + (e[2] - a[2]) * t]; }), [x + s * 1.1, up + .035, q]], .02, ROPE, 5), paint(new THREE.TorusGeometry(.11, .02, 5, 14).rotateX(Math.PI / 2).translate(x + s * 1.1, up + .03, q), IRON)); }
-  for (const x of L > 12 ? [-5, -1.5, 2, 5.5] : [-L * .22, L * .05, L * .30]) for (const s of [1, -1]) { const t = x / L + .5, z = s * ((l ? l.side(t, .5) : W / 2) + .09); o.push(paint(new THREE.CylinderGeometry(.085, .085, .36, 10).translate(x, .36, z), WHITE), ball(.085, x, .18, z, [.04, .07, .17], .7, 9), ball(.085, x, .54, z, [.04, .07, .17], .7, 9), rod([x, .57, z], [x, l ? l.high(t) + .05 : high, s * ((l ? l.wide(t) : W / 2) - .01)], .009, ROPE, 4)); }
-  if (plank) { const a = [.7, .95, W / 2 - .1], b = [.7, up + .06, W / 2 + 1.15], g = new THREE.BoxGeometry(.78, .055, Math.hypot(b[1] - a[1], b[2] - a[2])); g.rotateX(-Math.atan2(b[1] - a[1], b[2] - a[2])).translate(.7, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); o.push(paint(g, TEAK)); for (const x of [.33, 1.07]) o.push(rod([x, a[1] + .85, a[2]], [x, b[1] + .85, b[2]], .016, IRON, 5), rod([x, a[1], a[2]], [x, a[1] + .85, a[2]], .016, IRON, 5), rod([x, b[1], b[2]], [x, b[1] + .85, b[2]], .016, IRON, 5)); } return o;
+// Ropes and fenders between a boat and the quay, which lies on the +z side; `up` is how high the quay is over the water. `turn`: the boat lies with
+// its bow to the other side (+x), so its ropes start where that side of the hull is.
+function rig(L, W, up, { plank = false, high = .72, l = null, turn = false } = {}) {
+  const o = [], q = W / 2 + .95, T = (t) => (turn ? 1 - t : t), door = turn ? -.7 : .7; for (const s of [1, -1]) { const x = s * L * .38, a = l ? [x, l.high(T(.5 + s * .38)) + .06, l.wide(T(.5 + s * .38)) - .05] : [x, high, W * .42], e = [x + s * .85, up + .035, W / 2 + .47]; /* a slack rope to the edge of the quay, and over it to a ring */ o.push(tube([...Array.from({ length: 9 }, (_, i) => { const t = i / 8; return [a[0] + (e[0] - a[0]) * t, a[1] + (e[1] - a[1]) * t - .16 * Math.sin(t * Math.PI), a[2] + (e[2] - a[2]) * t]; }), [x + s * 1.1, up + .035, q]], .02, ROPE, 5), paint(new THREE.TorusGeometry(.11, .02, 5, 14).rotateX(Math.PI / 2).translate(x + s * 1.1, up + .03, q), IRON)); }
+  for (const x of L > 12 ? [-5, -1.5, 2, 5.5] : [-L * .22, L * .05, L * .30]) for (const s of [1, -1]) { const t = T(x / L + .5), z = s * ((l ? l.side(t, .5) : W / 2) + .09); o.push(paint(new THREE.CylinderGeometry(.085, .085, .36, 10).translate(x, .36, z), WHITE), ball(.085, x, .18, z, [.04, .07, .17], .7, 9), ball(.085, x, .54, z, [.04, .07, .17], .7, 9), rod([x, .57, z], [x, l ? l.high(t) + .05 : high, s * ((l ? l.wide(t) : W / 2) - .01)], .009, ROPE, 4)); }
+  if (plank) { const a = [door, .95, W / 2 - .1], b = [door, up + .06, W / 2 + 1.15], g = new THREE.BoxGeometry(.78, .055, Math.hypot(b[1] - a[1], b[2] - a[2])); g.rotateX(-Math.atan2(b[1] - a[1], b[2] - a[2])).translate(door, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); o.push(paint(g, TEAK)); for (const x of [door - .37, door + .37]) o.push(rod([x, a[1] + .85, a[2]], [x, b[1] + .85, b[2]], .016, IRON, 5), rod([x, a[1], a[2]], [x, a[1] + .85, a[2]], .016, IRON, 5), rod([x, b[1], b[2]], [x, b[1] + .85, b[2]], .016, IRON, 5)); } return o;
+}
+
+// Where the boats lie along the quays: { kind, x, z, y (the turn of the boat), quay (the turn of its ropes), turn }. None under a bridge.
+export const SIZE = [[7, 2.3], [8.4, 2.7], [17, 4.4]]; // length and width of a kind
+export function berths(P) {
+  const out = []; let k = 0;
+  const free = (r, a, [L, W]) => { const c = Math.cos(a), s = Math.sin(a); return !P.bridges.some((b) => { const x = c * r - b.x, z = s * r - b.z; if (Math.hypot(x, z) > b.len / 2 + L) return false; for (let i = 0; i < L + 1; i++) for (const w of [-W / 2, 0, W / 2]) { const l = Math.min(i, L) - L / 2, X = x - s * l + c * w, Z = z + c * l + s * w; if (Math.abs(X * b.dx + Z * b.dz) < b.len / 2 + .3 && Math.abs(-X * b.dz + Z * b.dx) < b.w / 2 + .8) return true; } return false; }); };
+  const row = (r, a0, a1, off, s) => { let a = a0; while (a < a1) { const t = hash(++k * 2.1), kind = t < .46 ? 0 : t < .78 ? 1 : 2, [l, w] = SIZE[kind], R = r + s * (off + w / 2); a += (l / 2 + 1) / R; if (a + l / 2 / R > a1) break; if (hash(k * 3.7) < .55 && free(R, a, SIZE[kind])) { const back = !(hash(k) < .5), q = s > 0; out.push({ kind, x: Math.cos(a) * R, z: Math.sin(a) * R, y: -a + Math.PI / 2 + (back ? Math.PI : 0), quay: -a + Math.PI / 2 + (q ? Math.PI : 0), turn: back !== q, k }); } a += (l / 2 + 1 + 9 * hash(k + .5)) / R; } };
+  row(P.core, 0, TAU, .5, 1); for (const q of P.quarters) { const e = q.full ? 0 : .02; row(q.ri, q.a0 + e, q.a1 - e, .5, -1); row(q.ro, q.a0 + e, q.a1 - e, .5, 1); }
+  return out;
+}
+// The rounds of the canal boats: over the middle of their canal, through the middle arch, on one canal all the same way and spread out.
+export function rounds(P) {
+  const mid = [P.core, ...P.rings.map((g) => g.ro)].slice(0, 4).map((r, i) => (r + (P.rings[i]?.ri ?? r + 23)) / 2), per = [1, 3, 3];
+  return per.flatMap((n, c) => (mid[c] ? Array.from({ length: n }, (_, i) => ({ r: mid[c], a: hash(c + 7) * TAU + i * TAU / n, d: c % 2 ? 1 : -1 })) : []));
 }
 
 // The whole fleet. Per kind (0 sloops, 1 saloon boats, 2 houseboats) the versions you can meet, and its ropes.
@@ -125,7 +142,7 @@ export function fleet(up) {
       [saloon({ hull: [.020, .050, .042] }), saloon({ hull: [.40, .385, .34] })],
       [ark({ wall: [.085, .115, .125] }), ark({ wall: [.24, .115, .055], trim: [.50, .48, .42] }), barge({}), barge({ hull: [.030, .045, .085], cabin: [.34, .31, .25] })],
     ],
-    rigs: [rig(6.9, 2.3, up, { l: SLOOP }), rig(8.4, 2.7, up, { l: SALOON }), rig(17, 4.4, up, { plank: true, high: .95 })],
+    rigs: [false, true].map((turn) => [rig(6.9, 2.3, up, { l: SLOOP, turn }), rig(8.4, 2.7, up, { l: SALOON, turn }), rig(17, 4.4, up, { plank: true, high: .95, turn })]), // [bow to the left of the quay, to the right][kind]
     tour: tour(), flags: [[0, [0, 1], banner(3.28, 1.45, 0)], [1, [0, 1], banner(4.05, 1.62, 0, 1.2)], [2, [0, 1], banner(8.3, 2.5, 2.05, 1.4)], [2, [2, 3], banner(8.05, 2.05, 0, 1.5)]], tourFlag: banner(7.75, 1.6, 0, 1.4), // kind, versions, shape
   };
 }

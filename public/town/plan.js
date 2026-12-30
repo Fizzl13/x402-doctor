@@ -8,6 +8,8 @@
 //   - the size of a building follows from how many endpoints the seller has there, nothing else (size())
 //   - the biggest sellers of a network stand along its canals
 export const TAU = Math.PI * 2;
+// The arches under a bridge: how many, how far apart, and how wide each is open to both sides of its middle, at the water.
+export const arches = (br) => { const na = br.long ? 9 : br.side ? 1 : 3, span = br.len / na; return { na, span, half: span / 2 - (br.side ? 1.7 : 1) }; };
 export const hash = (n) => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
 export const QUAY = 8.4, STREET = 9.2, CANAL = 23, SIDE = 15, CORE = 36, DEPTH = 10;
 
