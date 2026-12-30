@@ -1,0 +1,61 @@
+name: Seller list on X Layer
+
+# Puts the day's seller list on X Layer (contracts/agent-vault/scripts/publish-list.mjs): x402 Doctor signs it with an ML-DSA-65 key,
+# this sends it. The secret VAULT_GAS_KEY pays the gas and has no power over the list. Without the secret, or before the contracts are
+# deployed, it does nothing.
+on:
+  workflow_run:
+    workflows: ["Trust Index scan"]
+    types: [completed]
+    branches: [master]
+  schedule:
+    - cron: "47 6,12,18 * * *"
+  push: # a blocked seller goes off in some minutes, not tomorrow: --patient waits until the server has the new blocklist
+    branches: [master]
+    paths: [lib/seller-list-blocked.json]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ inputs.dry_run && 'vault-list-dry-run' || 'vault-gas-account' }} # a waiting run gives way to a newer one: a dry run may not take the place of a real one
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+      - name: Is there a key and a contract?
+        id: ready
+        run: |
+          if [ -n "$VAULT_GAS_KEY" ] && [ -f contracts/agent-vault/deployments.json ]; then echo "yes=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::no VAULT_GAS_KEY or no deployments.json: nothing published"; fi
+        env:
+          VAULT_GAS_KEY: ${{ secrets.VAULT_GAS_KEY }}
+      - uses: actions/setup-node@v7
+        if: steps.ready.outputs.yes == 'true'
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+        if: steps.ready.outputs.yes == 'true'
+        working-directory: contracts/agent-vault
+      - name: Publish
+        if: steps.ready.outputs.yes == 'true'
+        working-directory: contracts/agent-vault
+        run: |
+          [ "$DRY_RUN" = true ] && set -- --dry-run
+          case "$GITHUB_EVENT_NAME" in push|workflow_run) set -- "$@" --patient ;; esac
+          node scripts/publish-list.mjs "$@"
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          VAULT_GAS_KEY: ${{ secrets.VAULT_GAS_KEY }}

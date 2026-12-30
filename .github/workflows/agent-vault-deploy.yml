@@ -1,0 +1,49 @@
+name: Agent vault, deploy (X Layer)
+
+# Puts contracts/agent-vault on X Layer mainnet, by hand only. address: the account that pays the gas (secret VAULT_GAS_KEY, a little OKB,
+# no other power). dry-run: what it costs. deploy: sends two transactions; the addresses it prints go into deployments.json with a PR.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [address, dry-run, deploy]
+        default: address
+      key_hash:
+        description: key_hash of https://x402-doctor.fizzl.eu/api/v1/vault/list/key
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vault-gas-account # one at a time: they share an account
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: contracts/agent-vault
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: |
+          if [ -f deployments.json ] && [ "$MODE" = deploy ]; then echo "::error::deployments.json is there: the contracts are deployed already"; exit 1; fi
+          case "$MODE" in
+            address) node scripts/deploy.mjs --address ;;
+            dry-run) node scripts/deploy.mjs "$KEY_HASH" --dry-run ;;
+            deploy) node scripts/deploy.mjs "$KEY_HASH" ;;
+          esac | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          KEY_HASH: ${{ inputs.key_hash }}
+          MODE: ${{ inputs.mode }}
+          VAULT_GAS_KEY: ${{ secrets.VAULT_GAS_KEY }}

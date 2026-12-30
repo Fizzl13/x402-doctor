@@ -1,0 +1,21 @@
+{
+  "name": "fizzl-agent-vault",
+  "private": true,
+  "type": "module",
+  "description": "A wallet contract for AI agents on X Layer: rules and withdrawals need an ML-DSA-65 key, the agent can only pay tested x402 sellers.",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/vault.spec.mjs tests/scripts.spec.mjs"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "0.7.1",
+    "viem": "2.58.15"
+  },
+  "devDependencies": {
+    "@ethereumjs/common": "10.2.0",
+    "@ethereumjs/evm": "10.2.0",
+    "@ethereumjs/util": "10.2.0",
+    "solc": "0.8.39"
+  }
+}
