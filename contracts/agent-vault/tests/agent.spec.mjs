@@ -179,6 +179,8 @@ test("another payment took the number: this one is not called paid", async () =>
   // The same seller with another amount is another payment too; and with no record of it, nothing is claimed.
   assert.equal(await x.pay.landed({ ...slow.payment, authorization: { ...a, value: "10001" } }), false);
   assert.equal(await x.pay.landed({ ...slow.payment, authorization: { ...a, to: SHOP2 } }), false);
+  const from = { vault: x.w.vault, key: KEY, code: x.code, fetchImpl: x.fetchImpl, pause: 0 }, odd = vaultPayer({ ...from, ask: async (m, q) => { const r = await x.ask(m, q); return m === "eth_getTransactionReceipt" ? { ...r, logs: r.logs.map((l) => (l.topics.length === 3 && l.data !== "0x" ? { ...l, topics: [l.topics[0], l.topics[2], l.topics[2]] } : l)) } : r; } });
+  assert.equal(await odd.landed(slow.payment), null, "a move out of another account says nothing about this one");
   const blind = vaultPayer({ vault: x.w.vault, key: KEY, code: x.code, fetchImpl: x.fetchImpl, pause: 0, ask: async (m, q) => { if (m === "eth_getLogs") throw new Error("busy"); return x.ask(m, q); } });
   assert.equal(await blind.landed(slow.payment), null);
   x.w.at += 400; assert.equal(await blind.landed(slow.payment), null, "used, and by whom is not known: also later");
