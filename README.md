@@ -1215,7 +1215,7 @@ with the same transaction, and its hash alone, which is public on chain, gets no
 to tell a retry from someone else, so it stays refused.
 
 X Layer: Fizzl Pay takes USD₮0 there (`XLAYER_PAY_TO`), so an agent that pays out of a [vault](contracts/agent-vault) can buy at sellers on Base
-too. Only at endpoints that passed the daily test on at least 7 days (90% of those tested) at the same payout address, the rule of the vaults' own seller list;
+too. Only at endpoints that passed the daily test on at least 7 days (90% of those tested), at a payout address on Base that the test has known as long, as strict as the vaults' own seller list;
 for another endpoint the 402 has no X Layer option, and `x-fizzl-pay-quote` says so.
 
 Solana: with `SOLANA_FACILITATOR_URL` set (x402 Doctor's own facilitator), an agent can also pay Fizzl Buy and Fizzl Pay

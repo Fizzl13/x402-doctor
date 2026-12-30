@@ -15,6 +15,8 @@ const { createFacilitatorStart } = require('../lib/facilitator-start');
 const BASE = 'eip155:8453', XLAYER = 'eip155:196', USDT0 = '0x779ded0c9e1022225f8e0630b35a9b54be713736';
 const SELLER = `0x${'22'.repeat(20)}`, PAY_TO = `0x${'11'.repeat(20)}`, VAULT = `0x${'77'.repeat(20)}`, URL_ = 'https://seller.test/w';
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64'), un = (s) => JSON.parse(Buffer.from(s, 'base64').toString());
+const { payToMap } = require('../lib/payee-history');
+const PT = { a: payToMap([{ network: BASE, pay_to: SELLER }]), s: '2026-10-01' }; // the scan knows the seller's address
 const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 
 const safeFetch = async (url) => {
@@ -22,7 +24,7 @@ const safeFetch = async (url) => {
   return new Response(JSON.stringify(c), { status: 402, headers: { 'content-type': 'application/json', 'PAYMENT-REQUIRED': b64(c) } });
 };
 // What the daily scan says: `good` of `days` days, and any other field of a record.
-const record = (good, days = good, over = {}) => ({ days_checked: days, days_payable: good, payable_ratio: good / days, history: 'x'.repeat(days), days: Array.from({ length: days }, (_, i) => day(days - 1 - i)), ...over });
+const record = (good, days = good, over = {}) => ({ days_checked: days, days_payable: good, payable_ratio: good / days, history: 'x'.repeat(days), payto: PT, days: Array.from({ length: days }, (_, i) => day(days - 1 - i)), ...over });
 const index = (state) => ({ lookup: async () => state.record });
 
 async function boot(state) {
@@ -44,9 +46,9 @@ async function boot(state) {
     usageLog: { middleware: () => (_q, _s, next) => next(), record() {} } } });
   const base = await new Promise((r) => { const s = http.createServer(app).listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${s.address().port}`)); closers.push(s); });
   const url = `${base}/v1/pay?url=${encodeURIComponent(URL_)}`;
-  const ask = async () => { const r = await fetch(url, { method: 'POST' }); return { status: r.status, quote: JSON.parse(r.headers.get('x-fizzl-pay-quote')), accepts: un(r.headers.get('payment-required')).accepts }; };
+  const ask = async () => { const r = await fetch(url, { method: 'POST' }); return { status: r.status, quote: JSON.parse(r.headers.get('x-fizzl-pay-quote')), accepts: un(r.headers.get('payment-required')).accepts, extensions: un(r.headers.get('payment-required')).extensions }; };
   // As contracts/agent-vault/agent.mjs pays: from the vault's address, with a signature of its own form, some 700 bytes long.
-  const pay = (accepted, n = 1) => fetch(url, { method: 'POST', headers: { 'payment-signature': b64({ x402Version: 2, accepted, payload: { signature: `0x${'ab'.repeat(700)}`, authorization: { from: VAULT, to: accepted.payTo, value: accepted.amount, validAfter: '0', validBefore: String(Math.floor(Date.now() / 1000) + 300), nonce: `0x${String(n).padStart(64, '0')}` } } }) } });
+  const pay = (accepted, n = 1, extensions) => fetch(url, { method: 'POST', headers: { 'payment-signature': b64({ x402Version: 2, accepted, ...(extensions ? { extensions } : {}), payload: { signature: `0x${'ab'.repeat(700)}`, authorization: { from: VAULT, to: accepted.payTo, value: accepted.amount, validAfter: '0', validBefore: String(Math.floor(Date.now() / 1000) + 300), nonce: `0x${String(n).padStart(64, '0')}` } } }) } });
   return { fac, paid, ask, pay, close: () => closers.forEach((s) => { s.closeAllConnections?.(); s.close(); }) };
 }
 
@@ -95,11 +97,34 @@ test('exactly the rule of the list: seven days, 90%, and no payout address that 
   // Moved since the scan: the preflight itself says no "go".
   const moved = record(9, 9, { payto: { a: { [BASE]: 'aaaaaaaaaa' } } });
   await assert.rejects(of(moved), (e) => e.status === 422 && /payto_changed/.test(e.message));
+  // Never seen on Base, seen there only since this week, or no address kept at all: a "go", but the list would start such an address at zero.
+  const other = { 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp': 'bbbbbbbbbb' }, at = (payto) => of(record(20, 20, { payto }));
+  assert.deepEqual([await at({ a: other, s: '2026-10-01' }), await at(undefined), await at({ a: { ...other, ...PT.a }, s: '2026-10-01', f: { [BASE]: day(5) } }), await at({ ...PT, s: day(3) })], [false, false, false, false]);
+  assert.deepEqual([await at({ a: { ...other, ...PT.a }, s: '2026-10-01', f: { [BASE]: day(6) } }), await at({ ...PT, s: day(6) })], [true, true], 'six days ago is the seventh day');
+  // Taken off the list by hand: not through here either.
+  const BLOCKED = require('../lib/seller-list-blocked.json');
+  BLOCKED[SELLER] = 'its key was stolen'; try { assert.equal(await at(PT), false); } finally { delete BLOCKED[SELLER]; }
   // Another address on every request: a "go", but nobody the list could name.
   let n = 0;
   const perRequest = async (url) => { const r = await safeFetch(url), c = await r.json(); c.accepts[0].payTo = `0x${String(++n).padStart(40, '4')}`; return new Response(JSON.stringify(c), { status: 402, headers: { 'content-type': 'application/json', 'PAYMENT-REQUIRED': b64(c) } }); };
   const q = await quoteFor({ url: URL_, method: 'GET' }, { safeFetch: perRequest, capUsd: 1, trustIndex: index({ record: moved }) });
   assert.equal(q.proven, undefined);
+});
+
+test('the check itself points an agent on X Layer here, for a proven endpoint only', async () => {
+  const { preflight } = require('../lib/preflight');
+  const of = async (rec) => (await preflight(URL_, { safeFetch, network: XLAYER, trustIndex: index({ record: rec }) })).pay_via?.network ?? null;
+  assert.deepEqual([await of(record(9)), await of(record(6)), await of(record(9, 9, { payto: undefined }))], [XLAYER, null, null]);
+});
+
+test('an answer that got lost: the same payment with its id gets it back, and nobody is paid twice', async () => {
+  const x = await boot({ record: record(9) });
+  try {
+    const { accepts, extensions } = await x.ask(), option = accepts.find((a) => a.network === XLAYER), id = extensions['payment-identifier'];
+    const mine = { 'payment-identifier': { ...id, info: { ...id.info, id: 'vault_0123456789abcdef' } } };
+    const one = await x.pay(option, 1, mine), two = await x.pay(option, 1, mine);
+    assert.deepEqual([one.status, two.status, (await two.json()).answer, x.paid.length, x.fac.settled], [200, 200, { temp_c: 11 }, 1, 1]);
+  } finally { x.close(); }
 });
 
 test('paid on another network nothing changes: such an endpoint is still paid', async () => {

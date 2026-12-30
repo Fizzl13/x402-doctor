@@ -7,6 +7,8 @@ contract MockToken {
     mapping(address => uint256) public balanceOf;
     mapping(address => mapping(bytes32 => bool)) public authorizationState;
     bool public refuse; // transfer returns false
+    event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce);
+    event Transfer(address indexed from, address indexed to, uint256 value);
     bytes32 constant TYPE = keccak256("TransferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)");
 
     function DOMAIN_SEPARATOR() public view returns (bytes32) {
@@ -30,8 +32,10 @@ contract MockToken {
         (bool ok, bytes memory out) = from.staticcall(abi.encodeWithSignature("isValidSignature(bytes32,bytes)", digest, signature));
         require(ok && out.length == 32 && bytes4(abi.decode(out, (bytes32))) == 0x1626ba7e, "signature");
         authorizationState[from][nonce] = true;
+        emit AuthorizationUsed(from, nonce); // in this order, as the real token does
         balanceOf[from] -= value;
         balanceOf[to] += value;
+        emit Transfer(from, to, value);
     }
 
     function permit(address owner, address spender, uint256 value, uint256 deadline, bytes calldata signature) external {

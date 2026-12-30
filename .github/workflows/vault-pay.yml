@@ -31,7 +31,7 @@ jobs:
   pay:
     if: github.ref == 'refs/heads/master' && vars.VAULT_ADDRESS != '' && (github.event_name == 'workflow_dispatch' || vars.VAULT_PAY_DAILY == 'on')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30 # a payment without a clear end is waited for, five minutes at most
     defaults:
       run:
         working-directory: contracts/agent-vault

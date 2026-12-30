@@ -315,7 +315,7 @@ function payRoute(env, quotes, publicUrl, { ccd = createCcd({ env }) } = {}) {
     accepts,
     // CDP's validator and facilitator take at most 500 characters here (learnings, 18 Nov; x402-doctor#731, 11 Dec 2026:
     // the 680-character text with the Concordium sentence was refused); test/ccd-refund.test.js checks the longest case.
-    description: `Pay any x402 endpoint on Base with the coin your agent holds: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand, Stellar or Base, USD₮0 on X Layer, RLUSD or XRP on XRPL, or CCD. Name it (?url=, ?method=): Fizzl checks it, pays it for its price + ${Math.round(FEE_SHARE * 100)}% (min $${FEE_MIN_USD}, max $${PAY_CAP_USD}) and returns the answer; no charge if it fails.${concordiumPayTo(env) ? ` On Concordium${env.CONCORDIUM_PAY_FLOOR !== 'off' ? ` at least $${Number(env.CONCORDIUM_MIN_USD ?? 0.05)}` : ''} (we pay its network fee), your wallet sends the CCD before the endpoint answers, so when it doesn't deliver the CCD is sent back${createCcdRefund(env).enabled ? ' at once' : ' by hand'}.` : ''}`,
+    description: `Pay any x402 endpoint on Base with your agent's coin: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand, Stellar or Base, USD₮0 on X Layer (if proven), RLUSD or XRP on XRPL, or CCD. Name it (?url=, ?method=): Fizzl checks it, pays its price + ${Math.round(FEE_SHARE * 100)}% (min $${FEE_MIN_USD}, max $${PAY_CAP_USD}) and returns the answer; no charge if it fails.${concordiumPayTo(env) ? ` On Concordium${env.CONCORDIUM_PAY_FLOOR !== 'off' ? ` at least $${Number(env.CONCORDIUM_MIN_USD ?? 0.05)}` : ''} (we pay its network fee), your wallet sends the CCD before the endpoint answers, so when it doesn't deliver the CCD is sent back${createCcdRefund(env).enabled ? ' at once' : ' by hand'}.` : ''}`,
     mimeType: 'application/json',
     serviceName: 'Fizzl Pay',
     // At most 5: the x402 schema refuses a sixth tag (the 26 Nov route had 6, and the Bazaar did not list it).
@@ -958,7 +958,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       if (q.seller_usd > budget.left()) throw new PayError(503, 'Fizzl Pay has spent its budget for today; try again tomorrow. Nothing was charged.');
       res.locals.payQuote = q;
       res.locals.vaultCreditUsd = q.fee_usd; // the seller's price passes through: Fizzl Pass credit is over the fee
-      res.set('x-fizzl-pay-quote', JSON.stringify({ seller_usd: q.seller_usd, fee_usd: q.fee_usd, total_usd: q.total_usd, ...(q.sealed ? { sealed_delivery: true } : {}), ...(q.proven || !xlayerPayTo(env) ? {} : { x_layer: 'not for this endpoint: too few days in the daily test, or a new payout address' }) }));
+      res.set('x-fizzl-pay-quote', JSON.stringify({ seller_usd: q.seller_usd, fee_usd: q.fee_usd, total_usd: q.total_usd, ...(q.sealed ? { sealed_delivery: true } : {}), ...(q.proven || !xlayerPayTo(env) ? {} : { x_layer: 'not for this endpoint now: x402 Doctor\'s daily test has to know it, and its payout address on Base, for 7 days' }) }));
       return next();
     } catch (err) {
       if (!err.status) console.error('[pay] quote', err);

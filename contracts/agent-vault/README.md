@@ -64,8 +64,10 @@ const { response, payment } = await pay("https://…", {}, { max: "0.01" });   /
 ```
 
 Before anything is sent it reads the vault, takes the seller's proof from x402 Doctor, picks the next free number of the day and asks X Layer whether this very payment
-would go through. If not, it throws `NotPaid` with a reason (`not_listed`, `too_much`, `used_up`, `empty` …). Afterwards `payment.paid` is what the chain says: `true` the money moved,
-`false` it didn't and can't any more, `null` not yet. When the answer got lost, `pay.again(payment)` sends the same payment once more: the token takes it once.
+would go through. If not, it throws `NotPaid` with a reason (`not_listed`, `too_much`, `used_up`, `empty` …). X Layer's node gets the signed payment
+for that question, so "not paid" means that nothing went to the seller. Afterwards `payment.paid` is what the chain says: `true` this payment moved the money, `false` it didn't and can't any
+more, `null` not known (yet). When the answer got lost, `pay.again(payment)` sends the same payment once more: the token takes it once. A seller that offers x402 payment ids, as Fizzl Pay
+does, then gives the answer that got lost; another seller can say that it is already paid. One program at a time per agent key: two can pick the same number of the day, and then one of the two isn't paid.
 
 ```sh
 VAULT_AGENT_KEY=0x… node scripts/pay.mjs <vault> <url> --max 0.01 --dry-run    # without --dry-run it pays
@@ -73,7 +75,7 @@ VAULT_AGENT_KEY=0x… node scripts/pay.mjs <vault> <url> --max 0.01 --dry-run   
 
 **Sellers on Base.** Most x402 sellers take only USDC on Base. With `{ max, through: FIZZL_PAY }` (`--fizzl-pay`) the vault pays [Fizzl Pay](https://buy.fizzl.eu/v1/pay), whose address is on the
 seller list; Fizzl Pay pays the seller on Base and passes the answer on, for the price plus 2% (at least $0.002). It takes a payment from X Layer only for an endpoint that passed the
-daily test on at least 7 days at the same payout address, the list's own rule. X Layer keeps the vault's limits and pays only Fizzl Pay; which seller comes after that is checked by Fizzl's server, not by the chain.
+daily test on at least 7 days, at a payout address on Base that the test has known as long: as strict as the list. X Layer keeps the vault's limits and pays only Fizzl Pay; which seller comes after that is checked by Fizzl's server, not by the chain.
 
 **Agents from other chains.** The agent only signs. It needs no account, no OKB and no node on X Layer, so any agent that can hold a key can use a vault, whatever chain it lives on
 otherwise. The money in the vault has to be USD₮0 on X Layer.

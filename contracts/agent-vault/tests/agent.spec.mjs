@@ -25,6 +25,7 @@ async function scene({ rules = {}, shop = {}, list = {} } = {}) {
   };
   const fetchImpl = async (url, init = {}) => {
     if (String(url).endsWith("/api/v1/vault/list")) return s.noList ? new Response("busy", { status: 503 }) : Response.json({ ...listAnswer(w, code), ...list });
+    assert.equal(init.redirect, "manual", "a payment never follows a redirect to somebody else");
     const headers = new Headers(init.headers), paid = headers.get("payment-signature");
     seen.push({ url: String(url), method: init.method ?? "GET", body: init.body, headers, paid });
     if (s.onlyBase && !String(url).startsWith(FIZZL_PAY)) return new Response("{}", { status: 402, headers: { "payment-required": b64({ x402Version: 2, accepts: s.onlyBase }) } });
@@ -88,6 +89,8 @@ test("what the vault would not pay is never sent", async () => {
   await refuses(x, "no_https", "http://shop.example/data");
   await refuses(x, "body", URL_, { method: "POST", body: new Uint8Array(3) });
   x.w.at = T0 + V.DAY - (T0 % V.DAY) - 10; await refuses(x, "midnight");
+  x.s.accepts = [option({ maxTimeoutSeconds: 300 })]; x.w.at -= 250; await refuses(x, "midnight"); // this seller may take five minutes
+  x.s.accepts = [option()]; assert.equal((await x.pay.look(URL_, {}, { max: "0.01" })).payment.n, 0);
   x.w.at = T0 + 3 * V.DAY; await refuses(x, "refused"); // the list is too old for this vault
 });
 
@@ -161,6 +164,57 @@ test("X Layer doesn't answer: that is no refusal, and nothing is sent", async ()
   const pay = vaultPayer({ vault: x.w.vault, key: KEY, code: x.code, ask: silent, fetchImpl: x.fetchImpl, pause: 0 });
   await assert.rejects(pay(URL_, {}, { max: "0.01" }), (e) => !(e instanceof NotPaid) && /didn't answer/.test(e.message));
   assert.equal(x.seen.filter((c) => c.paid).length, 0);
+});
+
+test("another payment took the number: this one is not called paid", async () => {
+  const x = await scene({ shop: { settle: false } }), other = async (o) => vaultPayer({ vault: x.w.vault, key: KEY, code: x.code, ask: x.ask, fetchImpl: x.fetchImpl, pause: 0 })(URL_, {}, { max: "0.05", ...o });
+  const slow = await other(); assert.deepEqual([slow.payment.n, slow.payment.paid], [0, null]); // the first seller has not settled yet
+  // A second program can't know that, and takes the same number. Then the first payment settles after all.
+  x.s.accepts = [option({ payTo: SHOP2, amount: "20000" })];
+  const a = slow.payment.authorization, settle = () => x.ask("eth_sendTransaction", [{ to: x.w.token, data: V.call(MockToken.abi, "transferWithAuthorization", [a.from, a.to, BigInt(a.value), BigInt(a.validAfter), BigInt(a.validBefore), a.nonce, slow.payment.payload.signature]) }]);
+  x.s.before = settle; const second = await other();
+  assert.deepEqual([second.payment.n, second.response.status, second.payment.paid], [0, 402, false]);
+  assert.equal(await x.pay.landed(slow.payment), true);
+  assert.deepEqual([await x.has(SHOP), await x.has(SHOP2)], [10_000n, 0n]);
+  // The same seller with another amount is another payment too; and with no record of it, nothing is claimed.
+  assert.equal(await x.pay.landed({ ...slow.payment, authorization: { ...a, value: "10001" } }), false);
+  assert.equal(await x.pay.landed({ ...slow.payment, authorization: { ...a, to: SHOP2 } }), false);
+  const blind = vaultPayer({ vault: x.w.vault, key: KEY, code: x.code, fetchImpl: x.fetchImpl, pause: 0, ask: async (m, q) => { if (m === "eth_getLogs") throw new Error("busy"); return x.ask(m, q); } });
+  assert.equal(await blind.landed(slow.payment), null);
+  x.w.at += 400; assert.equal(await blind.landed(slow.payment), null, "used, and by whom is not known: also later");
+});
+
+test("found when it lies more than a hundred blocks on, X Layer's most for one question", async () => {
+  const x = await scene(), far = async (m, q) => {
+    if (m === "eth_getBlockByNumber") { const b = await x.ask(m, q); return { ...b, number: `0x${(Number(b.number) + (x.w.later ?? 0)).toString(16)}` }; }
+    if (m !== "eth_getLogs") return x.ask(m, q);
+    assert.ok(Number(q[0].toBlock) - Number(q[0].fromBlock) < 100);
+    return Number(q[0].fromBlock) > 200 ? x.ask(m, [{ ...q[0], fromBlock: "0x0", toBlock: "0x50" }]) : [];
+  };
+  const pay = vaultPayer({ vault: x.w.vault, key: KEY, code: x.code, ask: far, fetchImpl: x.fetchImpl, pause: 0 });
+  x.s.before = async () => { x.w.later = 290; };
+  assert.equal((await pay(URL_, {}, { max: "0.01" })).payment.paid, true);
+});
+
+test("an id of its own goes along where the seller keeps answers by one, the same id when it is sent again", async () => {
+  const x = await scene(), ext = { info: { required: false }, schema: { type: "object" } };
+  x.s.header = b64({ x402Version: 2, accepts: [option()], extensions: { "payment-identifier": ext, bazaar: { info: {} } } });
+  const one = await x.pay(URL_, {}, { max: "0.01" }), two = await x.pay(URL_, {}, { max: "0.01" }); await x.pay.again(one.payment);
+  const ids = x.seen.filter((c) => c.paid).map((c) => open(c.paid).extensions), id = ids[0]["payment-identifier"].info.id;
+  assert.match(id, /^[a-zA-Z0-9_-]{16,128}$/); assert.deepEqual(ids[0], { "payment-identifier": { ...ext, info: { required: false, id } } });
+  assert.notEqual(ids[1]["payment-identifier"].info.id, id); assert.deepEqual(ids[2], ids[0]); assert.equal(two.payment.n, 1);
+  x.s.header = undefined; await x.pay(URL_, {}, { max: "0.01" }); assert.equal(open(x.seen.at(-1).paid).extensions, undefined);
+});
+
+test("what the seller says about the transaction is shown only when it is one", async () => {
+  const x = await scene(), fetchImpl = async (u, i) => { const r = await x.fetchImpl(u, i); return r.ok && r.headers.has("payment-response") ? new Response("the data", { headers: { "payment-response": b64({ transaction: "0x12\n::error::" }) } }) : r; };
+  const r = await vaultPayer({ vault: x.w.vault, key: KEY, code: x.code, ask: x.ask, fetchImpl, pause: 0 })(URL_, {}, { max: "0.01" });
+  assert.deepEqual([r.payment.paid, r.payment.transaction], [true, null]);
+});
+
+test("a vault for another token is not paid from", async () => {
+  const x = await scene(), { result: vault } = await x.w.create({ ...x.w.rules, token: x.w.token2 });
+  await refuses({ ...x, pay: vaultPayer({ vault, key: KEY, code: x.code, ask: x.ask, fetchImpl: x.fetchImpl, pause: 0 }) }, "other_token");
 });
 
 const BASE = { scheme: "exact", network: "eip155:8453", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "10000", payTo: CROOK, maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } };
