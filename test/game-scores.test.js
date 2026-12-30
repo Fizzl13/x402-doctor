@@ -77,8 +77,11 @@ test('save: once, in time, from the server\'s own street, only when home and ric
   assert.deepEqual(r.saved, { name: 'FRI', cents: game.score, streets: 1, right: game.log.filter((l) => l.ok).length, shops: 3 });
   assert.deepEqual(r.place, { today: 1, all: 1 });
   assert.deepEqual(Object.keys(r.scores.today.top[0]).sort(), ['at', 'cents', 'name', 'right', 'shops', 'streets']);
-  await assert.rejects(scores.save(body), { status: 409, code: 'used' });
+  c.on(60_000);
+  const again = await scores.save({ ...body, name: 'ZZZ' });
+  assert.deepEqual([again.saved.name, again.place.today], ['FRI', 1], 'sent again: the first one stands, once');
   assert.equal((await scores.list()).all.scores.length, 1);
+  for (const odd of [{ name: { toString: 1 } }, { name: ['F', 'R', 'I'] }, { run: { toString: 1 } }, { moves: 7 }]) await assert.rejects(scores.save({ ...body, ...odd }), { status: 400 });
 
   // walked past everything: home with the ten dollars of the start
   const { Run } = await rules();
@@ -117,8 +120,8 @@ function fakeRedis({ down = false } = {}) {
       isReady: true, on() {}, async connect() { if (down) throw new Error('down'); },
       async set(k, v, o = {}) { if (o.NX && keys.has(k)) return null; keys.set(k, v); if (o.EX) ttl.set(k, o.EX); return 'OK'; },
       async get(k) { return keys.get(k) ?? null; },
-      async del(k) { return keys.delete(k) ? 1 : 0; },
       async expire(k, s) { ttl.set(k, s); },
+      async zRem(k, v) { return sets.get(k)?.delete(v) ? 1 : 0; },
       async zAdd(k, { score, value }) { if (!sets.has(k)) sets.set(k, new Map()); sets.get(k).set(value, score); },
       async zRemRangeByRank(k, a, b) { const l = [...sets.get(k)].sort((x, y) => x[1] - y[1]); for (const [v] of l.slice(a, Math.max(0, b < 0 ? l.length + b + 1 : b + 1))) sets.get(k).delete(v); },
       async zRangeWithScores(k) { return [...(sets.get(k) ?? [])].sort((x, y) => x[1] - y[1]).map(([value, score]) => ({ value, score })); },
@@ -135,7 +138,8 @@ test('redis: one key for all processes, a street once, under a prefix of its own
   const { body } = await goodNight(a);
   c.on(20 * 60_000);
   const both = await Promise.allSettled([a.save(body), b.save(body)]);
-  assert.deepEqual(both.map((x) => x.status).sort(), ['fulfilled', 'rejected'], 'started at one server, sent to two: it counts once');
+  assert.deepEqual(both.map((x) => x.value.place.today), [1, 1]);
+  for (const n of ['2026-12-30', 'all']) assert.equal(r.sets.get(`fizzl-game:board:${n}`).size, 1, 'started at one server, sent to two: it counts once');
   assert.equal((await b.list()).all.top[0].name, 'FRI');
   assert.ok([...r.keys.keys(), ...r.sets.keys()].every((k) => k.startsWith('fizzl-game:')));
   assert.equal(r.ttl.has('fizzl-game:board:all'), false);
@@ -147,7 +151,7 @@ test('redis: one key for all processes, a street once, under a prefix of its own
   assert.equal((await store.board('all'))[0].cents, 200_000 + KEEP + 4);
 });
 
-test('a store that fails while it saves gives the street back', async () => {
+test('a store that fails while it saves takes nothing away', async () => {
   const c = clock();
   const store = memoryScoreStore();
   const add = store.add;
@@ -158,6 +162,73 @@ test('a store that fails while it saves gives the street back', async () => {
   await assert.rejects(scores.save(body), /away/);
   store.add = add;
   assert.equal((await scores.save(body)).place.today, 1);
+});
+
+// The answer to a write is given up on, and the write lands all the same: the player sends the score again.
+test('redis answers too late: sent again, the score is on both boards, once', async () => {
+  for (const slow of ['set', 'zAdd', 'zRemRangeByRank']) {
+    const r = fakeRedis();
+    const c = clock();
+    let late = false;
+    const connect = () => { const k = r.createClient(); const real = k[slow]; k[slow] = async (...a) => { const v = await real(...a); if (late) await new Promise((s) => { setTimeout(s, 60); }); return v; }; return k; };
+    const scores = createGameScores({ store: redisScoreStore('redis://localhost:6379', { connect, log: quiet, answerMs: 20 }), now: c.now, cacheMs: 0 });
+    await new Promise((s) => setImmediate(s));
+    const { body } = await goodNight(scores);
+    c.on(20 * 60_000);
+    late = true;
+    await assert.rejects(scores.save(body), /did not answer/, slow);
+    late = false;
+    c.on(30_000);
+    const ok = await scores.save(body);
+    assert.deepEqual(ok.place, { today: 1, all: 1 }, slow);
+    const l = await scores.list();
+    assert.deepEqual([l.today.scores.length, l.all.scores.length], [1, 1], slow);
+  }
+});
+
+test('a score sent again after midnight stays on the day it was first sent', async () => {
+  const c = clock(Date.parse('2026-12-30T23:00:00Z'));
+  const scores = createGameScores({ now: c.now });
+  const { body } = await goodNight(scores);
+  c.on(59 * 60_000);
+  await scores.save(body);
+  c.on(10 * 60_000);
+  assert.deepEqual((await scores.save(body)).place, { today: null, all: 1 });
+  assert.equal((await scores.list()).today.scores.length, 0);
+});
+
+test('a score that was taken off stays off, and makes room', async () => {
+  const c = clock();
+  const store = memoryScoreStore();
+  const takenOff = new Set();
+  const scores = createGameScores({ store, now: c.now, takenOff, cacheMs: 0 });
+  const { body } = await goodNight(scores);
+  c.on(20 * 60_000);
+  const r = await scores.save(body);
+  takenOff.add(r.scores.all.top[0].at);
+  assert.deepEqual((await scores.list()).all, { top: [], scores: [] });
+  assert.equal((await store.board('all')).length, 0);
+  assert.deepEqual((await scores.save(body)).place, { today: null, all: null });
+});
+
+test('the clock stands still on the bridge and at a result, and the city ends after ten streets', async () => {
+  const { replay, MAX_STREETS } = await rules();
+  let deepest = 0;
+  for (let seed = 1; seed <= 400 && deepest < MAX_STREETS; seed++) {
+    const { Run } = await rules();
+    const run = new Run(seed * 31, () => {});
+    const g = run.game;
+    for (let i = 0; g.phase !== 'over' && i < 20_000; i++) {
+      if (g.phase === 'shop') { const s = g.shop; if (s.doors) run.do('PYZ'[s.doors.findIndex((d) => !d.bad)]); else run.do(g.good(s) ? 'P' : 'L'); }
+      else if (g.phase === 'result') { run.pass(600, i % 2 > 0); run.do('G'); }
+      else if (g.phase === 'bridge') { for (let h = 0; h < 60; h++) run.pass(60, false); if (g.last) { assert.deepEqual(g.offer, []); assert.equal(run.do('D'), false); run.do('H'); } else run.do('D'); }
+      run.pass(0.1, false);
+    }
+    deepest = Math.max(deepest, g.depth);
+    assert.ok(g.depth <= MAX_STREETS);
+    if (g.why === 'home') { const again = replay(seed * 31, run.tape); assert.ok(again.ok); assert.equal(again.game.score, g.score); assert.ok(g.score < 10_000_000, `${g.score}`); }
+  }
+  assert.equal(deepest, MAX_STREETS);
 });
 
 const serve = async (t, opts = {}) => {

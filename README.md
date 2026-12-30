@@ -116,7 +116,8 @@ takes no score from the page. `POST /api/v1/game/run` hands out a street (a seed
 moves and the tick of each, and the server plays them again with the same `public/game/rules.js`. A street counts once, within six
 hours, and not sooner than the game can have lasted. `GET /api/v1/game/scores` shows today and all time. Scores are kept in the
 credits Redis (`CREDITS_REDIS_URL`) under `fizzl-game:`; without it until the next restart. After a change to a rule `RULES` goes
-up, and after a new texture or shape `data-v` in `public/game/index.html`.
+up, and after a new texture or shape `data-v` in `public/game/index.html`. One visitor can send 60 scores a day; a program that
+plays well still counts. `TAKEN_OFF` in `lib/game-scores.js` takes a score off for good.
 
 ## Paid API for agents (x402)
 

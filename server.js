@@ -151,7 +151,7 @@ function visitorKeyOf(ip) {
   return `${groups.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(':')}::/64`;
 }
 
-function rateLimit({ windowMs, max, what = 'diagnoses' }, pass = null) {
+function rateLimit({ windowMs, max, what = 'diagnoses', said = null }, pass = null) {
   const hits = new Map();
   return async (req, res, next) => {
     const now = Date.now();
@@ -160,7 +160,7 @@ function rateLimit({ windowMs, max, what = 'diagnoses' }, pass = null) {
     const recent = (hits.get(key) || []).filter((t) => now - t < windowMs);
     if (recent.length >= limit) {
       res.set('Retry-After', String(Math.ceil(windowMs / 1000)));
-      return res.status(429).json({ error: `Too many ${what}; try again in a minute (limit ${limit}/min).` });
+      return res.status(429).json({ error: said ?? `Too many ${what}; try again in a minute (limit ${limit}/min).` });
     }
     recent.push(now);
     hits.set(key, recent);
@@ -796,6 +796,8 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   const scores = gameScores || createGameScores({ store: env.CREDITS_REDIS_URL ? redisScoreStore(env.CREDITS_REDIS_URL) : memoryScoreStore() });
   const gameRead = rateLimit({ windowMs: limits.windowMs, max: limits.max * 6, what: 'looks at the scoreboard' });
   const gameSave = rateLimit({ windowMs: limits.windowMs, max: limits.max, what: 'scores' });
+  // a day's worth for one visitor, so that one address can't fill the board
+  const gameDay = rateLimit({ windowMs: 86_400_000, max: limits.max * 6, said: 'That is a lot of scores for one day. Come back tomorrow.' });
   const gameAnswer = (work, cache = 'no-store') => async (req, res) => {
     try {
       res.set('cache-control', cache).json(await work(req));
@@ -808,7 +810,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   };
   app.get('/api/v1/game/scores', gameRead, gameAnswer(() => scores.list(), 'public, max-age=5'));
   app.post('/api/v1/game/run', gameRead, gameAnswer(() => scores.start()));
-  app.post('/api/v1/game/scores', gameSave, express.json({ limit: '64kb' }), gameAnswer((req) => scores.save(req.body)));
+  app.post('/api/v1/game/scores', gameSave, gameDay, express.json({ limit: '64kb' }), gameAnswer((req) => scores.save(req.body)));
   // The payer cluster check for people (public/payer-check.html, a 3D swarm): free, PAYER_CHECK_FREE_PER_DAY looked-up
   // wallets a day per visitor (each lookup is ~30 chain reads); more through GET /api/v1/payer-cluster ($0.005).
   app.get('/payer-check', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'payer-check.html')));

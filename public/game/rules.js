@@ -40,7 +40,7 @@ export const FAULTS = {
   burn: { slot: 'payto', w: 1, code: 'payto_burn', title: 'Down the drain', real: 'the money goes to an address nobody owns' },
   test: { slot: 'coin', w: 2, code: 'testnet_only', title: 'Play money till', real: 'it only takes test money' },
   door: { slot: null, w: 0, code: 'payto_changed', title: 'Wrong door', real: 'a copy of the shop with something changed' },
-  print: { slot: 'print', w: 2, code: 'unlimited_approval', title: 'The small print', real: 'you sign away the whole purse' } };
+  print: { slot: 'print', w: 2, code: 'UNLIMITED_APPROVAL', title: 'The small print', real: 'you sign away the whole purse' } };
 export const REAL = { cardboard: 1577, other: 871, test: 158, till: 156, burn: 4 };       // x402 Doctor's scan of 29 December 2026
 const DOORS = [['door0', 'Door 1'], ['door1', 'Door 2'], ['door2', 'Door 3']];
 export const slots = s => s.doors ? DOORS : SLOTS;
@@ -83,6 +83,8 @@ export function makeStreet(seed, depth) {
   return shops;
 }
 export const START = { purse: 1000, agents: 8, scans: 3, far: 32 };
+// the city ends after so many streets: every street pays double, and a score must stay a number people can read
+export const MAX_STREETS = 10;
 export class Game {
   constructor(seed, emit = () => {}, learn = false) { this.learn = learn; this.near = 99; this.seed = seed; this.emit = emit; this.r = rng(seed ^ 0x5bd1e995); this.depth = 0; this.purse = START.purse; this.agents = START.agents; this.scans = START.scans; this.far = START.far; this.look = 1; this.out = []; this.phase = 'walk'; this.log = []; this.time = 0; this.ideal = START.purse; this.side = 0; this.guard = 0; this.doctor = false; this.times = []; this.slow = 1; this.book = false; this.long = false; this.run = 0; this.enter(); }
   enter() { this.depth++; this.shops = makeStreet(this.seed, this.depth); this.weather = weatherOf(this.seed, this.depth); this.i = -1; this.far = START.far; this.emit('street', { depth: this.depth, weather: this.weather }); this.next(); }
@@ -91,7 +93,8 @@ export class Game {
   get other() { const s = this.shops[this.i]; return s?.twin ? (this.side ? s : s.twin) : null; }
   get speed() { return (.62 + .14 * (this.depth - 1)) * (this.phase === 'bridge' ? 0 : 1) * this.slow * (this.weather === 'snow' ? .85 : 1) * (this.learn && this.depth === 1 ? (this.i ? .6 : .25) : 1); }
   tick(dt, looking = false) {
-    if (this.phase === 'over') return; this.time += dt;
+    // no clock while you read what happened or stand on the bridge: thinking there costs nothing
+    if (!this.moving) return; this.time += dt;
     if (this.phase === 'walk') { this.far = Math.min(START.far, this.far + dt * 1.4); this.walk -= dt; if (this.walk <= 0) { this.phase = 'shop'; const s = this.shop; if (this.book && s.doors) { const w = s.doors.map((d, i) => d.bad ? i : -1).filter(i => i >= 0), k = 'door' + w[Math.floor(this.r() * w.length)]; s.known[k] = s.facts[k]; } this.t0 = this.time; this.f0 = this.far; this.fast = false; this.emit('arrive', { shop: s }); if (this.doctor) this.check(); } return; }
     if (this.phase !== 'shop') return; this.near = Math.min(this.near, Math.max(0, this.far));
     // it stands still as long as you look at it, but not for ever
@@ -104,6 +107,8 @@ export class Game {
     }
     if (this.phase === 'shop' && this.far <= 1.2) this.end('caught');
   }
+  get moving() { return this.phase === 'walk' || this.phase === 'shop'; }
+  get last() { return this.depth >= MAX_STREETS; }
   get free() { return this.agents - this.out.length; }
   lose(n, why, ids = []) { this.agents = Math.max(0, this.agents - n); this.emit('lost', { n, why, ids }); if (!this.agents) this.end('alone'); }
   scout() { if (this.phase !== 'shop' || this.free < 2 || this.out.length >= 5 || slots(this.shop).every(([k]) => this.shop.known[k])) return false; const open = slots(this.shop).map(([k]) => k).filter(k => !this.shop.known[k]), fresh = open.filter(k => !this.out.some(o => o.slot === k)), pool = fresh.length ? fresh : open, s = { id: ++this.sid || (this.sid = 1), t: (2.4 + this.r() * 1.8) * (this.weather === 'snow' ? 1.35 : 1), slot: pool[Math.floor(this.r() * pool.length)] }; if (this.learn && this.depth === 1 && !this.i && pool.includes('till')) s.slot = 'till'; this.out.push(s); this.emit('scout', { id: s.id, t: s.t, slot: s.slot }); return true; }
@@ -152,30 +157,30 @@ export class Game {
     this.emit('left', { shop: s, good: !!better, better, two: !!o, left }); if (left) this.lose(left, 'left', ids); if (this.phase !== 'over') { this.right(!better); this.phase = 'result'; } return true;
   }
   go() { if (this.phase !== 'result') return false; this.next(); return true; }
-  offers() { const l = ['bag', 'lantern'], dark = weatherOf(this.seed, this.depth + 1) === 'dark'; if (!this.guard) l.push('guard'); if (!dark) l.push('doctor'); if (this.agents < START.agents) l.push('friends'); if (!this.long) l.push('whistle'); if (!this.book) l.push('book'); const o = this.depth === 1 ? [dark ? 'guard' : 'doctor'] : []; while (o.length < 2) { const k = pick(this.r, l); if (!o.includes(k)) o.push(k); } return o; }
+  offers() { if (this.last) return []; const l = ['bag', 'lantern'], dark = weatherOf(this.seed, this.depth + 1) === 'dark'; if (!this.guard) l.push('guard'); if (!dark) l.push('doctor'); if (this.agents < START.agents) l.push('friends'); if (!this.long) l.push('whistle'); if (!this.book) l.push('book'); const o = this.depth === 1 ? [dark ? 'guard' : 'doctor'] : []; while (o.length < 2) { const k = pick(this.r, l); if (!o.includes(k)) o.push(k); } return o; }
   home() { if (this.phase !== 'bridge') return false; this.end('home'); return true; }
   deeper(k = 0) {
-    if (this.phase !== 'bridge') return false; const h = this.offer[k]; if (h === 'bag') this.scans += 2; if (h === 'lantern') this.slow = .67; if (h === 'guard') this.guard = 1; if (h === 'doctor') this.doctor = true; if (h === 'whistle') this.long = true; if (h === 'book') this.book = true;
+    if (this.phase !== 'bridge' || this.last) return false; const h = this.offer[k]; if (h === 'bag') this.scans += 2; if (h === 'lantern') this.slow = .67; if (h === 'guard') this.guard = 1; if (h === 'doctor') this.doctor = true; if (h === 'whistle') this.long = true; if (h === 'book') this.book = true;
     if (h === 'friends') { const n = Math.min(2, START.agents - this.agents); this.agents += n; this.emit('joined', { n }); } this.enter(); return true;
   }
   end(why) { if (this.phase === 'over') return; this.phase = 'over'; this.score = why === 'home' ? this.purse : 0; this.lostMoney = why === 'home' ? 0 : this.purse; this.why = why; this.emit('over', { why, score: this.score, lost: this.lostMoney, ideal: this.ideal }); }
 }
 // ---------- the tape: what the player did, and at which tick. The game runs in steps of one size, so whoever has the street's seed and
 // the tape can play the same game again: that is how the scoreboard's server (lib/game-scores.js) knows a score. Change a rule, and RULES goes up.
-export const RULES = 6, STEP = 1 / 30, MAX_TICKS = 40 * 60 * 30;
+export const RULES = 7, STEP = 1 / 30, MAX_TICKS = 40 * 60 * 30;
 const MOVES = { S: g => g.scout(), W: g => g.whistle(), C: g => g.scan(), Q: g => g.ask(), X: g => g.cross(), P: g => g.pay(0), Y: g => g.pay(1), Z: g => g.pay(2), L: g => g.leave(), G: g => g.go(), H: g => g.home(), D: g => g.deeper(0), E: g => g.deeper(1) };
 export class Run {
   constructor(seed, emit, learn = false) { this.learn = learn; this.tape = ''; this.ticks = 0; this.last = 0; this.rest = 0; this.looking = false; this.game = new Game(seed, emit, learn); }
   note(k) { this.tape += (this.ticks - this.last ? (this.ticks - this.last).toString(36) : '') + k; this.last = this.ticks; }
   // the note is made first: a move can end the game, and then the tape must be whole. A move that does nothing is taken off again.
   do(k) { if (this.game.phase === 'over') return false; const t = this.tape, l = this.last; this.note(k); const ok = MOVES[k](this.game); if (!ok) { this.tape = t; this.last = l; } return ok; }
-  pass(dt, looking) { this.rest += dt; while (this.rest >= STEP) { this.rest -= STEP; if (this.game.phase === 'over') continue; if (looking !== this.looking) { this.looking = looking; this.note(looking ? 'U' : 'V'); } this.game.tick(STEP, looking); this.ticks++; } }
+  pass(dt, looking) { this.rest += dt; while (this.rest >= STEP) { this.rest -= STEP; if (!this.game.moving) continue; if (looking !== this.looking) { this.looking = looking; this.note(looking ? 'U' : 'V'); } this.game.tick(STEP, looking); this.ticks++; } }
 }
 export function replay(seed, tape, learn = false) {
   const no = { ok: false }, g = new Game(seed, () => {}, learn), re = /([0-9a-z]{0,6})([A-Z])/y; let ticks = 0, looking = false, at = 0;
   while (at < tape.length) {
     re.lastIndex = at; const m = re.exec(tape); if (!m) return no; at = re.lastIndex; let n = m[1] ? parseInt(m[1], 36) : 0; if ((ticks += n) > MAX_TICKS) return no;
-    while (n--) { if (g.phase === 'over') return no; g.tick(STEP, looking); } if (g.phase === 'over') return no;
+    while (n--) { if (!g.moving) return no; g.tick(STEP, looking); } if (g.phase === 'over') return no;
     if (m[2] === 'U' || m[2] === 'V') { if (looking === (m[2] === 'U')) return no; looking = !looking; } else if (!Object.hasOwn(MOVES, m[2]) || !MOVES[m[2]](g)) return no;
   }
   return g.phase === 'over' ? { ok: true, game: g, ticks } : no;

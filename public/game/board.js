@@ -2,14 +2,23 @@
 // (lib/game-scores.js in x402 Doctor). Where there is no server, the best nights on this device are shown instead.
 import { usd, RULES } from './rules.js';
 const $ = s => document.querySelector(s), el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
-const API = '/api/v1/game/', FRESH = 90 * 60e3;
+const API = '/api/v1/game/', FRESH = 5 * 3600e3, ONLINE = !!document.documentElement.dataset.v; // data-v: the page as x402 Doctor serves it
 const ask = async (what, body) => { const c = new AbortController(), k = setTimeout(() => c.abort(), 9000); try { const r = await fetch(API + what, body === undefined ? { signal: c.signal } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: c.signal }), j = await r.json().catch(() => null); if (!r.ok || !j) throw Object.assign(new Error(j?.message || 'The scoreboard does not answer now.'), { code: j?.error, status: r.status }); return j; } finally { clearTimeout(k); } };
 export class Board {
-  constructor(store) { this.store = store; this.data = null; this.run = null; this.away = false; this.tab = 'today'; this.mine = null; }
-  // a street from the server, fetched before it is needed so that the game starts at once
-  async fetchRun() { this.run = null; try { const r = await ask('run', {}); if (r.rules !== RULES) throw new Error('old page'); this.run = { ...r, at: Date.now() }; this.away = false; } catch { this.away = true; } }
-  takeRun() { const r = this.run && Date.now() - this.run.at < FRESH ? this.run : null; this.run = null; return r; }
-  async refresh() { try { this.data = await ask('scores'); this.away = false; if (!this.data.today.top.length && this.data.all.top.length && this.tab === 'today' && !this.picked) this.tab = 'all'; } catch { this.away = true; } this.draw(); }
+  get online() { return ONLINE; }
+  constructor(store) { this.store = store; this.data = null; this.run = null; this.away = false; this.old = false; this.asked = null; this.tab = 'today'; this.mine = null; }
+  // A street from the server, fetched before it is needed so that the game starts at once. No street: null, and the game says so
+  // before it begins. old: this page has other rules than the server.
+  fetchRun() {
+    this.run = null; if (!ONLINE) return Promise.resolve();
+    const mine = this.asked = (async () => { try { const r = await ask('run', {}); this.old = r.rules !== RULES; if (!this.old && this.asked === mine) this.run = { ...r, at: Date.now() }; } catch { /* takeRun asks again */ } if (this.asked === mine) this.asked = null; })();
+    return mine;
+  }
+  get ready() { return !ONLINE || !!this.run && Date.now() - this.run.at < FRESH; }
+  // the street for this game; waits a moment for one that is on its way
+  async wait(ms = 5000) { if (!this.ready) await Promise.race([this.asked ?? this.fetchRun(), new Promise(r => setTimeout(r, ms))]); }
+  takeRun() { const r = this.ready ? this.run : null; this.run = null; return r; }
+  async refresh() { if (!ONLINE) return this.draw(); try { this.data = await ask('scores'); this.away = false; if (!this.data.today.top.length && this.data.all.top.length && this.tab === 'today' && !this.picked) this.tab = 'all'; } catch { this.away = true; } this.draw(); }
   local() { return this.store.get('nights', []); }
   keepLocal(e) { const l = [...this.local(), e].sort((a, b) => b.cents - a.cents).slice(0, 10); this.store.set('nights', l); }
   // the place this score would get, or null when the board is full of better ones
