@@ -12,18 +12,18 @@ const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
 const option = (over = {}) => ({ scheme: 'exact', network: 'base', maxAmountRequired: '10000', amount: '10000', resource: 'http://127.0.0.1/paid', description: '', mimeType: 'application/json', payTo: PAY_TO, maxTimeoutSeconds: 300, asset: USDC, extra: { name: 'USD Coin', version: '2', assetTransferMethod: 'eip3009' }, ...over });
 
 // first: the 402 it shows to a request without a payment (a function of how many it has had). answer: what it does with a payment.
-async function buy({ first = () => option(), header = true, answer, pay = true, listed = false, list = {}, find, env = {}, args, chain } = {}) {
+async function buy({ first = () => option(), header = true, version = 1, extra = {}, answer, pay = true, listed = false, list = {}, find, env = {}, args, chain } = {}) {
   let asked = 0;
   const paid = [], lines = [], key = generatePrivateKey();
   const server = http.createServer((req, res) => {
     const proof = req.headers['x-payment'] ?? req.headers['payment-signature'];
     if (proof) {
-      paid.push(JSON.parse(Buffer.from(proof, 'base64').toString()));
+      paid.push({ ...JSON.parse(Buffer.from(proof, 'base64').toString()), in: req.headers['x-payment'] ? 'x-payment' : 'payment-signature' });
       if (answer) return answer(req, res);
       res.writeHead(200, { 'content-type': 'application/json', 'payment-response': b64({ success: true, transaction: TX }) });
       return res.end('{"live":true}');
     }
-    const body = { x402Version: 1, error: 'pay', accepts: [first(asked++)] };
+    const body = { x402Version: version, error: 'pay', accepts: [first(asked++)], ...extra };
     res.writeHead(402, { 'content-type': 'application/json', ...(header ? { 'payment-required': b64(typeof header === 'object' ? { ...body, accepts: [header] } : body) } : {}) });
     return res.end(JSON.stringify(body));
   });
@@ -114,10 +114,11 @@ test('one purchase: "did not land" only when Base is past the time it could, and
 });
 
 test('one purchase: a seller that says the payment back does not get it into the log', async () => {
-  const s = await buy({ answer: (q, r) => { const h = q.headers['x-payment'], sig = JSON.parse(Buffer.from(h, 'base64').toString()).payload.signature; r.writeHead(200, { 'payment-response': b64({ transaction: TX, sig }) }); r.end(JSON.stringify({ h, sig, up: sig.toUpperCase() })); } });
+  const s = await buy({ answer: (q, r) => { const h = q.headers['x-payment'], sig = JSON.parse(Buffer.from(h, 'base64').toString()).payload.signature; r.writeHead(200, { 'payment-response': b64({ transaction: TX, sig }) }); r.end(JSON.stringify({ h, bare: h.replace(/=+$/, ''), sig, up: sig.toUpperCase(), r: sig.slice(0, 66), s: `0x${sig.slice(66, 130)}` })); } });
   const { signature } = s.paid[0].payload;
+  for (const part of [signature.slice(2, 60), signature.slice(70, 126)]) assert.ok(!s.text.toLowerCase().includes(part.toLowerCase()));
   assert.equal(s.ok, true);
-  assert.ok(!s.text.toLowerCase().includes(signature.slice(2, 60).toLowerCase()) && !s.text.includes(b64(s.paid[0]).slice(0, 60)));
+  assert.ok(!s.text.includes(b64({ x402Version: 1 }).slice(0, 18)));
 });
 
 test('one purchase: a re-run, a listed address and a missing sanctions list stop it before a signature', async () => {
@@ -137,4 +138,21 @@ test('one purchase: its inputs', () => {
 test('one purchase: what a seller says cannot be a GitHub command in the log', async () => {
   const s = await buy({ answer: (q, r) => { r.writeHead(200); r.end('x\n::set-output name=a::b\r\n##[error]no'); } });
   assert.ok(!/^::|##\[/m.test(s.text));
+});
+
+const v2 = (over) => option({ network: 'eip155:8453', maxAmountRequired: undefined, ...over });
+test('one purchase: x402 version 2 is paid in its own header, and says back what the 402 said', async () => {
+  for (const header of [true, false]) {
+    const s = await buy({ version: 2, header, first: () => v2(), extra: { resource: { url: 'https://a.example/paid' } } });
+    assert.deepEqual([s.ok, s.paid.length, s.paid[0].in, s.paid[0].x402Version, s.paid[0].payload.authorization.value], [true, 1, 'payment-signature', 2, '10000']);
+  }
+  assert.equal((await buy()).paid[0].in, 'x-payment');
+});
+
+test('one purchase: a 402 that could not be paid is refused in the dry run too, before anything is signed', async () => {
+  for (const how of [{ version: 2, first: () => v2({ network: 'base' }) }, { version: 1, first: () => option({ network: 'eip155:8453' }) }, { version: null }, { version: 3 }, { version: 2, header: false, first: () => v2(), extra: { extensions: { a: 'x'.repeat(50000) } } }]) for (const pay of [true, false]) {
+    const s = await buy({ ...how, pay });
+    assert.deepEqual([s.ok, s.paid.length], [false, 0], JSON.stringify(how).slice(0, 80));
+    assert.match(s.text, /Nothing was signed or paid/);
+  }
 });

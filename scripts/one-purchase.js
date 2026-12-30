@@ -21,6 +21,7 @@ const { createSanctions } = require('../lib/sanctions');
 
 const MAX_UNITS = 100000; // $0.10
 const MAX_VALID_S = 900; // a payment that can land for longer than this isn't signed
+const MAX_402 = 8000; // a v2 payment says back what the 402 said, in one header
 const LAG_S = 60; // so far past its end, by the clock of Base, a payment didn't land
 const BASE = 'eip155:8453';
 const userAgent = 'x402-doctor-one-purchase/1.0 (+https://x402-doctor.fizzl.eu)';
@@ -28,6 +29,14 @@ const same = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLower
 // GitHub reads a line that starts with :: as a command, and ##[ anywhere in it. What a seller said is neither.
 const oneLine = (v, max = 1000) => String(v ?? '').replace(/[^\x20-\x7e\u00a0-\uffff]+/g, ' ').replaceAll('##[', '## [').replaceAll('::', ': :').slice(0, max);
 const decode = (v) => { try { return JSON.parse(Buffer.from(String(v), 'base64').toString('utf8')); } catch { return null; } };
+
+// The text with every copy of a secret taken out, in capitals or not. No pattern: a payment can be long, and is full of signs that mean something in one.
+function without(text, secret) {
+  const low = text.toLowerCase(), find = secret.toLowerCase(), out = [];
+  let from = 0;
+  for (let at; (at = low.indexOf(find, from)) >= 0; from = at + find.length) out.push(text.slice(from, at), '(the signed payment)');
+  return out.join('') + text.slice(from);
+}
 
 function terms(argv, { allowHttp = false } = {}) {
   const arg = (name) => { const i = argv.indexOf(`--${name}`); return i > 0 ? argv[i + 1] : undefined; };
@@ -49,8 +58,11 @@ function checked(res, { payTo, units }) {
   const said = [header, body].filter((o) => Array.isArray(o?.accepts));
   if (!said.length) return { wrong: 'its 402 has no payment options' };
   let required = null;
+  if (said.some((o) => ![1, 2].includes(o.x402Version))) return { wrong: 'its 402 does not say x402 version 1 or 2' };
+  if (res.text.length > MAX_402 || String(res.headers['payment-required'] ?? res.headers.get?.('payment-required') ?? '').length > MAX_402) return { wrong: 'its 402 is too long to send a payment back for' };
   for (const o of said) {
     const a = pickRequirement(o.accepts, { eip3009Only: true });
+    if (a && a.network !== (o.x402Version === 1 ? 'base' : BASE)) return { wrong: `it calls the network ${a.network} in x402 version ${o.x402Version}` };
     if (!a) return { wrong: 'its 402 has no "exact" option on Base with a signed USDC transfer' };
     const prices = [a.amount, a.maxAmountRequired].filter((v) => v !== undefined);
     if (!prices.length || prices.some((v) => v !== units)) return { wrong: `it asks ${prices.map((v) => JSON.stringify(v)).join(' and ') || 'no price'}, agreed is "${units}"` };
@@ -81,7 +93,7 @@ async function landed(chain, { from, nonce, validBefore }, { sleep, now = Date.n
 // Gives true when all is well. The other arguments are for the tests.
 async function main({ argv = process.argv, env = process.env, log = console.log, allowPrivate = false, walletOf = createSpotWallet, chainOf = createBaseChain, find = findPayment, sanctions = createSanctions(), timeoutMs = 120000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now } = {}) {
   let secrets = [];
-  const clean = (v) => secrets.reduce((s, x) => s.replace(new RegExp(x.replace(/[^0-9a-z]/gi, '\\$&'), 'gi'), '(the signed payment)'), String(v ?? ''));
+  const clean = (v) => secrets.reduce(without, String(v ?? ''));
   const say = (line) => log(oneLine(clean(line), 1400)), agreed = terms(argv, { allowHttp: allowPrivate }), paying = argv.includes('--pay'), key = env.SPOT_BUY_KEY;
   if (paying && !key) throw new Error('--pay needs SPOT_BUY_KEY');
   // "Re-run" in GitHub would buy it a second time.
@@ -101,7 +113,8 @@ async function main({ argv = process.argv, env = process.env, log = console.log,
   const payment = await onlyPay({ amount: agreed.units, asset: USDC, pay_to: agreed.payTo }, () => wallet.createPayment(required));
   const header = Buffer.from(JSON.stringify(payment)).toString('base64'), signed = authorizationOf(header), latest = Math.floor(Date.now() / 1000) + MAX_VALID_S + 60;
   if (!signed || signed.value !== agreed.units || !same(signed.to, agreed.payTo) || !same(signed.from, wallet.address) || !(signed.validBefore <= latest)) { say('WRONG     the wallet signed something else than agreed. It was not sent, so nothing was paid'); return false; }
-  secrets = [header, String(payment.payload.signature).replace(/^0x/, '')];
+  const hex = String(payment.payload.signature).replace(/^0x/, '');
+  secrets = [header.replace(/=+$/, ''), hex, hex.slice(0, 64), hex.slice(64, 128)];
   say(`signed    one payment, nonce ${signed.nonce}, can land until ${new Date(signed.validBefore * 1000).toISOString()}`);
 
   let status = null, receipt = null, text = '', whole = false;
