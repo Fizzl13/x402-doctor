@@ -26,10 +26,42 @@ the medicine, the exact code that fixes each problem for your stack, in the brow
 | An agent about to pay an endpoint it hasn't used | `GET /api/v1/preflight?url=<endpoint>`: go, caution or no_go before it pays ([details](#pre-payment-check-for-buyers-get-apiv1preflight)) | $0.001 |
 | An agent in Claude, Cursor or another MCP client | Add `https://x402-doctor.fizzl.eu/mcp` ([tools](#mcp-server)); `/mcp/free` has only the free tools | free and paid tools |
 | A team shipping x402 endpoints | Check them on every push with the [GitHub Action](#github-action) | free |
+| A team whose Solana agents pay by themselves | [`fizzl-limits`](#limits-on-solana-enforced-by-the-chain-devnet): the owner's limits, enforced by a Solana program | devnet |
 | Someone who wants the fix as code | `GET /api/v1/fix?url=<endpoint>`: the code per problem for your stack ([details](#the-fix-as-code-get-apiv1fix)) | $0.05 |
 
 Paid calls need no account or API key: the agent pays per call over x402, in USDC or another dollar token on eleven networks. Every day the
 [x402 Trust Index](#x402-trust-index) checks every x402 resource it can find and publishes the result.
+
+## Limits on Solana, enforced by the chain (devnet)
+
+An agent that pays by itself can be tricked, and its key can be stolen. [`programs/fizzl-limits`](programs/fizzl-limits) is a
+Solana program that holds the owner's rules for a [Metaplex Core](https://www.metaplex.com/docs/smart-contracts/core) agent: how much per payment, how much per day, and only to
+sellers on a list. The agent can only ask; the program pays, or refuses.
+
+```
+daily test of every x402 endpoint  ->  list of Solana sellers that keep passing  ->  one Merkle root on chain, every day
+                                                                                          |
+agent asks to pay  ->  fizzl-limits: amount, day total, token, seller on today's list  ->  Metaplex Core Execute  ->  USDC
+```
+
+- **No executive key exists.** The agent's owner delegates to an address of the program, so no server holds a second key that could pay around the rules.
+- **The list is alive.** A seller joins after seven good test days and drops off after three failed ones in a row. From the next update
+  on, the program refuses payments to it, and the owner signs nothing for that. A list that is too old or paused pays nobody.
+- **Try to break it:** [Rob my agent](https://x402-doctor.fizzl.eu/rob) publishes the secret key of a devnet agent with 10,000 test dollars.
+  The page counts, from the chain, what was refused and what was stolen.
+- **Check a seller:** `GET /api/v1/seller-list?pay_to=<address>` (free, with a rate limit) says whether it is on the list, why not, and gives the proof an agent needs.
+- **Read a policy:** [x402-doctor.fizzl.eu/limits](https://x402-doctor.fizzl.eu/limits).
+
+| Where | What |
+|---|---|
+| [`programs/fizzl-limits/src/lib.rs`](programs/fizzl-limits/src/lib.rs) | the program (native Rust), with its unit tests |
+| [`programs/fizzl-limits/tests`](programs/fizzl-limits/tests) | the built program in LiteSVM |
+| [`programs/fizzl-limits/THREAT-MODEL.md`](programs/fizzl-limits/THREAT-MODEL.md) | who can attack it, and what stops them |
+| [`lib/seller-list.js`](lib/seller-list.js), [`lib/list-publisher.js`](lib/list-publisher.js) | who is on the list, and the robot that publishes it after the daily test |
+| [`lib/rob-agent.js`](lib/rob-agent.js) | Rob my agent |
+| [`scripts/metaplex-devnet`](scripts/metaplex-devnet) | every devnet run in the program's README, to repeat yourself |
+
+Where it stands: devnet only, with test dollars. No outside audit has been done, and mainnet waits for one. The devnet program can still be upgraded by a test key.
 
 ## What it checks
 
