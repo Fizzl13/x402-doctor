@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="/media/fonts/plex.css?v=1">
 <meta name="theme-color" content="#020708">
 <link rel="stylesheet" href="/pages.css?v=4">
-<link rel="stylesheet" href="/vault.css?v=3">
+<link rel="stylesheet" href="/vault.css?v=4">
 </head>
 <body>
 <div class="wrap">
@@ -83,6 +83,18 @@
       <p class="vact"><button type="button" id="pq">Sign and check</button></p>
       <ul class="tries" id="pqout" role="status" hidden></ul>
       <p class="soft" id="pqsays" role="status"></p>
+    </div>
+  </section>
+
+  <section class="row" id="city">
+    <div class="side">
+      <h2>See who your agent may pay</h2>
+      <p class="note">Every house in the X Layer quarter of Trust City is a real seller, tested every day. A mint seal means it is on the list, and the vault may pay there. No seal, no payment.</p>
+      <p class="vact"><a class="btn" href="/trust/city?network=x-layer" target="_blank" rel="noopener">Walk into Trust City</a></p>
+    </div>
+    <div class="main">
+      <a class="view" href="/trust/city?network=x-layer" target="_blank" rel="noopener" aria-hidden="true" tabindex="-1"><img src="/vault-city.webp?v=1" width="1440" height="810" loading="lazy" alt=""></a>
+      <p class="soft">The vault lies in the water in front of the quarter.</p>
     </div>
   </section>
 
@@ -215,7 +227,6 @@ const { payload } = await W.payment(state, W.privateKeyToAccount(AGENT_KEY),
       <code class="snippet">// 0x66fb228a33cd120b7B295A8CD3442362c58aBDB8 on X Layer
 bool ok = sellerList.listed(seller, 2 days, proof);</code>
       <p class="soft">False when the seller is not on it, or when the newest tests are older than the time you give. The proofs are in <a href="/api/v1/vault/list">/api/v1/vault/list</a>. The tests read what a shop asks for and don't buy anything: being on the list doesn't say that its answers are good.</p>
-      <p class="soft">The X Layer quarter of <a href="/trust/city?network=x-layer">Trust City</a> shows its sellers as houses, with a mint seal at the ones on the list.</p>
     </div>
   </section>
 
