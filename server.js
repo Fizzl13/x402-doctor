@@ -109,13 +109,13 @@ const PORT = process.env.PORT || 3001;
 const DEMO_PAY_TO_BASE = '0x6B0F4651eD42893ab58139938175E4a69f175F25';
 const DEMO_PAY_TO_SOLANA = 'ATWJ82T8nRdQwZnaysB68N5EpaSvLRsQP4h6eWmaJBH9';
 const RATE_LIMIT = { windowMs: 60 * 1000, max: 10 };
+// The free quantum check reads at most nine chains a time (lib/quantum-check.js).
+const QUANTUM_CHECKS_PER_VISITOR = 10;
+const QUANTUM_CHECKS_PER_DAY = 1000;
 
 // Tiny per-IP limiter: every diagnosis makes several outbound requests, so
 // the public instance must not become a free scanner.
 // A Fizzl Pass (X-Fizzl-Pass header, lib/fizzl-pass.js) counts per pass, with the tier's higher limit.
-// The free quantum check reads at most nine chains a time (lib/quantum-check.js).
-const QUANTUM_CHECKS_PER_VISITOR = 10;
-const QUANTUM_CHECKS_PER_DAY = 1000;
 // A per-visitor allowance per rolling day (the free payer check). take() reserves a slot before the work starts, so
 // parallel requests can't all see the same "left"; give() hands it back when the work fails.
 function createDailyQuota({ perDay, dayMs = 24 * 3600 * 1000, now = () => Date.now(), maxKeys = 50_000 }) {
@@ -938,7 +938,7 @@ function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./c
   // The quantum check (lib/quantum-check.js): is a wallet's public key already visible on chain? Free, only reads.
   app.get('/quantum-check', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'quantum-check.html')));
   const quantumRoute = quantumCheckRoute({
-    check: (address) => quantumCheck.check(address), visitorOf,
+    check: (address) => quantumCheck.check(address), visitorOf, perMinute: quantumCheck.perMinute,
     perVisitor: createDailyQuota({ perDay: QUANTUM_CHECKS_PER_VISITOR }), perDay: createDailyQuota({ perDay: QUANTUM_CHECKS_PER_DAY }),
   });
   app.post('/api/quantum-check', quantumRoute);

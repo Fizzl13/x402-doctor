@@ -327,14 +327,14 @@ quantum computer could break if it knows the public key; no such computer exists
 ([`lib/quantum-check.js`](lib/quantum-check.js)):
 
 - `outcome`: `visible`, `not_seen`, `post_quantum` (an Algorand account that signs with Falcon-1024), `split` (a Fizzl agent
-  vault on X Layer: the owner's key is ML-DSA-65, the agent's is ECDSA) or `cannot_say` (a contract, a program address, a
-  chain that didn't answer), with `title`, `why` and `evidence` (a transaction, or the block it was read at).
+  vault on X Layer: the owner's key is ML-DSA-65, the agent's is ECDSA) or `cannot_say` (a contract, a program address, an
+  address without a key, a chain that didn't answer), with `title`, `why` and `evidence` (a transaction, or the block it was read at).
 - `not_seen` is no proof that the key was never shown: `looked_at` and `not_looked_at` say what was read and what wasn't.
 - EVM: transactions sent and code (contracts, EIP-7702) on nine chains, USDC permits, and signed USDC payments (EIP-3009, as
   in x402) on Base in the last 3 days. A transaction count of 0 says nothing about those. A contract names its owners when
   it has `getOwners()` or `owner()`.
-- Solana and Stellar: the address is the key. Algorand: how the account signs, also after rekeying. XRP Ledger: the first
-  transaction signed with a key that may sign for the account now. Concordium: the keys stand in the account.
+- Solana and Stellar: the address is the key. Algorand: how the account signs, also after rekeying. XRP Ledger: a
+  transaction signed with a key that may sign for the account now, also inside a batch or by its signers together. Concordium: the keys stand in the account.
 - `today`: what post-quantum signatures the chain has, with the date it was looked up and a source.
 - A chain that doesn't answer is a 502 and doesn't count. The usage log keeps the chain and the outcome, not the address.
 

@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createQuantumCheck, validateAddress, chainOf, xrplAddressOf, TODAY, EVM } = require('../lib/quantum-check');
+const { createQuantumCheck, quantumCheckRoute, validateAddress, chainOf, xrplAddressOf, TODAY, EVM } = require('../lib/quantum-check');
 const { createApp } = require('../server');
 
 const A = `0x${'a1'.repeat(20)}`;
@@ -11,12 +11,13 @@ const pad = (hex) => `0x${hex.replace(/^0x/, '').padStart(64, '0')}`;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 // EVM chains of our own: per host { nonce, code, permits, owners, owner, down }, and the payment events on Base by block.
-function world({ chains = {}, events = [], logs = 'ok', accounts = {} } = {}) {
+function world({ chains = {}, events = [], logs = 'ok', accounts = {}, ...options } = {}) {
   const asked = [];
   const fetchImpl = async (url, init) => {
     const chain = EVM.find((c) => c.rpcs.includes(url));
     const state = chains[chain?.name] || {};
     const body = JSON.parse(init.body);
+    if (body.length > 3) return json({ message: 'Batch of more than 3 requests are not allowed on free tier' }, 400);
     if (!Array.isArray(body)) {
       asked.push(body.params[0]);
       if (logs !== 'ok') return json({ jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'limit' } });
@@ -27,6 +28,7 @@ function world({ chains = {}, events = [], logs = 'ok', accounts = {} } = {}) {
     const one = ({ id, method, params }) => {
       const at = accounts[params[0]] || (params[0] === A ? state : {});
       if (method === 'eth_getTransactionCount') return { id, result: `0x${(at.nonce || 0).toString(16)}` };
+      if (method === 'eth_getCode' && options.codes?.[params[0]]) return { id, result: options.codes[params[0]] };
       if (method === 'eth_getCode') return { id, result: at.code || '0x' };
       if (method === 'eth_blockNumber') return { id, result: '0xf4240' };
       const data = params[0].data;
@@ -48,12 +50,14 @@ test('an address is told apart by its form and checksum', () => {
   for (const bad of [null, 7, '', '   ', '0x12', `${known.evm}0`, known.xrpl.replace('5J8', '5J9'), known.algorand.slice(0, -1) + 'A', known.stellar.slice(0, -1) + 'A', known.concordium.slice(0, -1) + 'q', 'word '.repeat(12), 'x'.repeat(200)]) assert.ok(validateAddress(bad).error, String(bad));
   assert.match(validateAddress('bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq').error, /Bitcoin/);
   assert.equal(validateAddress(` ${known.evm} `).address, known.evm.toLowerCase());
+  for (const plain of [known.evm.toLowerCase(), `0x${known.evm.slice(2).toUpperCase()}`]) assert.equal(chainOf(plain), 'evm', 'without a checksum');
+  assert.match(validateAddress(known.evm.replace('a3F1', 'a3F2')).error, /checksum/);
 });
 
 test('EVM: one transaction on any chain shows the key', async () => {
   const d = await world({ chains: { Celo: { nonce: 1 } } }).check();
   assert.equal(d.outcome, 'visible');
-  assert.deepEqual(d.evidence.map((e) => e.what), ['1 transaction sent on Celo']);
+  assert.deepEqual(d.evidence.map((e) => e.what), ['a transaction count of 1 on Celo']);
   assert.match(d.evidence[0].where, /block 1000000/);
 });
 
@@ -118,6 +122,32 @@ test('EVM: EIP-7702 is a signature of the account; a contract has owners instead
   for (const odd of [pad('0'), '0x', '0x1234', `0x${'f'.repeat(64)}`]) assert.equal((await world({ chains: { Base: { code: '0x6080', owner: odd, owners: odd } } }).check()).owners, undefined, odd);
 });
 
+test('EVM: a contract with more owners than are read, on more chains, and a chain that is down', async () => {
+  const many = `0x${[pad('20'), pad('f'), ...Array.from({ length: 15 }, (_, i) => pad((16 + i).toString(16).repeat(20)))].map((w) => w.slice(2)).join('')}`;
+  const d = await world({ chains: { Base: { code: '0x6080', owners: many }, Polygon: { code: '0x6080' }, Celo: { down: true } } }).check();
+  assert.equal(d.owners.length, 10);
+  assert.ok(d.owners.every((o) => o.key === 'not_seen'), 'no more than three calls in a question');
+  assert.match(d.why, /On Base it names 15 owners; .*the first 10/);
+  assert.match(d.not_looked_at.join('\n'), /didn't answer just now: Celo\nthe owners it has on Polygon/);
+  assert.equal(d.failed, undefined);
+});
+
+test('EVM: an address without a key is not called visible', async () => {
+  const { check } = createQuantumCheck({ fetchImpl: () => assert.fail('no network needed') });
+  for (const a of [`0x${'0'.repeat(40)}`, '0x000000000000000000000000000000000000dEaD', '0xDeaDDEaDDeAdDeAdDEAdDEaddeAddEAdDEAd0001']) assert.equal((await check(a)).title, 'This address has no key', a);
+  const l1 = `0x${(BigInt(A) - 0x1111000000000000000000000000000000001111n).toString(16)}`;
+  const other = await world({ chains: { Base: { nonce: 661_968 }, Optimism: { nonce: 2 } }, codes: { [l1]: '0x6080' } }).check();
+  assert.deepEqual([other.outcome, other.title], ['cannot_say', 'This address has no key'], 'a contract on Ethereum, seen from Base');
+  assert.ok(other.why.includes(l1));
+  assert.equal((await world({ chains: { Base: { nonce: 3 } } }).check()).outcome, 'visible', 'an ordinary account that only used Base');
+  assert.equal((await world({ chains: { Base: { nonce: 3 }, 'BNB Chain': { nonce: 1 } }, codes: { [l1]: '0x6080' } }).check()).outcome, 'visible', 'BNB Chain takes no deposits from Ethereum');
+});
+
+test('EVM: what was looked at has no empty line', async () => {
+  const d = await world({ chains: Object.fromEntries(EVM.map((c) => [c.name, c.name === 'BNB Chain' ? { nonce: 1 } : { down: true }])) }).check();
+  assert.deepEqual(d.looked_at, ['transaction count and code: BNB Chain']);
+});
+
 test('EVM: a Fizzl agent vault has two kinds of keys, but only with exactly its code on X Layer', async () => {
   const vaultCode = `0x${'0e'.repeat(20)}`;
   const code = `0x363d3d373d3d3d363d73${'0e'.repeat(20)}5af43d82803e903d91602b57fd5bf3`;
@@ -153,11 +183,42 @@ test('Algorand: how the account signs, also after it handed its signing over', a
 
 test('Algorand: the signature under the last transaction of a rekeyed account counts only when its new signer put it there', async () => {
   const [own, other] = ['RWPYGV7I3P3L6EK72TVDGNMVRIONR6WCDCCLWLWO3DLUWUHKMSMJ6QHAAE', '2U3EALOHKQR4EYSTCP2LV35LPCM2ETYPPXJWXLONICXSEZJC3BCMNJ6P4Y'];
-  const run = (last) => createQuantumCheck({ fetchImpl: async (url) => (url.includes('/v2/transactions?') ? json({ transactions: last }) : url.endsWith(own) ? json({ account: { 'current-round': 9, 'sig-type': 'pqsig', 'auth-addr': other } }) : json({}, 404)) }).check(own);
+  const run = (last) => createQuantumCheck({ fetchImpl: async (url) => (url.includes('/v2/transactions?') ? json({ transactions: url.includes(own) ? last : [] }) : url.endsWith(own) ? json({ account: { 'current-round': 9, 'sig-type': 'pqsig', 'auth-addr': other } }) : json({}, 404)) }).check(own);
   assert.equal((await run([{ 'auth-addr': other, signature: { pqsig: {} } }])).outcome, 'post_quantum');
   assert.equal((await run([{ 'auth-addr': other, signature: { multisig: {} } }])).outcome, 'visible');
   assert.equal((await run([{ signature: { pqsig: {} } }])).outcome, 'cannot_say', 'the rekeying itself, signed with the old Falcon key');
   assert.equal((await run([])).outcome, 'cannot_say');
+});
+
+test('Algorand: what an account signed before counts, also when it is closed, was handed over, or used a logic signature', async () => {
+  const [own, other] = ['RWPYGV7I3P3L6EK72TVDGNMVRIONR6WCDCCLWLWO3DLUWUHKMSMJ6QHAAE', '2U3EALOHKQR4EYSTCP2LV35LPCM2ETYPPXJWXLONICXSEZJC3BCMNJ6P4Y'];
+  const third = '737777777777777777777777777777777777777777777777777UFEJ2CI';
+  const run = (accounts, sentBy = {}) => createQuantumCheck({ fetchImpl: async (url) => {
+    if (url.includes('/v2/transactions?')) return json({ transactions: sentBy[new URL(url).searchParams.get('address')] ?? [] });
+    const a = accounts[url.split('/').pop()];
+    return a ? json({ 'current-round': 9, account: a }) : json({}, 404);
+  } }).check(own);
+  const chained = { [own]: { 'auth-addr': other }, [other]: { 'sig-type': 'pqsig', 'auth-addr': third } };
+  const throughThird = { 'auth-addr': third, signature: { pqsig: {} } };
+  assert.equal((await run(chained, { [other]: [throughThird, { signature: { sig: 'x' } }] })).outcome, 'visible', 'handing over goes one step: the Ed25519 key of the other account signs');
+  assert.equal((await run(chained, { [other]: [throughThird] })).outcome, 'cannot_say');
+  assert.equal((await run({}, { [own]: [{ signature: { multisig: {} } }] })).outcome, 'visible', 'a closed account');
+  assert.equal((await run({ [own]: {} }, { [own]: [{ 'auth-addr': other, signature: { sig: 'x' } }, { signature: { sig: 'x' } }] })).outcome, 'visible', 'handed over and back');
+  const onlyOthers = await run({ [own]: {} }, { [own]: [{ 'auth-addr': other, signature: { pqsig: {} } }] });
+  assert.equal(onlyOthers.outcome, 'cannot_say');
+  assert.doesNotMatch(JSON.stringify(onlyOthers), /never signed|no transaction sent/);
+  const logic = (logicsig) => run({ [own]: { 'sig-type': 'lsig' } }, { [own]: [{ signature: { logicsig } }] });
+  assert.equal((await logic({ logic: 'x', signature: 'x' })).outcome, 'visible', 'a delegated logic signature is signed with the account\'s own key');
+  assert.equal((await logic({ logic: 'x', 'multisig-signature': {} })).title, 'The public keys are visible');
+  assert.equal((await logic({ logic: 'x' })).title, 'This address has no key');
+  assert.match((await run({})).why, /no transaction sent/);
+});
+
+test('Algorand: the second node is asked when the first one is out of its free answers', async () => {
+  const hosts = [];
+  const { check } = createQuantumCheck({ fetchImpl: async (url) => { hosts.push(new URL(url).host); return hosts.length === 1 ? new Response('Daily free limit reached', { status: 200 }) : json({ 'current-round': 9, account: { 'sig-type': 'sig' } }); } });
+  assert.equal((await check('RWPYGV7I3P3L6EK72TVDGNMVRIONR6WCDCCLWLWO3DLUWUHKMSMJ6QHAAE')).outcome, 'visible');
+  assert.equal(new Set(hosts).size, 2);
 });
 
 // Two keys of the documentation's kind: any 33 bytes make an address.
@@ -165,12 +226,12 @@ const K1 = `02${'11'.repeat(32)}`;
 const K2 = `ED${'22'.repeat(32)}`;
 const [R1, R2] = [K1, K2].map(xrplAddressOf);
 const OTHER = xrplAddressOf(`03${'33'.repeat(32)}`);
-function ledger({ root = {}, flags = {}, signers, txs = [], page = 100, missing = false }) {
+function ledger({ root = {}, flags = {}, signers, quorum = 1, txs = [], page = 100, missing = false }) {
   const asked = [];
   const fetchImpl = async (_url, init) => {
     const { method, params: [p] } = JSON.parse(init.body);
-    if (missing) return json({ result: { error: 'actNotFound' } });
-    if (method === 'account_info') return json({ result: { account_data: { Account: R1, Flags: 0, ...root }, account_flags: flags, ...(signers ? { signer_lists: [{ SignerEntries: signers.map((Account) => ({ SignerEntry: { Account } })) }] } : {}) } });
+    if (missing && (method === 'account_info' || !txs.length)) return json({ result: { error: 'actNotFound' } });
+    if (method === 'account_info') return json({ result: { account_data: { Account: R1, Flags: 0, ...root }, account_flags: flags, ...(signers ? { signer_lists: [{ SignerQuorum: quorum, SignerEntries: signers.map((Account) => ({ SignerEntry: { Account, SignerWeight: 1 } })) }] } : {}) } });
     asked.push(p);
     const list = p.forward ? txs : [...txs].reverse();
     const from = p.marker || 0;
@@ -190,7 +251,11 @@ test('XRP Ledger: visible from the first transaction the account signs itself', 
   assert.equal(d.outcome, 'visible');
   assert.equal(d.evidence[0].tx, 'AB'.repeat(32));
   assert.equal((await ledger({ txs: [received] }).check()).outcome, 'not_seen', 'receiving shows nothing');
-  assert.equal((await ledger({ missing: true }).check()).outcome, 'not_seen');
+  const gone = await ledger({ missing: true, txs: [received, sent(K1), sent(K1, { TransactionType: 'AccountDelete' })] }).check();
+  assert.equal(gone.outcome, 'visible', 'an account that was deleted did sign');
+  const never = await ledger({ missing: true }).check();
+  assert.equal(never.outcome, 'not_seen');
+  assert.match(never.why, /not on the ledger now, and I found no transaction/);
   assert.equal((await ledger({ txs: Array(500).fill(received) }).check()).outcome, 'cannot_say', 'more transactions than are read');
 });
 
@@ -198,7 +263,7 @@ test('XRP Ledger: after a swap only the key that may sign now counts', async () 
   const swap = { root: { RegularKey: R2 }, flags: { disableMasterKey: true } };
   const fresh = await ledger({ ...swap, txs: [sent(K1)] }).check();
   assert.equal(fresh.outcome, 'not_seen');
-  assert.match(fresh.why, /changed its key/);
+  assert.match(fresh.why, /no signature here with a key that may sign for it now/);
   const used = ledger({ ...swap, txs: [sent(K1), sent(K2)] });
   assert.equal((await used.check()).outcome, 'visible');
   assert.equal(used.asked[0].forward, false, 'the newest first');
@@ -208,6 +273,41 @@ test('XRP Ledger: after a swap only the key that may sign now counts', async () 
   assert.equal((await ledger({ flags: { disableMasterKey: true }, signers: [R2], txs: [signed] }).check()).outcome, 'visible', 'a signer of its list');
   assert.equal((await ledger({ flags: { disableMasterKey: true }, signers: [OTHER], txs: [signed] }).check()).outcome, 'not_seen', 'a signer that was replaced');
   assert.equal((await ledger({ ...swap, txs: [sent(K1), { ...received, Account: R2, SigningPubKey: K2 }] }).check()).outcome, 'visible', 'the regular key signed for its own account');
+});
+
+test('XRP Ledger: signers count together, also with a regular key of their own', async () => {
+  const off = { flags: { disableMasterKey: true }, signers: [R2, OTHER], quorum: 2 };
+  const K3 = `03${'44'.repeat(32)}`;
+  const by = (...list) => sent('', { Signers: list.map(([Account, SigningPubKey]) => ({ Signer: { Account, SigningPubKey } })) });
+  const both = await ledger({ ...off, txs: [by([R2, K3], [OTHER, `03${'33'.repeat(32)}`])] }).check();
+  assert.equal(both.outcome, 'visible');
+  assert.match(both.why, /2 of its 2 signers/);
+  const one = await ledger({ ...off, txs: [{ ...received, Account: R2, SigningPubKey: K2 }] }).check();
+  assert.equal(one.outcome, 'cannot_say', 'one of two is not enough to sign');
+  assert.match(one.title, /Some/);
+  assert.match(one.why, /1 of its 2 signers/);
+  const twice = await ledger({ ...off, txs: [{ ...received, Account: R2, SigningPubKey: K2 }, { ...received, Account: R2, SigningPubKey: K2 }] }).check();
+  assert.equal(twice.outcome, 'cannot_say', 'the same signer twice is still one');
+  assert.equal((await ledger({ ...off, txs: [{ ...received, Account: OTHER, SigningPubKey: K3 }] }).check()).outcome, 'not_seen', 'for its own account a signer may use any key of that account');
+});
+
+test('XRP Ledger: a key shown in a batch, and a batch that is not read', async () => {
+  const inner = sent('', { Flags: 0x40000000 });
+  const outer = { ...received, TransactionType: 'Batch', BatchSigners: [{ BatchSigner: { Account: R1, SigningPubKey: K1 } }] };
+  assert.equal((await ledger({ txs: [inner, outer] }).check()).outcome, 'visible');
+  const alone = await ledger({ txs: [inner] }).check();
+  assert.equal(alone.outcome, 'cannot_say');
+  assert.match(alone.why, /inside a batch/);
+  const list = { ...received, BatchSigners: [{ BatchSigner: { Account: R1, SigningPubKey: '', Signers: [{ Signer: { Account: R2, SigningPubKey: K2 } }] } }] };
+  assert.equal((await ledger({ flags: { disableMasterKey: true }, signers: [R2], txs: [list] }).check()).outcome, 'visible');
+});
+
+test('XRP Ledger: an account that nobody has a key of', async () => {
+  const hole = await ledger({ root: { RegularKey: 'rrrrrrrrrrrrrrrrrrrrBZbvji' }, flags: { disableMasterKey: true }, txs: [sent(K1)] }).check();
+  assert.deepEqual([hole.outcome, hole.title], ['cannot_say', 'This address has no key']);
+  for (const id of ['AMMID', 'VaultID']) assert.match((await ledger({ root: { [id]: 'AB'.repeat(32) }, flags: { disableMasterKey: true }, txs: [received] }).check()).why, /No key signs for it/, id);
+  const { check } = createQuantumCheck({ fetchImpl: () => assert.fail('no network needed') });
+  assert.equal((await check('rrrrrrrrrrrrrrrrrrrrrhoLvTp')).title, 'This address has no key');
 });
 
 test('Concordium: the keys stand in the account; an unknown account is not called visible', async () => {
@@ -237,11 +337,58 @@ test('the page says about each chain exactly what the check says', () => {
   assert.match(page, /Looked up on 30 December 2026\./);
 });
 
+// The route on its own: who asks stands in a header.
+async function route(t, options) {
+  const express = require('express');
+  const quota = () => { let n = 0; return { perDay: 99, take: () => ++n, give: () => { n--; }, left: () => 99 - n, retryAfterSeconds: () => 1, used: () => n }; };
+  const [perVisitor, perDay] = [quota(), quota()];
+  const app = express();
+  app.get('/', quantumCheckRoute({ perVisitor, perDay, visitorOf: (req) => req.get('x-who') ?? 'one', ...options }));
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  t.after(() => server.close());
+  return { perVisitor, perDay, get: (who) => fetch(`http://127.0.0.1:${server.address().port}/?address=${A}`, { headers: { 'x-who': who } }) };
+}
+
+test('the route: at most four checks at once, two of them for one visitor', async (t) => {
+  let open;
+  let hold = new Promise((resolve) => { open = resolve; });
+  const r = await route(t, { check: async () => { await hold; return { outcome: 'not_seen' }; } });
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 100));
+  const running = [r.get('a'), r.get('a')];
+  await wait();
+  const third = await r.get('a');
+  assert.equal(third.status, 503);
+  assert.equal(third.headers.get('retry-after'), '10');
+  running.push(r.get('b'), r.get('c'));
+  await wait();
+  assert.equal((await r.get('d')).status, 503, 'four in all');
+  open();
+  assert.deepEqual((await Promise.all(running)).map((x) => x.status), [200, 200, 200, 200]);
+  hold = new Promise((resolve) => { open = resolve; });
+  const again = [r.get('a'), r.get('a')];
+  await wait();
+  open();
+  assert.deepEqual((await Promise.all(again)).map((x) => x.status), [200, 200], 'and both places are free again');
+  assert.equal(r.perDay.used(), 6, 'a refused one takes no place');
+});
+
+test('the route: failed checks give the day\'s place back, but not the minute\'s', async (t) => {
+  let clock = 1_000_000; let asked = 0;
+  const r = await route(t, { perMinute: 3, now: () => clock, check: async () => { asked++; throw new Error('down'); } });
+  const codes = [];
+  for (let i = 0; i < 5; i++) codes.push((await r.get('a')).status);
+  assert.deepEqual(codes, [502, 502, 502, 429, 429]);
+  assert.equal(asked, 3);
+  assert.equal((await r.get('b')).status, 502, 'another visitor has a minute of its own');
+  assert.deepEqual([r.perVisitor.used(), r.perDay.used()], [0, 0]);
+  clock += 60_000;
+  assert.equal((await r.get('a')).status, 502);
+});
+
 test('the routes: 10 a day together, a failed reading costs nothing, a bad address neither', async (t) => {
   let fail = false;
-  let hold = null;
   const events = [];
-  const quantumCheck = { check: async (address) => { if (hold) await hold; if (fail === 'chain') throw Object.assign(new (require('../lib/quantum-check').CheckError)(502, 'chain_unreachable', 'no answer')); if (fail) throw new Error('a secret detail'); return { address, chain: 'evm', outcome: 'not_seen' }; } };
+  const quantumCheck = { perMinute: 50, check: async (address) => { if (fail === 'chain') throw Object.assign(new (require('../lib/quantum-check').CheckError)(502, 'chain_unreachable', 'no answer')); if (fail) throw new Error('a secret detail'); return { address, chain: 'evm', outcome: 'not_seen' }; } };
   const app = createApp({ allowPrivate: true, env: { DOCTOR_WARM_BAZAAR_INDEX: '0' }, quantumCheck, usageLog: { middleware: (describe) => (req, res, next) => { const send = res.json.bind(res); res.json = (b) => { events.push(describe(req, res, b)); return send(b); }; next(); }, record() {} } });
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   t.after(() => server.close());
@@ -260,19 +407,9 @@ test('the routes: 10 a day together, a failed reading costs nothing, a bad addre
   assert.doesNotMatch(JSON.stringify(odd), /secret/);
   fail = false;
 
-  let open;
-  hold = new Promise((resolve) => { open = resolve; });
-  const four = [get(A), get(A), post(A), post(A)];
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  const fifth = await get(A);
-  assert.equal(fifth.status, 503, 'at most four at once');
-  assert.equal(fifth.headers.get('retry-after'), '10');
-  open(); hold = null;
-  assert.deepEqual((await Promise.all(four)).map((r) => r.status), [200, 200, 200, 200]);
-
   const left = [];
-  for (let i = 0; i < 6; i++) left.push((await (await (i % 2 ? get : post)(A)).json()).free_left);
-  assert.deepEqual(left, [5, 4, 3, 2, 1, 0]);
+  for (let i = 0; i < 10; i++) left.push((await (await (i % 2 ? get : post)(A)).json()).free_left);
+  assert.deepEqual(left, [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
   const over = await get(A);
   assert.equal(over.status, 429);
   assert.ok(Number(over.headers.get('retry-after')) > 86_000);
