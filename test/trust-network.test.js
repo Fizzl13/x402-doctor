@@ -135,7 +135,7 @@ const ALGO = 'algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=';
 
 test('networkViewFor: the full name of a mainnet with capitals gives its family, a testnet or a typo never does', () => {
   for (const [asked, key] of [[' XRPL ', 'xrpl'], ['EIP155:8453', 'eip155:8453'], ['near:mainnet', 'near:mainnet'], [SOL, 'solana'], [SOL.toLowerCase(), 'solana'], [ALGO, 'algorand'], [ALGO.slice(0, 41), 'algorand'], ['starknet:SN_MAIN', 'starknet']]) assert.deepEqual(networkViewFor(asked), { key }, asked);
-  for (const [asked, family] of [['solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1', 'solana'], ['starknet:SN_SEPOLIA', 'starknet'], ['eip155:Base', 'eip155'], ['Hedera:Mainnet', 'hedera']]) assert.deepEqual(networkViewFor(asked), { key: asked.toLowerCase(), family }, asked);
+  for (const [asked, family] of [['solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1', 'solana'], ['starknet:SN_SEPOLIA', 'starknet'], ['eip155:Base', 'eip155'], ['Hedera:Mainnet', null]]) assert.deepEqual(networkViewFor(asked), { key: asked.toLowerCase(), unlisted: true, family }, asked);
   for (const bad of [undefined, null, '', 'x', 'a b', 'solana:', 'solana:a:b', '../x', 'solana:<b>', ['xrpl', 'solana'], { a: 1 }, `solana:${'A'.repeat(65)}`]) assert.equal(networkViewFor(bad), null, JSON.stringify(bad));
 });
 
@@ -164,6 +164,7 @@ test('GET /api/trust/network: the full name of Solana, Algorand and Starknet fin
       assert.deepEqual([status, d.network, d.endpoints, d.resources?.[0]?.host], [200, network, 1, host], asked);
     }
     assert.deepEqual((await ask('eip155:999'))[1].endpoints, 0);
+    assert.deepEqual(await ask('hedera:Testnet'), [400, { error: 'no list for this network' }], 'no hint to a family without a view');
     for (const [asked, family] of [['solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1', 'solana'], ['starknet:SN_SEPOLIA', 'starknet'], ['eip155:Base', 'eip155']]) {
       const [status, d] = await ask(asked);
       assert.equal(status, 400, asked);
