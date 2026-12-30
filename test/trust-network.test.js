@@ -1,7 +1,7 @@
 // The per-network view of the Trust Index (/api/trust/network, the /xrpl page) and what the scan records for it.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createTrustIndex, networkKeysFor } = require('../lib/trust-index');
+const { createTrustIndex, networkViewFor } = require('../lib/trust-index');
 const { buildViews } = require('../lib/trust-views');
 const { createTrustReader } = require('../lib/trust-reader');
 const { unpayableOf, mergeIndex } = require('../lib/trust-scan');
@@ -133,15 +133,10 @@ test('GET /algorand and /xrpl: the per-network Trust Index pages, linked to each
 const SOL = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
 const ALGO = 'algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=';
 
-test('networkKeysFor: an id with capitals or signs is answered with its family after itself, everything else as itself', () => {
-  assert.deepEqual(networkKeysFor(' XRPL '), ['xrpl']);
-  assert.deepEqual(networkKeysFor('EIP155:8453'), ['eip155:8453']);
-  assert.deepEqual(networkKeysFor('near:mainnet'), ['near:mainnet']);
-  assert.deepEqual(networkKeysFor('Hedera:Mainnet'), ['hedera:mainnet', 'hedera']);
-  assert.deepEqual(networkKeysFor(SOL), [SOL.toLowerCase(), 'solana']);
-  assert.deepEqual(networkKeysFor('starknet:SN_MAIN'), ['starknet:sn_main', 'starknet']);
-  assert.deepEqual(networkKeysFor(ALGO).at(-1), 'algorand');
-  for (const bad of [undefined, null, '', 'x', 'a b', 'solana:', 'solana:a:b', '../x', 'solana:<b>', ['xrpl', 'solana'], { a: 1 }, `solana:${'A'.repeat(65)}`]) assert.deepEqual(networkKeysFor(bad), [], JSON.stringify(bad));
+test('networkViewFor: the full name of a mainnet with capitals gives its family, a testnet or a typo never does', () => {
+  for (const [asked, key] of [[' XRPL ', 'xrpl'], ['EIP155:8453', 'eip155:8453'], ['near:mainnet', 'near:mainnet'], [SOL, 'solana'], [SOL.toLowerCase(), 'solana'], [ALGO, 'algorand'], [ALGO.slice(0, 41), 'algorand'], ['starknet:SN_MAIN', 'starknet']]) assert.deepEqual(networkViewFor(asked), { key }, asked);
+  for (const [asked, family] of [['solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1', 'solana'], ['starknet:SN_SEPOLIA', 'starknet'], ['eip155:Base', 'eip155'], ['Hedera:Mainnet', 'hedera']]) assert.deepEqual(networkViewFor(asked), { key: asked.toLowerCase(), family }, asked);
+  for (const bad of [undefined, null, '', 'x', 'a b', 'solana:', 'solana:a:b', '../x', 'solana:<b>', ['xrpl', 'solana'], { a: 1 }, `solana:${'A'.repeat(65)}`]) assert.equal(networkViewFor(bad), null, JSON.stringify(bad));
 });
 
 test('GET /api/trust/network: the full name of Solana, Algorand and Starknet finds what the family has, from the views and from the whole index', async (t) => {
@@ -169,6 +164,11 @@ test('GET /api/trust/network: the full name of Solana, Algorand and Starknet fin
       assert.deepEqual([status, d.network, d.endpoints, d.resources?.[0]?.host], [200, network, 1, host], asked);
     }
     assert.deepEqual((await ask('eip155:999'))[1].endpoints, 0);
+    for (const [asked, family] of [['solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1', 'solana'], ['starknet:SN_SEPOLIA', 'starknet'], ['eip155:Base', 'eip155']]) {
+      const [status, d] = await ask(asked);
+      assert.equal(status, 400, asked);
+      assert.match(d.error, new RegExp(`network=${family},`), 'not the numbers of the family, and not 0');
+    }
     assert.equal((await ask('solana:a:b'))[0], 400);
   }
 });

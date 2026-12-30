@@ -101,12 +101,14 @@ test('a path template without an example gets a neutral value guessed from its n
     circle('https://c.example/portfolio/{address}', { type: 'object', required: ['userAddress'], properties: { userAddress: { type: 'string' } } }),
     circle('https://c.example/company/{company_id}/similar', { type: 'object', properties: { company_id: { type: 'string', example: 'acme' } } }),
     circle('https://c.example/price/{symbol}', undefined),
+    circle('https://c.example/pay/{recipient}', undefined),
   ];
   const list = await loadCircleCatalog({ url: 'https://circle.test/r', fetchImpl: async () => ({ ok: true, json: async () => ({ items }) }), sleep: async () => {} });
   const by = Object.fromEntries(list.map((r) => [r.url, r]));
   assert.deepEqual([by['https://c.example/portfolio/{address}'].template, by['https://c.example/portfolio/{address}'].guess], [true, 'https://c.example/portfolio/0x000000000000000000000000000000000000dEaD']);
   assert.equal(by['https://c.example/company/{company_id}/similar'].probe, 'https://c.example/company/acme/similar', 'the schema example is the listing\'s own value');
   assert.equal(by['https://c.example/price/{symbol}'].guess, 'https://c.example/price/BTC');
+  assert.equal(by['https://c.example/pay/{recipient}'].guess, 'https://c.example/pay/0x000000000000000000000000000000000000dEaD');
 });
 
 test('scan: a guessed value that gets a 402 is judged (probe kept, marked guessed); one that does not stays needs_input', async () => {
@@ -130,29 +132,43 @@ test('scan: a guessed value that gets a 402 is judged (probe kept, marked guesse
   assert.deepEqual([by.refuses.verdict, by.refuses.codes], ['needs_input', ['needs_input']], 'a 404 for a guessed value is not the seller being broken');
 });
 
-test('scan: a payout to the guessed address in the path is not judged; a burn address of the seller still is', async () => {
+test('scan: a payout to whatever address is in the path is not judged; a burn address of the seller still is', async () => {
+  const dead = '0x000000000000000000000000000000000000dEaD';
+  const own = '0x6B0F4651eD42893ab58139938175E4a69f175F25';
+  const token = '0x1111111111111111111111111111111111111111';
+  const option = (payTo, asset = USDC_BASE) => ({ scheme: 'exact', network: BASE, amount: '5000', asset, payTo, maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } });
+  const routes = {
+    link: (a) => [option(a.toLowerCase())],
+    once: (a) => (a.endsWith('dEaD') ? [option(a)] : null), // the second address gets no 402
+    zero: () => [option('0x0000000000000000000000000000000000000000')],
+    fixed: () => [option(dead)],
+    burn: () => [option(dead, token)],
+    both: (a) => [option(own), option(a)],
+  };
+  const asked = [];
   const seller = await listen((req, res) => {
-    if (req.url === '/openapi.json') return res.end('{}');
     const [, route, address] = req.url.split('/');
-    const payTo = route === 'pay' ? address.toLowerCase() : '0x0000000000000000000000000000000000000000';
-    const challenge = { x402Version: 2, resource: { url: `http://${req.headers.host}${req.url}`, mimeType: 'application/json', description: 'x' }, accepts: [{ scheme: 'exact', network: BASE, amount: '5000', asset: USDC_BASE, payTo, maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } }] };
+    const accepts = routes[route]?.(address);
+    asked.push(req.url);
+    if (!accepts) { res.statusCode = 404; return res.end('{}'); }
+    const challenge = { x402Version: 2, resource: { url: `http://${req.headers.host}${req.url}`, mimeType: 'application/json', description: 'x' }, accepts };
     res.statusCode = 402;
     res.setHeader('PAYMENT-REQUIRED', Buffer.from(JSON.stringify(challenge)).toString('base64'));
     res.end(JSON.stringify(challenge));
   });
-  const dead = '0x000000000000000000000000000000000000dEaD';
   const results = await scan(
     [
-      { key: 'link', url: `${seller}/pay/:address`, template: true, guess: `${seller}/pay/${dead}`, method: 'GET' },
-      { key: 'burns', url: `${seller}/wallet/:address`, template: true, guess: `${seller}/wallet/${dead}`, method: 'GET' },
-      { key: 'listed', url: `${seller}/pay/${dead}`, method: 'GET' },
+      ...Object.keys(routes).map((k) => ({ key: k, url: `${seller}/${k}/:address`, template: true, guess: `${seller}/${k}/${dead}`, method: 'GET' })),
+      { key: 'listed', url: `${seller}/link/${dead}`, method: 'GET' },
     ],
     { safeFetch: createSafeFetch({ allowPrivate: true, timeoutMs: 2000 }) }
   );
   const by = Object.fromEntries(results.map((r) => [r.key, r]));
-  assert.deepEqual([by.link.verdict, by.link.codes, by.link.pay_tos], ['needs_input', ['needs_input'], undefined]);
-  assert.deepEqual([by.burns.verdict, by.burns.codes.includes('payto_burn')], ['no_go', true], "the seller's own zero address");
-  assert.deepEqual([by.listed.verdict, by.listed.codes.includes('payto_burn')], ['no_go', true], 'an address the seller lists itself is what a buyer would pay');
+  for (const k of ['link', 'once']) assert.deepEqual([by[k].verdict, by[k].codes, by[k].pay_tos], ['needs_input', ['needs_input'], undefined], k);
+  for (const k of ['zero', 'fixed', 'listed']) assert.deepEqual([by[k].verdict, by[k].codes.includes('payto_burn')], ['no_go', true], k);
+  assert.deepEqual([by.burn.verdict, by.burn.codes.includes('payto_burn')], ['caution', false], 'a token burned as the price is the seller\'s design');
+  assert.deepEqual([by.both.verdict, by.both.price_usd, by.both.networks], ['caution', 0.005, [BASE]], 'the seller\'s own wallet is still judged');
+  assert.ok(!asked.some((u) => /^\/(zero|both)\/.*bEEF/.test(u)), 'asked a second time only when every payout goes to the guessed address');
 });
 
 test('politeFetch: User-Agent, at most 2 requests per host, one /openapi.json per origin', async () => {
