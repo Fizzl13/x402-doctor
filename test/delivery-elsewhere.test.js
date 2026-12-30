@@ -1,13 +1,12 @@
-// Delivery evidence from nohumans.directory and PayAPI Market: the plan collects the endpoints they bought and got an
-// answer from (lib/trust-scan.js loadNohumansCatalog, loadPayApiCatalog), lib/delivery-elsewhere.js reads
-// delivery-nohumans.json and delivery-payapi.json, and the pre-payment check shows it as information next to its own
-// verdict. Local sellers and fake fetches, no network.
+// Delivery evidence from others who buy endpoints: the plan collects the routes PayAPI Market paid for (lib/trust-scan.js
+// loadPayApiCatalog) in delivery-payapi.json, lib/delivery-elsewhere.js reads it and asks nohumans.directory live about one
+// endpoint, and the pre-payment check shows it as information next to its own verdict. Local sellers and fake fetches, no network.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { loadNohumansCatalog, loadPayApiCatalog } = require('../lib/trust-scan');
-const { createDeliveryElsewhere, openClawSource, arpSource, vet402Source, SOURCES } = require('../lib/delivery-elsewhere');
+const { loadPayApiCatalog } = require('../lib/trust-scan');
+const { createDeliveryElsewhere, nohumansSource, openClawSource, arpSource, vet402Source, SOURCES } = require('../lib/delivery-elsewhere');
 
 const TTL_MS = 6 * 60 * 60 * 1000;
 const VET402_URL = 'https://vet402.example/sellers.json';
@@ -33,55 +32,84 @@ function listen(handler) {
 }
 test.after(() => servers.forEach((s) => s.close()));
 
-test('loadNohumansCatalog: with evidence, the listings bought and delivered by key, as [day, status, id]', async () => {
-  const results = [
-    { id: 'aaa-111', endpoint_url: 'https://a.example/v1/fees', status: 'verified', paid_verified: true, paid_verified_at: 1791676800 },
-    { id: 'bbb-222', endpoint_url: 'https://b.example/v1/feed', status: 'failing', paid_verified: true, paid_verified_at: 1789084800 },
-    { id: 'ccc-333', endpoint_url: 'https://c.example/v1/x', status: 'verified', paid_verified: false, paid_verified_at: null },
-    { id: 'ddd-444', endpoint_url: 'https://d.example/mcp', status: 'verified', paid_verified: true, paid_verified_at: 1791676800 },
-  ];
-  const evidence = new Map();
-  const list = await loadNohumansCatalog({ evidence, sleep: async () => {}, fetchImpl: async () => Response.json({ next_offset: null, results }) });
-  assert.equal(list.length, 3);
-  assert.deepEqual(Object.fromEntries(evidence), {
-    [keyOf('https://a.example/v1/fees')]: ['2026-10-11', 'verified', 'aaa-111'],
-    [keyOf('https://b.example/v1/feed')]: ['2026-09-11', 'failing', 'bbb-222'],
-  });
-  // Without a Map nothing is collected, and the entries stay the same.
-  assert.deepEqual(await loadNohumansCatalog({ sleep: async () => {}, fetchImpl: async () => Response.json({ next_offset: null, results }) }), list);
+const known = (detail) => Response.json({ match: 'active', detail });
+const unknown = () => Response.json({ match: 'unknown' }, { status: 404 });
+const T1 = 1791676800; // 2026-10-11
+const T2 = 1794900597; // 2026-11-17
+
+test('nohumans.directory: a record read as its latest purchase, the failure kinds each with their own status', () => {
+  const { parse, listing } = nohumansSource();
+  const failed = (kind, reason, more = {}) => parse({ match: 'active', detail: { id: 'x-1', status: 'verified', latest_purchase_delivered: false, latest_purchase_at: T2, paid_verification_latest: { failure_kind: kind, failure_reason: reason }, ...more } });
+  assert.deepEqual(parse({ match: 'active', detail: { id: 'aaa-111', status: 'failing', paid_verified: true, paid_verified_at: T1, latest_purchase_delivered: true, latest_purchase_at: T2 } }), ['2026-10-11', 'failing', 'aaa-111', null]);
+  assert.deepEqual(failed('any_buyer', 'second_402', { paid_verified: true, paid_verified_at: T1 }), ['2026-11-17', 'failed', 'x-1', 'nothing usable came back, whatever was asked: second 402']);
+  assert.deepEqual(failed('request_dependent', 'missing_params'), ['2026-11-17', 'request_dependent', 'x-1', 'their own request was refused or answered in a form the seller did not declare: missing params']);
+  assert.deepEqual(failed('quality', 'stale_data<b>'), ['2026-11-17', 'quality', 'x-1', 'stale datab']);
+  assert.deepEqual(failed('something_new', '', { paid_verified: true, paid_verified_at: T1 }), ['2026-10-11', 'verified', 'x-1', null], 'an unknown kind leaves the last purchase that got an answer');
+  assert.equal(failed('toString', ''), null);
+  for (const odd of [null, {}, { match: 'unknown' }, { match: 'active' }, { match: 'active', detail: { id: 'x', status: 'verified', paid_verified: false } }, { match: 'active', detail: { paid_verified: true, paid_verified_at: 'soon' } }]) assert.equal(parse(odd), null);
+  assert.equal(listing('aaa-111'), 'https://nohumans.directory/l/aaa-111');
+  assert.equal(listing(''), null);
 });
 
-test('loadNohumansCatalog: a failed latest purchase replaces the entry with its failure_kind from the listing record', async () => {
-  const results = [
-    { id: 'any-1', endpoint_url: 'https://a.example/v1/x', status: 'verified', paid_verified: true, paid_verified_at: 1791676800, latest_purchase_delivered: false, latest_purchase_at: 1794900597 },
-    { id: 'req-2', endpoint_url: 'https://b.example/v1/y', status: 'verified', paid_verified: false, latest_purchase_delivered: false, latest_purchase_at: 1794900597 },
-    { id: 'qua-3', endpoint_url: 'https://c.example/v1/z', status: 'failing', paid_verified: false, latest_purchase_delivered: false, latest_purchase_at: 1794900597 },
-    { id: 'unk-4', endpoint_url: 'https://d.example/v1/w', status: 'verified', paid_verified: true, paid_verified_at: 1791676800, latest_purchase_delivered: false, latest_purchase_at: 1794900597 },
-    { id: 'down-5', endpoint_url: 'https://e.example/v1/v', status: 'verified', paid_verified: false, latest_purchase_delivered: false, latest_purchase_at: 1794900597 },
-    { id: 'ok-6', endpoint_url: 'https://f.example/v1/u', status: 'verified', paid_verified: true, paid_verified_at: 1791676800, latest_purchase_delivered: true, latest_purchase_at: 1794900597 },
-  ];
-  const records = {
-    'any-1': { paid_verification_latest: { failure_kind: 'any_buyer', failure_reason: 'second_402' } },
-    'req-2': { paid_verification_latest: { failure_kind: 'request_dependent', failure_reason: 'missing_params' } },
-    'qua-3': { paid_verification_latest: { failure_kind: 'quality', failure_reason: 'stale_data' } },
-    'unk-4': { paid_verification_latest: { failure_kind: 'something_new' } },
-  };
+test('nohumans.directory is asked live, per endpoint: only what the Trust Index has, without the query, kept for six hours', async () => {
+  let time = 0;
   const asked = [];
-  const evidence = new Map();
-  await loadNohumansCatalog({ evidence, sleep: async () => {}, fetchImpl: async (u) => {
-    const id = decodeURIComponent(new URL(u).pathname.split('/').pop());
-    if (id === 'listings') return Response.json({ next_offset: null, results });
-    asked.push(id);
-    return records[id] ? Response.json(records[id]) : new Response('no', { status: 500 });
-  } });
-  assert.deepEqual(asked, ['any-1', 'req-2', 'qua-3', 'unk-4', 'down-5'], 'only the listings whose latest purchase failed');
-  assert.deepEqual(Object.fromEntries(evidence), {
-    [keyOf('https://a.example/v1/x')]: ['2026-11-17', 'failed', 'any-1', 'nothing usable came back, whatever was asked: second 402'],
-    [keyOf('https://b.example/v1/y')]: ['2026-11-17', 'request_dependent', 'req-2', 'their own request was refused or answered in a form the seller did not declare: missing params'],
-    [keyOf('https://c.example/v1/z')]: ['2026-11-17', 'quality', 'qua-3', 'stale data'],
-    [keyOf('https://d.example/v1/w')]: ['2026-10-11', 'verified', 'unk-4'],
-    [keyOf('https://f.example/v1/u')]: ['2026-10-11', 'verified', 'ok-6'],
+  const inIndex = [];
+  const answers = { 'https://a.example/v1/fees': () => known({ id: 'aaa-111', status: 'verified', paid_verified: true, paid_verified_at: T1 }), 'https://b.example/none': unknown };
+  const delivery = createDeliveryElsewhere({
+    sources: [nohumansSource()], now: () => time,
+    listed: async (url) => { inIndex.push(url); return !url.includes('private'); },
+    fetchImpl: async (u, o) => { asked.push(u); assert.match(o.headers['user-agent'], /x402-doctor/); return answers[new URL(u).searchParams.get('url')](); },
   });
+  const hit = await delivery.forUrl('https://a.example/v1/fees?email=me@example.com', { waitMs: 1000 });
+  assert.deepEqual([hit.source, hit.paid_on, hit.status, hit.listing, hit.license ?? null], ['nohumans.directory', '2026-10-11', 'verified', 'https://nohumans.directory/l/aaa-111', null]);
+  assert.deepEqual(asked, ['https://api.nohumans.directory/v1/resolve?url=https%3A%2F%2Fa.example%2Fv1%2Ffees'], 'the query stays here');
+  assert.deepEqual(inIndex, ['https://a.example/v1/fees?email=me@example.com']);
+  assert.equal(await delivery.forUrl('https://b.example/none', { waitMs: 1000 }), null);
+  await delivery.forUrl('https://a.example/v1/fees'); await delivery.forUrl('https://b.example/none', { waitMs: 1000 });
+  assert.equal(asked.length, 2, 'the answer is kept, "not known there" as well');
+  assert.equal(await delivery.forUrl('https://a.example/private/key-123', { waitMs: 1000 }), null);
+  assert.equal(await delivery.forUrl('http://a.example/v1/fees', { waitMs: 1000 }), null);
+  assert.equal(asked.length, 2, 'an address that is not in the index is not sent out');
+  time += TTL_MS + 1;
+  await delivery.forUrl('https://a.example/v1/fees', { waitMs: 1000 });
+  assert.equal(asked.length, 3);
+  // Nobody said what is in the index: nothing is asked.
+  const none = createDeliveryElsewhere({ sources: [nohumansSource()], fetchImpl: async () => { throw new Error('asked'); } });
+  assert.equal(await none.forUrl('https://a.example/v1/fees', { waitMs: 1000 }), null);
+});
+
+test('nohumans.directory: one question at a time per endpoint, a slow answer waits for the next caller, a 429 stops the asking', async () => {
+  let time = 0;
+  let calls = 0;
+  let release;
+  const slow = createDeliveryElsewhere({ sources: [nohumansSource()], listed: async () => true, now: () => time, fetchImpl: async () => { calls++; await new Promise((r) => { release = r; }); return known({ id: 'a', status: 'verified', paid_verified: true, paid_verified_at: T1 }); } });
+  assert.deepEqual(await Promise.all([slow.forUrl('https://a.example/x', { waitMs: 20 }), slow.forUrl('https://a.example/x', { waitMs: 20 })]), [null, null]);
+  assert.equal(calls, 1);
+  release();
+  assert.equal((await slow.forUrl('https://a.example/x', { waitMs: 1000 })).paid_on, '2026-10-11');
+  assert.equal(calls, 1);
+
+  let answer = () => new Response('slow down', { status: 429 });
+  calls = 0;
+  const limited = createDeliveryElsewhere({ sources: [nohumansSource()], listed: async () => true, now: () => time, fetchImpl: async () => { calls++; return answer(); } });
+  const error = console.error; console.error = () => {};
+  try {
+    const at = async (minutes, url) => { time = minutes * 60_000; await limited.forUrl(url, { waitMs: 1000 }); return calls; };
+    assert.equal(await at(0, 'https://a.example/1'), 1);
+    assert.equal(await at(59, 'https://a.example/2'), 1, 'an hour of rest after a 429');
+    answer = () => new Response('later', { status: 429, headers: { 'retry-after': '7200' } });
+    assert.equal(await at(61, 'https://a.example/3'), 2);
+    assert.equal(await at(180, 'https://a.example/4'), 2, 'as long as its Retry-After says');
+    answer = () => new Response('oops', { status: 500 });
+    assert.equal(await at(182, 'https://a.example/5'), 3);
+    assert.equal(await at(182.5, 'https://a.example/6'), 3);
+    answer = () => { throw new Error('no connection'); };
+    assert.equal(await at(184, 'https://a.example/7'), 4);
+    answer = unknown;
+    assert.equal(await at(184.5, 'https://a.example/8'), 4);
+    assert.equal(await at(186, 'https://a.example/8'), 5);
+  } finally { console.error = error; }
 });
 
 test('loadPayApiCatalog: with evidence, the routes it paid and got product from, as [day, verified, listing page]; the latest payment wins', async () => {
@@ -96,13 +124,13 @@ test('loadPayApiCatalog: with evidence, the routes it paid and got product from,
 });
 
 const file = (endpoints) => ({ version: 1, updated: '2026-10-26', endpoints });
-// The two trust-data files (nohumans.directory, PayAPI Market); feeds with their own parse (ARP) have their own tests.
-const sources = () => SOURCES.filter((s) => !s.parse).map((s) => ({ ...s, url: `https://x/${s.name}.json` }));
+// PayAPI Market's file as it is read, and a second one like it.
+const sources = () => [{ name: 'Other', license: 'CC BY 4.0', listing: (id) => `https://other.example/l/${id}` }, SOURCES.find((s) => s.name === 'PayAPI Market')].map((s) => ({ ...s, url: `https://x/${s.name}.json` }));
 
 test('createDeliveryElsewhere: finds an endpoint by origin + path in each source, the latest purchase first, with listing links', async () => {
   let calls = 0;
   const files = {
-    'nohumans.directory': file({ [keyOf('https://a.example/v1/fees')]: ['2026-10-10', 'verified', 'aaa-111'], [keyOf('https://bad.example/x')]: ['not a day', 'verified', 'z'] }),
+    Other: file({ [keyOf('https://a.example/v1/fees')]: ['2026-10-10', 'verified', 'aaa-111'], [keyOf('https://bad.example/x')]: ['not a day', 'verified', 'z'] }),
     'PayAPI Market': file({ [keyOf('https://a.example/v1/fees')]: ['2026-10-20', 'verified', 'https://payapi.market/api/fees'], [keyOf('https://p.example/only')]: ['2026-09-01', 'verified', 'https://evil.example/x'] }),
   };
   const delivery = createDeliveryElsewhere({ sources: sources(), fetchImpl: async (u) => { calls++; return Response.json(files[decodeURIComponent(new URL(u).pathname.slice(1, -5))]); } });
@@ -110,7 +138,7 @@ test('createDeliveryElsewhere: finds an endpoint by origin + path in each source
   assert.deepEqual([both.source, both.paid_on, both.listing], ['PayAPI Market', '2026-10-20', 'https://payapi.market/api/fees']);
   assert.deepEqual(both.sources.map((h) => [h.source, h.paid_on, h.listing, h.license ?? null]), [
     ['PayAPI Market', '2026-10-20', 'https://payapi.market/api/fees', null],
-    ['nohumans.directory', '2026-10-10', 'https://nohumans.directory/l/aaa-111', 'CC BY 4.0'],
+    ['Other', '2026-10-10', 'https://other.example/l/aaa-111', 'CC BY 4.0'],
   ]);
   assert.equal((await delivery.forUrl('https://p.example/only')).listing, null, 'a link off payapi.market is not passed on');
   assert.equal(await delivery.forUrl('https://bad.example/x'), null, 'an entry without a day is dropped');
@@ -118,8 +146,8 @@ test('createDeliveryElsewhere: finds an endpoint by origin + path in each source
   assert.equal(await delivery.forUrl('not a url'), null);
   assert.equal(calls, 2, 'each file loaded once, then kept');
   // One source down: the other still answers.
-  const half = createDeliveryElsewhere({ sources: sources(), fetchImpl: async (u) => (u.includes('PayAPI') ? new Response('no', { status: 404 }) : Response.json(files['nohumans.directory'])) });
-  assert.equal((await half.forUrl('https://a.example/v1/fees', { waitMs: 1000 })).source, 'nohumans.directory');
+  const half = createDeliveryElsewhere({ sources: sources(), fetchImpl: async (u) => (u.includes('PayAPI') ? new Response('no', { status: 404 }) : Response.json(files.Other)) });
+  assert.equal((await half.forUrl('https://a.example/v1/fees', { waitMs: 1000 })).source, 'Other');
 });
 
 test('preflight: an endpoint others bought and got an answer from adds an info line naming every source, and a signal; the verdict stays', async () => {
@@ -134,7 +162,7 @@ test('preflight: an endpoint others bought and got an answer from adds an info l
   const url = `${origin}/paid`;
   const safeFetch = createSafeFetch({ allowPrivate: true });
   const plain = await preflight(url, { safeFetch });
-  const nohumans = { source: 'nohumans.directory', paid_on: '2026-09-10', status: 'failing', listing: 'https://nohumans.directory/l/bbb-222', license: 'CC BY 4.0' };
+  const nohumans = { source: 'nohumans.directory', paid_on: '2026-09-10', status: 'failing', listing: 'https://nohumans.directory/l/bbb-222' };
   const payapi = { source: 'PayAPI Market', paid_on: '2026-10-20', status: 'verified', listing: 'https://payapi.market/api/x' };
   const failing = { forUrl: async () => ({ ...payapi, sources: [payapi, nohumans] }) };
   const seen = await preflight(url, { safeFetch, delivery: failing });

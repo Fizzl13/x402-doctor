@@ -725,31 +725,131 @@ test('GoPlausible catalog: a server that caps the page size below the asked limi
   assert.deepEqual(urls.map((u) => new URL(u).searchParams.get('offset')), ['0', '100', '200']);
 });
 
-test('nohumans.directory catalogue: endpoint_url, https only, one per origin + path, no /mcp, templates marked, pages until next_offset is null', async () => {
-  const { loadNohumansCatalog } = require('../lib/trust-scan');
-  const page = (offset) => offset === 0
-    ? { total: 203, count: 200, limit: 200, offset: 0, next_offset: 200, results: [
-      { endpoint_url: 'https://a.example/v1/fees?x=1', description: 'Fees', status: 'verified' },
-      { endpoint_url: 'https://a.example/v1/fees?x=2', description: 'dup', status: 'verified' },
-      { endpoint_url: 'http://b.example/pay', description: 'plain http', status: 'verified' },
-      { endpoint_url: 'https://c.example/mcp', description: 'an MCP server, listed free', status: 'verified' },
-      { endpoint_url: 'https://d.example/v1/outcome/:mint', description: 'template', status: 'verified' },
-      ...Array.from({ length: 195 }, (_, i) => ({ endpoint_url: `https://e.example/r/${i}`, status: 'failing' })),
-    ] }
-    : { total: 203, count: 3, limit: 200, offset: 200, next_offset: null, results: [{ endpoint_url: 'https://f.example/last' }, { endpoint_url: 'not a url' }, {}] };
+test('PayAI and Dexter: what the facilitator saw in the last 30 days, pages by what came back, https, no MCP tools', async () => {
+  const { loadPayAiCatalog, loadDexterCatalog } = require('../lib/trust-scan');
+  const now = Date.parse('2026-12-31T04:00:00Z');
+  const at = (day) => `${day}T05:00:00.000Z`;
+  const items = [
+    { resource: 'https://a.example/x?q=1', type: 'http', method: 'post', lastUpdated: at('2026-12-30'), description: 'd'.repeat(300) },
+    { resource: 'https://a.example/x?q=2', type: 'http', method: 'GET', lastUpdated: at('2026-12-29') },
+    { resource: 'https://b.example/w/{address}', lastUpdated: at('2026-12-02') },
+    { resource: 'https://old.example/x', type: 'http', lastUpdated: at('2026-11-30') },
+    { resource: 'https://never.example/x', type: 'http' },
+    { resource: 'http://plain.example/x', type: 'http', lastUpdated: at('2026-12-30') },
+    { resource: 'https://c.example/tool', type: 'mcp', toolName: 'quote', lastUpdated: at('2026-12-30') },
+    { resource: 'https://c.example/mcp/', type: 'http', lastUpdated: at('2026-12-30') },
+    null,
+    { resource: 'https://d.example/y', type: 'http', method: 'PUT', lastUpdated: at('2026-12-30') },
+  ];
   const urls = [];
-  const list = await loadNohumansCatalog({ sleep: async () => {}, fetchImpl: async (u, opts) => { urls.push([u, opts.headers['user-agent']]); return Response.json(page(Number(new URL(u).searchParams.get('offset')))); } });
-  assert.deepEqual(urls.map(([u]) => new URL(u).search), ['?limit=200&offset=0', '?limit=200&offset=200']);
-  assert.ok(urls.every(([, ua]) => ua === USER_AGENT));
-  assert.equal(list.length, 1 + 1 + 195 + 1);
-  assert.equal(list[0].description, 'Fees');
-  assert.equal(list[0].method, undefined, 'no method named: both are tried');
-  assert.ok(!list.some((r) => r.url.startsWith('http://') || r.url.endsWith('/mcp')));
-  assert.equal(list.find((r) => r.url.includes(':mint')).template, true);
-  // A next_offset that doesn't move on ends the paging instead of looping.
-  const stuck = await loadNohumansCatalog({ sleep: async () => {}, fetchImpl: async () => Response.json({ next_offset: 0, results: [{ endpoint_url: 'https://g.example/x' }] }) });
-  assert.equal(stuck.length, 1);
-  await assert.rejects(loadNohumansCatalog({ sleep: async () => {}, retryDelays: [], fetchImpl: async () => new Response('no', { status: 404 }) }), /nohumans.directory HTTP 404/);
+  const paged = async (u, o) => {
+    urls.push(u);
+    assert.equal(o.headers['user-agent'], USER_AGENT);
+    const offset = Number(new URL(u).searchParams.get('offset'));
+    return Response.json({ items: items.slice(offset, offset + 4), pagination: { limit: 4, offset, total: items.length } });
+  };
+  const list = await loadPayAiCatalog({ now, sleep: async () => {}, fetchImpl: paged });
+  assert.deepEqual(urls.map((u) => new URL(u).search), ['?limit=500&offset=0', '?limit=500&offset=4', '?limit=500&offset=8']);
+  assert.ok(urls.every((u) => u.startsWith('https://facilitator.payai.network/discovery/resources?')));
+  assert.deepEqual(list.map((r) => [r.url, r.method, r.template ?? false, r.description.length]), [
+    ['https://a.example/x?q=1', 'POST', false, 200],
+    ['https://b.example/w/{address}', undefined, true, 0],
+    ['https://d.example/y', undefined, false, 0],
+  ]);
+  urls.length = 0;
+  assert.equal((await loadDexterCatalog({ now, sleep: async () => {}, fetchImpl: paged })).length, 3);
+  assert.ok(urls[0].startsWith('https://facilitator.dexter.cash/discovery/resources?'));
+  await assert.rejects(loadPayAiCatalog({ sleep: async () => {}, retryDelays: [], fetchImpl: async () => new Response('no', { status: 503 }) }), /PayAI discovery HTTP 503/);
+  // No total, an empty list: it ends.
+  assert.deepEqual(await loadPayAiCatalog({ sleep: async () => {}, fetchImpl: async () => Response.json({}) }), []);
+});
+
+test('x402-list.com: only the records of services it has more of than the other lists, new hosts first; https, no /mcp, no other host', async () => {
+  const { loadX402ListCatalog } = require('../lib/trust-scan');
+  const first = [
+    { slug: 'known', status: 'online', base_url: 'https://known.example', endpoint_count: 2 },
+    { slug: 'more', status: 'degraded', base_url: 'https://more.example/v1', endpoint_count: 9, description: 'The service' },
+    { slug: 'new-one', status: 'online', base_url: ' https://new.example', endpoint_count: 3 },
+    { slug: 'gone', status: 'offline', base_url: 'https://gone.example', endpoint_count: 3 },
+    { slug: 'plain', status: 'online', base_url: 'http://plain.example', endpoint_count: 3 },
+    { slug: 'odd', status: 'online', base_url: 'nothing', endpoint_count: 3 },
+    null, { status: 'online' },
+    ...Array.from({ length: 92 }, (_, i) => ({ slug: `empty-${i}`, status: 'online', base_url: `https://e${i}.example`, endpoint_count: 0 })),
+  ];
+  const second = [{ slug: 'last', status: 'online', base_url: 'https://last.example', endpoint_count: 1 }];
+  const records = {
+    more: { data: { endpoints: [{ method: 'POST', path: '/v1/a?x=1', description: 'A' }, { method: 'POST', path: '/v1/a?x=2' }, { method: 'DELETE', path: '/v1/b' }, { method: 'GET', path: '/v1/old', is_active: false }] } },
+    'new-one': { endpoints: [{ method: 'GET', path: '/mcp' }, { method: 'GET', path: '//evil.example/x' }, { method: 'GET', path: '/t/{id}' }, { method: 'GET' }, null] },
+    last: { data: { endpoints: [{ method: 'GET', path: '/x' }] } },
+  };
+  const urls = [];
+  const run = (over = {}, opts = {}) => loadX402ListCatalog({
+    listed: ['https://known.example/a', 'https://known.example/b', 'https://more.example/v1/z'].map((url) => ({ key: url, url })), sleep: async () => {}, retryDelays: [], ...opts,
+    fetchImpl: async (u, o) => {
+      urls.push(u.replace('https://x402-list.com/api/v1/services', ''));
+      assert.equal(o.headers['user-agent'], USER_AGENT);
+      const at = new URL(u);
+      if (at.searchParams.has('page')) return Response.json({ data: at.searchParams.get('page') === '1' ? first : second });
+      const slug = at.pathname.split('/').pop();
+      return over[slug] ? over[slug]() : Response.json(records[slug]);
+    },
+  });
+  const list = await run();
+  assert.equal(first.length, 100, 'a full first page');
+  assert.deepEqual(urls, ['?per_page=100&page=1', '?per_page=100&page=2', '/new-one', '/last', '/more'], 'hosts nobody else lists first; what we have, what is offline and what is empty is not asked for');
+  assert.deepEqual(list.map((r) => [r.url, r.method, r.template ?? false, r.description]), [
+    ['https://new.example/t/%7Bid%7D', 'GET', true, ''],
+    ['https://last.example/x', 'GET', false, ''],
+    ['https://more.example/v1/a?x=1', 'POST', false, 'A'],
+    ['https://more.example/v1/b', undefined, false, 'The service'],
+  ]);
+  urls.length = 0;
+  assert.equal((await run({}, { maxRecords: 1 })).length, 1);
+  assert.equal(urls.length, 3, 'two pages and one record');
+  let clock = 0;
+  const real0 = console.warn; console.warn = () => {};
+  try { assert.equal((await run({}, { now: () => (clock += 1000), budgetMs: 2500 })).length, 2, 'a slow day: what was read in time'); } finally { console.warn = real0; }
+  // One record that fails is skipped; a 429 ends the reading, with what there is.
+  const real = console.warn; console.warn = () => {};
+  try {
+    assert.equal((await run({ 'new-one': () => new Response('no', { status: 500 }) })).length, 3);
+    assert.equal((await run({ last: () => new Response('slow down', { status: 429 }) })).length, 1);
+  } finally { console.warn = real; }
+  await assert.rejects(loadX402ListCatalog({ retryDelays: [], fetchImpl: async () => new Response('no', { status: 404 }) }), /x402-list.com HTTP 404/);
+});
+
+test('kept endpoints: tested on until a list has them or they were not payable at their last 14 checks; one letter a day', () => {
+  const { keptResources, nextKept } = require('../lib/trust-scan');
+  const state = { updated: '2026-12-30', resources: [
+    ['https://a.example/x', 'POST', 'gg'],
+    ['https://b.example/listed', 'GET', 'g'],
+    ['https://c.example/dead', null, `g${'n'.repeat(7)}---${'x'.repeat(7)}`],
+    ['https://d.example/nearly', null, `g${'x'.repeat(13)}`],
+    ['https://e.example/w/:address', null, ''],
+    ['https://f.example/tokens/abc', 'GET', 'g'],
+    ['http://plain.example/x', 'GET', 'g'], ['not a url', 'GET', 'g'], null, 'x',
+  ] };
+  const listed = [{ key: 'https://b.example/listed', url: 'https://b.example/listed' }, { key: 'https://f.example/tokens/:mint', url: 'https://f.example/tokens/:mint', template: true }];
+  const kept = keptResources(state, listed);
+  assert.deepEqual(kept.map((r) => r.url), ['https://a.example/x', 'https://d.example/nearly', 'https://e.example/w/:address']);
+  assert.deepEqual([kept[0].method, kept[1].method, kept[2].template], ['POST', undefined, true]);
+  const results = [{ key: 'https://a.example/x', verdict: 'go', method: 'GET' }, { key: 'https://d.example/nearly', verdict: 'error', method: 'POST' }];
+  const next = nextKept(kept, results, { date: '2026-12-31', updated: '2026-12-30' });
+  assert.deepEqual(next, { version: 1, updated: '2026-12-31', resources: [['https://a.example/x', 'GET', 'ggg'], ['https://d.example/nearly', null, `g${'x'.repeat(14)}`], ['https://e.example/w/:address', null, '-']] });
+  assert.deepEqual(keptResources(next, listed).map((r) => r.url), ['https://a.example/x', 'https://e.example/w/:address'], 'the fourteenth failed check is the last');
+  // A second scan of the same day replaces that day's letter; the history stops at 30 days.
+  const again = nextKept(keptResources(next, listed), [{ key: 'https://a.example/x', verdict: 'no_go' }], { date: '2026-12-31', updated: '2026-12-31' });
+  assert.equal(again.resources[0][2], 'ggn');
+  assert.equal(nextKept([{ key: 'k', url: 'https://k.example/', history: 'g'.repeat(30) }], [], { date: '2027-01-01', updated: '2026-12-31' }).resources[0][2], `${'g'.repeat(29)}-`);
+  assert.deepEqual(keptResources(null, []), []);
+});
+
+test('the first kept list: https addresses from the catalogue that was open until 30 Dec 2026, none of them long unpayable', () => {
+  const { keptResources } = require('../lib/trust-scan');
+  const first = require('../lib/kept-first.json');
+  assert.equal(first.resources.length, 4080);
+  assert.equal(keptResources(first, []).length, 4080);
+  assert.ok(first.resources.every((r) => r.length === 3), 'the address, our method and our history: nothing the directory said about it');
 });
 
 test('HIVE402 catalogue: one document, https only, one entry per origin + path, no homepage, its guest-listing mark dropped', async () => {
@@ -841,6 +941,7 @@ test('the plan: vet402 adds what no registry lists, and the scan goes on when it
   const out = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'plan-'));
   const real = globalThis.fetch;
   const quiet = [console.log, console.warn];
+  const keptFirst = { updated: '2026-12-30', resources: [['https://k.example/only-there', 'GET', 'g'], ['https://b.example/quote', 'GET', 'g']] };
   const run = async (vet) => {
     globalThis.fetch = async (url) => {
       const u = new URL(url);
@@ -849,11 +950,14 @@ test('the plan: vet402 adds what no registry lists, and the scan goes on when it
       return new Response('no', { status: 404 });
     };
     console.log = console.warn = () => {};
-    try { return (await plan({ out, limit: 0 })).resources.map((r) => r.url); } finally { globalThis.fetch = real; [console.log, console.warn] = quiet; }
+    try { return (await plan({ out, limit: 0, keptFirst })).resources.map((r) => r.url); } finally { globalThis.fetch = real; [console.log, console.warn] = quiet; }
   };
   const registry = ['https://a.example/v4/tokens/:mint/holders', 'https://b.example/quote'];
   const rows = ['https://a.example/v4/tokens/test/holders', 'https://b.example/quote', 'https://c.example/celo/rate'].map((url) => ({ url, method: 'GET' }));
-  assert.deepEqual(await run(() => Response.json({ rows, next_cursor: null })), [...registry, 'https://c.example/celo/rate']);
+  assert.deepEqual(await run(() => Response.json({ rows, next_cursor: null })), [...registry, 'https://c.example/celo/rate', 'https://k.example/only-there']);
+  assert.deepEqual(await run(() => new Response('no', { status: 404 })), [...registry, 'https://k.example/only-there']);
+  // Yesterday's kept.json goes before the first list.
+  require('node:fs').writeFileSync(require('node:path').join(out, 'kept.json'), JSON.stringify({ updated: '2026-12-31', resources: [] }));
   assert.deepEqual(await run(() => new Response('no', { status: 404 })), registry);
 });
 

@@ -157,7 +157,7 @@ test('scan merge: shares become one index in parts; a share that did not finish 
   const dir = tmp();
   const before = indexOf(28);
   writeIndexDir(dir, before);
-  const todo = { date: '2026-10-26', resources: Object.values(before.resources).map((x) => ({ key: x.url, url: x.url, description: x.d })), added: [], hub_merchants: [] };
+  const todo = { date: '2026-10-26', resources: Object.values(before.resources).map((x) => ({ key: x.url, url: x.url, description: x.d })), added: [], hub_merchants: [], kept: { updated: '2026-10-25', resources: Object.values(before.resources).slice(0, 2).map((x) => ({ key: x.url, url: x.url, method: 'GET', history: 'g' })) } };
   const result = (x) => ({ key: x.key, url: x.url, method: 'GET', verdict: 'go', codes: [], price_usd: 0.01, networks: ['eip155:8453'], ms: 5 });
   const mine = (share) => todo.resources.filter((x) => shareOf(hostOf(x), 2) === share);
   assert.ok(mine(0).length && mine(1).length, 'both shares have sellers');
@@ -177,6 +177,9 @@ test('scan merge: shares become one index in parts; a share that did not finish 
   assert.ok(logs.some((l) => l.startsWith('shares not finished: 2 of 2')), logs.join('\n'));
   assert.ok(logs.some((l) => l.includes('h1.example: 2 (404 x2)')));
   assert.ok(fs.existsSync(path.join(dir, 'paytos.json')));
+  const kept = JSON.parse(fs.readFileSync(path.join(dir, 'kept.json'), 'utf8'));
+  assert.equal(kept.updated, '2026-10-26');
+  assert.deepEqual(kept.resources.map(([url, , h]) => [url, h]), todo.kept.resources.map((r) => [r.url, mine(0).some((x) => x.key === r.key) ? 'gg' : 'g-']), 'an unfinished share drops nothing');
 });
 
 test('compacter: shares repeated values without changing the data, and shared lists cannot be changed', () => {
