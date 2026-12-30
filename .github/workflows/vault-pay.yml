@@ -1,0 +1,66 @@
+name: Vault pays (X Layer)
+
+# Real purchases out of an agent vault on X Layer mainnet (contracts/agent-vault/scripts/pay.mjs).
+#   by hand: one url, a dry run unless told otherwise
+#   every day: the small list in contracts/agent-vault/purchases.json, only while the variable VAULT_PAY_DAILY is "on"
+# The secret VAULT_AGENT_KEY is the agent's key: whoever has it can pay listed sellers inside the vault's rules, and nothing else.
+# The variable VAULT_ADDRESS says which vault.
+on:
+  schedule:
+    - cron: "23 14 * * *"
+  workflow_dispatch:
+    inputs:
+      url:
+        description: What to buy (a listed x402 seller on X Layer)
+        required: true
+      max:
+        description: What it may cost at most, in dollars
+        default: "0.01"
+      dry_run:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vault-pay # one at a time: two could pick the same payment number
+  cancel-in-progress: false
+
+jobs:
+  pay:
+    if: github.ref == 'refs/heads/master' && vars.VAULT_ADDRESS != '' && (github.event_name == 'workflow_dispatch' || vars.VAULT_PAY_DAILY == 'on')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: contracts/agent-vault
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: One purchase
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          [ "$DRY_RUN" = false ] || set -- --dry-run
+          node scripts/pay.mjs "$VAULT_ADDRESS" "$BUY_URL" --max "$BUY_MAX" "$@"
+        env:
+          BUY_URL: ${{ inputs.url }}
+          BUY_MAX: ${{ inputs.max }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          VAULT_ADDRESS: ${{ vars.VAULT_ADDRESS }}
+          VAULT_AGENT_KEY: ${{ secrets.VAULT_AGENT_KEY }}
+      - name: The purchases of the day
+        if: github.event_name == 'schedule'
+        run: |
+          bad=0
+          while IFS=$'\t' read -r url max; do
+            echo "== $url"
+            node scripts/pay.mjs "$VAULT_ADDRESS" "$url" --max "$max" </dev/null || bad=1
+          done < <(jq -r '.[] | [.url, .max] | @tsv' purchases.json)
+          exit $bad
+        env:
+          VAULT_ADDRESS: ${{ vars.VAULT_ADDRESS }}
+          VAULT_AGENT_KEY: ${{ secrets.VAULT_AGENT_KEY }}

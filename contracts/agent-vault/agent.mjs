@@ -1,0 +1,104 @@
+// An agent that buys with a vault: fetch() for x402 sellers on X Layer, paid out of the vault (wallet.mjs, vault.mjs). For Node; the page
+// does not use it. The agent's key can sign only what the vault allows, so a mistake in here costs at most one payment to a listed seller.
+//
+//   const pay = vaultPayer({ vault: "0x…", key: process.env.VAULT_AGENT_KEY });
+//   const { response, payment } = await pay("https://…", {}, { max: "0.01" });
+//
+// Before anything is sent, X Layer is asked whether this very payment would go through (amount, number of the day, seller on the list of
+// now, balance). A payment that got no clear answer is never made again: it can be sent once more as it is (`again`), and the token takes
+// it once.
+import { decodeFunctionResult, encodeFunctionData, getAddress, parseAbi } from "viem";
+import { DAY, X_LAYER, dayNonce } from "./vault.mjs";
+import { TOKEN, dollars, payment as signed, privateKeyToAccount, readVault, rpc, simulate, units } from "./wallet.mjs";
+
+export const NETWORK = `eip155:${X_LAYER}`;
+/** Nothing was signed for the seller, and nothing sent. */
+export class NotPaid extends Error { constructor(code, message) { super(message); this.name = "NotPaid"; this.code = code; } }
+const no = (code, message) => { throw new NotPaid(code, message); };
+const b64 = { read: (s) => JSON.parse(Buffer.from(String(s), "base64").toString("utf8")), write: (o) => Buffer.from(JSON.stringify(o)).toString("base64") };
+const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+const STATE = parseAbi(["function authorizationState(address,bytes32) view returns (bool)"]);
+
+/** What a 402 asks, when a vault can pay it: { required, option }. Only an "exact" payment in the vault's dollar on X Layer. */
+export async function askedBy(response) {
+  let required = null;
+  try { const h = response.headers.get("payment-required"); required = h ? b64.read(h) : await response.clone().json(); } catch { /* no x402 */ }
+  if (required?.x402Version !== 2 || !Array.isArray(required.accepts)) no("not_x402", "The answer is a 402, but not one of x402 version 2.");
+  const option = required.accepts.find((a) => a?.scheme === "exact" && a.network === NETWORK && same(a.asset, TOKEN.address) && (a.extra?.assetTransferMethod ?? "eip3009") === "eip3009" && a.extra?.name === TOKEN.name && String(a.extra?.version) === TOKEN.version);
+  if (!option) no("no_option", "This seller doesn't take USD₮0 on X Layer in an \"exact\" payment.");
+  if (!/^[1-9]\d{0,30}$/.test(option.amount ?? "") || !/^0x[0-9a-fA-F]{40}$/.test(option.payTo ?? "")) no("not_x402", "The amount or the address in this 402 can't be right.");
+  return { required, option };
+}
+
+/** pay(url, init, { max }) -> { response, payment }; payment is null when the seller asked no money. `ask` is one JSON-RPC call to X Layer. */
+export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fizzl.eu", ask = rpc(), fetchImpl = (...a) => fetch(...a), pause = 2000 }) {
+  const agent = privateKeyToAccount(key), given = new Map(); // day -> the numbers this program signed: also those that aren't on chain yet
+  let turn = Promise.resolve();
+
+  const isUsed = async (nonce, block = "latest") => decodeFunctionResult({ abi: STATE, functionName: "authorizationState", data: await ask("eth_call", [{ to: TOKEN.address, data: encodeFunctionData({ abi: STATE, functionName: "authorizationState", args: [vault, nonce] }) }, block]) });
+  // The lowest number of today that nobody used. Two programs with one key can pick the same one: then the token takes one of the two.
+  async function number(state) {
+    const day = Math.floor(state.now / DAY), mine = given.get(day) ?? new Set(); given.clear(); given.set(day, mine);
+    for (let n = 0; n < state.rules.perDay; n++) if (!mine.has(n) && !(await isUsed(dayNonce(state.now, n), state.block))) return n;
+    return no("used_up", `All ${state.rules.perDay} payments of today are used. The next ones start at midnight UTC.`);
+  }
+  async function sellers(list) {
+    let a; try { const r = await fetchImpl(`${doctor}/api/v1/vault/list`, { signal: AbortSignal.timeout(15_000) }); a = await r.json(); } catch { a = null; }
+    if (!Array.isArray(a?.sellers) || !a.known) no("no_list", "The seller list can't be read now.");
+    if (!same(a.on_chain?.list, list)) no("other_list", "This vault follows another seller list than the one x402 Doctor gives.");
+    return a.sellers;
+  }
+  // Signs one payment that X Layer says would go through now.
+  async function make(option, max) {
+    const value = BigInt(option.amount), state = await readVault(ask, vault, { code });
+    if (!state) no("no_vault", "There is no vault at this address on X Layer.");
+    if (!same(state.rules.agent, agent.address)) no("not_the_agent", "This key is not the key of the vault's agent.");
+    if (!same(state.rules.token, TOKEN.address)) no("other_token", "This vault holds another token than USD₮0.");
+    if (value > max) no("too_much", `The seller asks ${dollars(value)}, and ${dollars(max)} is the most for this call.`);
+    if (value > state.rules.perPayment) no("too_much", `The seller asks ${dollars(value)}, and the vault pays ${dollars(state.rules.perPayment)} at a time at most.`);
+    if (value > state.balance) no("empty", `The seller asks ${dollars(value)}, and the vault has ${dollars(state.balance)}.`);
+    if (DAY - (state.now % DAY) < 30) no("midnight", "It is almost midnight UTC, and a number of today isn't good tomorrow. Try again in a minute.");
+    const row = (await sellers(state.rules.list)).find((s) => same(s.pay_to, option.payTo));
+    if (!row) no("not_listed", `${getAddress(option.payTo)} is not on the seller list: the vault doesn't pay it.`);
+    const n = await number(state), seconds = Math.min(300, Math.max(30, Number(option.maxTimeoutSeconds) || 60));
+    const p = await signed(state, agent, { to: getAddress(option.payTo), value, n, proof: row.proof, seconds });
+    const said = await simulate(ask, { from: "0x000000000000000000000000000000000000dEaD", ...p.call });
+    if (!said.through) no("refused", `X Layer would refuse this payment: ${said.said}`);
+    given.get(Math.floor(state.now / DAY)).add(n);
+    return { ...p.payload, n };
+  }
+  // true: the money moved. false: it didn't, and can't any more. null: not yet, and it still can until validBefore.
+  async function landed(a) {
+    for (let i = 0; i < 3; i++) { if (i) await new Promise((r) => setTimeout(r, pause)); if (await isUsed(a.nonce).catch(() => false)) return true; }
+    try { const b = await ask("eth_getBlockByNumber", ["latest", false]); return Number(BigInt(b.timestamp)) >= Number(a.validBefore) && !(await isUsed(a.nonce, b.number)) ? false : null; } catch { return null; }
+  }
+  async function send(url, init, payment) {
+    let response = null, error = null;
+    try { response = await fetchImpl(url, { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), "payment-signature": payment.header }, redirect: "manual" }); } catch (e) { error = e; }
+    let receipt = null; try { const h = response?.headers.get("payment-response"); receipt = h ? b64.read(h) : null; } catch { /* unreadable */ }
+    return { response, error, payment: { ...payment, paid: await landed(payment.authorization), transaction: /^0x[0-9a-fA-F]{64}$/.test(receipt?.transaction ?? "") ? receipt.transaction : null } };
+  }
+
+  // Everything up to sending: { first, payment }, without a payment when the seller asked no money.
+  async function prepare(url, init, max) {
+    const most = typeof max === "bigint" ? max : units(max ?? no("no_max", "Say what this call may cost at most: { max: \"0.01\" }."));
+    const u = new URL(url); if (u.protocol !== "https:" && !["127.0.0.1", "localhost"].includes(u.hostname)) no("no_https", "Only over https.");
+    if (init.body != null && typeof init.body !== "string") no("body", "The body must be text: it is sent twice.");
+    const first = await fetchImpl(url, { ...init, redirect: "manual" });
+    if (first.status !== 402) return { first, payment: null };
+    const { required, option } = await askedBy(first);
+    const mine = turn.catch(() => {}).then(() => make(option, most)); turn = mine; const { n, ...payload } = await mine;
+    const header = b64.write({ x402Version: 2, ...(required.resource ? { resource: required.resource } : {}), accepted: option, payload });
+    return { first, payment: { n, to: payload.authorization.to, value: BigInt(option.amount), authorization: payload.authorization, header, payload, option } };
+  }
+  async function pay(url, init = {}, { max } = {}) {
+    const { first, payment } = await prepare(url, init, max);
+    return payment ? send(url, init, payment) : { response: first, error: null, payment: null };
+  }
+  /** Asks the seller and X Layer, signs, and sends nothing. The number it took is not given out again by this program. */
+  pay.look = (url, init = {}, { max } = {}) => prepare(url, init, max);
+  /** The same payment once more, for when no answer came. It can't cost twice. */
+  pay.again = (url, init, payment) => send(url, init ?? {}, payment);
+  pay.address = agent.address;
+  return pay;
+}

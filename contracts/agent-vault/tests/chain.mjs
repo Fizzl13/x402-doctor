@@ -4,10 +4,10 @@ import { keccak256, toHex } from "viem";
 import * as V from "../vault.mjs";
 import { HOME } from "./world.mjs";
 
-export function chain(w) {
+export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
   const sent = new Map(), state = w.evm.stateManager;
   const answer = async (method, [a] = []) => {
-    w.now = Math.floor(Date.now() / 1000);
+    w.now = clock();
     if (method === "eth_chainId") return "0xc4";
     if (method === "eth_requestAccounts") return [HOME];
     if (method === "wallet_switchEthereumChain") return null;
