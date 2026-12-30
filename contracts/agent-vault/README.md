@@ -32,8 +32,9 @@ more moves until midnight UTC. The most a stolen agent key can spend is `perPaym
 
 ```sh
 npm ci --ignore-scripts
-npm test                      # the contracts in an EVM in memory
+npm test                      # the contracts in an EVM in memory, and the scripts against made-up nodes
 node scripts/on-x-layer.mjs   # the same on the real X Layer: real USD₮0, real ML-DSA-65 check, in one eth_call. Sends nothing
+node scripts/check.mjs        # once deployed: is every byte on X Layer what src/ gives?
 ```
 
 The second one, on 30 December 2026 (behind a proxy, put `NODE_USE_ENV_PROXY=1` in front):
@@ -51,18 +52,28 @@ ok  $0.06, above the limit per payment: refused (TetherToken: invalid signature)
 ## The seller list, every day
 
 1. The daily scan of x402 Doctor tests every x402 endpoint. [`lib/seller-list.js`](../../lib/seller-list.js) turns that into the list for X Layer, by the
-   same rule as Solana's: on after seven good days, off after three failed days in a row, at once when it is sanctioned or blocked.
-2. x402 Doctor signs the next version with an ML-DSA-65 key it uses for nothing else: `GET /api/v1/vault/list/next` gives the whole transaction. It only signs what it
-   read and checked itself, on a scan of today or yesterday.
-3. Anyone can send it. [`vault-list.yml`](../../.github/workflows/vault-list.yml) does, with an account that only pays the gas.
-4. An agent gets the sellers and their proofs from `GET /api/v1/vault/list`. A wrong proof is refused by the chain.
+   same rule as Solana's: on after seven good days, off after three failed days in a row, off at the next scan when it is on the sanctions list.
+2. x402 Doctor signs the next version with an ML-DSA-65 key it uses for nothing else: `GET /api/v1/vault/list/next` gives the whole transaction. It signs a file
+   that adds up, on a scan of today or yesterday. What is in it, the scan decides: whoever can write its `trust-data` branch chooses the sellers.
+3. Anyone can send it. [`vault-list.yml`](../../.github/workflows/vault-list.yml) does, with an account that only pays the gas. It fails when the list on chain is
+   older than yesterday, so that a list that stands still is noticed before vaults stop paying.
+4. A seller whose key was stolen goes into [`seller-list-blocked.json`](../../lib/seller-list-blocked.json): that starts the same workflow, which waits for x402 Doctor
+   to have it (some minutes) and takes the seller off, also when the last scan is old.
+5. An agent gets the sellers and their proofs from `GET /api/v1/vault/list`. A wrong proof is refused by the chain.
 
-On 30 December 2026, 14 of the 15 payout addresses found on X Layer pass.
+On 30 December 2026, 14 of the 15 payout addresses found on X Layer pass. The seven good days before that day are those of the sellers' endpoints on any network:
+X Layer by itself is only looked at from then on. A few sellers may take only USDC; a vault for USD₮0 can't pay those.
 
 ## Deploying
 
-By hand, with [`agent-vault-deploy.yml`](../../.github/workflows/agent-vault-deploy.yml) (`address`, `dry-run`, `deploy`). About 0.0002 OKB. The addresses go into
-`deployments.json`. After that nobody can change the contracts, and the account that paid for them has no say.
+1. x402 Doctor gets `VAULT_LIST_SEED` (64 hex, random, used for nothing else). `GET /api/v1/vault/list/key` then gives the hash of the list's public key.
+2. By hand, [`agent-vault-deploy.yml`](../../.github/workflows/agent-vault-deploy.yml): `address`, `dry-run`, `deploy`. Less than 0.0002 OKB. It works out the addresses itself, compares
+   every byte on two nodes with what `src/` gives, and only then writes `deployments.json`.
+
+After that nobody can change the contracts, and the account that paid for them has no say.
+
+**Changing the list's key.** The contract holds the key, so a new `VAULT_LIST_SEED` alone stops the list. First `changeKey` on the list, signed with the old and the new
+key (`listKeyDigest` and `signDigest` in [`vault.mjs`](vault.mjs)), then the new seed. If the old one leaked, a thief can do the same first: vaults should then name a new list.
 
 ## Files
 
@@ -72,7 +83,7 @@ By hand, with [`agent-vault-deploy.yml`](../../.github/workflows/agent-vault-dep
 | [`src/AgentVaultFactory.sol`](src/AgentVaultFactory.sol) | makes one, with the owner's signature |
 | [`src/SellerList.sol`](src/SellerList.sol) | the list of sellers, as one Merkle root |
 | [`src/MLDSA65.sol`](src/MLDSA65.sol) | the call to X Layer's precompile |
-| [`scripts/`](scripts) | the rehearsal on the real chain, deploying, publishing the list |
+| [`scripts/`](scripts) | the rehearsal on the real chain, deploying, comparing what is there, publishing the list |
 | [`vault.mjs`](vault.mjs) | keys, signatures, payments and proofs for a program or page |
 | [`out/contracts.json`](out/contracts.json) | ABI and bytecode; `node build.mjs --check` rebuilds and compares |
 | [`THREAT-MODEL.md`](THREAT-MODEL.md) | who can attack it, what stops them, and what is left |

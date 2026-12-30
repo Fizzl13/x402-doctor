@@ -32,7 +32,10 @@ one of the day's `perDay` numbers, to an address on the seller list of that mome
 - **The token.** USD₮0 can be upgraded, and its maker can block an address. The vault can't help that.
 - **The precompile** is X Layer's. If the chain changed it, the owner's checks would change with it.
 - **The list is Fizzl's.** Whoever has the list's key decides which sellers can be paid, not how much. With it a thief can also stop all payments, and hand the list to a key
-  of their own for good. Owners can then name another list contract. It is on x402 Doctor's server, and signs nothing but this list.
+  of their own for good. Owners can then name another list contract. It is on x402 Doctor's server, has a seed of its own, and signs nothing but this list. Whoever can write the `trust-data` branch, where the daily scan
+  puts its file, chooses the sellers too, up to the next scan.
+- **A version that was signed but not sent can still be sent**, by anyone who asked for it, until another one with its number is. A seller taken off in between is then on for one version more; the robot's next
+  one corrects it.
 - **The list's age counts from the start of the day of its tests**, so a `maxListAge` under two days pays nobody for part of the day.
 - **The list says "passes the daily test"**, not "delivers what it sells".
 - **The owner's key can't be recovered.** Lost means: the agent can pay on, nothing else.

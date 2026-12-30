@@ -6,7 +6,7 @@
   "license": "AGPL-3.0-only",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test tests/vault.spec.mjs"
+    "test": "node --test tests/vault.spec.mjs tests/scripts.spec.mjs"
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1",

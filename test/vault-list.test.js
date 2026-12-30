@@ -10,7 +10,7 @@ const { createPqSigner } = require('../lib/pq-cosign');
 const { buildSellerList, CHAINS, rootOf } = require('../lib/seller-list');
 const { createApp } = require('../server');
 
-const ENV = { PQ_SIGNER_SEED: '11'.repeat(32) }, pq = createPqSigner(ENV, { label: KEY_LABEL });
+const ENV = { VAULT_LIST_SEED: '11'.repeat(32), PQ_SIGNER_SEED: '12'.repeat(32) }, pq = createPqSigner(ENV, { label: KEY_LABEL, seedName: 'VAULT_LIST_SEED' });
 const LIST = '0x00000000000000000000000000000000000000A1', NOW = Date.parse('2026-12-30T12:00:00Z'), DAY = 20817;
 const A = ['0x93053f1e7a5efeda532fe69cbbe43cbec3a0f13f', '0x50ab2018c06c6e4eaa9ba52057eb55ed284912fc', '0x6b0f4651ed42893ab58139938175e4a69f175f25', '0xda60f4d061fc9acf3b107123f0bf44c293b328d0', '0x6e3184c204e596ded89e8a5693b602097f4ab687'];
 const contract = import('../contracts/agent-vault/vault.mjs');
@@ -28,6 +28,7 @@ function world(f, chain = {}, opts = {}) {
     const { method, params } = JSON.parse(init.body);
     w.asked.push([url, method, params[1]]);
     if (w.down?.(url)) throw new Error('down');
+    if (w.broken?.(url)) return new Response(JSON.stringify({ error: { code: -32000, message: 'header not found' } }));
     if (method === 'eth_blockNumber') return new Response(JSON.stringify({ result: '0x10' }));
     assert.equal(params[0].to, LIST);
     const name = Object.keys(w.chain).find((n) => selector(n) === params[0].data);
@@ -83,6 +84,43 @@ test('not signed: another key, an old scan, an older one than on chain, a file t
   await code({ w: down, code: 'chain_unreachable' });
   const half = world(f); half.down = (url) => url.includes('rpc.xlayer.tech'); // the other node answers
   assert.equal((await half.list.next()).current, false);
+  const wrong = world(f); wrong.broken = (url) => url.includes('rpc.xlayer.tech'); // so does it when the first says "error" with HTTP 200
+  assert.equal((await wrong.list.next()).current, false);
+  await code({ w: world(await file([])), code: 'no_file' }); // an empty file is a fault of the scan, not a list to pause everything with
+});
+
+test('an old scan is noticed by the clock of now, also when the file was read days ago and can\'t be read again', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const f = await file(), same = world(f, { root: `0x${f.root}`, total: 5, scanDay: DAY, sequence: 7 }), first = world(f);
+  assert.equal((await same.list.next()).current, true);
+  assert.equal((await first.list.next()).current, false);
+  for (const w of [same, first]) {
+    w.file = null;
+    w.now = NOW + 86_400_000; await w.list.next(); // yesterday's: fine
+    for (const days of [2, 3, 20]) { w.now = NOW + days * 86_400_000; await assert.rejects(w.list.next(), (e) => e.code === 'stale'); }
+  }
+});
+
+test('a blocked seller goes off on an old scan too, with its true day; the others keep their proofs until then', async () => {
+  const V = await contract, f = await file(), rest = A.filter((a) => a !== A[1]), blocked = { [A[1]]: 'stolen key' };
+  const w = world(f, { root: `0x${f.root}`, total: 5, scanDay: DAY, sequence: 7 }, { blocked }); w.now = NOW + 5 * 86_400_000;
+  const s = await w.list.summary();
+  assert.deepEqual([s.known, s.sellers.map((x) => x.pay_to).sort(), s.off.at(-1).reason], [true, [...rest].sort(), 'blocked']);
+  for (const x of s.sellers) assert.deepEqual(x.proof, V.listOf(A).proof(x.pay_to)); // of the list that is on chain now
+  const n = await w.list.next();
+  assert.deepEqual([n.next.root, n.next.sequence, n.next.tested], [V.listOf(rest).root, 8, '2026-12-30']);
+  w.chain = { ...w.chain, root: n.next.root, total: 4, sequence: 8 }; w.now += 20_000;
+  await assert.rejects(w.list.next(), (e) => e.code === 'stale');
+  for (const x of (await w.list.summary()).sellers) assert.deepEqual(x.proof, V.listOf(rest).proof(x.pay_to));
+  // The answer says which blocklist it rests on: the robot waits for the one of its commit (scripts/publish-list.mjs counts it the same way).
+  assert.match(n.blocklist, /^[0-9a-f]{64}$/);
+  assert.notEqual(n.blocklist, (await world(f).list.next()).blocklist);
+});
+
+test('an address that is nobody\'s wallet is not a seller: zero, burned, the dollar itself, the list itself', async () => {
+  const V = await contract, odd = ['0x0000000000000000000000000000000000000000', '0x000000000000000000000000000000000000dead', CHAINS.xlayer.asset, LIST.toLowerCase()];
+  const n = await world(await file([...A, ...odd])).list.next();
+  assert.deepEqual([n.next.root, n.next.total], [V.listOf(A).root, 5]);
 });
 
 test('a blocked seller is left out at once, and nobody left is a paused list', async () => {
@@ -129,6 +167,9 @@ test('the list itself: the same rule as on Solana, with X Layer\'s addresses, ro
   assert.deepEqual(why, { [A[1]]: 'failing', [A[2]]: 'too_new', [A[3]]: 'payto_sanctioned' });
   assert.match(list.off.find((s) => s.reason === 'failing').how_back, /X Layer option/);
   assert.equal(check(list, { now: NOW, blocked: {} }).total, 2);
+  const taken = await buildSellerList({ chain: CHAINS.xlayer, screen: () => false, blocked: { [A[0].toUpperCase().replace('0X', '0x')]: 'x' }, days, now: new Date(NOW),
+    payTos: Object.fromEntries([A[0], A[4], CHAINS.xlayer.asset].map((a) => [a, days[9]])), entries: [A[0], A[4], CHAINS.xlayer.asset].map((a) => shop(a, 'gggggggggg')) });
+  assert.deepEqual([taken.sellers.map((s) => s.pay_to), taken.off.map((s) => s.reason)], [[A[4]], ['blocked']]); // blocked in any capitals; the dollar itself is no seller
   await assert.rejects(buildSellerList({ chain: CHAINS.xlayer, screen: () => false, days, payTos: {}, entries: [], previous: { network: CHAINS.solana.network, state: {}, index_day: days[8] } }), /not eip155:196/);
   assert.equal(require('../lib/seller-list-xlayer-first.json').network, net);
 });
@@ -137,6 +178,8 @@ test('the list has a key of its own, and says which', async () => {
   const k = await createVaultList({ env: ENV, where: {} }).key();
   assert.deepEqual([k.key_hash, keccak256(k.public_key), k.algorithm], [keyHash, keyHash, 'ML-DSA-65']);
   assert.notEqual(createPqSigner(ENV).publicKeyBase64Url, pq.publicKeyBase64Url); // not the one under receipts
+  assert.notEqual(createPqSigner({ PQ_SIGNER_SEED: ENV.VAULT_LIST_SEED }).publicKeyBase64Url, pq.publicKeyBase64Url); // not even from the same seed
+  await assert.rejects(createVaultList({ env: { PQ_SIGNER_SEED: ENV.PQ_SIGNER_SEED }, where: {} }).key(), (e) => e.code === 'not_configured'); // nor does it hang on that seed
   await assert.rejects(createVaultList({ env: {}, where: {} }).key(), (e) => e.code === 'not_configured');
 });
 

@@ -10,6 +10,9 @@ on:
     branches: [master]
   schedule:
     - cron: "47 6,12,18 * * *"
+  push: # a blocked seller goes off at once: --patient waits until the server has the new blocklist
+    branches: [master]
+    paths: [lib/seller-list-blocked.json]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -27,7 +30,7 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,7 +52,10 @@ jobs:
       - name: Publish
         if: steps.ready.outputs.yes == 'true'
         working-directory: contracts/agent-vault
-        run: node scripts/publish-list.mjs $([ "$DRY_RUN" = true ] && echo --dry-run)
+        run: |
+          [ "$DRY_RUN" = true ] && set -- --dry-run
+          case "$GITHUB_EVENT_NAME" in push|workflow_run) set -- "$@" --patient ;; esac
+          node scripts/publish-list.mjs "$@"
         env:
           DRY_RUN: ${{ inputs.dry_run }}
           VAULT_GAS_KEY: ${{ secrets.VAULT_GAS_KEY }}

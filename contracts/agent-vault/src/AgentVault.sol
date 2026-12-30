@@ -100,7 +100,7 @@ contract AgentVault {
     function withdraw(address token, address to, uint256 amount, Approval calldata approval) external {
         _onlyOwner(keccak256(abi.encode("withdraw", token, to, amount)), approval);
         emit Withdrawn(token, to, amount);
-        if (token == address(0)) { // OKB: it can only have come before the vault was made, but then there must be a way out
+        if (token == address(0)) { // OKB: nothing here takes it, but it can come before the vault is made or be forced in, and then there must be a way out
             (bool sent, ) = to.call{value: amount}("");
             if (!sent) revert TransferFailed();
             return;

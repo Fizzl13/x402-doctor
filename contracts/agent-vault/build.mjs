@@ -8,14 +8,15 @@ const solc = createRequire(import.meta.url)("solc");
 const here = fileURLToPath(new URL(".", import.meta.url));
 export const SETTINGS = { optimizer: { enabled: true, runs: 10000, details: { yul: false } }, evmVersion: "cancun", metadata: { bytecodeHash: "none", appendCBOR: false } };
 
-export function compile(dir = "src") {
+// { compiler, settings, contracts }. With { code: true } also what stands on chain, and where its immutables go: for scripts/check.mjs.
+export function compile(dir = "src", { code = false } = {}) {
   const files = readdirSync(here + dir).filter((f) => f.endsWith(".sol")).sort();
   const sources = Object.fromEntries(files.map((f) => [f, { content: readFileSync(`${here}${dir}/${f}`, "utf8") }]));
-  const out = JSON.parse(solc.compile(JSON.stringify({ language: "Solidity", sources, settings: { ...SETTINGS, outputSelection: { "*": { "*": ["abi", "evm.bytecode.object", "evm.deployedBytecode.object"] } } } })));
+  const out = JSON.parse(solc.compile(JSON.stringify({ language: "Solidity", sources, settings: { ...SETTINGS, outputSelection: { "*": { "*": ["abi", "evm.bytecode.object", "evm.deployedBytecode.object", "evm.deployedBytecode.immutableReferences"] } } } })));
   const bad = (out.errors ?? []).filter((e) => e.severity !== "info");
   if (bad.length) throw new Error(bad.map((e) => e.formattedMessage).join("\n"));
   const contracts = {};
-  for (const f of files) for (const [name, c] of Object.entries(out.contracts[f] ?? {})) if (c.evm.bytecode.object) contracts[name] = { abi: c.abi, bytecode: `0x${c.evm.bytecode.object}`, ...(dir === "src" ? { size: c.evm.deployedBytecode.object.length / 2 } : { runtime: `0x${c.evm.deployedBytecode.object}` }) };
+  for (const f of files) for (const [name, c] of Object.entries(out.contracts[f] ?? {})) if (c.evm.bytecode.object) contracts[name] = { abi: c.abi, bytecode: `0x${c.evm.bytecode.object}`, ...(code ? { runtime: `0x${c.evm.deployedBytecode.object}`, immutables: Object.values(c.evm.deployedBytecode.immutableReferences ?? {}).flat() } : dir === "src" ? { size: c.evm.deployedBytecode.object.length / 2 } : { runtime: `0x${c.evm.deployedBytecode.object}` }) };
   return { compiler: solc.version(), settings: SETTINGS, contracts };
 }
 
