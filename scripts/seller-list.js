@@ -9,12 +9,13 @@
 //   node scripts/seller-list.js --list seller-list.json --why <payout address>                 where one seller stands
 //   node scripts/seller-list.js --list seller-list.json --proof <payout address>               token account and proof
 //          (against this file; for the list on chain, which has more accounts: scripts/publish-seller-list.js --proof)
+//   --chain xlayer with any of these: the list of X Layer (contracts/agent-vault) instead of Solana's; no --retest there yet
 //   --first instead of --previous: a list without memory, its past days taken from the index. Only ever done once
 //          (lib/seller-list-first.json); doing it again would forget which addresses are new.
 const fs = require('node:fs');
 const path = require('node:path');
 const { readIndexDir } = require('../lib/index-files');
-const { buildSellerList, proofFor, retestVerdict, endpointsOf } = require('../lib/seller-list');
+const { buildSellerList, proofFor, retestVerdict, endpointsOf, CHAINS } = require('../lib/seller-list');
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -47,11 +48,14 @@ async function retest(entries, payTos, addresses, state, sanctions) {
 }
 
 async function main() {
+  const name = arg('chain', 'solana'), chain = Object.hasOwn(CHAINS, name) ? CHAINS[name] : null;
+  if (!chain) throw new Error(`--chain is ${Object.keys(CHAINS).join(' or ')}`);
+  if (arg('retest') && name !== 'solana') throw new Error('--retest is for the Solana list');
   const listFile = arg('list');
   if (listFile && arg('why')) {
     const list = read(listFile), why = arg('why');
     const row = list.sellers.find((s) => s.pay_to === why) || list.off.find((s) => s.pay_to === why);
-    console.log(row ? JSON.stringify({ listed: !row.reason, index_day: list.index_day, ...row, rule: list.rule }, null, 2) : 'no endpoint in the index pays this address on Solana');
+    console.log(row ? JSON.stringify({ listed: !row.reason, index_day: list.index_day, ...row, rule: list.rule }, null, 2) : `no endpoint in the index pays this address on ${chain.name}`);
     return;
   }
   if (listFile) {
@@ -63,14 +67,14 @@ async function main() {
   const dir = arg('dir', 'trust-data');
   const index = readIndexDir(dir);
   if (!index?.resources) throw new Error(`no index in ${dir}`);
-  const payTos = read(path.join(dir, 'paytos-solana.json')).pay_tos;
+  const payTos = read(path.join(dir, `paytos-${name}.json`)).pay_tos;
   const first = process.argv.includes('--first');
   if (Boolean(arg('previous')) === first) throw new Error('name the previous list (--previous), or --first for a list without memory');
   const previous = first ? null : read(arg('previous'));
   const entries = Object.values(index.resources);
   const sanctions = await loadSanctions();
   const retested = arg('retest') ? await retest(entries, payTos, arg('retest').split(',').map((a) => a.trim()).filter(Boolean), previous?.state, sanctions) : [];
-  const list = await buildSellerList({ entries, days: index.days, payTos, previous, retested, screen: (a) => Boolean(sanctions.check(a)?.listed) });
+  const list = await buildSellerList({ entries, days: index.days, payTos, previous, retested, chain, screen: (a) => Boolean(sanctions.check(a)?.listed) });
   const reasons = {};
   for (const s of list.off) reasons[s.reason] = (reasons[s.reason] || 0) + 1;
   const was = new Set(Object.keys(previous?.state || {}).filter((a) => previous.state[a].on));

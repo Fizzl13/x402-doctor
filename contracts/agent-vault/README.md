@@ -47,6 +47,22 @@ ok  $0.06, above the limit per payment: refused (TetherToken: invalid signature)
 …
 ```
 
+## The seller list, every day
+
+1. The daily scan of x402 Doctor tests every x402 endpoint. [`lib/seller-list.js`](../../lib/seller-list.js) turns that into the list for X Layer, by the
+   same rule as Solana's: on after seven good days, off after three failed days in a row, at once when it is sanctioned or blocked.
+2. x402 Doctor signs the next version with its ML-DSA-65 key: `GET /api/v1/vault/list/next` gives the whole transaction. It only signs what it
+   read and checked itself, on a scan of today or yesterday.
+3. Anyone can send it. [`vault-list.yml`](../../.github/workflows/vault-list.yml) does, with an account that only pays the gas.
+4. An agent gets the sellers and their proofs from `GET /api/v1/vault/list`. A wrong proof is refused by the chain.
+
+On 30 December 2026, 14 of the 15 payout addresses found on X Layer pass.
+
+## Deploying
+
+By hand, with [`agent-vault-deploy.yml`](../../.github/workflows/agent-vault-deploy.yml) (`address`, `dry-run`, `deploy`). About 0.0002 OKB. The addresses go into
+`deployments.json`. After that nobody can change the contracts, and the account that paid for them has no say.
+
 ## Files
 
 | File | What |
@@ -55,6 +71,7 @@ ok  $0.06, above the limit per payment: refused (TetherToken: invalid signature)
 | [`src/AgentVaultFactory.sol`](src/AgentVaultFactory.sol) | makes one, with the owner's signature |
 | [`src/SellerList.sol`](src/SellerList.sol) | the list of sellers, as one Merkle root |
 | [`src/MLDSA65.sol`](src/MLDSA65.sol) | the call to X Layer's precompile |
+| [`scripts/`](scripts) | the rehearsal on the real chain, deploying, publishing the list |
 | [`vault.mjs`](vault.mjs) | keys, signatures, payments and proofs for a program or page |
 | [`out/contracts.json`](out/contracts.json) | ABI and bytecode; `node build.mjs --check` rebuilds and compares |
 | [`THREAT-MODEL.md`](THREAT-MODEL.md) | who can attack it, what stops them, and what is left |
