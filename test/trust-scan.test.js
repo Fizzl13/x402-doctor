@@ -130,6 +130,31 @@ test('scan: a guessed value that gets a 402 is judged (probe kept, marked guesse
   assert.deepEqual([by.refuses.verdict, by.refuses.codes], ['needs_input', ['needs_input']], 'a 404 for a guessed value is not the seller being broken');
 });
 
+test('scan: a payout to the guessed address in the path is not judged; a burn address of the seller still is', async () => {
+  const seller = await listen((req, res) => {
+    if (req.url === '/openapi.json') return res.end('{}');
+    const [, route, address] = req.url.split('/');
+    const payTo = route === 'pay' ? address.toLowerCase() : '0x0000000000000000000000000000000000000000';
+    const challenge = { x402Version: 2, resource: { url: `http://${req.headers.host}${req.url}`, mimeType: 'application/json', description: 'x' }, accepts: [{ scheme: 'exact', network: BASE, amount: '5000', asset: USDC_BASE, payTo, maxTimeoutSeconds: 60, extra: { name: 'USD Coin', version: '2' } }] };
+    res.statusCode = 402;
+    res.setHeader('PAYMENT-REQUIRED', Buffer.from(JSON.stringify(challenge)).toString('base64'));
+    res.end(JSON.stringify(challenge));
+  });
+  const dead = '0x000000000000000000000000000000000000dEaD';
+  const results = await scan(
+    [
+      { key: 'link', url: `${seller}/pay/:address`, template: true, guess: `${seller}/pay/${dead}`, method: 'GET' },
+      { key: 'burns', url: `${seller}/wallet/:address`, template: true, guess: `${seller}/wallet/${dead}`, method: 'GET' },
+      { key: 'listed', url: `${seller}/pay/${dead}`, method: 'GET' },
+    ],
+    { safeFetch: createSafeFetch({ allowPrivate: true, timeoutMs: 2000 }) }
+  );
+  const by = Object.fromEntries(results.map((r) => [r.key, r]));
+  assert.deepEqual([by.link.verdict, by.link.codes, by.link.pay_tos], ['needs_input', ['needs_input'], undefined]);
+  assert.deepEqual([by.burns.verdict, by.burns.codes.includes('payto_burn')], ['no_go', true], "the seller's own zero address");
+  assert.deepEqual([by.listed.verdict, by.listed.codes.includes('payto_burn')], ['no_go', true], 'an address the seller lists itself is what a buyer would pay');
+});
+
 test('politeFetch: User-Agent, at most 2 requests per host, one /openapi.json per origin', async () => {
   let active = 0;
   let peak = 0;

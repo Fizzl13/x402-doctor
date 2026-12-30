@@ -53,6 +53,7 @@ const { BATCH_SCHEMA } = require('./lib/preflight-plus');
 const { STACKS } = require('./lib/stack');
 const { PREFLIGHT_SCHEMA, preflight } = require('./lib/preflight');
 const { createTrustReader } = require('./lib/trust-reader');
+const { networkKeysFor } = require('./lib/trust-index');
 const { createAgentReviews } = require('./lib/agent-reviews');
 const { Readable } = require('node:stream');
 const { createTrustSubmissions, createRouteDiscovery } = require('./lib/trust-submissions');
@@ -1121,12 +1122,16 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // Per-network view of the Trust Index (free): every scanned x402 endpoint that offers a network, payable today
   // or not and why. The /xrpl, /algorand, /stellar and /xlayer pages read it.
   app.get('/api/trust/network', trustLimit, async (req, res) => {
-    const network = String(req.query.network || '').trim().toLowerCase();
-    if (!/^[a-z0-9-]{2,32}(:[a-z0-9-]{1,64})?$/i.test(network)) return res.status(400).json({ error: 'network is required, e.g. /api/trust/network?network=xrpl (a family) or xrpl:0' });
+    const keys = networkKeysFor(req.query.network);
+    if (!keys.length) return res.status(400).json({ error: 'network is required, e.g. /api/trust/network?network=xrpl (a family) or xrpl:0' });
     res.set('Cache-Control', 'public, max-age=600').set('Access-Control-Allow-Origin', '*');
     // The precomputed view file is passed through as it is (Base's was ~22 MB on 25 Oct 2026, in parts): never parsed
     // in Doctor's memory.
-    const opened = trustIndex.openNetwork ? await trustIndex.openNetwork(network).catch(() => null) : null;
+    let opened = null;
+    for (const key of trustIndex.openNetwork ? keys : []) {
+      opened = await trustIndex.openNetwork(key).catch(() => null);
+      if (!opened?.empty) break;
+    }
     if (opened?.empty) return res.json(opened.empty);
     if (opened?.res?.body) {
       res.type('application/json');
@@ -1136,7 +1141,11 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       res.type('application/json');
       return Readable.from(opened.stream).on('error', () => res.destroy()).pipe(res);
     }
-    const view = await trustIndex.byNetwork(network, { waitMs: 8000 });
+    let view = null;
+    for (const key of keys) {
+      view = await trustIndex.byNetwork(key, { waitMs: 8000 });
+      if (!view || view.endpoints) break;
+    }
     if (!view) return res.status(503).json({ error: 'trust index loading, try again shortly' });
     res.json(view);
   });

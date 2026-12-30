@@ -886,7 +886,8 @@ Space waits in `hf-mcp/`. Doctor's own MCP server is `https://x402-doctor.fizzl.
   pages and datasets keep counting registry listings only. At most 25 per host; one that a registry lists later moves to
   the index, and one not payable on any of its last 14 scanned days drops out.
   `GET /api/trust/summary`: totals of the latest scan. `/trust`: the public page, with lookup and the scan's rules.
-- `GET /api/trust/network?network=xrpl` (or an id like `xrpl:0`, free): every scanned x402 endpoint that offers a network,
+- `GET /api/trust/network?network=xrpl` (or an id like `xrpl:0`, free; an id with capitals, such as Solana's
+  `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, is answered with its family, here `solana`): every scanned x402 endpoint that offers a network,
   payable there today or not and why (the scan records `unpayable` networks with their first problem, and in
   `own_client` the networks where the check found nothing wrong but only a payment system's own client pays: Incentiv's two schemes,
   Nevermined plans and Cloudflare pay per crawl; counted in `own_client_now`, not in `payable_now`), grouped per seller site.
