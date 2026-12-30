@@ -432,6 +432,17 @@ test('vet402: two deliveries on one day, the later one wins in either order', ()
   }
 });
 
+test('an address that is not listed takes no place from one that is', async () => {
+  let go;
+  const gate = new Promise((r) => { go = r; });
+  const asked = [];
+  const d = createDeliveryElsewhere({ sources: [nohumansSource()], listed: async (u) => { await gate; return u.endsWith('/listed'); }, fetchImpl: async (u) => { asked.push(u); return known({ id: 'a', status: 'verified', paid_verified: true, paid_verified_at: T1 }); } });
+  const all = [1, 2, 3, 4, 'listed'].map((x) => d.forUrl(`https://a.example/${x}`, { waitMs: 1000 }));
+  go();
+  assert.deepEqual((await Promise.all(all)).map(Boolean), [false, false, false, false, true]);
+  assert.equal(asked.length, 1);
+});
+
 test('the web routes: one endpoint may ask live, a batch may not', async () => {
   const { createApp } = require('../server');
   const asked = [];

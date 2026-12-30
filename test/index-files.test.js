@@ -159,6 +159,8 @@ test('scan merge: shares become one index in parts; a share that did not finish 
   writeIndexDir(dir, before);
   const todo = { date: '2026-10-26', resources: Object.values(before.resources).map((x) => ({ key: x.url, url: x.url, description: x.d })), added: [], hub_merchants: [], kept: { updated: '2026-10-25', resources: Object.values(before.resources).slice(0, 2).map((x) => ({ key: x.url, url: x.url, method: 'GET', history: 'g' })), known: [Object.values(before.resources)[0].url] } };
   const forgotten = todo.kept.known[0];
+  const bare = todo.resources[2].key; // a list read today has it, without a description
+  todo.resources[2].description = '';
   delete todo.resources.find((x) => x.key === forgotten).description;
   const result = (x) => ({ key: x.key, url: x.url, method: 'GET', verdict: 'go', codes: [], price_usd: 0.01, networks: ['eip155:8453'], ms: 5 });
   const mine = (share) => todo.resources.filter((x) => shareOf(hostOf(x), 2) === share);
@@ -180,10 +182,25 @@ test('scan merge: shares become one index in parts; a share that did not finish 
   assert.ok(logs.some((l) => l.includes('h1.example: 2 (404 x2)')));
   assert.ok(fs.existsSync(path.join(dir, 'paytos.json')));
   assert.equal(index.resources[forgotten].d, '', 'no description of a list that is no longer read');
+  assert.equal(before.resources[bare].d.length > 0 && index.resources[bare].d === '', true, 'no older text either');
   assert.equal(before.resources[forgotten].d.length > 0 && index.resources[todo.resources[1].key].d.length > 0, true);
   const kept = JSON.parse(fs.readFileSync(path.join(dir, 'kept.json'), 'utf8'));
   assert.equal(kept.updated, '2026-10-26');
   assert.deepEqual(kept.resources.map(([url, , h]) => [url, h]), todo.kept.resources.map((r) => [r.url, mine(0).some((x) => x.key === r.key) ? 'gg' : 'g-']), 'an unfinished share drops nothing');
+
+  // An endpoint no list has any more: its older text stays, except at the first scan with the kept list of 30 Dec 2026.
+  const gone = todo.resources[3].key;
+  const without = (updated) => {
+    const d = tmp();
+    writeIndexDir(d, before);
+    console.log = () => {};
+    try { merge({ ...todo, resources: todo.resources.filter((x) => x.key !== gone), kept: { updated, resources: [], known: [] } }, done.map((s) => ({ ...s, results: s.results.filter((x) => x.key !== gone) })), { out: d }); } finally { console.log = log; }
+    return readIndexDir(d).resources;
+  };
+  assert.equal(without('2026-12-31')[gone].d, before.resources[gone].d);
+  const first = without('2026-12-30');
+  assert.equal(first[gone].d, '');
+  assert.equal(first[todo.resources[1].key].d, before.resources[todo.resources[1].key].d);
 });
 
 test('compacter: shares repeated values without changing the data, and shared lists cannot be changed', () => {

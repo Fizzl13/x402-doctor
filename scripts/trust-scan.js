@@ -202,6 +202,11 @@ function merge(todo, done, { out }) {
     const entry = index.resources[keyOf(url)];
     if (entry) entry.d = descriptions.get(keyOf(url)) || '';
   }
+  // Once, at the first scan with the kept list of 30 Dec 2026: every other endpoint loses its older text too (no list has it
+  // any more, or its share didn't finish), because the index doesn't say which list wrote it.
+  if (todo.kept?.updated === '2026-12-30') {
+    for (const [key, entry] of Object.entries(index.resources)) entry.d = descriptions.get(key) || '';
+  }
   // Only what was scanned today stays: an endpoint a registry lists now, or that stopped being payable, drops out.
   const submitted = mergeIndex(previousSubmitted, all.filter((r) => addedKeys.has(r.key)), { date: todo.date });
   submitted.resources = Object.fromEntries(Object.entries(submitted.resources).filter(([key]) => addedKeys.has(key)));

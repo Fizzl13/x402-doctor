@@ -814,6 +814,18 @@ test('x402-list.com: only the records of services it has more of than the other 
   urls.length = 0;
   assert.equal((await run({}, { maxRecords: 1 })).length, 1);
   assert.equal(urls.length, 3, 'two pages and one record');
+  // More services than places: half of the places go round by day, and none is always left out.
+  const warned = console.warn; const said = []; console.warn = (l) => said.push(l);
+  const days = [];
+  try {
+    for (let day = 0; day < 2; day++) {
+      urls.length = 0;
+      await run({}, { maxRecords: 2, now: () => day * 86_400_000 });
+      days.push(urls.slice(2));
+    }
+  } finally { console.warn = warned; }
+  assert.deepEqual(days, [['/new-one', '/last'], ['/new-one', '/more']]);
+  assert.deepEqual(said, Array(2).fill('x402-list.com: 1 of 3 services left for another day'));
   let clock = 0;
   const real0 = console.warn; console.warn = () => {};
   try { assert.equal((await run({}, { now: () => (clock += 1000), budgetMs: 4500 })).length, 2, 'a slow day: what was read in time'); } finally { console.warn = real0; }
@@ -826,7 +838,7 @@ test('x402-list.com: only the records of services it has more of than the other 
   await assert.rejects(loadX402ListCatalog({ retryDelays: [], fetchImpl: async () => new Response('no', { status: 404 }) }), /x402-list.com HTTP 404/);
 });
 
-test('kept endpoints: tested on until a list has them or they were not payable at their last 14 checks; one letter a day', () => {
+test('kept endpoints: tested on until they were not payable at their last 14 checks; one letter a day', () => {
   const { keptResources, nextKept, notListedYet } = require('../lib/trust-scan');
   const state = { updated: '2026-12-30', resources: [
     ['https://a.example/x', 'POST', 'gg'],
@@ -950,7 +962,8 @@ test('the plan: vet402 adds what no registry lists, and the scan goes on when it
   const out = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'plan-'));
   const real = globalThis.fetch;
   const quiet = [console.log, console.warn];
-  const keptFirst = { updated: '2026-12-30', resources: [['https://k.example/only-there', 'GET', 'g'], ['https://b.example/quote', 'GET', 'g']] };
+  const keptFirst = { updated: '2026-12-30', resources: [['https://k.example/only-there', 'GET', 'g'], ['https://b.example/quote', 'GET', 'g'], ['https://dead.example/x', 'GET', 'n'.repeat(14)]] };
+  let todo;
   const run = async (vet) => {
     globalThis.fetch = async (url) => {
       const u = new URL(url);
@@ -959,7 +972,7 @@ test('the plan: vet402 adds what no registry lists, and the scan goes on when it
       return new Response('no', { status: 404 });
     };
     console.log = console.warn = () => {};
-    try { return (await plan({ out, limit: 0, keptFirst })).resources.map((r) => r.url); } finally { globalThis.fetch = real; [console.log, console.warn] = quiet; }
+    try { todo = await plan({ out, limit: 0, keptFirst }); return todo.resources.map((r) => r.url); } finally { globalThis.fetch = real; [console.log, console.warn] = quiet; }
   };
   const registry = ['https://a.example/v4/tokens/:mint/holders', 'https://b.example/quote'];
   const rows = ['https://a.example/v4/tokens/test/holders', 'https://b.example/quote', 'https://c.example/celo/rate'].map((url) => ({ url, method: 'GET' }));
@@ -967,6 +980,8 @@ test('the plan: vet402 adds what no registry lists, and the scan goes on when it
   assert.deepEqual(await run(() => new Response('no', { status: 404 })), [...registry, 'https://k.example/only-there']);
   // On a list for a day: checked once, and still kept for when that list loses it.
   assert.deepEqual(await run(() => Response.json({ rows: [{ url: 'https://k.example/only-there', method: 'GET' }], next_cursor: null })), [...registry, 'https://k.example/only-there']);
+  assert.deepEqual(todo.kept.resources.map((r) => r.url), ['https://k.example/only-there', 'https://b.example/quote']);
+  assert.deepEqual(todo.kept.known, keptFirst.resources.map((r) => r[0]), 'every one of them, for the descriptions');
   // Yesterday's kept.json goes before the first list.
   require('node:fs').writeFileSync(require('node:path').join(out, 'kept.json'), JSON.stringify({ updated: '2026-12-31', resources: [] }));
   assert.deepEqual(await run(() => new Response('no', { status: 404 })), registry);

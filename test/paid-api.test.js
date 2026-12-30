@@ -22,6 +22,7 @@ const PAY_TO_SOLANA = 'ATWJ82T8nRdQwZnaysB68N5EpaSvLRsQP4h6eWmaJBH9';
 
 const servers = [];
 const state = { verify: 0, settle: 0, extensions: null, chainDown: false };
+const askedElsewhere = [];
 function listen(handler) {
   return new Promise((resolve) => {
     const server = http.createServer(handler).listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`));
@@ -118,7 +119,9 @@ test.before(async () => {
     return json(res, { jsonrpc: '2.0', id, error: { message: 'unsupported' } });
   });
   const payerCluster = createPayerCluster({ rpcUrls: chainUrl }); // only the fake chain, no public nodes behind it
-  const app = createApp({ allowPrivate: true, env, bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, trustIndex, payerCluster });
+  // Who asked for the latest purchase elsewhere, and whether live (one endpoint) or not (a batch).
+  const deliveryElsewhere = { refresh: async () => {}, forUrl: async (url, opts) => { askedElsewhere.push([url, opts.live]); return null; } };
+  const app = createApp({ allowPrivate: true, env, bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) }, trustIndex, payerCluster, deliveryElsewhere });
   api = await new Promise((resolve) => {
     const server = app.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`));
     servers.push(server);
@@ -699,7 +702,8 @@ test('preflight batch: $0.005 for up to 10 endpoints; input checked before payme
   assert.equal((await fetch(`${api}/api/v1/preflight/batch?url=${encodeURIComponent(JSON.stringify(eleven))}`)).status, 400, 'still at most 10');
 
   // The same url twice counts once; the unreachable one is "no_go" (no 402), not an error for the rest.
-  const res = await payingFetch()(q([targetUrl, targetUrl, 'http://127.0.0.1:1/paid'], '&max_usd=0.05'));
+  askedElsewhere.length = 0;
+  const res = await payingFetch()(q([targetUrl, targetUrl, 'http://127.0.0.1:1/paid'], '&max_usd=0.07'));
   const out = await res.json();
   assert.equal(res.status, 200, JSON.stringify(out));
   assert.equal(out.count, 2);
@@ -710,6 +714,11 @@ test('preflight batch: $0.005 for up to 10 endpoints; input checked before payme
   assert.equal(Object.values(out.counts).reduce((a, b) => a + b, 0), 2);
   assert.equal(out.receipt.route, 'GET /api/v1/preflight/batch');
   assert.equal(state.settle, 1);
+  assert.deepEqual(askedElsewhere.map((a) => a[1]), [false, false], 'a batch asks nobody per endpoint');
+  // The same endpoint on its own right after: not the batch's cached answer.
+  askedElsewhere.length = 0;
+  assert.equal((await payingFetch()(`${api}/api/v1/preflight?url=${encodeURIComponent(targetUrl)}&max_usd=0.07`)).status, 200);
+  assert.deepEqual(askedElsewhere.map((a) => a[1]), [true]);
 });
 
 test('preflight deep: $0.01; the preflight plus the full diagnosis, daily history, seller and domain checks', async () => {
