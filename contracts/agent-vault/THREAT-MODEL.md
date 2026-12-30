@@ -31,6 +31,7 @@ one of the day's `perDay` numbers, to an address on the seller list of that mome
 - **An NFT sent to a vault stays there.** Tokens and OKB can be withdrawn; nothing else has a way out.
 - **The token.** USD₮0 can be upgraded, and its maker can block an address. The vault can't help that.
 - **The precompile** is X Layer's. If the chain changed it, the owner's checks would change with it.
+- **The SDK** that makes the owner's key and signatures is X Layer's too (`xlayer-pqc/`), on `@noble/post-quantum`. It is copied at one commit, and a test compares it with its checksums; it was read, not audited.
 - **The list is Fizzl's.** Whoever has the list's key decides which sellers can be paid, not how much. With it a thief can also stop all payments, and hand the list to a key
   of their own for good. Owners can then name another list contract. It is on x402 Doctor's server, has a seed of its own, and signs nothing but this list. Whoever can write the `trust-data` branch, where the daily scan
   puts its file, chooses the sellers too, up to the next scan.

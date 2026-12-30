@@ -160,9 +160,8 @@ export async function postQuantumCheck(ask, message = toHex("Only my key may cha
   const key = newOwner().key, signature = key.sign(message);
   const changed = message.slice(0, -1) + (parseInt(message.slice(-1), 16) ^ 1).toString(16);
   const one = async (id, pk, m) => {
-    const said = await ask("eth_call", [{ to: V.PRECOMPILE, data: concatHex([pk, signature, m]) }, "latest"]);
-    if (!/^0x0{63}[01]$/.test(said ?? "")) throw new Error("X Layer gave no answer to this question.");
-    return { id, valid: said.endsWith("1") };
+    const said = await ask("eth_call", [V.askPrecompile(pk, signature, m), "latest"]);
+    try { return { id, valid: V.precompileSays(said) }; } catch { throw new Error("X Layer gave no answer to this question."); }
   };
   return { key, signature, answers: await Promise.all([one("good", key.publicKey, message), one("changed", key.publicKey, changed), one("other", newOwner().key.publicKey, message)]) };
 }
