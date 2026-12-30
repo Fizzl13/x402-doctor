@@ -132,7 +132,7 @@
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const DOT = { visible: 'degraded', not_seen: 'not_checked', post_quantum: 'ok', split: 'ok', cannot_say: 'not_checked' };
-const KEY = { visible: 'it sent transactions there, so its key is visible', not_seen: 'no transaction seen there', contract: 'a contract itself', unknown: 'could not be read' };
+const KEY = { visible: 'it sent transactions there, so its key is visible', not_seen: 'no transaction seen there', contract: 'a contract itself', no_key: 'an address without a key', unknown: 'could not be read' };
 const link = (href, text) => { const a = el('a', '', text); if (/^https:\/\//.test(href)) { a.href = href; a.rel = 'noopener'; a.target = '_blank'; } return a; };
 let asks = 0;
 function show(...nodes) { const box = el('div', 'result'); box.append(...nodes); $('answer').replaceChildren(box); }

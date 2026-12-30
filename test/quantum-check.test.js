@@ -101,8 +101,8 @@ test('EVM: a chain that does not answer is named; without Ethereum or Base there
     assert.equal(d.outcome, 'cannot_say', name);
     assert.match(d.why, new RegExp(name));
   }
-  const seen = await world({ chains: { Ethereum: { down: true }, Base: { nonce: 5 } } }).check();
-  assert.equal(seen.outcome, 'visible', 'one signature is enough, whatever is down');
+  const seen = await world({ chains: { Base: { down: true }, Polygon: { nonce: 5 } } }).check();
+  assert.equal(seen.outcome, 'visible', 'one signature is enough, whatever else is down');
   await assert.rejects(world({ chains: Object.fromEntries(EVM.map((c) => [c.name, { down: true }])) }).check(), { statusCode: 502, code: 'chain_unreachable' });
 });
 
@@ -143,6 +143,35 @@ test('EVM: an address without a key is not called visible', async () => {
   assert.equal((await world({ chains: { Base: { nonce: 3 }, 'BNB Chain': { nonce: 1 } }, codes: { [l1]: '0x6080' } }).check()).outcome, 'visible', 'BNB Chain takes no deposits from Ethereum');
 });
 
+test('EVM: without Ethereum it can\'t be told whether deposits made the count; owners are looked at the same way', async () => {
+  const unsure = await world({ chains: { Ethereum: { down: true }, Base: { nonce: 3 } } }).check();
+  assert.equal(unsure.outcome, 'cannot_say');
+  assert.match(unsure.why, /Ethereum didn't answer/);
+  const [plain, alias] = [`0x${'c1'.repeat(20)}`, `0x${'c2'.repeat(20)}`];
+  const dead = '0x000000000000000000000000000000000000dead';
+  const l1 = `0x${(BigInt(alias) - 0x1111000000000000000000000000000000001111n).toString(16)}`;
+  const owners = `0x${[pad('20'), pad('3'), pad(plain), pad(alias), pad(dead)].map((w) => w.slice(2)).join('')}`;
+  const accounts = { [plain]: { nonce: 3 }, [alias]: { nonce: 9 }, [dead]: { nonce: 1 } };
+  const d = await world({ chains: { Base: { code: '0x6080', owners } }, accounts, codes: { [l1]: '0x6080' } }).check();
+  assert.deepEqual(d.owners.map((o) => o.key), ['visible', 'no_key', 'no_key']);
+  const blind = await world({ chains: { Ethereum: { down: true }, Base: { code: '0x6080', owners } }, accounts }).check();
+  assert.deepEqual(blind.owners.map((o) => o.key), ['unknown', 'unknown', 'no_key']);
+  const polygon = await world({ chains: { Ethereum: { down: true }, Polygon: { code: '0x6080', owners } }, accounts }).check();
+  assert.equal(polygon.owners[0].key, 'visible', 'Polygon takes no such deposits');
+});
+
+test('a check ends in time, whatever the nodes do', async () => {
+  let asked = 0;
+  const hang = (_url, { signal }) => { asked++; return new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason))); };
+  const { check } = createQuantumCheck({ fetchImpl: hang, timeoutMs: 80, totalMs: 100 });
+  const keep = setTimeout(() => {}, 5000); // the limits themselves don't keep the process going
+  await assert.rejects(check(R1), { code: 'chain_unreachable' });
+  assert.equal(asked, 2, 'the third node is not asked any more');
+  // Also in the middle of a question that would take much longer.
+  await assert.rejects(createQuantumCheck({ fetchImpl: hang, timeoutMs: 60_000, totalMs: 100 }).check(R1), { code: 'chain_unreachable' });
+  clearTimeout(keep);
+});
+
 test('EVM: what was looked at has no empty line', async () => {
   const d = await world({ chains: Object.fromEntries(EVM.map((c) => [c.name, c.name === 'BNB Chain' ? { nonce: 1 } : { down: true }])) }).check();
   assert.deepEqual(d.looked_at, ['transaction count and code: BNB Chain']);
@@ -167,7 +196,7 @@ test('Solana and Stellar: the address is the key, except for a program or a cont
 
 test('Algorand: how the account signs, also after it handed its signing over', async () => {
   const [own, other] = ['RWPYGV7I3P3L6EK72TVDGNMVRIONR6WCDCCLWLWO3DLUWUHKMSMJ6QHAAE', '2U3EALOHKQR4EYSTCP2LV35LPCM2ETYPPXJWXLONICXSEZJC3BCMNJ6P4Y'];
-  const run = (accounts, status = 200, last = []) => createQuantumCheck({ fetchImpl: async (url) => { if (url.includes('/v2/transactions?')) return json({ transactions: last }); const a = accounts[url.split('/').pop()]; return a ? json({ account: { 'current-round': 9, ...a } }, status) : json({ message: 'no accounts found' }, 404); } }).check(own);
+  const run = (accounts, status = 200) => createQuantumCheck({ fetchImpl: async (url) => { const u = new URL(url); if (u.pathname === '/v2/transactions') { const sender = u.searchParams.get('address'); const kind = { sig: 'sig', pqsig: 'pqsig', msig: 'multisig', lsig: 'logicsig' }[accounts[sender]?.['sig-type']]; return json({ transactions: kind ? [{ sender, signature: { [kind]: {} } }] : [] }); } const a = accounts[u.pathname.split('/').pop()]; return a ? json({ account: { 'current-round': 9, ...a } }, status) : json({ message: 'no accounts found' }, 404); } }).check(own);
   assert.equal((await run({ [own]: { 'sig-type': 'sig' } })).outcome, 'visible');
   assert.equal((await run({ [own]: { 'sig-type': 'pqsig' } })).outcome, 'post_quantum');
   assert.equal((await run({ [own]: { 'sig-type': 'msig' } })).outcome, 'visible');
@@ -183,7 +212,7 @@ test('Algorand: how the account signs, also after it handed its signing over', a
 
 test('Algorand: the signature under the last transaction of a rekeyed account counts only when its new signer put it there', async () => {
   const [own, other] = ['RWPYGV7I3P3L6EK72TVDGNMVRIONR6WCDCCLWLWO3DLUWUHKMSMJ6QHAAE', '2U3EALOHKQR4EYSTCP2LV35LPCM2ETYPPXJWXLONICXSEZJC3BCMNJ6P4Y'];
-  const run = (last) => createQuantumCheck({ fetchImpl: async (url) => (url.includes('/v2/transactions?') ? json({ transactions: url.includes(own) ? last : [] }) : url.endsWith(own) ? json({ account: { 'current-round': 9, 'sig-type': 'pqsig', 'auth-addr': other } }) : json({}, 404)) }).check(own);
+  const run = (last) => createQuantumCheck({ fetchImpl: async (url) => (url.includes('/v2/transactions?') ? json({ transactions: url.includes(own) ? last.map((t) => ({ sender: own, ...t })) : [] }) : url.includes(own) ? json({ account: { 'current-round': 9, 'sig-type': 'pqsig', 'auth-addr': other } }) : json({}, 404)) }).check(own);
   assert.equal((await run([{ 'auth-addr': other, signature: { pqsig: {} } }])).outcome, 'post_quantum');
   assert.equal((await run([{ 'auth-addr': other, signature: { multisig: {} } }])).outcome, 'visible');
   assert.equal((await run([{ signature: { pqsig: {} } }])).outcome, 'cannot_say', 'the rekeying itself, signed with the old Falcon key');
@@ -194,8 +223,8 @@ test('Algorand: what an account signed before counts, also when it is closed, wa
   const [own, other] = ['RWPYGV7I3P3L6EK72TVDGNMVRIONR6WCDCCLWLWO3DLUWUHKMSMJ6QHAAE', '2U3EALOHKQR4EYSTCP2LV35LPCM2ETYPPXJWXLONICXSEZJC3BCMNJ6P4Y'];
   const third = '737777777777777777777777777777777777777777777777777UFEJ2CI';
   const run = (accounts, sentBy = {}) => createQuantumCheck({ fetchImpl: async (url) => {
-    if (url.includes('/v2/transactions?')) return json({ transactions: sentBy[new URL(url).searchParams.get('address')] ?? [] });
-    const a = accounts[url.split('/').pop()];
+    if (url.includes('/v2/transactions?')) { const who = new URL(url).searchParams.get('address'); return json({ transactions: (sentBy[who] ?? []).map((t) => ({ sender: who, ...t })) }); }
+    const a = accounts[new URL(url).pathname.split('/').pop()];
     return a ? json({ 'current-round': 9, account: a }) : json({}, 404);
   } }).check(own);
   const chained = { [own]: { 'auth-addr': other }, [other]: { 'sig-type': 'pqsig', 'auth-addr': third } };
@@ -212,13 +241,26 @@ test('Algorand: what an account signed before counts, also when it is closed, wa
   assert.equal((await logic({ logic: 'x', 'multisig-signature': {} })).title, 'The public keys are visible');
   assert.equal((await logic({ logic: 'x' })).title, 'This address has no key');
   assert.match((await run({})).why, /no transaction sent/);
+
+  // What an application sends comes back as the transaction around it, which somebody else signed.
+  for (const signature of [{ sig: 'x' }, { pqsig: {} }]) {
+    const around = [{ sender: third, signature, 'inner-txns': [{ sender: own }] }];
+    const app = await run({ [own]: {} }, { [own]: around });
+    assert.deepEqual([app.outcome, app.title], ['cannot_say', 'This looks like the account of an application']);
+    const pool = await run({ [own]: { 'auth-addr': other } }, { [own]: [{ signature: { logicsig: { logic: 'x' } } }], [other]: [{ sender: third, signature }] });
+    assert.deepEqual([pool.outcome, pool.title], ['cannot_say', 'This looks like the account of an application'], 'handed over to an application');
+  }
+
+  // Handed over to a Falcon account, closed by that one, and filled again: the first key signs, whatever the sig-type says.
+  const left = await run({ [own]: { 'sig-type': 'pqsig' } }, { [own]: [{ 'auth-addr': other, signature: { pqsig: {} } }] });
+  assert.equal(left.outcome, 'cannot_say');
+  assert.equal((await run({ [own]: { 'sig-type': 'pqsig' } }, { [own]: [{ 'auth-addr': other, signature: { pqsig: {} } }, { signature: { sig: 'x' } }] })).outcome, 'visible');
 });
 
-test('Algorand: the second node is asked when the first one is out of its free answers', async () => {
-  const hosts = [];
-  const { check } = createQuantumCheck({ fetchImpl: async (url) => { hosts.push(new URL(url).host); return hosts.length === 1 ? new Response('Daily free limit reached', { status: 200 }) : json({ 'current-round': 9, account: { 'sig-type': 'sig' } }); } });
-  assert.equal((await check('RWPYGV7I3P3L6EK72TVDGNMVRIONR6WCDCCLWLWO3DLUWUHKMSMJ6QHAAE')).outcome, 'visible');
-  assert.equal(new Set(hosts).size, 2);
+test('Algorand: a node that is out of its free answers is named as such', async () => {
+  const run = (answer) => createQuantumCheck({ fetchImpl: async () => answer }).check('RWPYGV7I3P3L6EK72TVDGNMVRIONR6WCDCCLWLWO3DLUWUHKMSMJ6QHAAE');
+  await assert.rejects(run(new Response('Daily free API quota exceeded', { status: 403 })), { statusCode: 502, code: 'chain_unreachable', message: /no more questions right now/ });
+  await assert.rejects(run(new Response('nothing readable', { status: 200 })), { code: 'chain_unreachable', message: /didn't answer/ });
 });
 
 // Two keys of the documentation's kind: any 33 bytes make an address.
@@ -288,7 +330,8 @@ test('XRP Ledger: signers count together, also with a regular key of their own',
   assert.match(one.why, /1 of its 2 signers/);
   const twice = await ledger({ ...off, txs: [{ ...received, Account: R2, SigningPubKey: K2 }, { ...received, Account: R2, SigningPubKey: K2 }] }).check();
   assert.equal(twice.outcome, 'cannot_say', 'the same signer twice is still one');
-  assert.equal((await ledger({ ...off, txs: [{ ...received, Account: OTHER, SigningPubKey: K3 }] }).check()).outcome, 'not_seen', 'for its own account a signer may use any key of that account');
+  assert.equal((await ledger({ ...off, quorum: 1, txs: [{ ...received, Account: OTHER, SigningPubKey: K3 }] }).check()).outcome, 'visible', 'the regular key a signer uses for its own account signs here too');
+  assert.equal((await ledger({ ...off, quorum: 1, txs: [{ ...received, Account: OTHER, Delegate: R1, SigningPubKey: K3 }] }).check()).outcome, 'not_seen', 'somebody signed in its place');
 });
 
 test('XRP Ledger: a key shown in a batch, and a batch that is not read', async () => {
@@ -304,7 +347,7 @@ test('XRP Ledger: a key shown in a batch, and a batch that is not read', async (
 
 test('XRP Ledger: an account that nobody has a key of', async () => {
   const hole = await ledger({ root: { RegularKey: 'rrrrrrrrrrrrrrrrrrrrBZbvji' }, flags: { disableMasterKey: true }, txs: [sent(K1)] }).check();
-  assert.deepEqual([hole.outcome, hole.title], ['cannot_say', 'This address has no key']);
+  assert.deepEqual([hole.outcome, hole.title], ['cannot_say', 'No key can sign for this account']);
   for (const id of ['AMMID', 'VaultID']) assert.match((await ledger({ root: { [id]: 'AB'.repeat(32) }, flags: { disableMasterKey: true }, txs: [received] }).check()).why, /No key signs for it/, id);
   const { check } = createQuantumCheck({ fetchImpl: () => assert.fail('no network needed') });
   assert.equal((await check('rrrrrrrrrrrrrrrrrrrrrhoLvTp')).title, 'This address has no key');
