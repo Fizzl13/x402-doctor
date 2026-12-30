@@ -34,6 +34,16 @@ test('hint: none when Fizzl Pay would not pay it', () => {
   assert.equal(fizzlPayHint({ ...ok, reasons: [] }), null);
 });
 
+test('hint: on X Layer only for an endpoint that passed long enough, at the same payout address', () => {
+  const ok = { url: 'https://seller.test/w', method: 'GET', network: 'eip155:196', offered: [{ ...base(0.01), pay_to: `0x${'22'.repeat(20)}` }], reasons: only, record: { days_checked: 10, days_payable: 10, pay_to_known: ['eip155:8453'] } };
+  assert.match(fizzlPayHint(ok).note, /on X Layer/);
+  assert.equal(fizzlPayHint({ ...ok, record: { ...ok.record, pay_to_known: [] } }), null, 'an address the scan doesn\'t know yet');
+  assert.equal(fizzlPayHint({ ...ok, record: null }), null, 'never tested');
+  assert.equal(fizzlPayHint({ ...ok, record: { ...ok.record, days_checked: 6, days_payable: 6 } }), null, 'six days');
+  assert.equal(fizzlPayHint({ ...ok, record: { ...ok.record, days_payable: 8 } }), null, '80% of the days');
+  assert.equal(fizzlPayHint({ ...ok, reasons: [...only, { level: 'caution', code: 'payto_changed', message: 'x' }] }), null, 'a new payout address');
+});
+
 test("hint networks are exactly the ones Fizzl Pay's 402 offers (with every network set up)", () => {
   const env = {
     AGENT_PAYOUT_WALLET: '0x1111111111111111111111111111111111111111', AGENT_PAYOUT_WALLET_SOLANA: 'ATWJ82ZyPLMjgbJ3G9Lr5QUxFgnsyTnX4dhDV3VnYw1v',

@@ -237,7 +237,7 @@
     <h2 id="howTitle">How it works</h2>
     <p class="intro">No bridge, no swap, no gas on Base and no second wallet for a one-cent call.</p>
     <ol class="steps">
-      <li><h3>Ask</h3><p><code>POST /v1/pay?url=&lt;the endpoint&gt;</code> answers with a 402: the price in every coin below. Asking costs nothing.</p></li>
+      <li><h3>Ask</h3><p><code>POST /v1/pay?url=&lt;the endpoint&gt;</code> answers with a 402: the price in the coins below. Asking costs nothing.</p></li>
       <li><h3>Check</h3><p>Before any payment, x402 Doctor checks the seller: sanctions (OFAC), its track record and known bait.</p></li>
       <li><h3>Quote</h3><p>The seller's price plus 2% (at least $0.002), up to $1 a call.</p></li>
       <li><h3>Pay</h3><p>Your agent pays on its own chain. Fizzl pays the seller in USDC on Base and returns its answer, with a signed receipt.</p></li>
@@ -263,6 +263,7 @@
     <li>USDC · Avalanche</li>
     <li>USDC · Celo</li>
     <li>USDC · Monad</li>
+    <li>USD₮0 · X Layer (tested endpoints)</li>
     <li>USDC · Base</li>
   </ul>
     </div>

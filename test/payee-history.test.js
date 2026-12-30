@@ -2,7 +2,7 @@
 // preflight's payto_changed and price_changed.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { payToMap, mergePayTo, mergePrice, changeReasons } = require('../lib/payee-history');
+const { payToMap, mergePayTo, mergePrice, changeReasons, knownPayTo } = require('../lib/payee-history');
 const { mergeIndex } = require('../lib/trust-scan');
 
 const A = '0x1111111111111111111111111111111111111111';
@@ -20,6 +20,18 @@ test('payToMap: one fingerprint per network, EVM case-insensitive, Solana case-s
   assert.deepEqual(payToMap([{ network: 'eip155:8453' }, null]), {});
 });
 
+test('knownPayTo: only where a scan of a week ago already saw this address', () => {
+  const now = Date.parse('2026-10-20T12:00:00Z'), two = [opt('eip155:8453', A), opt('solana:x', SOL)], of = (payto, options = two) => knownPayTo({ record: { payto }, options, now });
+  const a = payToMap(two);
+  assert.deepEqual(of({ a, s: '2026-10-01' }), ['eip155:8453', 'solana:x']);
+  assert.deepEqual(of({ a: payToMap([two[1]]), s: '2026-10-01' }), ['solana:x'], 'never seen on Base');
+  assert.deepEqual(of({ a, s: '2026-10-01', f: { 'eip155:8453': '2026-10-15' } }), ['solana:x'], 'on Base for five days');
+  assert.deepEqual(of({ a, s: '2026-10-15', c: ['eip155:8453'] }), [], 'something moved five days ago: an earlier move elsewhere could hide behind it');
+  assert.deepEqual(of({ a, s: '2026-10-15' }), [], 'the first addresses it has are five days old');
+  assert.deepEqual(of({ a, s: '2026-10-01' }, [opt('eip155:8453', B)]), [], 'another address now');
+  assert.deepEqual([of(undefined), knownPayTo({ record: null, options: two }), of({ a, s: '2026-10-01' }, [])], [[], [], []]);
+});
+
 test('mergePayTo: a new or dropped network is no change; another address on the same network is', () => {
   const base = payToMap([opt('eip155:8453', A)]);
   const first = mergePayTo(undefined, base, '2026-10-01');
@@ -28,6 +40,11 @@ test('mergePayTo: a new or dropped network is no change; another address on the 
   const plusSol = mergePayTo(first, payToMap([opt('solana:x', SOL)]), '2026-10-03');
   assert.equal(plusSol.s, '2026-10-01');
   assert.equal(plusSol.c, undefined);
+  assert.deepEqual(plusSol.f, { 'solana:x': '2026-10-03' }, 'the day it was added, while that is new');
+  assert.deepEqual(mergePayTo(plusSol, base, '2026-10-10').f, plusSol.f);
+  assert.equal(mergePayTo(plusSol, base, '2026-10-11').f, undefined);
+  const both = mergePayTo(first, payToMap([opt('eip155:8453', B), opt('solana:x', SOL)]), '2026-10-03');
+  assert.deepEqual([both.s, both.c, both.f], ['2026-10-03', ['eip155:8453'], { 'solana:x': '2026-10-03' }], 'one moved and one new on the same day');
   const moved = mergePayTo(plusSol, payToMap([opt('eip155:8453', B)]), '2026-10-30');
   assert.equal(moved.s, '2026-10-30');
   assert.deepEqual(moved.c, ['eip155:8453']);

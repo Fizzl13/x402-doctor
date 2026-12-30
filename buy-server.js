@@ -282,6 +282,13 @@ function payRoute(env, quotes, publicUrl, { ccd = createCcd({ env }) } = {}) {
       return null;
     }
   };
+  // USD₮0 on X Layer, for agents that pay out of a vault there (contracts/agent-vault): only at an endpoint with a record as
+  // long as that vault's seller list asks (lib/buy/pay-url.js, proven).
+  const xlayerPrice = (ctx) => {
+    const usd = ctx.adapter?.req?.res?.locals?.payQuote?.proven ? price(ctx) : null;
+    return usd ? { amount: usdt0Amount(usd), asset: XLAYER_USDT0, extra: { name: 'USD₮0', version: '1' } } : null;
+  };
+  const xlayer = xlayerPayTo(env);
   const xrpl = xrplPayTo(env);
   const algorand = algorandPayTo(env);
   const stellar = stellarPayTo(env);
@@ -295,6 +302,7 @@ function payRoute(env, quotes, publicUrl, { ccd = createCcd({ env }) } = {}) {
     ...(algorand ? [{ scheme: 'exact', price, network: ALGORAND, payTo: algorand, maxTimeoutSeconds: 300 }] : []),
     ...(stellar ? [{ scheme: 'exact', price, network: STELLAR, payTo: stellar, maxTimeoutSeconds: 300 }] : []),
     ...(monad ? [{ scheme: 'exact', price, network: MONAD, payTo: monad, maxTimeoutSeconds: 300 }] : []),
+    ...(xlayer ? [{ scheme: 'exact', price: xlayerPrice, network: XLAYER, payTo: xlayer, maxTimeoutSeconds: 300 }] : []),
     ...extraEvmAccepts(env, price, { maxTimeoutSeconds: 300 }),
     ...celoAccepts(env, price, { maxTimeoutSeconds: 300 }),
     // Concordium: USDR, and CCD at the chain's own rate (lib/concordium-ccd.js, with CONCORDIUM_CCD=on), settled by our
@@ -307,7 +315,7 @@ function payRoute(env, quotes, publicUrl, { ccd = createCcd({ env }) } = {}) {
     accepts,
     // CDP's validator and facilitator take at most 500 characters here (learnings, 18 Nov; x402-doctor#731, 11 Dec 2026:
     // the 680-character text with the Concordium sentence was refused); test/ccd-refund.test.js checks the longest case.
-    description: `Pay any x402 endpoint on Base with the coin your agent holds: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand, Stellar or Base, RLUSD or XRP on XRPL, or CCD. Name it (?url=, ?method=): Fizzl checks it, pays it on Base for its price + ${Math.round(FEE_SHARE * 100)}% (min $${FEE_MIN_USD}, max $${PAY_CAP_USD}) and returns the answer; no charge if it fails.${concordiumPayTo(env) ? ` On Concordium${env.CONCORDIUM_PAY_FLOOR !== 'off' ? ` at least $${Number(env.CONCORDIUM_MIN_USD ?? 0.05)}` : ''} (we pay its network fee), your wallet sends the CCD before the endpoint answers, so when it doesn't deliver the CCD is sent back${createCcdRefund(env).enabled ? ' at once' : ' by hand'}.` : ''}`,
+    description: `Pay any x402 endpoint on Base with your agent's coin: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand, Stellar or Base, USD₮0 on X Layer (if proven), RLUSD or XRP on XRPL, or CCD. Name it (?url=, ?method=): Fizzl checks it, pays its price + ${Math.round(FEE_SHARE * 100)}% (min $${FEE_MIN_USD}, max $${PAY_CAP_USD}) and returns the answer; no charge if it fails.${concordiumPayTo(env) ? ` On Concordium${env.CONCORDIUM_PAY_FLOOR !== 'off' ? ` at least $${Number(env.CONCORDIUM_MIN_USD ?? 0.05)}` : ''} (we pay its network fee), your wallet sends the CCD before the endpoint answers, so when it doesn't deliver the CCD is sent back${createCcdRefund(env).enabled ? ' at once' : ' by hand'}.` : ''}`,
     mimeType: 'application/json',
     serviceName: 'Fizzl Pay',
     // At most 5: the x402 schema refuses a sixth tag (the 26 Nov route had 6, and the Bazaar did not list it).
@@ -950,7 +958,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
       if (q.seller_usd > budget.left()) throw new PayError(503, 'Fizzl Pay has spent its budget for today; try again tomorrow. Nothing was charged.');
       res.locals.payQuote = q;
       res.locals.vaultCreditUsd = q.fee_usd; // the seller's price passes through: Fizzl Pass credit is over the fee
-      res.set('x-fizzl-pay-quote', JSON.stringify({ seller_usd: q.seller_usd, fee_usd: q.fee_usd, total_usd: q.total_usd, ...(q.sealed ? { sealed_delivery: true } : {}) }));
+      res.set('x-fizzl-pay-quote', JSON.stringify({ seller_usd: q.seller_usd, fee_usd: q.fee_usd, total_usd: q.total_usd, ...(q.sealed ? { sealed_delivery: true } : {}), ...(q.proven || !xlayerPayTo(env) ? {} : { x_layer: 'not for this endpoint now: x402 Doctor\'s daily test has to know it, and its payout address on Base, for 7 days' }) }));
       return next();
     } catch (err) {
       if (!err.status) console.error('[pay] quote', err);
@@ -972,7 +980,7 @@ function createBuyApp({ env = process.env, deps = {}, paywall = null, resourceSe
   app.post(PAY_ROUTE, gate((res) => ({ onUnpaid: unpaidFor(res.locals.payHost), hold: () => unsettled.hold(res.locals.payQuote.seller_usd) })), async (req, res) => {
     const q = res.locals.payQuote;
     try {
-      const out = await payUrl(q, { body: q.method === 'POST' ? JSON.stringify(req.body ?? {}) : undefined, sealKey: res.locals.sealKey }, { safeFetch, sanctions, trustIndex, lure, capUsd: payCap, refusals, payFetch: payWallet.payFetch, balance: payWallet.balance, budget });
+      const out = await payUrl(q, { body: q.method === 'POST' ? JSON.stringify(req.body ?? {}) : undefined, sealKey: res.locals.sealKey, network: payloadOf(req.get('payment-signature') || req.get('x-payment'))?.accepted?.network ?? null }, { safeFetch, sanctions, trustIndex, lure, capUsd: payCap, refusals, payFetch: payWallet.payFetch, balance: payWallet.balance, budget });
       res.locals.spentUsd = out.paid.seller_usd;
       const delivery = deliveries.record(req, out);
       if (delivery) out.delivery = delivery;
@@ -1074,7 +1082,7 @@ function llmsTxt(publicUrl, payText) {
 
 - POST ${publicUrl}${BUY_ROUTE} with {"need": "${EXAMPLE_NEED}"} ($${PRICE_USD})
 - GET ${publicUrl}/v1/pick?need=… (free, ${FREE_PER_HOUR} an hour): which service would be bought, and why
-- Fizzl Pay: POST ${publicUrl}${PAY_ROUTE}?url=<x402 endpoint>&method=GET|POST (a POST body is passed on): pays an endpoint that takes USDC on Base with the coin your agent already holds: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand or Stellar, RLUSD or XRP on the XRP Ledger, or USDC on Base itself. The 402 asks its price plus ${Math.round(FEE_SHARE * 100)}% (at least $${FEE_MIN_USD}), up to $${PAY_CAP_USD}; the endpoint is checked first, and nothing is charged when it doesn't deliver. Send X-Sealed-Delivery (a fresh X-Wing public key) and a seller that offers sealed delivery answers sealed to it: Fizzl Pay passes it on without being able to read it (https://github.com/Fizzl13/x402-doctor/blob/master/docs/sealed-delivery.md)
+- Fizzl Pay: POST ${publicUrl}${PAY_ROUTE}?url=<x402 endpoint>&method=GET|POST (a POST body is passed on): pays an endpoint that takes USDC on Base with the coin your agent already holds: USDC on Solana, Polygon, Arbitrum, Avalanche, Monad, Algorand or Stellar, USD₮0 on X Layer (for endpoints that passed x402 Doctor's daily test on at least 7 days), RLUSD or XRP on the XRP Ledger, or USDC on Base itself. The 402 asks its price plus ${Math.round(FEE_SHARE * 100)}% (at least $${FEE_MIN_USD}), up to $${PAY_CAP_USD}; the endpoint is checked first, and nothing is charged when it doesn't deliver. Send X-Sealed-Delivery (a fresh X-Wing public key) and a seller that offers sealed delivery answers sealed to it: Fizzl Pay passes it on without being able to read it (https://github.com/Fizzl13/x402-doctor/blob/master/docs/sealed-delivery.md)
 - MCP: ${publicUrl}/mcp (tools x402_pick, free, x402_buy, $${PRICE_USD} paid inside the call over x402, and feedback, free)
 - Feedback: POST ${publicUrl}/feedback {"message", "type"?, "payment"?: {"tx", "network"}} (free): tell Fizzl what is missing or broken; name the payment if a paid buy went wrong
 - Who gets paid: ERC-8004 agent #988891; every payTo is covered by a payee delegation its agent wallet signed (ERC-8478)

@@ -37,8 +37,13 @@ one of the day's `perDay` numbers, to an address on the seller list of that mome
 - **A version that was signed but not sent can still be sent**, by anyone who asked for it, until another one with its number is. A seller taken off in between is then on for one version more; the robot's next
   one corrects it.
 - **The list's age counts from the start of the day of its tests**, so a `maxListAge` under two days pays nobody for part of the day.
+- **A listed seller can pass money on.** Fizzl Pay is on the list and pays sellers on Base for a vault. Its server lets X Layer pay only for endpoints that passed the daily test for
+  a week, at an address on Base that the test has known for a week (`lib/buy/pay-url.js`, `proven`). A thief with the agent's key then needs what the list asks too: a service that passes for a week. But that rule is
+  Fizzl's to keep, the chain can't see it.
 - **The list says "passes the daily test"**, not "delivers what it sells".
 - **The owner's key can't be recovered.** Lost means: the agent can pay on, nothing else.
-- **A payment must settle on the day it was signed for.** One that is signed just before midnight UTC and sent after it is refused; nothing is lost.
+- **A payment must settle on the day it was signed for.** One that is signed just before midnight UTC and sent after it is refused, and the vault
+  loses nothing. Fizzl Pay can: it pays the seller first, so a vault that refuses at settlement (midnight, a new list, stopped, emptied) costs Fizzl one purchase, with a limit a day. The agent here signs nothing that
+  could still be on its way at midnight.
 - **The day limit counts payments, not dollars.** A refused or unsent payment leaves its number free; two payments with one number can't both land.
 - **No outside audit.** Small amounts only.

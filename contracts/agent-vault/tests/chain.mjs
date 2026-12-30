@@ -4,10 +4,10 @@ import { keccak256, toHex } from "viem";
 import * as V from "../vault.mjs";
 import { HOME } from "./world.mjs";
 
-export function chain(w) {
+export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
   const sent = new Map(), state = w.evm.stateManager;
   const answer = async (method, [a] = []) => {
-    w.now = Math.floor(Date.now() / 1000);
+    w.now = clock();
     if (method === "eth_chainId") return "0xc4";
     if (method === "eth_requestAccounts") return [HOME];
     if (method === "wallet_switchEthereumChain") return null;
@@ -15,12 +15,16 @@ export function chain(w) {
     if (method === "eth_getCode") return bytesToHex(await state.getCode(at(a)));
     if (method === "eth_getBalance") return toHex((await state.getAccount(at(a)))?.balance ?? 0n);
     if (method === "eth_getTransactionReceipt") return sent.get(a) ?? null;
+    if (method === "eth_getLogs") {
+      if (Number(BigInt(a.toBlock) - BigInt(a.fromBlock)) >= 100) throw Object.assign(new Error("block range greater than 100 max"), { code: -32602 });
+      return [...sent.values()].flatMap((r) => r.logs).filter((l) => BigInt(l.blockNumber) >= BigInt(a.fromBlock) && BigInt(l.blockNumber) <= BigInt(a.toBlock) && l.address === a.address.toLowerCase() && a.topics.every((t, i) => t.toLowerCase() === l.topics[i]));
+    }
     const send = method === "eth_sendTransaction";
     if (!send && method !== "eth_call") throw Object.assign(new Error(`no ${method} here`), { code: -32601 });
     if (!send) await state.checkpoint();
     const r = await w.raw(a.to, a.data, a.from ? { caller: at(a.from), origin: at(a.from) } : {}), data = bytesToHex(r.execResult.returnValue);
     if (!send) await state.revert();
-    if (send) { const hash = keccak256(toHex(`${sent.size}${a.data}`)); sent.set(hash, { status: r.execResult.exceptionError ? "0x0" : "0x1" }); return hash; }
+    if (send) { const hash = keccak256(toHex(`${sent.size}${a.data}`)); const block = toHex(sent.size + 2), logs = r.execResult.exceptionError ? [] : (r.execResult.logs ?? []).map(([to, topics, d], i) => ({ address: bytesToHex(to), topics: topics.map((t) => bytesToHex(t)), data: bytesToHex(d), logIndex: toHex(i), transactionHash: hash, blockNumber: block })); sent.set(hash, { status: r.execResult.exceptionError ? "0x0" : "0x1", logs }); return hash; }
     if (r.execResult.exceptionError) throw Object.assign(new Error("execution reverted"), { code: 3, data });
     return data;
   };

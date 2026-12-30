@@ -23,7 +23,7 @@ agent signs an x402 payment  ->  facilitator  ->  USD₮0: transferWithAuthoriza
 
 The agent pays any x402 seller that takes USD₮0 on X Layer, with an "exact" payment. The seller and the facilitator need nothing new:
 the facilitator code of `@x402/evm` 2.34.0 takes these payments as they are. The agent does: it signs with `signPayment` from [`vault.mjs`](vault.mjs) and counts its
-payments of the day itself (the standard client picks a random number, which the vault refuses). The vault answers the
+payments of the day itself (the standard client picks a random number, which the vault refuses): see [An agent that buys](#an-agent-that-buys). The vault answers the
 token's question (EIP-1271) **at the moment the money moves**, so a seller that went off the list a minute ago is not paid.
 
 ## How the day limit works without bookkeeping
@@ -52,6 +52,35 @@ ok  a seller that is not on the list: refused (TetherToken: invalid signature)
 ok  $0.06, above the limit per payment: refused (TetherToken: invalid signature)
 …
 ```
+
+## An agent that buys
+
+[`agent.mjs`](agent.mjs) is `fetch` for an agent with a vault. The key it holds can pay listed sellers inside the rules, and nothing else.
+
+```js
+import { vaultPayer } from "./agent.mjs";
+const pay = vaultPayer({ vault: "0x…", key: process.env.VAULT_AGENT_KEY, code: "0x02eeA0E066faC7F2b2082F07Ad115a7675852A46" });
+const { response, payment } = await pay("https://…", {}, { max: "0.01" });   // max: the most this call may cost, in dollars
+```
+
+Before anything is sent it reads the vault, takes the seller's proof from x402 Doctor, picks the next free number of the day and asks X Layer whether this very payment
+would go through. If not, it throws `NotPaid` with a reason (`not_listed`, `too_much`, `used_up`, `empty` …). X Layer's node gets the signed payment
+for that question, so "not paid" means that nothing went to the seller. Afterwards `payment.paid` is what the chain says: `true` this payment moved the money, `false` it didn't and can't any
+more, `null` not known (yet). When the answer got lost, `pay.again(payment)` sends the same payment once more: the token takes it once. A seller that offers x402 payment ids, as Fizzl Pay
+does, then gives the answer that got lost; another seller can say that it is already paid. One program at a time per agent key: two can pick the same number of the day, and then one of the two isn't paid.
+
+```sh
+VAULT_AGENT_KEY=0x… node scripts/pay.mjs <vault> <url> --max 0.01 --dry-run    # without --dry-run it pays
+```
+
+**Sellers on Base.** Most x402 sellers take only USDC on Base. With `{ max, through: FIZZL_PAY }` (`--fizzl-pay`) the vault pays [Fizzl Pay](https://buy.fizzl.eu/v1/pay), whose address is on the
+seller list; Fizzl Pay pays the seller on Base and passes the answer on, for the price plus 2% (at least $0.002). It takes a payment from X Layer only for an endpoint that passed the
+daily test on at least 7 days, at a payout address on Base that the test has known as long: as strict as the list. X Layer keeps the vault's limits and pays only Fizzl Pay; which seller comes after that is checked by Fizzl's server, not by the chain.
+
+**Agents from other chains.** The agent only signs. It needs no account, no OKB and no node on X Layer, so any agent that can hold a key can use a vault, whatever chain it lives on
+otherwise. The money in the vault has to be USD₮0 on X Layer.
+
+[`vault-pay.yml`](../../.github/workflows/vault-pay.yml) does this on GitHub: one purchase by hand, and those of [`purchases.json`](purchases.json) every day while `VAULT_PAY_DAILY` is on.
 
 ## The seller list, every day
 
@@ -90,6 +119,7 @@ key (`listKeyDigest` and `signDigest` in [`vault.mjs`](vault.mjs)), then the new
 | [`src/MLDSA65.sol`](src/MLDSA65.sol) | the call to X Layer's precompile |
 | [`scripts/`](scripts) | the rehearsal on the real chain, deploying, comparing what is there, publishing the list |
 | [`vault.mjs`](vault.mjs) | keys, signatures, payments and proofs for a program or page |
+| [`agent.mjs`](agent.mjs) | `fetch` for an agent that pays out of a vault |
 | [`wallet.mjs`](wallet.mjs) | what the page [x402-doctor.fizzl.eu/vault](https://x402-doctor.fizzl.eu/vault) and an agent do with a vault: make one, read it, pay, change it. `npm run build` puts it in one file for the page |
 | [`tests/page-server.mjs`](tests/page-server.mjs) | that page on your own machine, with X Layer replaced by an EVM in memory |
 | [`out/contracts.json`](out/contracts.json) | ABI and bytecode; `node build.mjs --check` rebuilds and compares |
