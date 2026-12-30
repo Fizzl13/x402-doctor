@@ -2,10 +2,11 @@
 // real one answers the same is scripts/on-x-layer.mjs. No network, no real key.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createCustomCommon, Mainnet } from "@ethereumjs/common";
 import { createEVM } from "@ethereumjs/evm";
 import { createAddressFromString, createAccount, hexToBytes, bytesToHex } from "@ethereumjs/util";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
-import { decodeErrorResult, decodeFunctionResult, encodeAbiParameters, encodeDeployData, keccak256, toHex, zeroAddress, zeroHash } from "viem";
+import { decodeErrorResult, decodeEventLog, decodeFunctionResult, encodeAbiParameters, encodeDeployData, keccak256, toHex, sha256, zeroAddress, zeroHash } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { readFileSync } from "node:fs";
 import { compile } from "../build.mjs";
@@ -19,11 +20,12 @@ const ANYONE = privateKeyToAccount(`0x${"a1".repeat(32)}`).address;
 const agent = privateKeyToAccount(`0x${"b2".repeat(32)}`), thief = privateKeyToAccount(`0x${"c3".repeat(32)}`);
 const owner = V.ownerKey(new Uint8Array(32).fill(1)), other = V.ownerKey(new Uint8Array(32).fill(2)), listKey = V.ownerKey(new Uint8Array(32).fill(3));
 const [SHOP, SHOP2, SHOP3, CROOK, HOME] = ["51", "52", "53", "66", "77"].map((b) => privateKeyToAccount(`0x${b.repeat(32)}`).address);
-const T0 = 20820 * 86400 + 3600, CHAIN = 1; // the EVM in memory is chain 1
+const T0 = 20820 * 86400 + 3600, CHAIN = V.X_LAYER;
 const usd = (n) => BigInt(Math.round(n * 1e6));
 
 async function world({ precompile = true, rules = {} } = {}) {
   const evm = await createEVM({
+    common: createCustomCommon({ chainId: CHAIN }, Mainnet),
     ...(precompile ? { customPrecompiles: [{ address: createAddressFromString(PRE), function: ({ data }) => {
       const ok = data.length >= 5261 && (() => { try { return ml_dsa65.verify(data.slice(1952, 5261), data.slice(5261), data.slice(0, 1952)); } catch { return false; } })();
       return { executionGasUsed: 9000n + 6n * BigInt(Math.ceil(data.length / 32)), returnValue: hexToBytes(toHex(ok ? 1n : 0n, { size: 32 })) };
@@ -42,9 +44,10 @@ async function world({ precompile = true, rules = {} } = {}) {
       try { const e = decodeErrorResult({ abi: [...c.abi, ...AgentVault.abi, ...SellerList.abi], data }); error = e.errorName === "Error" ? e.args[0] : e.errorName; } catch { /* no reason given */ }
       return { error };
     }
+    w.said = (r.execResult.logs ?? []).map(([, topics, d]) => { try { return decodeEventLog({ abi: [...AgentVaultFactory.abi, ...AgentVault.abi, ...SellerList.abi], topics: topics.map((t) => bytesToHex(t)), data: bytesToHex(d) }); } catch { return null; } });
     return { ok: true, gas: r.execResult.executionGasUsed, result: data === "0x" ? undefined : decodeFunctionResult({ abi: c.abi, functionName: fn, data }) };
   };
-  w.raw = raw;
+  w.raw = raw; w.evm = evm;
   w.token = await deploy(MockToken); w.token2 = await deploy(MockToken);
   w.list = await deploy(SellerList, [listKey.hash]);
   w.factory = await deploy(AgentVaultFactory);
@@ -96,7 +99,7 @@ test("a stolen agent key: no other seller, no more a payment, no more a day, no 
   await no({ nonce: `0x01${V.dayNonce(w.now, 0).slice(4)}` }); // the same number with something above it
   await no({ nonce: keccak256("0x01") });
   await no({ by: thief });
-  await no({ chainId: 2 });
+  await no({ chainId: 1 });
   // Another transfer than the one signed.
   await no({ change: { to: CROOK } });
   await no({ change: { value: String(usd(0.02)) } });
@@ -156,7 +159,7 @@ test("the list changes only with the list's ML-DSA-65 key, in order, and never b
   await no({ sequence: 2, total: 0 }, "BadList");
   await no({ sequence: 2, root: zeroHash }, "BadList");
   await no({ sequence: 2, key: other }, "BadSignature");
-  for (const signed of [{ sequence: 1 }, { total: 4 }, { root: keccak256("0x01") }, { scanDay: day - 1 }, { chainId: 196 }, { list: w.factory }]) await no({ sequence: 2, signed }, "BadSignature");
+  for (const signed of [{ sequence: 1 }, { total: 4 }, { root: keccak256("0x01") }, { scanDay: day - 1 }, { chainId: 1 }, { list: w.factory }]) await no({ sequence: 2, signed }, "BadSignature");
   const change = async (sequence, by, next, proofBy = next) => {
     const d = V.listKeyDigest({ chainId: CHAIN, list: w.list, sequence, newHash: next.hash });
     return w.call(SellerList, w.list, "changeKey", [BigInt(sequence), by.publicKey, V.signDigest(by, d), next.publicKey, V.signDigest(proofBy, d)]);
@@ -164,7 +167,10 @@ test("the list changes only with the list's ML-DSA-65 key, in order, and never b
   assert.equal((await change(2, other, other)).error, "BadSignature");
   assert.equal((await change(2, listKey, other, listKey)).error, "BadSignature"); // the new key must sign too
   assert.equal((await change(3, listKey, other)).error, "BadSequence");
+  const elsewhere = V.listKeyDigest({ chainId: 1, list: w.list, sequence: 2, newHash: other.hash });
+  assert.equal((await w.call(SellerList, w.list, "changeKey", [2n, listKey.publicKey, V.signDigest(listKey, elsewhere), other.publicKey, V.signDigest(other, elsewhere)])).error, "BadSignature");
   assert.equal((await change(2, listKey, other)).ok, true);
+  assert.deepEqual(w.said, [{ eventName: "KeyChanged", args: { keyHash: other.hash } }]);
   await no({ sequence: 3 }, "BadSignature");
   assert.equal((await w.publish({ sequence: 3, key: other })).ok, true);
   assert.equal((await w.pay()).ok, true);
@@ -177,11 +183,16 @@ test("only the owner's ML-DSA-65 key changes the rules, once per signature", asy
   assert.equal((await set({ key: other })).error, "BadSignature");
   assert.equal((await set({ nonce: 1n })).error, "BadSignature");
   assert.equal((await set({ vault: w.list })).error, "BadSignature");
-  assert.equal((await set({ chainId: 196 })).error, "BadSignature");
+  assert.equal((await set({ chainId: 1 })).error, "BadSignature");
   assert.equal((await set({ action: V.actions.setRules(w.rules) })).error, "BadSignature");
   assert.equal((await set({ deadline: w.now - 1 })).error, "Expired");
+  // Another deadline than the one signed.
+  const signed = V.approve(owner, { chainId: CHAIN, vault: w.vault, nonce: 0n, deadline: w.now - 1, action });
+  assert.equal((await w.call(AgentVault, w.vault, "setRules", [next, { ...signed, deadline: BigInt(w.now + 600) }])).error, "BadSignature");
   assert.equal((await w.call(AgentVault, w.vault, "rules")).result.perPayment, usd(0.05));
-  assert.equal((await set({ nonce: 0n })).ok, true);
+  assert.equal((await set({ nonce: 0n, deadline: w.now })).ok, true); // the deadline itself still counts
+  assert.equal(w.said[0].eventName, "RulesChanged");
+  assert.equal(w.said[0].args.rules.perPayment, usd(1));
   assert.equal((await set({ nonce: 0n })).error, "BadSignature"); // again
   const have = (await w.call(AgentVault, w.vault, "rules")).result;
   assert.deepEqual({ ...have, token: have.token.toLowerCase(), list: have.list.toLowerCase() }, next);
@@ -205,13 +216,43 @@ test("only the owner takes money out; a token that says no is an error", async (
   assert.equal((await out({ key: other })).error, "BadSignature");
   assert.equal((await out({ action: V.actions.withdraw(w.token, HOME, usd(1)) })).error, "BadSignature");
   assert.equal((await out({ action: V.actions.withdraw(w.token, CROOK, usd(4)) })).error, "BadSignature");
+  assert.equal((await out({ action: V.actions.withdraw(w.token2, HOME, usd(4)) })).error, "BadSignature");
   assert.equal((await out({ nonce: 0n })).ok, true);
+  assert.deepEqual([w.said[0].eventName, w.said[0].args.token.toLowerCase(), w.said[0].args.to, w.said[0].args.amount], ["Withdrawn", w.token, HOME, usd(4)]);
   assert.equal((await out({ nonce: 0n })).error, "BadSignature");
   assert.deepEqual([await w.balance(HOME), await w.balance(w.vault)], [usd(4), usd(6)]);
   assert.equal((await out({}, HOME, usd(7))).error, "TransferFailed");
   assert.equal((await out({}, HOME, 1n, SHOP)).error, "TransferFailed"); // no contract there
   await w.call(MockToken, w.token, "setRefuse", [true]);
   assert.equal((await out()).error, "TransferFailed");
+});
+
+test("OKB that was sent before the vault was made can be taken out, by the owner only", async () => {
+  const w = await world();
+  const salt = keccak256("0x08"), coins = async (a) => (await w.evm.stateManager.getAccount(createAddressFromString(a)))?.balance ?? 0n;
+  const where = V.vaultAddress({ factory: w.factory, code: (await w.call(AgentVaultFactory, w.factory, "code")).result, ownerHash: owner.hash, rules: w.rules, salt });
+  await w.raw(where, "0x", { value: 1000n });
+  assert.equal((await w.create(w.rules, salt)).ok, true);
+  w.vault = where;
+  const out = (amount, o = {}, to = HOME) => w.owner("withdraw", [zeroAddress, to, amount], { action: V.actions.withdraw(zeroAddress, to, amount), ...o });
+  assert.equal((await out(400n, { key: other })).error, "BadSignature");
+  assert.equal((await out(1001n)).error, "TransferFailed");
+  assert.equal((await out(1n, {}, w.list)).error, "TransferFailed"); // it takes no coins
+  assert.equal((await out(400n)).ok, true);
+  assert.deepEqual([await coins(HOME), await coins(where)], [400n, 600n]);
+});
+
+test("a withdrawal that failed can be sent again until its deadline, and only as it was signed", async () => {
+  const w = await world();
+  const args = [w.token, HOME, usd(20)], deadline = w.now + 600, approval = V.approve(owner, { chainId: CHAIN, vault: w.vault, nonce: 0n, deadline, action: V.actions.withdraw(...args) });
+  const send = () => w.call(AgentVault, w.vault, "withdraw", [...args, approval]);
+  assert.equal((await send()).error, "TransferFailed"); // it has 10
+  await w.call(MockToken, w.token, "mint", [w.vault, usd(15)]);
+  w.now = deadline + 1;
+  assert.equal((await send()).error, "Expired");
+  w.now = deadline;
+  assert.equal((await send()).ok, true);
+  assert.equal((await send()).error, "BadSignature");
 });
 
 test("another owner's key takes over only when both keys sign", async () => {
@@ -224,6 +265,7 @@ test("another owner's key takes over only when both keys sign", async () => {
   assert.equal((await change(other, other)).error, "BadSignature");
   assert.equal((await change(owner, owner)).error, "BadSignature");
   assert.equal((await change(owner, other)).ok, true);
+  assert.deepEqual(w.said, [{ eventName: "OwnerChanged", args: { ownerKeyHash: other.hash } }]);
   const next = { ...w.rules, perDay: 0 };
   assert.equal((await w.owner("setRules", [next], { action: V.actions.setRules(next) })).error, "BadSignature");
   assert.equal((await w.owner("setRules", [next], { action: V.actions.setRules(next), key: other })).ok, true);
@@ -237,10 +279,14 @@ test("a vault is made only with its owner's signature, where vaultOf says, once"
   assert.equal((await w.create(w.rules, salt, owner, { salt: zeroHash })).error, "BadSignature");
   assert.equal((await w.create(w.rules, salt, owner, { ownerHash: other.hash })).error, "BadSignature");
   assert.equal((await w.create(w.rules, salt, owner, { factory: w.list })).error, "BadSignature");
+  assert.equal((await w.create(w.rules, salt, owner, { chainId: 1 })).error, "BadSignature");
+  assert.equal((await w.create(w.rules, salt, owner, { rules: { ...w.rules, perDay: 4 } })).error, "BadSignature");
   const where = (await w.call(AgentVaultFactory, w.factory, "vaultOf", [owner.hash, w.rules, salt])).result;
   assert.equal(V.vaultAddress({ factory: w.factory, code: (await w.call(AgentVaultFactory, w.factory, "code")).result, ownerHash: owner.hash, rules: w.rules, salt }), where);
   const made = await w.create(w.rules, salt);
   assert.equal(made.result, where);
+  assert.deepEqual(w.said.map((e) => e.eventName), ["Created", "RulesChanged", "VaultCreated"]);
+  assert.deepEqual(w.said[2].args, { vault: where, ownerKeyHash: owner.hash, agent: agent.address });
   assert.equal((await w.call(AgentVault, where, "ownerKeyHash")).result, owner.hash);
   const code = (await w.call(AgentVaultFactory, w.factory, "code")).result;
   for (const at of [where, code]) assert.equal((await w.call(AgentVault, at, "setup", [other.hash, w.rules])).error, "AlreadySetUp");
@@ -274,13 +320,24 @@ test("on a chain without the precompile nothing verifies", async () => {
   assert.equal((await w.publish()).error, "BadSignature");
 });
 
+test("a key that nobody could keep is not made, and a payment number stays inside its day", () => {
+  for (const seed of [undefined, null, "11".repeat(32), new Uint8Array(31), new Uint8Array(33)]) assert.throws(() => V.ownerKey(seed), /seed of 32 bytes/);
+  for (const n of [-1, 2 ** 32, 1.5, "1", undefined]) assert.throws(() => V.dayNonce(T0, n), /payment number/);
+  assert.equal(BigInt(V.dayNonce(T0, 2 ** 32 - 1)), (20820n << 32n) + 0xffffffffn);
+});
+
 test("listOf: a proof for every seller at every size, none for others, the order doesn't matter", async () => {
   const w = await world();
+  // The form of the tree, written out: sha256(0x00 || address), sha256(0x01 || lower || higher).
+  const leaf = (a) => sha256(`0x00${a.slice(2)}`), [lo, hi] = [leaf(SHOP), leaf(SHOP2)].sort();
+  assert.deepEqual([V.listOf([SHOP]).root, V.listOf([SHOP, SHOP2]).root], [leaf(SHOP), sha256(`0x01${lo.slice(2)}${hi.slice(2)}`)]);
+  assert.equal((await w.publish({ sequence: 2, root: leaf(SHOP), total: 1 })).ok, true);
+  assert.deepEqual(w.said, [{ eventName: "Published", args: { sequence: 2n, root: leaf(SHOP), total: 1, scanDay: 20820 } }]);
   const some = Array.from({ length: 9 }, (_, i) => privateKeyToAccount(toHex(1000 + i, { size: 32 })).address);
   for (let size = 1; size <= 9; size++) {
     const l = V.listOf(some.slice(0, size)), scanDay = Math.floor(w.now / 86400);
     assert.equal(V.listOf(some.slice(0, size).reverse()).root, l.root);
-    assert.equal((await w.publish({ sequence: size + 1, root: l.root, total: l.total, scanDay })).ok, true);
+    assert.equal((await w.publish({ sequence: size + 2, root: l.root, total: l.total, scanDay })).ok, true);
     for (const [i, a] of some.entries()) {
       const { result } = await w.call(SellerList, w.list, "listed", [a, 86400n, l.proof(a) ?? l.proof(some[0])]);
       assert.equal(result, i < size, `size ${size}, seller ${i}`);

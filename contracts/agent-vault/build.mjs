@@ -1,4 +1,4 @@
-// Compiles src/ to out/contracts.json (ABI, bytecode, a hash of each source). `node build.mjs --check` says whether what is committed is
+// Compiles src/ to out/contracts.json (ABI and bytecode). `node build.mjs --check` says whether what is committed is
 // what the sources give. The compiler is pinned; its Yul optimizer is off (bug UnusedStoreEliminatorStaleOverlap in 0.8.13 – 0.9.0).
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";

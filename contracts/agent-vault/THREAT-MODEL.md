@@ -15,7 +15,7 @@ one of the day's `perDay` numbers, to an address on the seller list of that mome
 | 6 | Pay a seller that dropped off, with an old proof | the proof is folded to the root of now | `the list: …` |
 | 7 | Stop the list's updates so that a bad seller stays on | an older list than `maxListAge` pays nobody | `the list: …` |
 | 8 | Publish a list of one's own, or an old one | ML-DSA-65 over chain, list, number, root, total and day; the next number only; no day before the last one | `the list changes only…` |
-| 9 | Use an owner's signature twice, or elsewhere | bound to the chain, the vault, `ownerNonce`, a deadline and the exact action | `only the owner's…`, `only the owner takes…` |
+| 9 | Use an owner's signature twice, on other chains, or elsewhere | bound to the chain, the vault, `ownerNonce`, a deadline and the exact action | `only the owner's…`, `only the owner takes…` |
 | 10 | Move the borders between key, signature and message (the precompile gets them joined) | both lengths are fixed | `a key or signature of another length…` |
 | 11 | Set up someone else's vault, or the shared code | the factory sets up in the same transaction; a second setup is refused | `a vault is made only…` |
 | 12 | Make a vault with a key that nobody has | the owner's key signs the creation | `a vault is made only…` |
@@ -25,10 +25,15 @@ one of the day's `perDay` numbers, to an address on the seller list of that mome
 ## What is left
 
 - **The agent's key is ordinary ECDSA**, like every X Layer transaction. A quantum computer that breaks it has what a thief has: `perPayment × perDay` a day, at
-  listed sellers. Around midnight UTC two days' worth can go in a few minutes.
+  listed sellers. Around midnight UTC two days' worth can go in a few minutes. The thief can be a listed seller, by running a service that passes the daily test for a week.
+- **An owner's action that fails can be sent again**, by anyone, until its deadline or until the owner does something else: a refused transaction leaves the number
+  unused. It can only do what the owner signed. Use deadlines of minutes, not days.
+- **An NFT sent to a vault stays there.** Tokens and OKB can be withdrawn; nothing else has a way out.
 - **The token.** USD₮0 can be upgraded, and its maker can block an address. The vault can't help that.
 - **The precompile** is X Layer's. If the chain changed it, the owner's checks would change with it.
-- **The list is Fizzl's.** Whoever has the list's key decides which sellers can be paid, not how much. An owner can name another list contract.
+- **The list is Fizzl's.** Whoever has the list's key decides which sellers can be paid, not how much. With it a thief can also stop all payments, and hand the list to a key
+  of their own for good. Owners can then name another list contract. It is on x402 Doctor's server, and signs nothing but this list.
+- **The list's age counts from the start of the day of its tests**, so a `maxListAge` under two days pays nobody for part of the day.
 - **The list says "passes the daily test"**, not "delivers what it sells".
 - **The owner's key can't be recovered.** Lost means: the agent can pay on, nothing else.
 - **A payment must settle on the day it was signed for.** One that is signed just before midnight UTC and sent after it is refused; nothing is lost.

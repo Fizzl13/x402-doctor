@@ -7,7 +7,7 @@ import {MLDSA65} from "./MLDSA65.sol";
 /// say: the signature decides. Fizzl's list holds the x402 sellers on X Layer that keep passing the daily test of x402 Doctor.
 ///
 /// Leaf: sha256(0x00 || address). Node: sha256(0x01 || lower || higher).
-/// Signed: "agent-os-pq-attestation-v1:" || lower-case hex of the digest below, as every other signature of that key.
+/// Signed: "agent-os-pq-attestation-v1:" || lower-case hex of the digest below, the form of all of Fizzl's ML-DSA-65 signatures. The list has a key of its own.
 contract SellerList {
     bytes32 public keyHash; // keccak256 of the ML-DSA-65 public key
     bytes32 public root; // 0 = no list, or paused: nobody is on it
@@ -46,7 +46,7 @@ contract SellerList {
         emit Published(sequence_, root_, total_, scanDay_);
     }
 
-    /// Another key takes over: signed by the old one, and by the new one to show that it exists. Takes a number too.
+    /// Another key takes over (whoever has the key can do this too, and nobody can undo it): signed by the old one, and by the new one to show that it exists. Takes a number too.
     function changeKey(uint64 sequence_, bytes calldata publicKey, bytes calldata signature, bytes calldata newPublicKey, bytes calldata newSignature) external {
         if (sequence_ != sequence + 1) revert BadSequence();
         bytes32 next = keccak256(newPublicKey);
