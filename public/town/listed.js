@@ -22,6 +22,12 @@ export function sealText({ good, tested, addresses, refused }, payable) {
 }
 // "The agent pays only ...": who a vault pays, as far as it is known.
 export const vaultText = ({ state, total }) => (state === 'on' ? `the ${total} address${total === 1 ? '' : 'es'} on x402 Doctor’s signed list, shown here by the mint seals` : `the sellers on x402 Doctor’s signed list${state === 'empty' ? ', which is still empty' : ''}`);
+// The anchor of a day (/api/v1/anchor-pq) in words, or null when there is no anchor with a signature that holds and is tied to it on chain:
+// then the card claims nothing about that day.
+export function anchorText(a) {
+  if (!a || !/^[0-9a-f]{64}$/.test(a.root ?? '') || !/^[0-9a-f]{64}$/.test(a.tx ?? '') || !/^\d{4}-\d\d-\d\d$/.test(a.day ?? '') || a.check?.valid !== true || a.check.algorithm !== 'ML-DSA-65' || a.on_chain?.binds !== true || a.pq_cosignature?.classicalPayloadDigest !== a.root) return null;
+  return { day: new Date(a.day + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }), root: a.root, tx: `https://ccdexplorer.io/mainnet/transaction/${a.tx}` };
+}
 // What people type for a network besides its name: "xlayer", "bsc", "196". -> the quarters it can be, the best first.
 const ALSO = { bsc: 'eip155:56', matic: 'eip155:137', avax: 'eip155:43114', okx: 'eip155:196', okb: 'eip155:196', ripple: 'xrpl', eth: 'eip155:1', hyperliquid: 'eip155:999' };
 const key = (s) => String(s || '').toLowerCase().replace(/[\s_-]+/g, ''), named = (q, t) => key(q.name) === t || key(q.id) === t || key(q.id).split(':')[1] === t || ALSO[t] === q.id;

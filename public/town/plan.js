@@ -106,9 +106,13 @@ export function plan(town) {
   const R = r - CANAL;
   const P = { houses, quarters, parks, rings, core: CORE, R, vault: islet(quarters, rings), gate: { a: GATE, r: (gateRing.ri + gateRing.ro) / 2, ri: gateRing.ri, ro: gateRing.ro, half: 30 / gateRing.ri } };
   // what stands in the way besides houses: the tower on the square and the two round towers of the gate
-  const g = P.gate, gr = g.ri + 21, at = (u) => ({ x: Math.cos(g.a) * gr + Math.sin(g.a) * u, z: Math.sin(g.a) * gr - Math.cos(g.a) * u, r: 4.4 }); P.solid = [{ x: 0, z: 0, half: 5.1 }, at(-7.4), at(7.4)]; if (P.vault) P.solid.push({ x: P.vault.x, z: P.vault.z, r: 5.6 });
+  const g = P.gate, gr = g.ri + 21, at = (u) => ({ x: Math.cos(g.a) * gr + Math.sin(g.a) * u, z: Math.sin(g.a) * gr - Math.cos(g.a) * u, r: 4.4 }); P.anchor = anchorAt(g.a); P.solid = [{ x: 0, z: 0, half: 5.1 }, at(-7.4), at(7.4), { ...P.anchor, r: 3.6 }]; if (P.vault) P.solid.push({ x: P.vault.x, z: P.vault.z, r: 5.6 });
   P.land = land(P); P.bridges = bridges(P); P.grid = grid(P); return P;
 }
+
+// ---------- the anchor
+// On the square, beside the way in from the gate: the city is drawn from the day's records, and those are anchored on chain.
+function anchorAt(gate) { const a = gate + .62, r = 18.5; return { a, x: Math.cos(a) * r, z: Math.sin(a) * r }; }
 
 // ---------- the islet of the vault
 // The Agent Vault (/vault) stands on X Layer, so it stands on an islet of its own off that quarter, behind a bridge. Only where the open

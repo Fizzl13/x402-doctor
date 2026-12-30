@@ -1,11 +1,11 @@
 // Trust City: every seller in x402 Doctor's daily scan as a canal house, every network a quarter with water around it. This file sets the
 // town on its ground plan (plan.js): houses, quays, canals, bridges, elms, lamps, boats, bicycles, the old gate and the tower on the square.
 import * as THREE from '../vendor/three-town.js?v=1';
-import { Engine, WATER, NOISE } from './engine.js?v=2';
-import { plan, hash, near, groundY, landAt, arches, TAU, SIDE, RISE } from './plan.js?v=2';
-import { buildHouses, Buf, KIND, HOUSE_VERTEX, HOUSE_FRAGMENT } from './houses.js?v=2';
-import { People } from './people.js?v=2';
-import { fleet, berths, rounds, drawFlag } from './boats.js?v=2';
+import { Engine, WATER, NOISE } from './engine.js?v=3';
+import { plan, hash, near, groundY, landAt, arches, TAU, SIDE, RISE } from './plan.js?v=3';
+import { buildHouses, Buf, KIND, HOUSE_VERTEX, HOUSE_FRAGMENT } from './houses.js?v=3';
+import { People } from './people.js?v=3';
+import { fleet, berths, rounds, drawFlag } from './boats.js?v=3';
 const V3 = THREE.Vector3, M4 = THREE.Matrix4, C = THREE.Color, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 // One colour per kind of service (lib/services.js CATEGORIES, in that order), for the name boards and the list.
 export const TINT = ['#c8743f', '#2f7f78', '#a8433a', '#3f6ea5', '#8a6a35', '#5c8a4a', '#7a5aa0', '#b98a2e', '#a84f78', '#4a7f9a', '#97603f'];
@@ -16,7 +16,7 @@ export class City extends Engine {
   async load(progress = () => {}) { await super.load(TEXTURES, (p) => progress(p * .8)); await new Promise((r) => setTimeout(r, 0)); this.build(); progress(1); }
   build() {
     const P = this.plan = plan(this.data); this.houses = P.houses; this.E = P.R + 40; this.lod = [];
-    this.lampSpots(); this.lightMap(); this.houseMeshes(); this.ground(); this.water(); this.trees(); this.lamps(); this.boats(); this.bikes(); this.boards(); this.pin(); this.arcsOut(); this.vault(); this.passes(); this.people = new People(this); this.shadows(0, 0, P.R + 30, true); this.follow(new V3(0, 900, 0), true); this.resize();
+    this.lampSpots(); this.lightMap(); this.houseMeshes(); this.ground(); this.water(); this.trees(); this.lamps(); this.boats(); this.bikes(); this.boards(); this.pin(); this.arcsOut(); this.vault(); this.anchor(); this.passes(); this.people = new People(this); this.shadows(0, 0, P.R + 30, true); this.follow(new V3(0, 900, 0), true); this.resize();
   }
   onSize(W, H) { if (this.haloM) this.haloM.uniforms.uH.value = H; }
 
@@ -223,6 +223,20 @@ export class City extends Engine {
     const o = add(this.join(parts), this.std('vault', { roughness: .42, envMapIntensity: .9 })); o.castShadow = o.receiveShadow = true;
     // the mint light: a ring round the door and a line under the roof
     add(this.join([new THREE.TorusGeometry(2.92, .06, 8, 64).translate(0, 4.6, F + .2), new THREE.BoxGeometry(6.6, .07, .06).translate(0, 8.15, 4.03), new THREE.TorusGeometry(2.4, .09, 8, 56).translate(0, 4.6, -4.08), new THREE.TorusGeometry(2.4, .09, 8, 56).rotateX(Math.PI / 2).translate(0, 8.7, 0)].map((g) => T(g, 1, 1, 1))), this.mint()); this.vaultTop = new V3(v.x, 13, v.z); this.vaultAt = new V3(v.x, 0, v.z);
+  }
+  // The anchor on the square: a ship's anchor standing upright on a stone step, its chain down to the ground, with a line of mint light in it.
+  anchor() {
+    const at = this.plan.anchor, T = (g, ...c) => this.tint(g, ...c), iron = [.040, .058, .056], dark = [.020, .030, .029], stone = [.25, .235, .21], O = 6.3, R = 4.1, U = Math.PI, arc = (r, tube, a0, a1, n = 36) => new THREE.TorusGeometry(r, tube, 10, n, a1 - a0).rotateZ(a0).translate(0, O, 0);
+    const parts = [T(new THREE.BoxGeometry(7.4, .34, 5.4).translate(0, .17, 0), ...stone), T(new THREE.BoxGeometry(6, .5, 4).translate(0, .58, 0), .22, .205, .18), T(new THREE.BoxGeometry(2.6, 1.5, 1.7).translate(0, 1.5, 0), ...stone)];
+    parts.push(T(new THREE.CylinderGeometry(.34, .52, 9.6, 12).translate(0, 6.9, 0), ...iron), T(arc(R, .46, U * 1.10, U * 1.90), ...iron), T(new THREE.CylinderGeometry(0, .62, 1.5, 10).rotateX(U).translate(0, O - R - .2, 0), ...iron)); // the shank, the arms, the crown
+    for (const s of [-1, 1]) { const a = s > 0 ? U * 1.90 : U * 1.10, x = Math.cos(a) * R, y = O + Math.sin(a) * R; parts.push(T(new THREE.CylinderGeometry(0, 1.15, 2.5, 4).rotateY(U / 4).scale(1, 1, .42).rotateZ(s * -.30).translate(x + s * .12, y + .75, 0), ...iron)); } // the flukes
+    parts.push(T(new THREE.CylinderGeometry(.24, .24, 6.4, 10).rotateZ(U / 2).translate(0, 10.6, 0), ...dark)); for (const x of [-3.2, 3.2]) parts.push(T(new THREE.SphereGeometry(.42, 12, 8).translate(x, 10.6, 0), ...dark)); parts.push(T(new THREE.TorusGeometry(.95, .17, 10, 28).translate(0, 12.5, 0), ...dark)); // the stock and the ring
+    // the chain: from the ring in a slack curve to the paving
+    const knots = [[0, 11.6, .25], [1.3, 9.2, 1.1], [2.5, 5.2, 1.6], [3.4, 1.9, 2.1], [4.3, .3, 2.9], [5.7, .16, 3.0], [6.7, .16, 2.1]], line = [], knot = (i) => knots[Math.max(0, Math.min(knots.length - 1, i))];
+    for (let i = 0; i < knots.length - 1; i++) for (let k = 0; k < 40; k++) { const u = k / 40, [a, b, c, d] = [-1, 0, 1, 2].map((e) => knot(i + e)); line.push(new V3(...[0, 1, 2].map((x) => .5 * (2 * b[x] + (c[x] - a[x]) * u + (2 * a[x] - 5 * b[x] + 4 * c[x] - d[x]) * u * u + (3 * b[x] - a[x] - 3 * c[x] + d[x]) * u * u * u)))); }
+    const m = new M4(), q = new THREE.Quaternion(), axis = new V3(1, 0, 0), one = new V3(1, 1, 1); for (let i = 1, n = 0, gone = 0; i < line.length; i++) { const step = line[i].clone().sub(line[i - 1]), l = step.length(); gone += l; if (gone < .42 * n) continue; const g = new THREE.TorusGeometry(.2, .065, 6, 12).scale(1.5, 1, 1).rotateX(n++ % 2 ? U / 2 : 0); g.applyMatrix4(m.compose(line[i], q.setFromUnitVectors(axis, step.divideScalar(l)), one)); parts.push(T(g, ...dark)); }
+    const M = new M4().makeRotationY(Math.atan2(Math.cos(at.a), Math.sin(at.a))).setPosition(at.x, 0, at.z), add = (g, k) => { const o = new THREE.Mesh(g, k); o.applyMatrix4(M); this.scene.add(o); return o; }, o = add(this.join(parts), this.std('anchor', { roughness: .46, envMapIntensity: .9 })); o.castShadow = o.receiveShadow = true;
+    add(this.join([-1, 1].flatMap((s) => [arc(R, .07, U * 1.14, U * 1.86).translate(0, 0, s * .43), new THREE.CylinderGeometry(.07, .07, 7.2, 8).translate(0, 6.6, s * .46)]).concat(new THREE.TorusGeometry(.95, .06, 8, 36).translate(0, 12.5, .17), new THREE.TorusGeometry(.95, .06, 8, 36).translate(0, 12.5, -.17)).map((g) => T(g, 1, 1, 1))), this.mint()); this.anchorTop = new V3(at.x, 17, at.z);
   }
   // A line of mint light round one network, with a low curtain of light standing on it. i: index of the quarter, -1 for none.
   edge(i) {

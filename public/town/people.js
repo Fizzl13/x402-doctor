@@ -1,7 +1,7 @@
 // The people in the street: Microsoft Rocketbox figures (MIT, notice in /media/town/ROCKETBOX-LICENSE.txt) with their walk stored as pictures
 // of the pose per frame. They are fetched the first time you come down to the street.
 import * as THREE from '../vendor/three-town.js?v=1';
-import { hash, free, groundY } from './plan.js?v=2';
+import { hash, free, groundY } from './plan.js?v=3';
 const V3 = THREE.Vector3, smooth = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 export class People {
   constructor(city) { this.city = city; this.list = []; this.state = 0; }
