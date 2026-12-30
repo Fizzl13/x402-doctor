@@ -3,7 +3,7 @@
 import * as THREE from '../vendor/three-town.js?v=1';
 import { City, TINT } from './city.js?v=3';
 import { free, near, groundY, putDown } from './plan.js?v=3';
-import { listed, quarterNamed, networksLike, X_LAYER, sealText, vaultText, anchorText } from './listed.js?v=3';
+import { listed, quarterNamed, networksLike, X_LAYER, sealText, vaultText, anchorOf } from './listed.js?v=3';
 const $ = (s) => document.querySelector(s), V3 = THREE.Vector3, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); }, nf = (n) => n.toLocaleString('en-US'), ease = (t) => (t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2), text = (el, s) => { el.textContent = s; el.hidden = !s; };
 const store = { get: (k) => { try { return localStorage.getItem('tc-' + k); } catch { return null; } }, set: (k, x) => { try { localStorage.setItem('tc-' + k, x); } catch { /* no storage: fine */ } } };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches, tall = () => innerWidth < innerHeight, small = () => innerWidth < 821, TOWERS = '/trust/towers';
@@ -32,7 +32,7 @@ function choose(i, move) {
   const open = enter($('#cDoor'), h); $('#cShut').hidden = open; const others = city.houses.filter((x) => x.site === h.site && x !== h); $('#cAlso').hidden = !others.length; $('#cAlsoList').replaceChildren(...others.map((x) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = x.net || quarterOf(x).name; b.onclick = () => choose(x.i, true); return b; }));
   $('#cEps').replaceChildren(); text($('#cNote'), ''); $('#cEpsBtn').hidden = false; if (net >= 0 && h.q !== net) net = -1; if ($('#q').value !== s) boxText(); if (move) toStreet(stand(h)); else ui();
 }
-$('#bAnchor').onclick = () => anchor(true);
+$('#bAnchor').onclick = () => { $('#view').focus({ preventScroll: true }); anchor(true); }; // the keys are for walking then: Enter opens the door you stand at
 function sealLine() { const h = city.houses[chosen], seal = h && seals.on.get(chosen); $('#cSeal').hidden = !seal; if (seal) text($('#cSealText'), sealText(seal, h.pay)); }
 // The search box says which network is chosen, or nothing.
 const boxText = () => { $('#q').value = net < 0 ? '' : D.quarters[net].name; };
@@ -49,10 +49,11 @@ function vault(move) {
   if (move) { const r = v.ri - (small() ? 9 : 4.5); toStreet({ x: Math.cos(v.a) * r, z: Math.sin(v.a) * r, yaw: Math.atan2(-Math.cos(v.a), -Math.sin(v.a)), pitch: small() ? -.10 : .20 }); } else ui();
 }
 function anchor(move) { chosen = null; net = -1; boxText(); city.select(null); card('anchor'); $('#cName').textContent = 'The anchor'; $('#cCat').textContent = 'The records of each day, fixed on chain'; today(); const A = P.anchor, r = Math.hypot(A.x, A.z) + (small() ? 15 : 11); if (move) toStreet({ x: Math.cos(A.a) * r, z: Math.sin(A.a) * r, yaw: Math.atan2(Math.cos(A.a), Math.sin(A.a)), pitch: small() ? .03 : .36 }); else ui(); }
-// The anchor of the day the city shows. It comes a while after the scan: until then that of the day before.
+// The anchor of the day the city shows, asked once, or again while there is none of that day yet.
 let asked = false;
 async function today() {
-  if (asked) return; asked = true; for (const back of [0, 1]) { let a = null; try { const r = await fetch('/api/v1/anchor-pq?day=' + new Date(Date.parse(D.updated) - back * 864e5).toISOString().slice(0, 10)); a = anchorText(r.ok ? await r.json() : null); } catch { a = null; } if (a) { $('#cAnDay').textContent = a.day; $('#cAnRoot').textContent = a.root; $('#cAnTx').href = a.tx; $('#cAn').hidden = false; return; } } asked = false;
+  if (asked) return; asked = true; const a = await anchorOf(D.updated, async (day) => { const r = await fetch('/api/v1/anchor-pq?day=' + day); return r.ok ? r.json() : null; }); asked = Boolean(a?.same); if (!a) return;
+  $('#cAnDay').textContent = a.day; $('#cAnRoot').textContent = a.root; $('#cAnTx').href = a.tx; $('#cAnLate').hidden = a.same; $('#cAn').hidden = false;
 }
 // The mint seals come after the city: without them, or when X Layer can't be read, the city is the same.
 async function hangSeals() {
