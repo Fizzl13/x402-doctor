@@ -34,7 +34,7 @@ async function open({ hash = "", hook = () => {}, server, refuse } = {}) {
   await w.call(MockToken, w.token, "mint", [HOME, usd(100)]);
   const code = (await w.call(AgentVaultFactory, w.factory, "code")).result, p = { w, code, log: [], hook, chainId: "0xc4", refuse };
   const els = new Map([...HTML.matchAll(/<(\w+)\b([^>]*?)\bid="([^"]+)"([^>]*)>/g)].map(([, tag, a, id, b]) => { const e = new El(tag, p); e.hidden = /\bhidden\b/.test(a + b); e.disabled = /\bdisabled\b/.test(a + b); e.value = /\bvalue="([^"]*)"/.exec(a + b)?.[1] ?? ""; return [id, e]; }));
-  const $ = p.$ = (id) => els.get(id) ?? assert.fail(`no #${id}`), json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+  const $ = p.$ = (id) => els.get(id) ?? assert.fail(`no #${id}`), json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers });
   p.text = (id) => $(id).textContent;
   p.press = async (id) => { const e = $(id); if (e.disabled) return; await (e.onclick ?? e.onsubmit)({ preventDefault() {} }); };
   p.give = async (id, text) => { $(id).files = [{ text: async () => text }]; await $(id).onchange(); };
@@ -257,10 +257,26 @@ test("what the page says about a link is about the vault that is open", async ()
   let go; slow = { vault: a, till: new Promise((r) => { go = r; }) };
   p.$("at").value = a; await p.press("open"); await p.give("keyfile", keyA); p.$("at").value = b; await p.press("open"); await p.give("keyfile", keyB); go(); await later(); slow = null;
   assert.match(p.text("afuelsays"), /^Link the Solana wallet/); assert.equal(p.$("unlink").hidden, true);
+  // The server can't read the link: that is said, and the owner can still end it. Its time comes from the answer's header.
+  const other = p.afuel; let post = null;
+  p.afuel = async (url, init) => { if (init) { post = JSON.parse(init.body); return [{ linked: false }]; } return [{ error: "x", message: "X Layer can't be read now." }, 503, { date: "Wed, 30 Dec 2026 12:00:05 GMT" }]; };
+  await p.press("open"); await later();
+  assert.match(p.text("afuelsays"), /can't be read now: X Layer can't be read now\./); assert.equal(p.$("unlink").hidden, false);
+  await p.press("unlink"); assert.deepEqual([post?.vault.toLowerCase(), post?.unlink, post?.at], [b.toLowerCase(), true, "2026-12-30T12:00:05.000Z"]); assert.match(p.text("afuelsays"), /^Link the Solana wallet/);
+  // An answer from before the end doesn't bring the link back on the page.
+  p.afuel = async (url, init) => { if (!init && !slow.asked) { slow.asked = true; await slow.till; return [{ linked: true, since: "2026-12-30T10:00:00.000Z", now: "2026-12-30T12:00:00.000Z" }]; } return [{ linked: false, now: "2026-12-30T12:00:00.000Z" }]; };
+  slow = { till: new Promise((r) => { go = r; }) }; await p.press("open"); await p.press("unlink"); go(); await later();
+  assert.match(p.text("afuelsays"), /^Link the Solana wallet/); assert.equal(p.$("unlink").hidden, true);
+  p.afuel = other; slow = null;
   // Another vault is opened while the wallet still asks: what happened is told about the right one.
   p.solana({ connect: async () => ({ publicKey: { toString: () => "So1anaWa11et" } }), signMessage: async () => { await new Promise((r) => { wait = r; }); return { signature: new Uint8Array(64) }; } });
   const pressing = p.press("link"); while (!wait) await later();
   p.$("at").value = a; await p.press("open"); await p.give("keyfile", keyA); await later(); wait(); await pressing;
   assert.ok(linked.has(b)); assert.match(p.text("actout"), new RegExp(`^The vault you had open before \\(${b}\\): Linked`, "i"));
   assert.doesNotMatch(p.text("afuelsays"), /So1anaWa11et/);
+  // A no in the wallet is about that vault too.
+  p.solana({ connect: async () => ({ publicKey: { toString: () => "So1anaWa11et" } }), signMessage: async () => { await new Promise((r) => { wait = r; }); throw Object.assign(new Error("x"), { code: 4001 }); } });
+  wait = null; const no = p.press("link"); while (!wait) await later();
+  p.$("at").value = b; await p.press("open"); await p.give("keyfile", keyB); wait(); await no;
+  assert.match(p.text("actout"), new RegExp(`^The vault you had open before \\(${a}\\): You said no`, "i"));
 });

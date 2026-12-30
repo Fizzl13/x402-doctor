@@ -286,14 +286,21 @@
 
   const showLink = (linked, text) => { $('link').textContent = linked ? 'Link another AFUEL wallet' : 'Link my AFUEL wallet'; $('unlink').hidden = !linked; say($('afuelsays'), 'soft', text); };
   const UNLINKED = 'Link the Solana wallet that holds your AFUEL. Nothing is moved and it costs nothing: you sign one text with that wallet, and this page signs it with your key file.';
-  const linkOf = (vault) => fetch(`/api/v1/vault/afuel?vault=${vault}`).then((r) => r.json()).catch(() => null);
+  let turn = 0; // the last thing asked or done about a link: an answer to something older is not shown
+  // `now` is the server's time, also when it can't read the link.
+  const linkOf = (vault) => fetch(`/api/v1/vault/afuel?vault=${vault}`).then(async (r) => ({ now: new Date(r.headers.get('date') || NaN), ...await r.json() })).catch(() => null);
   async function isLinked(vault) {
     showLink(false, UNLINKED);
-    const d = await linkOf(vault);
-    if (d?.linked && mine?.vault === vault) showLink(true, `Linked to an AFUEL wallet since ${d.since.slice(0, 10)}. To end that, this vault's key file is enough.`);
+    const mineNow = ++turn, d = await linkOf(vault);
+    if (mine?.vault !== vault || turn !== mineNow) return;
+    if (d?.linked) showLink(true, `Linked to an AFUEL wallet since ${d.since.slice(0, 10)}. To end that, this vault's key file is enough.`);
+    else if (d?.linked !== false) showLink(true, `Whether this vault is linked can't be read now${d?.message ? `: ${d.message}` : '. Press Look in a minute.'}`);
   }
   const linking = (unlink) => async () => {
-    const { vault } = mine, k = key;
+    const { vault } = mine;
+    try { await link(vault, key, unlink); } catch (e) { throw mine?.vault === vault ? e : new Error(`The vault you had open before (${vault}): ${message(e)}`); }
+  };
+  async function link(vault, k, unlink) {
     let wallet = null, sol = null;
     const no = (e) => { throw e?.code === 4001 ? new Error('You said no in your wallet. Nothing changed.') : e; };
     if (!unlink) { // ending a link takes the vault's key alone
@@ -303,16 +310,17 @@
       wallet = ((await sol.connect().catch(no))?.publicKey ?? sol.publicKey).toString();
     }
     // The server's time: a clock that is off would make a text that is too old, or one that nothing after it is newer than.
-    const time = (await linkOf(vault))?.now;
-    if (!time) throw new Error('The server gave no answer. Try again in a minute.');
+    const now = new Date((await linkOf(vault))?.now ?? NaN);
+    if (Number.isNaN(now.getTime())) throw new Error('The server gave no answer. Try again in a minute.');
+    const time = now.toISOString();
     const text = W.linkMessage({ vault, wallet, at: time, unlink }), signature = sol && (await sol.signMessage(new TextEncoder().encode(text), 'utf8').catch(no)).signature;
     const r = await fetch('/api/v1/vault/afuel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ vault, wallet, at: time, unlink, ...(signature ? { wallet_signature: W.base58(signature) } : {}), ...W.ownerLinks(k, text) }) });
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new Error(d?.message || (r.status === 429 ? 'Too many tries at once. Wait a minute.' : 'The server gave no answer. Try again in a minute.'));
-    const here = mine?.vault === vault;
+    const here = mine?.vault === vault; turn++;
     if (here) showLink(!unlink, unlink ? UNLINKED : `Linked to ${wallet}.`);
     say($('actout'), 'ok', here ? '' : `The vault you had open before (${vault}): `, unlink ? 'The link is gone. Its agent has no free checks from that wallet any more.' : 'Linked. Its agent now has the free checks of that wallet, if it holds at least 100,000 AFUEL.');
-  };
+  }
   $('link').onclick = act($('link'), $('actout'), linking(false));
   $('unlink').onclick = act($('unlink'), $('actout'), linking(true));
 

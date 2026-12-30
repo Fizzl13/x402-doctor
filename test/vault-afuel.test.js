@@ -41,7 +41,7 @@ async function world() {
     return { vault, wallet: from?.address ?? null, at, unlink, ...(from?.sign ? { wallet_signature: from.sign(m) } : {}), ...(by ? W.ownerLinks(by, m) : {}) };
   };
   const headers = async (vault = VAULT, who = agent) => W.agentHeaders(who, vault, Math.floor(clock.now / 1000));
-  return { W, owner, thief, agent, wallet, stranger, chain, clock, holdings, store, links, holders, body, headers };
+  return { fetchImpl, W, owner, thief, agent, wallet, stranger, chain, clock, holdings, store, links, holders, body, headers };
 }
 const code = (c, status) => (e) => { assert.equal(e.code, c, e.message); if (status) assert.equal(e.status, status); return true; };
 
@@ -157,6 +157,18 @@ test('a link that waits on X Layer doesn\'t undo an end that came in meanwhile',
   await assert.rejects(late, code('newer_link', 409)); assert.equal((await w.links.status(VAULT)).linked, false);
 });
 
+test('two changes at once are written one after the other, whatever the store takes', async () => {
+  const w = await world(), slow = { get: async (v) => { await new Promise((r) => setTimeout(r, 5)); return w.store.get(v); }, put: async (v, l) => { await new Promise((r) => setTimeout(r, 5)); return w.store.put(v, l); } };
+  const links = createVaultAfuel({ env: {}, store: slow, now: () => w.clock.now, fetchImpl: w.fetchImpl });
+  await links.link(w.body()); w.clock.now += 1000; const older = w.body(); w.clock.now += 1000; const end = w.body({ unlink: true, by: null });
+  const [, late] = await Promise.allSettled([links.link(end), links.link(older)]);
+  assert.equal(late.reason?.code, 'newer_link'); assert.equal((await links.status(VAULT)).linked, false);
+  // A change that fails doesn't hold up the next.
+  w.clock.now += 1000; const good = w.body();
+  const [bad, next] = await Promise.allSettled([links.link(older), links.link(good)]);
+  assert.equal(bad.reason?.code, 'newer_link'); assert.equal(next.value?.linked, true);
+});
+
 test('only a vault of this kind counts, read from the chain as it is now; an odd answer is no answer', async () => {
   const w = await world(); await w.links.link(w.body());
   w.chain.vaults[VAULT].ownerHash = w.thief.hash; w.clock.now += 1000; // another owner since: a link asks the chain, not what was read a second ago
@@ -172,9 +184,12 @@ test('only a vault of this kind counts, read from the chain as it is now; an odd
 });
 
 test('no node answers: the next agents aren\'t kept waiting for ten seconds, and nobody gets a free call', async () => {
-  const w = await world(); await w.links.link(w.body()); w.clock.now += 61_000; w.chain.down = true;
+  const w = await world(); await w.links.link(w.body()); await w.links.link(w.body({ vault: OTHER, by: w.thief })); w.clock.now += 61_000; w.chain.down = true;
   const ask = async () => assert.rejects(w.links.walletOf({ headers: await w.headers() }), code('chain_unreachable', 503));
   await ask(); const reads = w.chain.reads; await ask(); assert.equal(w.chain.reads, reads);
+  w.chain.down = false; w.clock.now += 1000; assert.equal((await w.links.link(w.body({ vault: OTHER, by: w.thief, unlink: true, from: null }))).linked, false, 'an owner is not held up');
+  assert.equal((await w.links.walletOf({ headers: await w.headers() })).vault, VAULT); // X Layer answers again, for everybody
+  w.clock.now += 61_000; w.chain.down = true; await ask();
   w.clock.now += 11_000; w.chain.down = false; assert.equal((await w.links.walletOf({ headers: await w.headers() })).vault, VAULT);
 });
 
