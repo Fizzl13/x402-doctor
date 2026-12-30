@@ -96,9 +96,15 @@ contract AgentVault {
         _setRules(rules_);
     }
 
+    /// Token 0 is OKB. A withdrawal that fails leaves its number unused, so the same signature can be sent again until its deadline.
     function withdraw(address token, address to, uint256 amount, Approval calldata approval) external {
         _onlyOwner(keccak256(abi.encode("withdraw", token, to, amount)), approval);
         emit Withdrawn(token, to, amount);
+        if (token == address(0)) { // OKB: it can only have come before the vault was made, but then there must be a way out
+            (bool sent, ) = to.call{value: amount}("");
+            if (!sent) revert TransferFailed();
+            return;
+        }
         (bool ok, bytes memory out) = token.call(abi.encodeCall(IToken.transfer, (to, amount)));
         if (!ok || token.code.length == 0 || (out.length != 0 && !abi.decode(out, (bool)))) revert TransferFailed();
     }

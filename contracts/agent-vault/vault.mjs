@@ -1,7 +1,6 @@
 // What a program needs around the contracts: the owner's ML-DSA-65 key and signatures, the agent's x402 payments, and the seller list.
-// Used by the tests, the scripts and the page. No network in here.
-import { createHash } from "node:crypto";
-import { concatHex, encodeAbiParameters, encodeFunctionData, getAddress, getContractAddress, keccak256, parseSignature, stringToHex, toHex } from "viem";
+// Used by the tests, the scripts and the page. No network in here, and nothing that a browser lacks.
+import { concatHex, encodeAbiParameters, encodeFunctionData, getAddress, getContractAddress, keccak256, parseSignature, sha256, stringToHex, toHex } from "viem";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 
 export const X_LAYER = 196;
@@ -14,7 +13,9 @@ const enc = (types, values) => encodeAbiParameters(t(...types), values);
 
 // ---- the owner
 
-export function ownerKey(seed) { // 32 random bytes that only the owner has
+/** `seed`: 32 random bytes that only the owner has, and must keep. Without them there is no way to the money. */
+export function ownerKey(seed) {
+  if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new Error("ownerKey needs a seed of 32 bytes: keep it, it is the only way to the vault");
   const { publicKey, secretKey } = ml_dsa65.keygen(seed);
   return { publicKey: toHex(publicKey), hash: keccak256(toHex(publicKey)), sign: (message) => toHex(ml_dsa65.sign(hexBytes(message), secretKey)) };
 }
@@ -41,7 +42,10 @@ export const vaultAddress = ({ factory, code, ownerHash, rules, salt }) => getCo
 
 export const DAY = 86400;
 /** The nonce of today's payment number n (0, 1, 2 …): the only nonces the vault takes. */
-export const dayNonce = (seconds, n) => toHex((BigInt(Math.floor(seconds / DAY)) << 32n) | BigInt(n), { size: 32 });
+export const dayNonce = (seconds, n) => {
+  if (!Number.isInteger(n) || n < 0 || n >= 2 ** 32) throw new Error("a payment number is 0 to 2^32 - 1");
+  return toHex((BigInt(Math.floor(seconds / DAY)) << 32n) | BigInt(n), { size: 32 });
+};
 const TYPES = { TransferWithAuthorization: [{ name: "from", type: "address" }, { name: "to", type: "address" }, { name: "value", type: "uint256" }, { name: "validAfter", type: "uint256" }, { name: "validBefore", type: "uint256" }, { name: "nonce", type: "bytes32" }] };
 
 /** An x402 "exact" payload out of the vault: { signature, authorization }. `agent` is a viem account, `proof` the seller's (listOf). */
@@ -57,33 +61,32 @@ export async function signPayment(agent, { chainId, vault, token, to, value, non
 
 // ---- the seller list
 
-const sha = (...parts) => createHash("sha256").update(Buffer.concat(parts.map((p) => Buffer.from(p)))).digest();
 /** { root, total, proof(address) } of a set of payout addresses. */
 export function listOf(addresses) {
   const all = [...new Set(addresses.map((a) => getAddress(a).toLowerCase()))].sort();
   if (!all.length) return { root: toHex(0n, { size: 32 }), total: 0, sellers: [], proof: () => null };
-  const levels = [all.map((a) => sha([0], hexBytes(a)))];
+  const levels = [all.map((a) => sha256(concatHex(["0x00", a])))];
   while (levels.at(-1).length > 1) {
     const l = levels.at(-1), next = [];
-    for (let i = 0; i < l.length; i += 2) next.push(i + 1 === l.length ? l[i] : sha([1], ...(Buffer.compare(l[i], l[i + 1]) < 0 ? [l[i], l[i + 1]] : [l[i + 1], l[i]])));
+    for (let i = 0; i < l.length; i += 2) next.push(i + 1 === l.length ? l[i] : sha256(concatHex(["0x01", ...[l[i], l[i + 1]].sort()])));
     levels.push(next);
   }
   return {
-    root: toHex(levels.at(-1)[0]), total: all.length, sellers: all,
+    root: levels.at(-1)[0], total: all.length, sellers: all,
     proof(address) {
       let i = all.indexOf(String(address).toLowerCase());
       if (i < 0) return null;
       const out = [];
-      for (const l of levels.slice(0, -1)) { const j = i ^ 1; if (j < l.length) out.push(toHex(l[j])); i >>= 1; }
+      for (const l of levels.slice(0, -1)) { const j = i ^ 1; if (j < l.length) out.push(l[j]); i >>= 1; }
       return out;
     },
   };
 }
 const listKeyMessage = (digest) => stringToHex(`agent-os-pq-attestation-v1:${digest.slice(2)}`);
 export const listDigest = ({ chainId, list, sequence, root, total, scanDay }) =>
-  toHex(sha(hexBytes(enc(["string", "uint256", "address", "uint64", "bytes32", "uint32", "uint32"], ["fizzl-seller-list/evm-1", BigInt(chainId), list, BigInt(sequence), root, total, scanDay]))));
+  sha256(enc(["string", "uint256", "address", "uint64", "bytes32", "uint32", "uint32"], ["fizzl-seller-list/evm-1", BigInt(chainId), list, BigInt(sequence), root, total, scanDay]));
 export const listKeyDigest = ({ chainId, list, sequence, newHash }) =>
-  toHex(sha(hexBytes(enc(["string", "uint256", "address", "uint64", "bytes32"], ["fizzl-seller-list-key/evm-1", BigInt(chainId), list, BigInt(sequence), newHash]))));
+  sha256(enc(["string", "uint256", "address", "uint64", "bytes32"], ["fizzl-seller-list-key/evm-1", BigInt(chainId), list, BigInt(sequence), newHash]));
 export const signDigest = (key, digest) => key.sign(listKeyMessage(digest));
 
 export const call = (abi, functionName, args) => encodeFunctionData({ abi, functionName, args });

@@ -8,11 +8,14 @@
     "build": "node build.mjs",
     "test": "node --test tests/vault.spec.mjs"
   },
+  "dependencies": {
+    "@noble/post-quantum": "0.7.1",
+    "viem": "2.58.15"
+  },
   "devDependencies": {
+    "@ethereumjs/common": "10.2.0",
     "@ethereumjs/evm": "10.2.0",
     "@ethereumjs/util": "10.2.0",
-    "@noble/post-quantum": "0.7.1",
-    "solc": "0.8.39",
-    "viem": "2.58.15"
+    "solc": "0.8.39"
   }
 }

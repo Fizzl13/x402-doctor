@@ -17,8 +17,9 @@ agent signs an x402 payment  ->  facilitator  ->  USD₮0: transferWithAuthoriza
                                                                                           this very transfer · amount · today's number · seller on the list of now
 ```
 
-The agent pays any x402 seller that takes USD₮0 on X Layer, with a normal "exact" payment. The seller and the facilitator need nothing new:
-the facilitator code of `@x402/evm` 2.34.0 takes these payments as they are. The vault answers the
+The agent pays any x402 seller that takes USD₮0 on X Layer, with an "exact" payment. The seller and the facilitator need nothing new:
+the facilitator code of `@x402/evm` 2.34.0 takes these payments as they are. The agent does: it signs with `signPayment` from [`vault.mjs`](vault.mjs) and counts its
+payments of the day itself (the standard client picks a random number, which the vault refuses). The vault answers the
 token's question (EIP-1271) **at the moment the money moves**, so a seller that went off the list a minute ago is not paid.
 
 ## How the day limit works without bookkeeping
@@ -38,9 +39,9 @@ node scripts/on-x-layer.mjs   # the same on the real X Layer: real USD₮0, real
 The second one, on 30 December 2026 (behind a proxy, put `NODE_USE_ENV_PROXY=1` in front):
 
 ```
-ok  the seller list is published: done, 85775 gas
-ok  a vault is made: done, 188927 gas
-ok  the agent pays a listed seller $0.01: done, 98881 gas
+ok  the seller list is published: done, 85779 gas
+ok  a vault is made: done, 188928 gas
+ok  the agent pays a listed seller $0.01: done, 100561 gas
 ok  the same payment again: refused (TetherToken: auth invalid)
 ok  a seller that is not on the list: refused (TetherToken: invalid signature)
 ok  $0.06, above the limit per payment: refused (TetherToken: invalid signature)
