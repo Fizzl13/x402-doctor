@@ -27,7 +27,8 @@ function copyOfRepo(n) {
   fs.mkdirSync(dir);
   for (const name of ["lib", "test", "public"]) fs.cpSync(path.join(repo, name), path.join(dir, name), { recursive: true });
   for (const name of fs.readdirSync(repo)) if (/\.(js|json)$/.test(name)) fs.copyFileSync(path.join(repo, name), path.join(dir, name));
-  fs.symlinkSync(path.join(repo, "node_modules"), path.join(dir, "node_modules"));
+  // Read by the server, and never changed here.
+  for (const name of ["node_modules", "contracts"]) fs.symlinkSync(path.join(repo, name), path.join(dir, name));
   return dir;
 }
 // Runs one test file; stops at the first test that fails. { test: its name, late: it didn't end }, { ended: how the run ended without one }, or null.

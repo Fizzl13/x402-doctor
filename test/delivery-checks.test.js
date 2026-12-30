@@ -367,7 +367,7 @@ test('the same dispatcher starts the hourly on-chain count; a refusal names that
 test('the place of the day: given back when the payment is refused, kept while it may still land', async () => {
   const end = (statusCode, response) => ({ statusCode, getHeader: (name) => (name === 'payment-response' && response ? Buffer.from(JSON.stringify(response)).toString('base64') : undefined) });
   const no = { success: false, transaction: '' }, yes = { success: true, transaction: '0xabc' };
-  for (const [res, left] of [[end(402, no), 0], [end(402), 0], [end(200, yes), 1], [end(200), 1], [end(409), 1], [end(500), 1], [end(502, no), 1], [end(402, yes), 1]]) {
+  for (const [res, left] of [[end(402, no), 0], [end(402), 0], [end(200, yes), 1], [end(200), 1], [end(409), 1], [end(409, no), 0], [end(409, yes), 1], [end(500), 1], [end(502, no), 1], [end(402, yes), 1]]) {
     const store = memoryStore(), job = { id: 'aaaaaaaaaa', queued_at: new Date().toISOString() };
     await store.add(job);
     for (let i = 0; i < 2; i++) placeBack(store, job, res);

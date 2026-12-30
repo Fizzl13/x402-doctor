@@ -12,6 +12,7 @@
 //     no answer when it gave out a hold, or none of its tries to write down that it sends the payment. It then decides from
 //     its own memory, see "What is not promised" in docs/SECURITY.md);
 //   - a payment made before the request (Tempo: `strict`) gives one answer, whatever the store does, and never none for good;
+//   - a buyer without an id, who only sends the same request with the same payment again, hears in the end how that ended;
 //   - nobody stays stuck: once every payment has landed or expired, the same request and id get an answer.
 // A wrong scenario prints its seed and what happened; the seed runs it again. Timing plays a part, so a few tries may be needed.
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -255,6 +256,9 @@ async function scenario(seed) {
   const unheard = await sign();
   lost.add(nonceOf(unheard));
   jobs.push(...Array.from({ length: 8 }, async () => { await wait(random() * 60); const x = random(); await (x < 0.6 ? http(pick(processes), unheard, null, "a") : (x < 0.8 ? tool : mpp)(pick(processes), unheard, null)); }));
+  // A buyer without an id, who only sends the same request with the same payment again.
+  const bare = await sign();
+  jobs.push(...Array.from({ length: 5 }, async () => { await wait(random() * 80); if (random() < 0.3) for (const p of processes) p.retry.forgetLooks(); await http(pick(processes), bare, null, "a"); }));
   // One payment, sent again and again at every process, mostly right after each other.
   const often = await sign(), slowly = random() < 0.2;
   again.add(nonceOf(often));
@@ -272,14 +276,29 @@ async function scenario(seed) {
     if (last.status === 200 || ENDED.includes(last.code)) break;
     await expire(payments.map(nonceOf));
   }
+  // That buyer hears how it ended: the answer, that it is used (then an answer left, or its buyer hung up), that it landed without
+  // one, or new terms, when it never landed.
+  let end;
+  for (let i = 0; i < TRIES; i++) {
+    for (const p of processes) p.retry.forgetLooks();
+    end = await http(pick(processes), bare, null, "a");
+    if ([200, 402].includes(end.status) || ["payment_already_used", "payment_landed"].includes(end.code)) break;
+    await wait(20);
+  }
+  const bareLanded = landed.has(nonceOf(bare)), answered = given.has(nonceOf(bare));
+  const bareStuck = ![200, 402].includes(end.status) && !["payment_already_used", "payment_landed"].includes(end.code);
+  count(`without an id, in the end: ${bareLanded ? "landed" : "never landed"}, ${answered ? "answered" : "no answer"}, ${end.status} ${end.code ?? ""}`.trim());
+  const hungUp = trace.some((line) => line.includes(` payment ${payments.indexOf(bare)} id none: hung up`));
   const bad = [], till = Date.now() + (storeFails ? 12 : 3) * SETTLE_MS; // each answer that couldn't be written down costs a hold's time
   while (!answers && Date.now() < till) { await tempo(pick(processes)); await wait(20); }
   if (answers !== 1) bad.push(`a payment that was made before gave ${answers} answers`);
   await wait(3 * LATE_MS); // what the store still does late
   if (answers === 1 && (await tempo(processes[0])) === "answer") bad.push("a payment that was made before gave another answer later");
+  if (bareStuck && (!storeFails || bareLanded === answered)) bad.push(`stuck without an id: ${JSON.stringify(end)}`);
+  if (bareLanded && !answered && !hungUp && end.code !== "payment_landed" && !storeFails) bad.push("a payment without an id landed, and its buyer never got an answer, nor heard that it landed");
   if (last.status !== 200 && !ENDED.includes(last.code)) bad.push(`stuck: ${JSON.stringify(last)}`);
   if (honest) { count("honest buyers"); if (last.status !== 200) count("honest buyers whose payment landed without an answer to give"); }
-  const times = [...landed].filter((n) => !again.has(n) && !lost.has(n)).length;
+  const times = [...landed].filter((n) => !again.has(n) && !lost.has(n) && n !== nonceOf(bare)).length;
   if (honest && !storeFails && times > 1) bad.push(`an honest buyer with one id paid ${times} times`);
   for (const [nonce, answers] of given) {
     const n = payments.findIndex((p) => nonceOf(p) === nonce);

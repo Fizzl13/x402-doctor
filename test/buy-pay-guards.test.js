@@ -272,7 +272,7 @@ test('pay: the facilitator\'s own limits are not held against the buyer or the e
     honest('w.test', 100_000, []);
     const url = at(s.api, 'https://w.test/w');
     const b = buyer();
-    for (let i = 0; i < 4; i++) assert.equal((await b.pay(url, { method: 'POST' })).status, 402, failed);
+    for (let i = 0; i < 4; i++) assert.equal((await b.pay(url, { method: 'POST' })).status, /unavailable/.test(failed) ? 409 : 402, failed); // 409: nobody knows how it ended
     down = false;
     assert.equal((await b.pay(url, { method: 'POST' })).status, 200, failed);
   }

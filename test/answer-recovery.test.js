@@ -542,7 +542,7 @@ test('Fizzl Pay: a payment that can still land is not sent again while its answe
   const two = await shop({ store: redis.store(), rail, settle });
   try {
     const header = await one.usdc();
-    assert.equal((await one.send(header)).status, 402);
+    assert.equal((await one.send(header)).status, 409);
     for (const s of [one, two]) {
       const early = await s.send(header);
       assert.deepEqual([early.status, (await early.json()).code, early.headers.get('retry-after')], [409, 'payment_open', '30']);
@@ -558,6 +558,132 @@ test('Fizzl Pay: a payment that can still land is not sent again while its answe
     assert.deepEqual((await again.json()).answer, { n: 1 });
     assert.deepEqual([one.seen.bought, two.seen.bought], [1, 0]);
   } finally { one.close(); two.close(); }
+});
+
+// The four cases of a lost reply without a payment id: the seller is paid once.
+test('Fizzl Pay, without a payment id: the facilitator gives no answer, and the same payment comes again: the seller is paid once, and the answer is the first one', async () => {
+  await Promise.all([[false, 'one'], [false, 'two'], [true, 'one'], [true, 'two']].map(async ([landed, process]) => {
+    const redis = fakeRedis(), rail = { describe: createRail().describe, outcome: async () => says };
+    let says = { state: 'open', until: Math.floor(Date.now() / 1000) + 300 }, silent = true;
+    const settle = async () => { if (silent) throw new Error('Facilitator settle failed (504): {}'); if (landed) throw Object.assign(new Error('no'), { errorReason: 'invalid_exact_evm_nonce_already_used' }); };
+    const one = await shop({ store: redis.store(), rail, settle }), two = process === 'two' ? await shop({ store: redis.store(), rail, settle }) : one;
+    try {
+      const header = await one.usdc(undefined, null), first = await one.send(header), body = await first.json();
+      assert.deepEqual([first.status, body.code, body.reason, first.headers.get('retry-after')], [409, 'payment_unknown', 'settlement_unclear', '10']);
+      assert.equal(un(first.headers.get('payment-response')).errorReason, 'Facilitator settle failed (504): {}');
+      silent = false;
+      const again = await two.send(header), told = await again.json();
+      if (landed) {
+        assert.deepEqual([again.status, told.code, told.reason], [409, 'payment_unknown', 'settlement_unclear'], 'the chain has it: ask again');
+        says = { state: 'landed', tx: `0x${'9a'.repeat(32)}` };
+        await wait(5100); // the chain is asked again 5 s after its last answer
+        const third = await two.send(header);
+        assert.deepEqual([third.status, (await third.json()).answer], [200, { n: 1 }]);
+      } else {
+        assert.deepEqual([again.status, told.answer], [200, { n: 1 }]);
+        const third = await one.send(header);
+        assert.deepEqual([third.status, (await third.json()).code], [409, 'payment_already_used']);
+      }
+      assert.deepEqual([one.seen.bought, two === one ? 0 : two.seen.bought], [1, 0], 'one seller payment');
+      assert.equal(one.seen.settled + (two === one ? 0 : two.seen.settled), landed ? 0 : 1);
+    } finally { one.close(); if (two !== one) two.close(); }
+  }));
+});
+
+// The same store, but reads of names like `late` fail, or never come back.
+const flaky = (store) => {
+  const f = { late: null, hangs: false };
+  return Object.assign(f, { store: { ...store, get: async (k) => { if (f.late?.test(k)) { if (f.hangs) return new Promise(() => {}); throw new Error('late'); } return store.get(k); }, get ready() { return store.ready; } } });
+};
+
+test("Fizzl Pay: while the store can't say whether a payment was sent before, no seller is paid for it, and the buyer hears to ask again", async () => {
+  const noStore = [409, 'payment_unknown', 'no_store', '10'];
+  const heard = async (r) => { const b = await r.json(); return [r.status, b.code, b.reason, r.headers.get('retry-after')]; };
+  // The use of the payment, everything, and the answer that waits; and one that hangs.
+  await Promise.all([[/id-use/], [/./], [/unpaid /], [/id-use/, true]].map(async ([late, hangs = false]) => {
+    let silent = true;
+    const redis = fakeRedis(), f = flaky(redis.store()), settle = async () => { if (silent) throw new Error('timed out'); };
+    const one = await shop({ store: redis.store(), settle }), two = await shop({ store: f.store, settle });
+    try {
+      const header = await one.usdc(undefined, null);
+      assert.equal((await one.send(header)).status, 409);
+      silent = false;
+      Object.assign(f, { late, hangs });
+      assert.deepEqual(await heard(await two.send(header)), noStore, String(late));
+      f.late = null;
+      const again = await two.send(header);
+      assert.deepEqual([again.status, (await again.json()).answer], [200, { n: 1 }]);
+      assert.deepEqual([one.seen.bought, two.seen.bought, two.seen.settled], [1, 0, 1]);
+    } finally { one.close(); two.close(); }
+  }));
+  // With an id: the use of the id can be read, but not whether its payment was sent for something else.
+  let silent = true;
+  const f = flaky(fakeRedis().store()), s = await shop({ store: f.store }), t = await shop({ store: f.store, settle: async () => { if (silent) throw new Error('timed out'); } });
+  try {
+    const header = await t.usdc(undefined, null), p = un(header);
+    assert.equal((await t.send(header)).status, 409);
+    appendPaymentIdentifierToExtensions(p.extensions, ID);
+    f.late = /unsure-payment/;
+    const no = await s.send(b64(p));
+    assert.deepEqual([...(await heard(no)), s.seen.bought], [...noStore, 0]);
+    f.late = null;
+    assert.deepEqual([...(await heard(await s.send(b64(p)))), s.seen.bought], [409, 'payment_unknown', 'settlement_unclear', null, 0]);
+    silent = false;
+    assert.equal((await t.send(header)).status, 200);
+  } finally { s.close(); t.close(); }
+  // With an id where the chain can't be asked: the answer that waits can't be read.
+  silent = true;
+  const g = flaky(fakeRedis().store()), rail = { describe: () => null, outcome: async () => ({ state: 'unknown' }) }, settle = async () => { if (silent) throw new Error('timed out'); };
+  const a = await shop({ store: g.store, rail, settle }), b = await shop({ store: g.store, rail, settle });
+  try {
+    const header = await a.usdc();
+    assert.equal((await a.send(header)).status, 409);
+    silent = false;
+    g.late = /unpaid /;
+    assert.deepEqual(await heard(await b.send(header)), noStore);
+    g.late = null;
+    const again = await b.send(header);
+    assert.deepEqual([again.status, (await again.json()).answer, a.seen.bought, b.seen.bought], [200, { n: 1 }, 1, 0]);
+  } finally { a.close(); b.close(); }
+});
+
+test('Fizzl Pay: a payment that was sent and may have landed pays no seller for anything else, nor when its answer is no longer there', async () => {
+  const redis = fakeRedis(), store = redis.store();
+  let silent = true;
+  const s = await shop({ store, settle: async () => { if (silent) throw new Error('timed out'); } });
+  try {
+    const buyer = privateKeyToAccount(generatePrivateKey()), header = await s.usdc(buyer, null);
+    assert.equal((await s.send(header)).status, 409);
+    silent = false;
+    // With an id, or sealed: another request.
+    const p = un(header);
+    appendPaymentIdentifierToExtensions(p.extensions, ID);
+    for (const h of [b64(p)]) { const no = await s.send(h), b = await no.json(); assert.deepEqual([no.status, b.code, b.reason], [409, 'payment_unknown', 'settlement_unclear']); }
+    const sealed = await fetch(s.url, { method: 'POST', headers: { 'payment-signature': header, 'x-sealed-delivery': 'x' } });
+    assert.deepEqual([sealed.status, (await sealed.json()).code], [409, 'payment_unknown']);
+    assert.equal(s.seen.bought, 1);
+    // A new process, and the answer is gone.
+    const real = store.get;
+    const t = await shop({ store: { ...store, get: async (k) => (/unpaid /.test(k) ? null : real(k)), get ready() { return store.ready; } } });
+    try {
+      const no = await t.send(header), b = await no.json();
+      assert.deepEqual([no.status, b.code, b.reason, t.seen.bought, t.seen.settled], [409, 'payment_unknown', 'settlement_unclear', 0, 0]);
+      assert.match(b.error, /no longer here, so it was not sent again/);
+    } finally { t.close(); }
+    assert.deepEqual([(await s.send(header)).status, s.seen.bought, s.seen.settled], [200, 1, 1], 'here it still is, and it buys');
+  } finally { s.close(); }
+});
+
+test('Fizzl Pay, with a payment id where the chain can\'t be asked: the same payment goes again with the answer that was bought for it', async () => {
+  let silent = true;
+  const s = await shop({ store: fakeRedis().store(), rail: { describe: () => null, outcome: async () => ({ state: 'unknown' }) }, settle: async () => { if (silent) throw new Error('timed out'); } });
+  try {
+    const header = await s.usdc();
+    assert.equal((await s.send(header)).status, 409);
+    silent = false;
+    const again = await s.send(header);
+    assert.deepEqual([again.status, (await again.json()).answer, s.seen.bought, s.seen.settled], [200, { n: 1 }, 1, 1]);
+  } finally { s.close(); }
 });
 
 test('Fizzl Pay: a field a buyer adds next to a payment that has no authorization changes nothing; it is charged as before', async () => {
