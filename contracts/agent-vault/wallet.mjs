@@ -49,6 +49,29 @@ export function openOwner(text) {
   return key;
 }
 
+// ---- free calls at x402 Doctor for who holds AFUEL (lib/vault-afuel.js there)
+
+/** What the AFUEL wallet and the vault's owner both sign. The wallet shows this text to its owner. To end a link, one of the two is enough; the vault's owner then names no wallet. */
+export const linkMessage = ({ vault, wallet, at, unlink = false }) => [
+  unlink ? "Fizzl: end the link between my AFUEL wallet and an agent vault on X Layer" : "Fizzl: link my AFUEL wallet to an agent vault on X Layer", "",
+  `Vault: ${vault.toLowerCase()}`, `AFUEL wallet: ${wallet ?? "the one that is linked now"}`, `Time: ${at}`, "",
+  unlink ? "The vault's agent no longer gets this wallet's free calls at x402 Doctor." : "The vault's agent gets this wallet's free calls at x402 Doctor. This moves nothing, and gives no access to the wallet or the vault.",
+].join("\n");
+/** The owner's side of it: { owner_key, owner_signature }. The words in front keep it from ever being a signature for the vault's contract. */
+export const ownerLinks = (owner, message) => ({ owner_key: owner.publicKey, owner_signature: owner.sign(toHex(`fizzl-agent-vault-afuel/1:${message}`)) });
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+/** Bytes as Solana writes them. */
+export function base58(bytes) {
+  let n = 0n, out = ""; for (const b of bytes) n = n * 256n + BigInt(b);
+  for (; n > 0n; n /= 58n) out = B58[Number(n % 58n)] + out;
+  for (const b of bytes) { if (b) break; out = `1${out}`; }
+  return out;
+}
+/** The agent shows with these headers that it is this vault's agent. Good for five minutes, at x402 Doctor only: another server could use them there. */
+export async function agentHeaders(agent, vault, seconds = Math.floor(Date.now() / 1000)) {
+  return { "x-vault": vault, "x-vault-timestamp": String(seconds), "x-vault-signature": await agent.signMessage({ message: `fizzl-vault-agent:${vault.toLowerCase()}:${seconds}` }) };
+}
+
 // ---- making a vault
 
 export function rulesOf({ agent, list, perPayment, perDay, maxListAge = 2 * V.DAY }) {

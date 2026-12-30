@@ -12,6 +12,7 @@
 button[aria-disabled=true] { opacity: .5; cursor: default; }
 .versus td.ok { color: var(--mint); } .versus td.no { color: #ff9d91; }
 .nb { white-space: nowrap; }
+.tiers { list-style: none; margin: 18px 0; padding: 0; border-top: 1px solid var(--mint-line); max-width: 46ch; } .tiers li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 10px 0; border-bottom: 1px solid var(--mint-line); } .tiers span { color: var(--soft); }
 .versus tbody th { font-weight: 400; font-size: inherit; vertical-align: top; color: var(--text); }
 #quantum h3 { margin-top: 34px; }
 #mine h3 { margin-top: 34px; }

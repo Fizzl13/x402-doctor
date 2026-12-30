@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="/media/fonts/plex.css?v=1">
 <meta name="theme-color" content="#020708">
 <link rel="stylesheet" href="/pages.css?v=4">
-<link rel="stylesheet" href="/vault.css?v=1">
+<link rel="stylesheet" href="/vault.css?v=2">
 </head>
 <body>
 <div class="wrap">
@@ -150,13 +150,30 @@
             <label class="wide">The agent's address<input id="agent2" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
             <p class="wide go"><button type="submit" id="change">Change the rules</button><button type="button" class="quiet" id="newagent">Make a new key for the agent</button><button type="button" class="quiet" id="stop">Stop the agent now</button></p></form>
           <h3>Take money out</h3>
-          <form id="out"><input id="outto" class="mono" placeholder="Where the money goes: an address" aria-label="Address to withdraw to" autocomplete="off" autocapitalize="off" spellcheck="false"><input id="outby" inputmode="decimal" placeholder="Dollars" aria-label="Dollars to withdraw" autocomplete="off"><button type="submit" class="quiet" id="take">Withdraw</button></form>
+          <form id="out"><input id="outto" class="mono" placeholder="To: an address" aria-label="Address to withdraw to" autocomplete="off" autocapitalize="off" spellcheck="false"><input id="outby" inputmode="decimal" placeholder="Dollars" aria-label="Dollars to withdraw" autocomplete="off"><button type="submit" class="quiet" id="take">Withdraw</button></form>
+          <h3>Free checks with AFUEL</h3>
+          <p class="soft" id="afuelsays"></p>
+          <p class="go"><button type="button" class="quiet" id="link">Link my AFUEL wallet</button><button type="button" class="quiet" id="unlink" hidden>End the link</button></p>
         </div>
         <p id="actout" role="status"></p>
       </div>
     </div>
   </section>
 
+  <section class="row" id="afuel">
+    <div class="side">
+      <h2>If you hold AFUEL</h2>
+      <p class="note">AFUEL is the token of <a href="https://www.agentfuel.eu/token.html">AgentFuel</a>, my checker for new coins. It started on Pump.fun, on Solana. It is for using these services, not an investment.</p>
+    </div>
+    <div class="main">
+      <p>Link the wallet that holds it to your vault, and your agent gets free checks at x402 Doctor: is this seller safe, before it pays.</p>
+      <ul class="tiers"><li><b>100,000 AFUEL</b><span>20 free checks a day</span></li><li><b>250,000 AFUEL</b><span>100 a day</span></li><li><b>1,000,000 AFUEL</b><span>500 a day</span></li></ul>
+      <p>Two keys have to agree: the Solana wallet's, and your vault's post-quantum key. So somebody who steals the agent's key can't move the link to a wallet or vault of their own. Stop the agent, and its free checks stop too.</p>
+      <p>No AFUEL yet? From USD₮0 on X Layer you get it on Solana in one step with a bridge, for example <a href="https://relay.link/bridge/solana?fromChainId=196&amp;fromCurrency=0x779Ded0c9e1022225f8E0630b35a9b54bE713736&amp;toCurrency=8Qj1i5Q8DJ1HJW2rEpdzED47jNi2f5XvaqwykqQQpump" target="_blank" rel="noopener">Relay</a>. That is another company: look at what it asks before you sign. You do that from your own wallet, not from the vault.</p>
+      <p>There is a discount too: whoever pays in AFUEL on Solana pays 25% less at AgentFuel, x402 Doctor and Presign Guard. A vault pays in dollars (USD₮0), so for your agent it is the free checks that count.</p>
+      <p class="soft">Only the vault's side is post-quantum: AFUEL and the wallet that holds it use Solana's ordinary signatures. All holders together have at most 2,000 free checks a day, for checks of up to $0.01. To link, open your vault above with its key file. x402 Doctor then remembers which wallet belongs to which vault, for 400 days at most, and tells nobody.</p>
+    </div>
+  </section>
   <section class="row">
     <div class="side">
       <h2>For your agent</h2>
@@ -230,6 +247,6 @@ bool ok = sellerList.listed(seller, 2 days, proof);</code>
     <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
   </footer>
 </div>
-<script src="/vendor/agent-vault.js?v=1" defer></script>
-<script src="/vault.js?v=1" defer></script>
+<script src="/vendor/agent-vault.js?v=2" defer></script>
+<script src="/vault.js?v=2" defer></script>
 </body></html>

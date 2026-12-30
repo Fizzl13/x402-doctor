@@ -191,7 +191,7 @@
 
   // ---- one's own
 
-  let mine = null, key = null, sure = '', spare = null, filled = {};
+  let mine = null, key = null, sure = '', spare = null, filled = {}, asked = '';
   // The rules fields follow the vault, but what somebody typed or a new agent's address stays until it is on X Layer or another vault is opened.
   function fill(values) {
     for (const [id, value] of Object.entries(values)) {
@@ -201,7 +201,7 @@
   }
   async function show(state, withKey) {
     const day = await W.today(ask, state).catch(() => null), r = state.rules, stopped = r.agent === W.zeroAddress || r.perDay === 0 || r.perPayment === 0n, demo = state.vault.toLowerCase() === list?.demo?.vault?.toLowerCase();
-    if (mine?.vault !== state.vault) { key = null; spare = null; sure = ''; filled = {}; $('keyfile').value = ''; say($('keysays'), 'soft'); say($('actout'), 'soft'); }
+    if (mine?.vault !== state.vault) { key = null; spare = null; sure = ''; filled = {}; asked = ''; $('keyfile').value = ''; say($('keysays'), 'soft'); say($('actout'), 'soft'); }
     mine = state;
     if (withKey) { key = withKey; say($('keysays'), 'ok', 'This is the owner\'s key.'); }
     const used = !day ? '' : `, ${day.used}${day.looked < r.perDay ? ` of the first ${day.looked}` : ''} used today`;
@@ -212,6 +212,7 @@
       .flatMap(([name, what]) => { const dd = el('dd'); dd.append(what); return [el('dt', name), dd]; }));
     fill({ per2: W.typed(r.perPayment), day2: String(r.perDay), agent2: r.agent });
     $('whose').textContent = demo ? 'This is the demo vault. Its agent\'s key is public, and only I can take money out. Don\'t add any.' : 'Whoever adds money, only the holder of this vault\'s key file can take it out. Is it yours? Open that file to go on. If it is not yours, send nothing to it.';
+    if (key && asked !== state.vault) isLinked(asked = state.vault);
     $('whose').hidden = Boolean(key); $('owneracts').hidden = !key;
     $('mine').hidden = false; say($('openout'), 'soft');
   }
@@ -221,7 +222,7 @@
     say($('openout'), 'soft', 'Reading X Layer…');
     const state = await W.readVault(ask, address, { code });
     if (!state) { $('mine').hidden = true; mine = key = null; throw new Error('There is no vault of this kind at that address.'); }
-    await show(state);
+    asked = ''; await show(state);
   }
   // After a transaction: the vault as it is now. A node can be a block behind, or not answer: that takes nothing away from what happened.
   async function settled(vault, changed) {
@@ -280,6 +281,48 @@
     sure = '';
     await change((now, k) => W.withdrawCall(now, k, { to: W.getAddress(to), amount }), `${W.dollars(amount)} went to ${to}.`);
   });
+
+  // ---- AFUEL: a wallet on Solana, linked to the vault for free checks at x402 Doctor
+
+  const showLink = (linked, text) => { $('link').textContent = linked ? 'Link another AFUEL wallet' : 'Link my AFUEL wallet'; $('unlink').hidden = !linked; say($('afuelsays'), 'soft', text); };
+  const UNLINKED = 'Link the Solana wallet that holds your AFUEL. Nothing is moved and it costs nothing: you sign one text with that wallet, and this page signs it with your key file.';
+  let turn = 0; // the last thing asked or done about a link: an answer to something older is not shown
+  // `now` is the server's time, also when it can't read the link.
+  const linkOf = (vault) => fetch(`/api/v1/vault/afuel?vault=${vault}`).then(async (r) => ({ now: new Date(r.headers.get('date') || NaN), ...await r.json() })).catch(() => null);
+  async function isLinked(vault) {
+    showLink(false, UNLINKED);
+    const mineNow = ++turn, d = await linkOf(vault);
+    if (mine?.vault !== vault || turn !== mineNow) return;
+    if (d?.linked) showLink(true, `Linked to an AFUEL wallet since ${d.since.slice(0, 10)}. To end that, this vault's key file is enough.`);
+    else if (d?.linked !== false) showLink(true, `Whether this vault is linked can't be read now${d?.message ? `: ${d.message}` : '. Press Look in a minute.'}`);
+  }
+  const linking = (unlink) => async () => {
+    const { vault } = mine;
+    try { await link(vault, key, unlink); } catch (e) { throw mine?.vault === vault ? e : new Error(`The vault you had open before (${vault}): ${message(e)}`); }
+  };
+  async function link(vault, k, unlink) {
+    let wallet = null, sol = null;
+    const no = (e) => { throw e?.code === 4001 ? new Error('You said no in your wallet. Nothing changed.') : e; };
+    if (!unlink) { // ending a link takes the vault's key alone
+      sol = window.phantom?.solana || window.okxwallet?.solana || window.solana;
+      if (!sol?.signMessage) throw new Error('There is no Solana wallet in this browser. Open this page in a browser with Phantom or OKX Wallet.');
+      say($('actout'), 'soft', 'Your Solana wallet asks for your permission…');
+      wallet = ((await sol.connect().catch(no))?.publicKey ?? sol.publicKey).toString();
+    }
+    // The server's time: a clock that is off would make a text that is too old, or one that nothing after it is newer than.
+    const now = new Date((await linkOf(vault))?.now ?? NaN);
+    if (Number.isNaN(now.getTime())) throw new Error('The server gave no answer. Try again in a minute.');
+    const time = now.toISOString();
+    const text = W.linkMessage({ vault, wallet, at: time, unlink }), signature = sol && (await sol.signMessage(new TextEncoder().encode(text), 'utf8').catch(no)).signature;
+    const r = await fetch('/api/v1/vault/afuel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ vault, wallet, at: time, unlink, ...(signature ? { wallet_signature: W.base58(signature) } : {}), ...W.ownerLinks(k, text) }) });
+    const d = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(d?.message || (r.status === 429 ? 'Too many tries at once. Wait a minute.' : 'The server gave no answer. Try again in a minute.'));
+    const here = mine?.vault === vault; turn++;
+    if (here) showLink(!unlink, unlink ? UNLINKED : `Linked to ${wallet}.`);
+    say($('actout'), 'ok', here ? '' : `The vault you had open before (${vault}): `, unlink ? 'The link is gone. Its agent has no free checks from that wallet any more.' : 'Linked. Its agent now has the free checks of that wallet, if it holds at least 100,000 AFUEL.');
+  }
+  $('link').onclick = act($('link'), $('actout'), linking(false));
+  $('unlink').onclick = act($('unlink'), $('actout'), linking(true));
 
   $('copy').onclick = async () => {
     try { await navigator.clipboard.writeText($('secret').textContent); $('copy').textContent = 'Copied'; } catch { getSelection().selectAllChildren($('secret')); $('copy').textContent = 'Selected'; }
