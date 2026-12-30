@@ -1,0 +1,117 @@
+// scripts/one-purchase.js: one payment to one seller on agreed terms, against a seller on this machine. It only signs:
+// nothing reaches a chain, and the key is made here. No network.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { generatePrivateKey, privateKeyToAccount } = require('viem/accounts');
+const { createSpotWallet } = require('../lib/spot-wallet');
+const { main, terms } = require('../scripts/one-purchase');
+
+const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', PAY_TO = '0x98fa9c8afb5c56ad27d24843cabebdd55170dbc0', OTHER = '0x1111111111111111111111111111111111111111', TX = `0x${'ab'.repeat(32)}`;
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64');
+const option = (over = {}) => ({ scheme: 'exact', network: 'base', maxAmountRequired: '10000', amount: '10000', resource: 'http://127.0.0.1/paid', description: '', mimeType: 'application/json', payTo: PAY_TO, maxTimeoutSeconds: 300, asset: USDC, extra: { name: 'USD Coin', version: '2', assetTransferMethod: 'eip3009' }, ...over });
+
+// first: the 402 it shows to a request without a payment (a function of how many it has had). answer: what it does with a payment.
+async function buy({ first = () => option(), header = true, answer, pay = true, listed = false, list = {}, find, env = {}, args } = {}) {
+  let asked = 0;
+  const paid = [], lines = [], key = generatePrivateKey();
+  const server = http.createServer((req, res) => {
+    const proof = req.headers['x-payment'] ?? req.headers['payment-signature'];
+    if (proof) {
+      paid.push(JSON.parse(Buffer.from(proof, 'base64').toString()));
+      if (answer) return answer(req, res);
+      res.writeHead(200, { 'content-type': 'application/json', 'payment-response': b64({ success: true, transaction: TX }) });
+      return res.end('{"live":true}');
+    }
+    const body = { x402Version: 1, error: 'pay', accepts: [first(asked++)] };
+    res.writeHead(402, { 'content-type': 'application/json', ...(header ? { 'payment-required': b64(typeof header === 'object' ? { ...body, accepts: [header] } : body) } : {}) });
+    return res.end(JSON.stringify(body));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const looked = [];
+  try {
+    const ok = await main({
+      argv: args ?? ['node', 'x', '--url', `http://127.0.0.1:${server.address().port}/paid`, '--pay-to', PAY_TO, '--units', '10000', ...(pay ? ['--pay'] : [])],
+      env: { SPOT_BUY_KEY: key, ...env }, log: (l) => lines.push(l), allowPrivate: true, timeoutMs: 1500,
+      walletOf: (o) => ({ ...createSpotWallet(o), balance: async () => 5e6 }),
+      find: find ?? (async (...a) => { looked.push(a); return TX; }),
+      sanctions: { ready: async () => list, check: () => ({ listed }) },
+    });
+    return { ok, paid, looked, text: lines.join('\n'), from: privateKeyToAccount(key).address };
+  } finally { server.closeAllConnections(); server.close(); }
+}
+
+test('one purchase: a dry run reads the 402 and signs nothing', async () => {
+  const s = await buy({ pay: false, env: { SPOT_BUY_KEY: undefined } });
+  assert.deepEqual([s.ok, s.paid.length, s.looked.length], [true, 0, 0]);
+  assert.match(s.text, /nothing was signed or paid/);
+});
+
+test('one purchase: pays exactly what was agreed, once, and looks it up on Base by its nonce', async () => {
+  for (const header of [true, false]) {
+    const s = await buy({ header });
+    assert.deepEqual([s.ok, s.paid.length], [true, 1]);
+    const a = s.paid[0].payload.authorization;
+    assert.deepEqual([a.value, a.to.toLowerCase(), a.from], ['10000', PAY_TO, s.from]);
+    assert.deepEqual(s.looked[0].slice(0, 2), [a.from.toLowerCase(), a.nonce.toLowerCase()]);
+    assert.match(s.text, new RegExp(`basescan.org/tx/${TX}`));
+    assert.ok(!s.text.includes(s.paid[0].payload.signature), 'the signed payment is not in the log');
+  }
+});
+
+test('one purchase: other terms than agreed, in the body or in the header: nothing is signed', async () => {
+  for (const over of [{ payTo: OTHER }, { maxAmountRequired: '10001', amount: '10001' }, { maxAmountRequired: '9999', amount: '9999' }, { amount: '10001' }, { asset: OTHER }, { network: 'polygon' }, { scheme: 'upto' }, { maxTimeoutSeconds: 86400 }, { maxTimeoutSeconds: undefined }, { extra: { name: 'USD Coin', version: '2', assetTransferMethod: 'permit2' } }]) {
+    for (const how of [{ first: () => option(over) }, { header: option(over) }]) {
+      const s = await buy(how);
+      assert.deepEqual([s.ok, s.paid.length, s.looked.length], [false, 0, 0], JSON.stringify(over));
+      assert.match(s.text, /Nothing was signed or paid/);
+    }
+  }
+});
+
+test('one purchase: a seller that changes its 402 between the look and the payment gets no signature', async () => {
+  for (const over of [{ payTo: OTHER }, { maxAmountRequired: '20000', amount: '20000' }]) {
+    const s = await buy({ first: (n) => option(n ? over : {}) });
+    assert.deepEqual([s.ok, s.paid.length], [false, 0]);
+    assert.match(s.text, /nothing was signed, so nothing was paid/);
+  }
+});
+
+test('one purchase: after a refusal, an error or silence the payment is not sent again, and Base says what became of it', async () => {
+  const answers = [
+    (q, r) => { r.writeHead(402, { 'content-type': 'application/json', 'payment-required': b64({ x402Version: 1, accepts: [option()] }) }); r.end(JSON.stringify({ x402Version: 1, accepts: [option()] })); },
+    (q, r) => { r.writeHead(503); r.end('{"code":"SETTLEMENT_UNKNOWN"}'); },
+    (q, r) => r.destroy(),
+    () => {},
+  ];
+  await Promise.all(answers.map(async (answer) => {
+    for (const [tx, says] of [[TX, /paid once: https/], [null, /did not land/]]) {
+      const s = await buy({ answer, find: async () => tx });
+      assert.deepEqual([s.ok, s.paid.length], [false, 1]);
+      assert.match(s.text, says);
+      assert.match(s.text, /Do not run this again/);
+    }
+    const s = await buy({ answer, find: async () => { throw new Error('no node'); } });
+    assert.equal(s.ok, false);
+    assert.match(s.text, /not known Base could not be read/);
+  }));
+});
+
+test('one purchase: a re-run, a listed address and a missing sanctions list stop it before a signature', async () => {
+  await assert.rejects(buy({ env: { GITHUB_RUN_ATTEMPT: '2' } }), /re-run/);
+  await assert.rejects(buy({ list: null }), /OFAC/);
+  await assert.rejects(buy({ env: { SPOT_BUY_KEY: '' } }), /SPOT_BUY_KEY/);
+  const s = await buy({ listed: true });
+  assert.deepEqual([s.ok, s.paid.length], [false, 0]);
+});
+
+test('one purchase: its inputs', () => {
+  const of = (url, payTo, units) => terms(['node', 'x', '--url', url, '--pay-to', payTo, '--units', units]);
+  assert.deepEqual(of('https://a.example/x', PAY_TO, '10000'), { url: 'https://a.example/x', payTo: PAY_TO, units: '10000' });
+  for (const bad of [['http://a.example', PAY_TO, '1'], ['x', PAY_TO, '1'], ['https://u:p@a.example', PAY_TO, '1'], ['https://a.example', '0x12', '1'], ['https://a.example', PAY_TO, '0'], ['https://a.example', PAY_TO, '100001'], ['https://a.example', PAY_TO, '0.01'], ['https://a.example', PAY_TO, '1e4'], ['https://a.example', '--units', '1']]) assert.throws(() => of(...bad), /^Error: --/, JSON.stringify(bad));
+});
+
+test('one purchase: what a seller says cannot be a GitHub command in the log', async () => {
+  const s = await buy({ answer: (q, r) => { r.writeHead(200); r.end('x\n::set-output name=a::b\r\n##[error]no'); } });
+  assert.ok(!/^::|##\[/m.test(s.text));
+});

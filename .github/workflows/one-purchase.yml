@@ -1,0 +1,63 @@
+name: One purchase
+
+# One real purchase at one x402 endpoint of somebody else, once, on terms that were agreed beforehand: this URL, this payout
+# address, this price. With the spot-buy wallet (the secret SPOT_BUY_KEY), in USDC on Base, at most $0.10.
+#
+# Started by hand, a dry run unless told otherwise: then it only reads the 402. When the 402 asks anything else than what was
+# agreed, nothing is signed. It signs and sends at most one payment, never sends it again, and reads on Base what became of it.
+# The log is public: what the seller answers is in it (the first 1,000 characters), the signed payment is not.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "The endpoint (https, GET)"
+        type: string
+        required: true
+      pay_to:
+        description: "The payout address that was agreed (0x…)"
+        type: string
+        required: true
+      units:
+        description: "The price that was agreed, in the smallest unit of USDC (10000 = $0.01, at most 100000)"
+        type: string
+        required: true
+      dry_run:
+        description: "Dry run: read the 402, sign and pay nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Live it uses the wallet of the spot-buy, so never both at once: other runs measure what left the wallet. A dry run waits for nothing.
+concurrency:
+  group: ${{ github.event.inputs.dry_run == 'false' && 'spot-buy' || format('one-purchase-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  buy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # the payment is looked for on Base until it can't land any more, at most ten minutes
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Read the 402
+        if: github.event.inputs.dry_run != 'false'
+        run: node scripts/one-purchase.js --url "$URL" --pay-to "$PAY_TO" --units "$UNITS"
+        env:
+          URL: ${{ github.event.inputs.url }}
+          PAY_TO: ${{ github.event.inputs.pay_to }}
+          UNITS: ${{ github.event.inputs.units }}
+      - name: Pay
+        if: github.event.inputs.dry_run == 'false'
+        run: node scripts/one-purchase.js --url "$URL" --pay-to "$PAY_TO" --units "$UNITS" --pay
+        env:
+          URL: ${{ github.event.inputs.url }}
+          PAY_TO: ${{ github.event.inputs.pay_to }}
+          UNITS: ${{ github.event.inputs.units }}
+          SPOT_BUY_KEY: ${{ secrets.SPOT_BUY_KEY }}
+          BASE_RPC_URL: ${{ secrets.BASE_RPC_URL }}
