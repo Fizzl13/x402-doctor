@@ -1,5 +1,6 @@
 // One payment out of a vault, from the command line:
-//   VAULT_AGENT_KEY=0x… node scripts/pay.mjs <vault> <url> --max 0.01 [--method POST] [--body '{"q":"…"}'] [--fizzl-pay] [--dry-run]
+//   VAULT_AGENT_KEY=0x… node scripts/pay.mjs <vault> <url> --max 0.01 [--method POST] [--body '{"q":"…"}'] [--fizzl-pay] [--afuel] [--dry-run]
+// --afuel: first the free calls at x402 Doctor of the AFUEL wallet that is linked to the vault.
 // --fizzl-pay: a seller that takes only USDC on Base is paid through Fizzl Pay (agent.mjs).
 // --dry-run asks the seller and X Layer and signs, but sends nothing. The key is the agent's: it can pay listed sellers and nothing else.
 // Ends with 0 when the seller answered well and the money moved (or none was asked), with 1 otherwise.
@@ -9,14 +10,14 @@ import { FIZZL_PAY, NotPaid, vaultPayer } from "../agent.mjs";
 import { dollars, isAddress } from "../wallet.mjs";
 import { fail, line } from "./chain.mjs";
 
-const { values: o, positionals: [vault, url] } = parseArgs({ allowPositionals: true, options: { max: { type: "string" }, method: { type: "string" }, body: { type: "string" }, "dry-run": { type: "boolean" }, "fizzl-pay": { type: "boolean" } } });
-if (!isAddress(vault ?? "") || !URL.canParse(url ?? "") || !o.max) fail("node scripts/pay.mjs <vault> <url> --max 0.01 [--method POST] [--body '…'] [--fizzl-pay] [--dry-run]");
+const { values: o, positionals: [vault, url] } = parseArgs({ allowPositionals: true, options: { max: { type: "string" }, method: { type: "string" }, body: { type: "string" }, "dry-run": { type: "boolean" }, "fizzl-pay": { type: "boolean" }, afuel: { type: "boolean" } } });
+if (!isAddress(vault ?? "") || !URL.canParse(url ?? "") || !o.max) fail("node scripts/pay.mjs <vault> <url> --max 0.01 [--method POST] [--body '…'] [--fizzl-pay] [--afuel] [--dry-run]");
 const key = String(process.env.VAULT_AGENT_KEY ?? "").trim().replace(/^(0x)?/, "0x");
 if (!/^0x[0-9a-fA-F]{64}$/.test(key)) fail("VAULT_AGENT_KEY is not set, or not 64 hex characters");
 const { xlayer } = JSON.parse(readFileSync(new URL("../deployments.json", import.meta.url), "utf8"));
 const pay = vaultPayer({ vault, key, code: xlayer.code });
 const init = { method: o.method ?? (o.body ? "POST" : "GET"), ...(o.body ? { body: o.body, headers: { "content-type": "application/json" } } : {}) };
-const terms = { max: o.max, ...(o["fizzl-pay"] ? { through: FIZZL_PAY } : {}) };
+const terms = { max: o.max, ...(o["fizzl-pay"] ? { through: FIZZL_PAY } : {}), ...(o.afuel ? { afuel: true } : {}) };
 const what = (p) => `${dollars(p.value)} to ${p.to}, payment ${p.n + 1} of today`;
 try {
   if (o["dry-run"]) {

@@ -212,6 +212,7 @@
       .flatMap(([name, what]) => { const dd = el('dd'); dd.append(what); return [el('dt', name), dd]; }));
     fill({ per2: W.typed(r.perPayment), day2: String(r.perDay), agent2: r.agent });
     $('whose').textContent = demo ? 'This is the demo vault. Its agent\'s key is public, and only I can take money out. Don\'t add any.' : 'Whoever adds money, only the holder of this vault\'s key file can take it out. Is it yours? Open that file to go on. If it is not yours, send nothing to it.';
+    if (key && $('owneracts').hidden) isLinked(state.vault);
     $('whose').hidden = Boolean(key); $('owneracts').hidden = !key;
     $('mine').hidden = false; say($('openout'), 'soft');
   }
@@ -280,6 +281,30 @@
     sure = '';
     await change((now, k) => W.withdrawCall(now, k, { to: W.getAddress(to), amount }), `${W.dollars(amount)} went to ${to}.`);
   });
+
+  // ---- AFUEL: a wallet on Solana, linked to the vault for free checks at x402 Doctor
+
+  const showLink = (linked) => { $('link').textContent = linked ? 'Link another AFUEL wallet' : 'Link my AFUEL wallet'; $('unlink').hidden = !linked; };
+  async function isLinked(vault) {
+    showLink(false);
+    const d = await fetch(`/api/v1/vault/afuel?vault=${vault}`).then((r) => r.json()).catch(() => null);
+    if (d?.linked && mine?.vault === vault) { showLink(true); say($('afuelsays'), 'soft', `Linked to an AFUEL wallet since ${d.since.slice(0, 10)}.`); }
+  }
+  const linking = (unlink) => async () => {
+    const { vault } = mine, k = key, sol = window.phantom?.solana || window.okxwallet?.solana || window.solana;
+    if (!sol?.signMessage) throw new Error('There is no Solana wallet in this browser. Open this page in a browser with Phantom or OKX Wallet.');
+    say($('actout'), 'soft', 'Your Solana wallet asks for your permission…');
+    const no = (e) => { throw e?.code === 4001 ? new Error('You said no in your wallet. Nothing changed.') : e; };
+    const wallet = ((await sol.connect().catch(no))?.publicKey ?? sol.publicKey).toString(), at = new Date().toISOString();
+    const text = W.linkMessage({ vault, wallet, at, unlink }), { signature } = await sol.signMessage(new TextEncoder().encode(text), 'utf8').catch(no);
+    const r = await fetch('/api/v1/vault/afuel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ vault, wallet, at, unlink, wallet_signature: W.base58(signature), ...W.ownerLinks(k, text) }) });
+    const d = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(d?.message || 'The server gave no answer. Try again in a minute.');
+    if (mine?.vault === vault) { showLink(!unlink); say($('afuelsays'), 'soft', unlink ? 'Not linked to an AFUEL wallet.' : `Linked to ${wallet}.`); }
+    say($('actout'), 'ok', unlink ? 'The link is gone. Your agent has no free checks from that wallet any more.' : 'Linked. Your agent now has the free checks of that wallet, if it holds at least 100,000 AFUEL.');
+  };
+  $('link').onclick = act($('link'), $('actout'), linking(false));
+  $('unlink').onclick = act($('unlink'), $('actout'), linking(true));
 
   $('copy').onclick = async () => {
     try { await navigator.clipboard.writeText($('secret').textContent); $('copy').textContent = 'Copied'; } catch { getSelection().selectAllChildren($('secret')); $('copy').textContent = 'Selected'; }

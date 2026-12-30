@@ -8,13 +8,15 @@
 // which is on the seller list, and Fizzl Pay pays the seller on Base (2% more, at least $0.002) and passes the answer on. It does that
 // only for endpoints that passed the daily test for a week, the list's own rule. That last rule is kept by Fizzl's server, not by the chain.
 //
+// When the owner linked an AFUEL wallet to the vault (/vault), { afuel: true } uses its free calls at x402 Doctor first. Used up, the call is paid.
+//
 // Before anything is sent, X Layer is asked whether this very payment would go through (amount, number of the day, seller on the list of
 // now, balance). That question holds the signed payment, so the node that answers it could send it: it can only pay that seller, once.
 // A payment that got no clear answer is never made again: it can be sent once more as it is (`again`), and the token takes it once.
 import { randomUUID } from "node:crypto";
 import { decodeFunctionResult, encodeFunctionData, getAddress, numberToHex, pad, parseAbi } from "viem";
 import { DAY, X_LAYER, dayNonce } from "./vault.mjs";
-import { TOKEN, dollars, payment as signed, privateKeyToAccount, readVault, rpc, simulate, units } from "./wallet.mjs";
+import { TOKEN, agentHeaders, dollars, payment as signed, privateKeyToAccount, readVault, rpc, simulate, units } from "./wallet.mjs";
 
 export const NETWORK = `eip155:${X_LAYER}`;
 export const FIZZL_PAY = "https://buy.fizzl.eu/v1/pay";
@@ -109,11 +111,13 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
   }
 
   // Everything up to sending: { first, payment }, without a payment when the seller asked no money.
-  async function prepare(url, init, max, through) {
+  async function prepare(url, init, max, through, afuel) {
     const most = typeof max === "bigint" ? max : units(max ?? no("no_max", "Say what this call may cost at most: { max: \"0.01\" }."));
     const u = new URL(url); if (u.protocol !== "https:" && !["127.0.0.1", "localhost"].includes(u.hostname)) no("no_https", "Only over https.");
     if (init.body != null && typeof init.body !== "string") no("body", "The body must be text: it is sent twice.");
-    const first = await fetchImpl(url, { ...init, redirect: "manual" });
+    // An owner who linked an AFUEL wallet to the vault has free calls at x402 Doctor. Only there: these headers are worth something.
+    const free = afuel && u.origin === new URL(doctor).origin ? await agentHeaders(agent, vault) : null;
+    const first = await fetchImpl(url, { ...init, ...(free ? { headers: { ...Object.fromEntries(new Headers(init.headers)), ...free } } : {}), redirect: "manual" });
     if (first.status !== 402) return { first, payment: null };
     let asked;
     try { asked = await askedBy(first); } catch (e) {
@@ -128,12 +132,12 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
     const header = b64.write({ x402Version: 2, ...(required.resource ? { resource: required.resource } : {}), accepted: option, payload, ...(extensions ? { extensions } : {}) });
     return { first, payment: { n, block, to: payload.authorization.to, value: BigInt(option.amount), authorization: payload.authorization, header, payload, option, request: { url, init } } };
   }
-  async function pay(url, init = {}, { max, through } = {}) {
-    const { first, payment } = await prepare(url, init, max, through);
+  async function pay(url, init = {}, { max, through, afuel } = {}) {
+    const { first, payment } = await prepare(url, init, max, through, afuel);
     return payment ? send(payment) : { response: first, error: null, payment: null };
   }
   /** Asks the seller and X Layer, signs, and sends nothing. The number it took is not given out again by this program. */
-  pay.look = (url, init = {}, { max, through } = {}) => prepare(url, init, max, through);
+  pay.look = (url, init = {}, { max, through, afuel } = {}) => prepare(url, init, max, through, afuel);
   /** The same payment once more, for when no answer came. It can't cost twice. A seller without payment ids can refuse it as already paid. */
   pay.again = (payment) => send(payment);
   /** Did this payment move the money? true, false (and it can't any more) or null (not known yet). */

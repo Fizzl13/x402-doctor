@@ -2,6 +2,7 @@
 // answer made up too. The seller sends what the agent signed to the token, as a facilitator does. No network, no real key.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { recoverMessageAddress } from "viem";
 import { FIZZL_PAY, NotPaid, askedBy, vaultPayer } from "../agent.mjs";
 import * as V from "../vault.mjs";
 import { rpc } from "../wallet.mjs";
@@ -238,4 +239,17 @@ test("Fizzl Pay has no X Layer option for a seller it won't take: said, and noth
   x.s.onlyBase = [{ ...BASE, network: "eip155:137" }]; const n = x.seen.length;
   await refuses(x, "no_option", URL_, {}, { max: "0.02", through: FIZZL_PAY });
   assert.equal(x.seen.length, n + 1, "Fizzl Pay is not asked for a seller that isn't on Base");
+});
+
+test("free checks for who holds AFUEL: the agent shows who it is at x402 Doctor, and nowhere else", async () => {
+  const x = await scene({ shop: { free: true } }), doctor = "https://x402-doctor.fizzl.eu";
+  const last = async (url, opts) => { await x.pay(url, { headers: { a: "b" } }, { max: "0.01", ...opts }); return x.seen.at(-1).headers; };
+  const h = await last(`${doctor}/api/v1/preflight?url=x`, { afuel: true });
+  assert.deepEqual([h.get("a"), h.get("x-vault")], ["b", x.w.vault]);
+  assert.equal(await recoverMessageAddress({ message: `fizzl-vault-agent:${x.w.vault.toLowerCase()}:${h.get("x-vault-timestamp")}`, signature: h.get("x-vault-signature") }), agent.address);
+  assert.ok(Math.abs(Number(h.get("x-vault-timestamp")) - Date.now() / 1000) < 5);
+  for (const [url, opts] of [[`${doctor}/api/v1/preflight`, {}], [URL_, { afuel: true }], ["https://x402-doctor.fizzl.eu.example/x", { afuel: true }], [`${doctor}:444/x`, { afuel: true }]]) assert.equal((await last(url, opts)).get("x-vault"), null, url);
+  // Used up: the server asks money after all, and the payment goes without them.
+  x.s.free = false; const r = await x.pay(`${doctor}/api/v1/preflight`, {}, { max: "0.01", afuel: true });
+  assert.deepEqual([r.payment.paid, x.seen.at(-1).headers.get("x-vault")], [true, null]);
 });

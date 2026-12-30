@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { decodeFunctionData, decodeFunctionResult, encodeFunctionResult, toFunctionSelector } from "viem";
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+import { decodeFunctionData, decodeFunctionResult, encodeFunctionResult, hexToBytes, toFunctionSelector } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import * as V from "../vault.mjs";
 import * as W from "../wallet.mjs";
@@ -48,13 +49,14 @@ async function open({ hash = "", hook = () => {}, server, refuse } = {}) {
     document: { getElementById: $, createElement: (t) => new El(t, p), body: new El("body", p), activeElement: null }, getSelection: () => ({ selectAllChildren() {} }),
     fetch: async (url, init) => {
       if (url === "/api/v1/vault/list") return server ? server(w, code, json) : json(listAnswer(w, code));
+      if (url.startsWith("/api/v1/vault/afuel")) return p.afuel ? json(...p.afuel(url, init)) : json({ linked: false });
       const { id, method, params } = JSON.parse(init.body);
       try {
         const said = await p.hook(method, params[0], () => answer(method, params)); // undefined: the honest answer
         return json({ jsonrpc: "2.0", id, result: said !== undefined ? said : await answer(method, params) });
       } catch (e) { if (e.silent) throw e; return json({ jsonrpc: "2.0", id, error: { code: e.code ?? -32000, message: e.message, data: e.data } }); }
     } });
-  box.window = box; p.location = box.location;
+  box.window = box; p.solana = (s) => { box.solana = s; }; p.location = box.location;
   BUNDLE.runInContext(box); JS.runInContext(box);
   for (let i = 0; i < 400 && /^Reading/.test(p.text("read") || "Reading"); i++) await new Promise((r) => setTimeout(r, 5));
   p.balance = (who) => w.balance(who); p.state = (vault) => W.readVault(answer, vault, { code });
@@ -210,4 +212,24 @@ test("a vault that follows another list or pays in another token is marked", asy
   assert.doesNotMatch(p.text("facts"), /not (the one|USD)/);
   p.hook = (m, a) => (m === "eth_call" && a.data === RULES ? encodeFunctionResult({ abi: AgentVault.abi, functionName: "rules", result: { ...rules, list: TO, token: BAD } }) : undefined);
   await p.press("open"); assert.match(p.text("facts"), /not the one of x402 Doctor: 0x1{40}/); assert.match(p.text("facts"), /not USD₮0: 0xbad0/i);
+});
+
+test("an AFUEL wallet is linked with both signatures, and the link is ended the same way", async () => {
+  const p = await open(), vault = await newVault(p), k = W.openOwner(p.key), posts = [], bytes = new Uint8Array(64).fill(7);
+  await p.press("link"); assert.match(p.text("actout"), /no Solana wallet in this browser/);
+  const asked = [], sol = { connect: async () => ({ publicKey: { toString: () => "So1anaWa11et" } }), signMessage: async (b) => { asked.push(new TextDecoder().decode(b)); if (sol.refuse) throw Object.assign(new Error("x"), { code: 4001 }); return { signature: bytes }; } };
+  p.solana(sol);
+  let said = [{ linked: true }];
+  p.afuel = (url, init) => { if (!init) return [{ linked: true, since: "2026-12-30T10:00:00.000Z" }]; posts.push(JSON.parse(init.body)); return said; };
+  sol.refuse = true; await p.press("link"); assert.match(p.text("actout"), /You said no/); assert.equal(posts.length, 0);
+  sol.refuse = false; await p.press("link"); assert.match(p.text("actout"), /^Linked/); assert.match(p.text("afuelsays"), /So1anaWa11et/); assert.equal(p.$("unlink").hidden, false);
+  const [b] = posts, text = W.linkMessage(b);
+  assert.deepEqual([b.vault, b.wallet, b.unlink, b.wallet_signature, asked.at(-1)], [vault, "So1anaWa11et", false, W.base58(bytes), text]);
+  assert.deepEqual([b.owner_key, ml_dsa65.verify(hexToBytes(b.owner_signature), new TextEncoder().encode(`fizzl-agent-vault-afuel/1:${text}`), hexToBytes(b.owner_key))], [k.publicKey, true]);
+  assert.deepEqual(Object.keys(b).sort(), ["at", "owner_key", "owner_signature", "unlink", "vault", "wallet", "wallet_signature"], "nothing of the key file goes along");
+  said = [{ message: "Not now." }, 503]; await p.press("unlink"); assert.match(p.text("actout"), /^Not now/); assert.equal(p.$("unlink").hidden, false);
+  said = [{ linked: false }]; await p.press("unlink"); assert.match(asked.at(-1), /^Fizzl: end the link/); assert.equal(posts.at(-1).unlink, true); assert.equal(p.$("unlink").hidden, true);
+  // Opened again later: the page asks the server, and says since when.
+  const q = await open({ hash: undefined }); q.afuel = p.afuel; await newVault(q); await new Promise((f) => setTimeout(f, 20));
+  assert.match(q.text("afuelsays"), /since 2026-12-30/); assert.equal(q.$("unlink").hidden, false);
 });

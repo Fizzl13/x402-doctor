@@ -21,6 +21,7 @@ const { createGameScores, memoryScoreStore, redisScoreStore } = require('./lib/g
 const { createSellerProof, ListError } = require('./lib/seller-proof');
 const { createSellerListPq, redisListSignatures, memoryListSignatures } = require('./lib/seller-list-pq');
 const { createVaultList, VaultListError } = require('./lib/vault-list');
+const { createVaultAfuel, LinkError } = require('./lib/vault-afuel');
 const { createNearFacilitator, nearConfig } = require('./lib/near-facilitator');
 const { facilitatorOf, summarizeFacilitator } = require('./lib/facilitator-usage');
 const PAYEE_DELEGATIONS = require('./lib/payee-delegations.json');
@@ -350,7 +351,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, gameScores = null, sellerProof = null, listSignatures, vaultList = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
+function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, gameScores = null, sellerProof = null, listSignatures, vaultList = null, vaultAfuel = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -421,7 +422,9 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // The in-process Solana facilitator (SOLANA_FACILITATOR_KEY): one instance for the facilitator service and, with
   // DOCTOR_SOLANA_FACILITATOR=self, for Doctor's own paid routes.
   const solanaCore = facilitatorOverride ? null : solanaCoreFromEnv(env);
-  paidApi = createPaidApi({ near: nearCore, solana: solanaCore, facilitators: facilitatorBoard, pass: passVerifier, safeFetch, env, trustIndex, feedback, bazaarIndex: bazaar, cdpValidate, outcomes, refunds, checkPaymentProof, creditStore, priceCheck, spotResults, deliveryElsewhere, onchainPayments, deliveryStore, deliveryResults: deliveryReader, trust: trustTools, ...(vaultStore !== undefined ? { vaultStore } : {}), ...(passSale ? { passSale } : {}), ...(payerCluster ? { payerCluster } : {}) });
+  // An AFUEL wallet linked to an agent vault on X Layer (lib/vault-afuel.js): the vault's agent has that wallet's free calls.
+  const afuelLinks = vaultAfuel || createVaultAfuel({ env });
+  paidApi = createPaidApi({ vaultAfuel: afuelLinks, near: nearCore, solana: solanaCore, facilitators: facilitatorBoard, pass: passVerifier, safeFetch, env, trustIndex, feedback, bazaarIndex: bazaar, cdpValidate, outcomes, refunds, checkPaymentProof, creditStore, priceCheck, spotResults, deliveryElsewhere, onchainPayments, deliveryStore, deliveryResults: deliveryReader, trust: trustTools, ...(vaultStore !== undefined ? { vaultStore } : {}), ...(passSale ? { passSale } : {}), ...(payerCluster ? { payerCluster } : {}) });
   const facilitatorService = facilitatorOverride || createFacilitatorService({ env, core: solanaCore, nearCore, sanctions: paidApi.sanctions, creditStore: paidApi.creditsStore, publicUrl: env.PUBLIC_URL || 'https://x402-doctor.fizzl.eu' });
   app.facilitator = facilitatorService;
 
@@ -586,7 +589,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   // The facilitator (lib/facilitator-service.js) takes x402 v2 bodies with a signed transaction or delegate: 64 kB.
   app.post(['/facilitator/verify', '/facilitator/settle'], express.json({ limit: '64kb' }));
   // These routes promise more than 4 kB, so they read their own body, after their rate limit (test/body-limits.test.js).
-  app.post(['/api/diagnose', '/api/settlement', '/api/trust/batch', '/api/v1/executive/sign', '/api/v1/concordium/seller', '/api/v1/concordium/destinations', '/api/v1/concordium/badge', '/api/v1/game/scores'], (req, _res, next) => { req.readsOwnBody = true; next(); });
+  app.post(['/api/diagnose', '/api/settlement', '/api/trust/batch', '/api/v1/executive/sign', '/api/v1/concordium/seller', '/api/v1/concordium/destinations', '/api/v1/concordium/badge', '/api/v1/game/scores', '/api/v1/vault/afuel'], (req, _res, next) => { req.readsOwnBody = true; next(); });
   const smallJson = express.json({ limit: '4kb' });
   app.use((req, res, next) => (req.readsOwnBody ? next() : smallJson(req, res, next)));
   app.use(usageLog.middleware((req, res, body) => {
@@ -808,6 +811,16 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   app.get('/api/v1/vault/list', openToAll, vaultLimit, vaultAnswer('summary', 'public, max-age=30'));
   app.get('/api/v1/vault/list/next', openToAll, vaultLimit, vaultAnswer('next', 'no-store'));
   app.get('/api/v1/vault/list/key', openToAll, vaultLimit, vaultAnswer('key', 'no-store'));
+  // GET ?vault=: whether it is linked to an AFUEL wallet. POST: link one, or end that, signed by both owners (lib/vault-afuel.js). Free.
+  const afuelLink = (work) => async (req, res) => {
+    res.set('cache-control', 'no-store');
+    try { res.json(await work(req)); } catch (err) {
+      if (!(err instanceof LinkError)) console.error(`[vault-afuel] ${err.message}`);
+      res.status(err instanceof LinkError ? err.status : 500).json({ error: err instanceof LinkError ? err.code : 'internal', message: err instanceof LinkError ? err.message : 'Something went wrong here. Try again in a minute.' });
+    }
+  };
+  app.get('/api/v1/vault/afuel', vaultLimit, afuelLink((req) => afuelLinks.status(req.query.vault)));
+  app.post('/api/v1/vault/afuel', rateLimit({ windowMs: limits.windowMs, max: limits.max, what: 'links' }), express.json({ limit: '32kb' }), afuelLink((req) => afuelLinks.link(req.body)));
   // "Rob my agent" (lib/rob-agent.js, public/rob.html): a devnet agent whose key is published on purpose. Free. GET:
   // what the chain says now. POST { attempt, address }: one of a fixed set of thefts, sent to devnet when
   // ROB_SPONSOR_KEY (devnet SOL only) is set, else simulated. ROB_RPC_URL picks the devnet node.
