@@ -151,11 +151,21 @@ export function free(P, x, z, m = .5) {
 // The height of the ground: bridges are humped.
 export const RISE = 1.35;
 export function groundY(P, x, z) { const o = onBridge(P, x, z, 0); if (!o) return 0; const t = Math.min(1, Math.abs(o.u) / (o.b.len / 2)); return (o.b.long ? 1.6 : RISE) * (1 - t * t); }
-// Where the little figure may be put down: on a street, a quay, a square or a bridge. Not on a roof, not in the water. A point that is just
+// Can you walk away from here? The gardens inside a block of houses are free ground too, but closed all round. From a point the ground is
+// followed until a bridge, or until there is no more of it; what was found is kept, so the next point nearby costs nothing.
+const STEP = .7;
+export function open(P, x, z) {
+  const K = (P.open ??= new Map()), key = (i, j) => i * 65536 + j, i0 = Math.floor(x / STEP), j0 = Math.floor(z / STEP); let todo = [];
+  for (const [i, j] of [[i0, j0], [i0 + 1, j0], [i0, j0 + 1], [i0 + 1, j0 + 1]]) if (free(P, i * STEP, j * STEP, .5)) todo.push([i, j]);
+  if (!todo.length) return false; const seen = new Map(todo.map((c) => [key(...c), 1])); let out = false;
+  while (todo.length && !out) { const next = []; for (const [i, j] of todo) { const was = K.get(key(i, j)); if (was || (was === undefined && onBridge(P, i * STEP, j * STEP, .5))) { out = true; break; } if (was === false) continue; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = key(i + a, j + b); if (!seen.has(k) && free(P, (i + a) * STEP, (j + b) * STEP, .5)) { seen.set(k, 1); next.push([i + a, j + b]); } } } todo = next; }
+  for (const k of seen.keys()) K.set(k, out); return out;
+}
+// Where the little figure may be put down: on a street, a quay, a square or a bridge. Not on a roof, not in the water, not in a closed garden. A point that is just
 // off (a kerb, a tree of a quay) moves up to 1.5 m. -> { x, z, yaw }, looking where the view is free, or null.
 // (vx, vz): the way the map looked, so you don't end up facing back.
 export function putDown(P, x, z, vx = 0, vz = -1) {
-  let at = free(P, x, z, .5) ? [x, z] : null; for (let r = .5; !at && r <= 1.5; r += .5) for (let k = 0; !at && k < 12; k++) { const a = k / 12 * TAU, p = [x + Math.cos(a) * r, z + Math.sin(a) * r]; if (free(P, ...p, .5)) at = p; } if (!at) return null; [x, z] = at;
+  const ok = (a, b) => free(P, a, b, .5) && open(P, a, b); let at = ok(x, z) ? [x, z] : null; for (let r = .5; !at && r <= 1.5; r += .5) for (let k = 0; !at && k < 12; k++) { const a = k / 12 * TAU, p = [x + Math.cos(a) * r, z + Math.sin(a) * r]; if (ok(...p)) at = p; } if (!at) return null; [x, z] = at;
   // The way with the longest free view, and of two that are as good the one the map looked along. Water doesn't stand in the way, a house does.
   let best = -1, yaw = 0; for (let k = 0; k < 24; k++) { const a = k / 24 * TAU, dx = -Math.sin(a), dz = -Math.cos(a); let d = 1; while (d < 40 && !indoors(P, x + dx * d, z + dz * d)) d++; const s = d * (1 + .4 * (dx * vx + dz * vz)); if (s > best) { best = s; yaw = a; } }
   return { x, z, yaw };

@@ -277,38 +277,66 @@ test('the vault stands on an islet off the X Layer quarter, behind a bridge you 
   assert.equal(landAt(P, ...at(q.ro + 6)), null, 'water between'); assert.ok(onBridge(P, ...at(q.ro + 6)));
   for (let r = q.ro - 2; r < v.ri + 4; r += 0.5) assert.ok(free(P, ...at(r)), `you can walk there at ${r - q.ro}`);
   for (const l of P.land) if (l.q !== -3) for (const k of [-1, 0, 1]) for (const r of [v.ri, v.ro]) assert.notEqual(landAt(P, Math.cos(v.a + k * v.half) * r, Math.sin(v.a + k * v.half) * r), l, 'it touches nothing else');
-  assert.equal(plan(make(real, -1)).vault, null, 'no X Layer in the scan'); assert.equal(plan(make(real, 0)).vault, null, 'a full ring has no side to the sea');
+  assert.equal(plan(make(real, -1)).vault, null, 'no X Layer in the scan'); assert.equal(plan(make(real, 0)).vault, null, 'a full ring has no side to the sea'); assert.equal(plan(make([900], 0)).vault, null, 'also when it is the last ring');
   assert.equal(plan(make(real, 2)).vault, null, 'another ring lies outside it');
 });
 
 test('mint seals: only in the X Layer quarter, only for hosts on the list on chain, and none when that list is empty or not known', async () => {
-  const { listed } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'listed.js')));
+  const { listed, sealText, vaultText } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'listed.js')));
   const data = { sites: [['a.example'], ['b.example'], ['shop.workers.dev'], ['c.example']], quarters: [{ id: 'eip155:8453' }, { id: 'eip155:196' }] };
   const houses = [[0, 0], [0, 1], [1, 1], [2, 1], [3, 1]].map(([site, q], i) => ({ i, site, q })), s = (hosts, good, tested) => ({ hosts, good_days: good, tested_days: tested });
-  const answer = { known: true, on_chain: { total: 4, tested: '2026-12-31' }, sellers: [s(['api.a.example'], 30, 30), s(['x.a.example'], 9, 10), s(['shop.workers.dev'], 7, 7), s(['notb.example', 'b.example.evil'], 8, 8)] };
+  const answer = { known: true, on_chain: { total: 4, tested: '2026-12-31' }, sellers: [s(['api.a.example'], 30, 30), s(['x.a.example'], 9, 10), s(['shop.workers.dev'], 7, 7), s(['notb.example', 'b.example.evil'], 8, 8)], off: [s(['pay.shop.workers.dev'], 3, 30), s(['c.example'], 0, 2)] };
   const r = listed(answer, data, houses);
-  assert.deepEqual([...r.on], [[1, { good: 9, tested: 10, addresses: 2 }], [3, { good: 7, tested: 7, addresses: 1 }]]); assert.deepEqual([r.total, r.day], [4, '2026-12-31']);
+  assert.deepEqual([...r.on], [[1, { good: 9, tested: 10, addresses: 2, refused: 0 }], [3, { good: 7, tested: 7, addresses: 1, refused: 1 }]]); assert.deepEqual([r.state, r.total, r.day], ['on', 4, '2026-12-31']);
   for (const bad of [null, undefined, {}, { ...answer, known: false }, { ...answer, on_chain: { total: 0 } }, { ...answer, sellers: undefined }]) assert.equal(listed(bad, data, houses).on.size, 0);
   assert.equal(listed(answer, { ...data, quarters: [{ id: 'eip155:8453' }] }, houses).on.size, 0);
+  // "empty" only when the chain says so; without an answer the page claims nothing
+  assert.deepEqual([null, {}, { ...answer, known: false }, { known: false, on_chain: { total: 0 } }].map((a) => listed(a, data, houses).state), ['unread', 'unread', 'unread', 'empty']);
+  assert.match(vaultText({ state: 'empty' }), /still empty/); assert.doesNotMatch(vaultText({ state: 'unread' }), /empty|\d+ address/); assert.match(vaultText(r), /^the 4 addresses/); assert.match(vaultText({ state: 'on', total: 1 }), /^the 1 address on/);
+  // the least good of several, the address that is off the list, and a seller where nothing can be paid
+  assert.match(sealText(r.on.get(1), 3), /: the least good of its 2 payout addresses was good on 9 of the 10 days it was tested\. An Agent Vault can pay it\.$/);
+  assert.match(sealText(r.on.get(3), 3), /^1 of its 2 payout addresses is on the signed seller list of X Layer: that one was good on 7 of the 7 days it was tested\. An Agent Vault can pay there, not to the rest\.$/);
+  assert.match(sealText({ good: 3, tested: 3, addresses: 1, refused: 0 }, 0), /but nothing here can be paid now\.$/);
 });
 
 test('searching a network: by name, id or the usual short name, the best first; an address of the page can name one', async () => {
   const { networksLike, quarterNamed } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'listed.js')));
-  const Q = [['eip155:8453', 'Base', 90], ['solana', 'Solana', 50], ['eip155:196', 'X Layer', 22], ['small', 'Smaller networks', 60], ['eip155:56', 'BNB Chain', 30], ['eip155:480', 'World Chain', 40], ['xrpl', 'XRP Ledger', 35]].map(([id, name, n]) => ({ id, name, houses: Array(n).fill(0) })), like = (t) => networksLike(t, Q).map((i) => Q[i].name);
+  const Q = [['eip155:8453', 'Base', 90], ['solana', 'Solana', 50], ['eip155:196', 'X Layer', 22], ['small', 'Smaller networks', 60], ['eip155:56', 'BNB Chain', 30], ['eip155:480', 'World Chain', 40], ['xrpl', 'XRP Ledger', 35]].map(([id, name, n]) => ({ id, name, houses: Array(n).fill(id === 'small' ? [0, 0, 1, 1, null, 'Hedera'] : 0) })), like = (t) => networksLike(t, Q).map((i) => Q[i].name);
   for (const t of ['x layer', 'xlayer', 'X-Layer', '196', 'eip155:196', 'okx']) assert.equal(like(t)[0], 'X Layer', t);
   assert.deepEqual(like('sol'), ['Solana']); assert.deepEqual(like('chain'), ['World Chain', 'BNB Chain']); assert.deepEqual(like('bsc'), ['BNB Chain']); assert.deepEqual(like('x'), ['XRP Ledger', 'X Layer']); assert.deepEqual(like('fizzl'), []);
   assert.deepEqual(like(''), ['Base', 'Solana', 'World Chain', 'XRP Ledger', 'BNB Chain', 'X Layer', 'Smaller networks']);
-  assert.deepEqual(['x-layer', 'X Layer', 'eip155:196', 'nothing', '', null].map((t) => quarterNamed(t, Q)), [2, 2, 2, -1, -1, -1]);
+  assert.deepEqual(['x-layer', 'X Layer', 'eip155:196', 'xlayer', '196', 'bsc', 'Hedera', 'x', 'nothing', '', null].map((t) => quarterNamed(t, Q)), [2, 2, 2, 2, 2, 4, 3, -1, -1, -1, -1]); // a whole name, never a part of one
 });
 
-test('the little figure stands only where you can walk: not on a roof, not in the water, and never with its nose to a wall', async () => {
-  const { plan, putDown, free, landAt } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'plan.js')));
+test('the little figure stands only where you can walk: not on a roof, not in the water, not in a closed garden, and never with its nose to a wall', async () => {
+  const { plan, putDown, free, landAt, onBridge } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'plan.js')));
   let s = 0; const counts = [900, 300, 40, 22, 12, 9], P = plan({ sites: Array.from({ length: 1400 }, (_, i) => [`s${i}.example`, null]), why: [], categories: [], quarters: counts.map((n, q) => ({ id: q === 3 ? 'eip155:196' : `q${q}`, name: `Q${q}`, houses: Array.from({ length: n }, () => [s++, 0, 1 + (s * 7) % 90, 1]) })) });
   for (const h of P.houses) assert.equal(putDown(P, h.x - h.nx * h.d / 2, h.z - h.nz * h.d / 2), null, 'a roof');
   const g = P.rings[0]; assert.equal(putDown(P, 0, (P.core + g.ri) / 2 + 0.01) === null || Boolean(landAt(P, 0, (P.core + g.ri) / 2)) || P.bridges.some((b) => Math.hypot(b.x, b.z - (P.core + g.ri) / 2) < 15), true, 'a canal');
   assert.equal(putDown(P, P.R * 2, 0), null, 'the sea');
-  let n = 0, wall = 0; for (let i = 0; i < 4000; i++) { const a = i * 2.399, r = P.R * Math.sqrt(i / 4000), x = Math.cos(a) * r, z = Math.sin(a) * r, p = putDown(P, x, z, 1, 0); if (free(P, x, z, 0.5)) assert.deepEqual([p.x, p.z], [x, z]); if (!p) continue; n++;
+  const gardens = [], places = []; let n = 0, wall = 0; for (let i = 0; i < 4000; i++) { const a = i * 2.399, r = P.R * Math.sqrt(i / 4000), x = Math.cos(a) * r, z = Math.sin(a) * r, p = putDown(P, x, z, 1, 0); if (free(P, x, z, 0.5)) { if (p && Math.hypot(p.x - x, p.z - z) > 0.01) assert.fail('moved from a good place'); if (!p) gardens.push([x, z]); } if (!p) continue; n++; places.push(p);
     assert.ok(free(P, p.x, p.z, 0.5)); assert.ok(Math.hypot(p.x - x, p.z - z) <= 1.51, 'at most a step aside');
     if (P.houses.some((h) => { const dx = p.x - Math.sin(p.yaw) * 5 - h.x, dz = p.z - Math.cos(p.yaw) * 5 - h.z, v = -(dx * h.nx + dz * h.nz); return Math.abs(dx * h.nz - dz * h.nx) < h.w / 2 && v > 0 && v < h.d; })) wall++; }
   assert.ok(n > 800, `${n} places`); assert.ok(wall < n * 0.01, `${wall} of ${n} look at a wall`);
+  // from every place a bridge can be reached on foot, and from the refused ones none (followed here on a grid of its own)
+  const reach = (x, z) => { const S = 0.45, seen = new Set(['0,0']); let todo = [[0, 0]]; while (todo.length) { const next = []; for (const [i, j] of todo) { if (onBridge(P, x + i * S, z + j * S, 0.5)) return true; for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (!seen.has(`${a},${b}`) && free(P, x + a * S, z + b * S, 0.5)) { seen.add(`${a},${b}`); next.push([a, b]); } } todo = next; } return false; };
+  assert.ok(gardens.length > 100, `${gardens.length} gardens`); for (let i = 0; i < gardens.length; i += 9) assert.equal(reach(...gardens[i]), false, 'refused, but you could walk out'); for (let i = 0; i < places.length; i += 60) assert.equal(reach(places[i].x, places[i].z), true, 'a closed garden');
+  // where the view is as free on all sides it looks the way the map did
+  const sea = P.bridges.find((b) => b.long); for (const [vx, vz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const p = putDown(P, sea.x + sea.dx * 40, sea.z + sea.dz * 40, vx, vz); assert.ok(-Math.sin(p.yaw) * vx - Math.cos(p.yaw) * vz > 0.9, `${vx},${vz}`); }
+});
+
+test('the boats: every shape is sound, fits its berth, and flies the flag from its own pole', async () => {
+  const { fleet } = await import(pathToFileURL(path.join(PUBLIC, 'town', 'boats.js')));
+  const f = fleet(2), size = [[7, 2.3], [8.4, 2.7], [17, 4.4]], xyz = (g) => g.attributes.position.array; // what city.js keeps free for each kind
+  const reach = (list, k) => Math.max(...list.map((g) => { let m = 0; const p = xyz(g); for (let i = k; i < p.length; i += 3) m = Math.max(m, Math.abs(p[i])); return m; }));
+  f.boats.forEach((versions, kind) => versions.forEach((list, v) => {
+    const at = `${kind}.${v}`; for (const g of list) { assert.ok(xyz(g).every(Number.isFinite), at); assert.equal(g.userData.c.length, 3, at); }
+    assert.ok(reach(list, 0) < size[kind][0] / 2 + 0.6, `${at} is too long`); assert.ok(reach(list, 2) < size[kind][1] / 2 + 0.15, `${at} is too wide`);
+    const faces = list.reduce((n, g) => n + (g.index ? g.index.count : g.attributes.position.count) / 3, 0); assert.ok(faces < 9000, `${at} has ${faces} faces`);
+  }));
+  // a hull is seen from outside: its skin (the first shape) faces away from the middle of the boat
+  for (const [kind, v] of [[0, 0], [1, 0], [2, 2]]) { const g = f.boats[kind][v][0], p = xyz(g), n = g.attributes.normal.array; let out = 0, all = 0; for (let i = 0; i < p.length; i += 3) if (Math.abs(p[i + 2]) > 0.5) { all++; if (p[i + 2] * n[i + 2] > 0) out++; } assert.ok(all > 50 && out > all * 0.95, `${kind}.${v}: ${out} of ${all}`); }
+  assert.deepEqual(f.flags.map(([kind, versions]) => [kind, versions]), [[0, [0, 1]], [1, [0, 1]], [2, [0, 1]], [2, [2, 3]]]); // not over a cover
+  const hoist = (g) => { const p = xyz(g); let x = Infinity, y = 0, z = 0; for (let i = 0; i < p.length; i += 3) if (p[i] < x) [x, y, z] = [p[i], p[i + 1], p[i + 2]]; return [x, y, z]; };
+  for (const [list, flag] of [...f.flags.flatMap(([k, vs, g]) => vs.map((v) => [f.boats[k][v], g])), [f.tour.solid, f.tourFlag]]) { const [x, , z] = hoist(flag); assert.ok(list.some((g) => { const p = xyz(g); let near = true, top = -9; for (let i = 0; i < p.length; i += 3) { near = near && Math.abs(p[i] - x) < 0.06 && Math.abs(p[i + 2] - z) < 0.06; top = Math.max(top, p[i + 1]); } return near && top > 1.4; }), 'a flag without a pole'); }
 });
