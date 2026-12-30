@@ -351,7 +351,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere(), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, gameScores = null, sellerProof = null, listSignatures, vaultList = null, vaultAfuel = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
+function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere({ listed: (url) => trustIndex.lookup(url, { waitMs: 2000 }).then((r) => Boolean(r && !r.listed_as)) }), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, gameScores = null, sellerProof = null, listSignatures, vaultList = null, vaultAfuel = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -405,7 +405,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   const trustTools = {
     lookup: (url) => trustIndex.lookup(url, { waitMs: 5000 }),
     submit: (url) => submitToTrust(url, { via: 'mcp' }),
-    howToList: "Not in the x402 Trust Index yet. Its daily scan checks every resource listed in the CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list, the XRPL AI Hub, nohumans.directory, PayAPI Market, HIVE402, vet402 or the MPP directory; your own endpoint can be added with x402_trust_add.",
+    howToList: "Not in the x402 Trust Index yet. Its daily scan checks every resource listed in the CDP Bazaar, Circle's Agent Marketplace, the discovery lists of GoPlausible, PayAI and Dexter, the XRPL AI Hub, x402-list.com, PayAPI Market, HIVE402, vet402 or the MPP directory; your own endpoint can be added with x402_trust_add.",
   };
   // Doctor's NEAR relayer (lib/near-facilitator.js), one instance for /facilitator and for Doctor's own paid routes, so
   // both share one nonce queue and one settle-once guard. A malformed account or key leaves NEAR off with a log line.
@@ -1026,7 +1026,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
         url: parsed.href,
         error: 'not in the trust index yet',
         ...(added ? { submitted_at: added.t, message: 'Added: the next daily scan checks it.' } : {}),
-        how_to_list: "The daily scan checks every resource listed in the CDP Bazaar, Circle's Agent Marketplace, GoPlausible's discovery list, the XRPL AI Hub, nohumans.directory, PayAPI Market, HIVE402, vet402 or the MPP directory, and endpoints their sellers add here (POST /api/trust/submit with {\"url\": \"…\"}). The next scan picks it up.",
+        how_to_list: "The daily scan checks every resource listed in the CDP Bazaar, Circle's Agent Marketplace, the discovery lists of GoPlausible, PayAI and Dexter, the XRPL AI Hub, x402-list.com, PayAPI Market, HIVE402, vet402 or the MPP directory, and endpoints their sellers add here (POST /api/trust/submit with {\"url\": \"…\"}). The next scan picks it up.",
         check: `${publicUrl}/?url=${encodeURIComponent(parsed.href)}`,
         index: trustIndex.summary(),
       });
@@ -1075,7 +1075,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
       const { days: d, updated: u, ...rest } = record;
       days = days || d;
       updated = updated || u;
-      const { spot, elsewhere, delivery } = await deliveryFor(href);
+      const { spot, elsewhere, delivery } = await deliveryFor(href, { live: false });
       return { url: href, found: true, ...rest, ...(spot ? { spot_buy: spot } : {}), ...(elsewhere ? { delivered_elsewhere: elsewhere } : {}), ...(delivery ? { delivery } : {}) };
     }));
     res.json({ updated, days, found: results.filter((r) => r.found).length, results });
@@ -1083,10 +1083,10 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
 
   // What real purchases of one endpoint showed: the spot-buy and other buyers (shown as they are), plus the newest
   // purchase of the last 30 days from those and our own paid delivery checks, as one line (lib/delivery-evidence.js).
-  async function deliveryFor(href) {
+  async function deliveryFor(href, { live = true } = {}) {
     const [spot, elsewhere, own] = await Promise.all([
       spotResults.forUrl(href, { waitMs: 2000 }).catch(() => null),
-      deliveryElsewhere.forUrl(href, { waitMs: 2000 }).catch(() => null),
+      deliveryElsewhere.forUrl(href, { waitMs: 2000, live }).catch(() => null),
       Promise.resolve().then(() => deliveryReader.forUrl(href, { waitMs: 2000 })).catch(() => null),
     ]);
     return { spot, elsewhere, delivery: latestDelivery({ own, spot, elsewhere }) };

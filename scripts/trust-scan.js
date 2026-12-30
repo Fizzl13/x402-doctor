@@ -5,8 +5,8 @@
 //
 // Reads the previous 30-day index from <out> (index/, or index.json from before the parts; lib/index-files.js), scans
 // every resource in the CDP Bazaar (x402), the MPP directory (Stripe + Tempo), the GoPlausible facilitator's
-// discovery list (x402 on Algorand), Circle's Agent Marketplace catalog, the XRPL AI Hub, nohumans.directory's
-// catalogue (CC BY 4.0), PayAPI Market's catalogue, HIVE402's and vet402's seller list (CC BY 4.0), and writes the
+// discovery list (x402 on Algorand), Circle's Agent Marketplace catalog, the XRPL AI Hub, PayAPI Market's
+// catalogue, HIVE402's, vet402's seller list (CC BY 4.0), the PayAI and Dexter facilitators' listings and x402-list.com's directory (CC BY 4.0), and writes the
 // index to <out>/index/ (and index.json while it fits) and <out>/summary.json. Every payout address is screened against the OFAC SDN list.
 // Endpoints their sellers added on Doctor (/api/trust/submitted) are scanned too, into <out>/submitted.json (read
 // from <out> like the index): kept apart, so the index and its numbers stay what the registries list.
@@ -22,7 +22,8 @@
 const fs = require('fs');
 const path = require('path');
 const { createSafeFetch } = require('../lib/safe-fetch');
-const { loadCatalog, loadMppCatalog, loadGoPlausibleCatalog, loadCircleCatalog, loadNohumansCatalog, loadPayApiCatalog, loadHive402Catalog, loadVet402Catalog, notListedYet, loadXrplHub, loadSubmissions, submittedResources, scan, mergeIndex, outageOf, summarize, shareOf, hostOf, withoutRetired } = require('../lib/trust-scan');
+const { loadCatalog, loadMppCatalog, loadGoPlausibleCatalog, loadCircleCatalog, loadPayAiCatalog, loadDexterCatalog, loadX402ListCatalog, keptResources, nextKept, loadPayApiCatalog, loadHive402Catalog, loadVet402Catalog, notListedYet, loadXrplHub, loadSubmissions, submittedResources, scan, mergeIndex, outageOf, summarize, shareOf, hostOf, withoutRetired } = require('../lib/trust-scan');
+const { keyOf } = require('../lib/bazaar-index');
 const { mergePayTos } = require('../lib/onchain-payments');
 const { mergeSolanaPayTos } = require('../lib/onchain-payments-solana');
 const { mergeXrplPayTos } = require('../lib/onchain-payments-xrpl');
@@ -44,7 +45,7 @@ const read = (file) => {
 
 // What to scan today: every registry's resources (an endpoint in two registries once), and the endpoints sellers
 // added that no registry lists by now.
-async function plan({ out, limit }) {
+async function plan({ out, limit, keptFirst = require('../lib/kept-first.json') }) {
   const previousSubmitted = read(path.join(out, 'submitted.json'));
   let resources = await loadCatalog();
   console.log(`catalog: ${resources.length} resources`);
@@ -73,14 +74,6 @@ async function plan({ out, limit }) {
   const hubOnly = hub.resources.filter((r) => !indexed.has(r.key));
   console.log(`XRPL AI Hub: ${hub.merchants.length} merchants, ${hub.resources.length} endpoints, ${hubOnly.length} new`);
   resources = [...resources, ...hubOnly];
-  // nohumans.directory's catalogue (CC BY 4.0): endpoints it probes and buys from; one check per endpoint. The ones it
-  // bought and got an answer from go to delivery-nohumans.json for the preflight.
-  const evidence = new Map();
-  const nohumans = await loadNohumansCatalog({ evidence }).catch((err) => (console.warn(`nohumans.directory: ${err.message}`), []));
-  const covered = new Set(resources.map((r) => r.key));
-  const nohumansOnly = nohumans.filter((r) => !covered.has(r.key));
-  console.log(`nohumans.directory: ${nohumans.length} endpoints, ${nohumansOnly.length} new, ${evidence.size} bought and delivered`);
-  resources = [...resources, ...nohumansOnly];
   // PayAPI Market's catalogue (sellers list their x402 APIs there for free); one check per endpoint. The routes it paid
   // and got product from go to delivery-payapi.json for the preflight.
   const paidOnce = new Map();
@@ -103,6 +96,24 @@ async function plan({ out, limit }) {
   const vetOnly = notListedYet(vet, resources);
   console.log(`vet402: ${vet.length} endpoints, ${vetOnly.length} new`);
   resources = [...resources, ...vetOnly];
+  // The listings of two more facilitators, PayAI and Dexter: what they saw a payment for in the last 30 days.
+  for (const [name, load] of [['PayAI', loadPayAiCatalog], ['Dexter', loadDexterCatalog]]) {
+    const list = await load().catch((err) => (console.warn(`${name} discovery: ${err.message}`), []));
+    const only = notListedYet(list, resources);
+    console.log(`${name} discovery: ${list.length} endpoints, ${only.length} new`);
+    resources = [...resources, ...only];
+  }
+  // x402-list.com's directory (CC BY 4.0), last of the lists: it is asked only for what the ones above don't have.
+  const x4list = await loadX402ListCatalog({ listed: resources }).catch((err) => (console.warn(`x402-list.com: ${err.message}`), []));
+  const x4listOnly = notListedYet(x4list, resources);
+  console.log(`x402-list.com: ${x4list.length} endpoints read, ${x4listOnly.length} new`);
+  resources = [...resources, ...x4listOnly];
+  // The endpoints whose list is no longer read (lib/trust-scan.js keptResources).
+  const keptBefore = read(path.join(out, 'kept.json')) || keptFirst;
+  const kept = withoutRetired(keptResources(keptBefore));
+  const keptOnly = notListedYet(kept, resources);
+  console.log(`kept from a list no longer read: ${kept.length} of ${keptBefore?.resources?.length ?? 0} endpoints, ${keptOnly.length} in no list read today`);
+  resources = [...resources, ...keptOnly.map(({ history, ...r }) => r)];
   const listedAll = resources.length;
   resources = withoutRetired(resources);
   if (resources.length < listedAll) console.log(`left out: ${listedAll - resources.length} endpoints of our own retired services`);
@@ -112,7 +123,7 @@ async function plan({ out, limit }) {
     .catch((err) => (console.warn(`submissions: ${err.message}`), []));
   const added = withoutRetired(submittedResources(previousSubmitted, submissions, new Set(resources.map((r) => r.key))));
   console.log(`added by sellers: ${submissions.length} submissions, ${added.length} to scan`);
-  return { date: new Date().toISOString().slice(0, 10), resources, added, hub_merchants: hub.merchants, hub_names: hub.names || {}, delivery_nohumans: Object.fromEntries(evidence), delivery_payapi: Object.fromEntries(paidOnce) };
+  return { date: new Date().toISOString().slice(0, 10), resources, added, hub_merchants: hub.merchants, hub_names: hub.names || {}, kept: { updated: keptBefore?.updated ?? null, resources: kept, known: (keptBefore?.resources ?? []).map((r) => r?.[0]).filter((u) => typeof u === 'string' && u.startsWith('https://')) }, delivery_payapi: Object.fromEntries(paidOnce) };
 }
 
 function printSampled(rows) {
@@ -185,6 +196,17 @@ function merge(todo, done, { out }) {
   const previousSubmitted = read(submittedPath);
   const descriptions = new Map(todo.resources.map((r) => [r.key, r.description]));
   const index = mergeIndex(previous, results, { date: todo.date, descriptions });
+  // An endpoint that came from a list no longer read has no description of that list's any more, only one that a list read
+  // today gives it.
+  for (const url of todo.kept?.known ?? []) {
+    const entry = index.resources[keyOf(url)];
+    if (entry) entry.d = descriptions.get(keyOf(url)) || '';
+  }
+  // Once, at the first scan with the kept list of 30 Dec 2026: every other endpoint loses its older text too (no list has it
+  // any more, or its share didn't finish), because the index doesn't say which list wrote it.
+  if (todo.kept?.updated === '2026-12-30') {
+    for (const [key, entry] of Object.entries(index.resources)) entry.d = descriptions.get(key) || '';
+  }
   // Only what was scanned today stays: an endpoint a registry lists now, or that stopped being payable, drops out.
   const submitted = mergeIndex(previousSubmitted, all.filter((r) => addedKeys.has(r.key)), { date: todo.date });
   submitted.resources = Object.fromEntries(Object.entries(submitted.resources).filter(([key]) => addedKeys.has(key)));
@@ -248,16 +270,13 @@ function merge(todo, done, { out }) {
     fs.writeFileSync(p, JSON.stringify(merged));
     console.log(`payout addresses on ${EVM_CHAINS[key].name}: ${Object.keys(merged.pay_tos).length}`);
   }
-  // Delivery evidence from nohumans.directory and PayAPI Market (lib/delivery-elsewhere.js). A source not read today
-  // keeps yesterday's file.
-  for (const [file, source, evidence, extra] of [
-    ['delivery-nohumans.json', 'https://nohumans.directory', todo.delivery_nohumans || {}, { license: 'CC BY 4.0' }],
-    ['delivery-payapi.json', 'https://payapi.market', todo.delivery_payapi || {}, {}],
-  ]) {
-    const n = Object.keys(evidence).length;
-    if (n) fs.writeFileSync(path.join(out, file), JSON.stringify({ version: 1, source, ...extra, updated: todo.date, endpoints: evidence }));
-    console.log(`delivery evidence from ${source.replace('https://', '')}: ${n} endpoints${n ? '' : ' (kept the previous file)'}`);
-  }
+  // Delivery evidence from PayAPI Market (lib/delivery-elsewhere.js). Not read today: yesterday's file stays.
+  const paid = todo.delivery_payapi || {};
+  const n = Object.keys(paid).length;
+  if (n) fs.writeFileSync(path.join(out, 'delivery-payapi.json'), JSON.stringify({ version: 1, source: 'https://payapi.market', updated: todo.date, endpoints: paid }));
+  console.log(`delivery evidence from payapi.market: ${n} endpoints${n ? '' : ' (kept the previous file)'}`);
+  // The endpoints whose list is no longer read, with today's letter: where tomorrow's plan goes on.
+  if (todo.kept) fs.writeFileSync(path.join(out, 'kept.json'), JSON.stringify(nextKept(todo.kept.resources, results, { date: todo.date, updated: todo.kept.updated })));
   console.log(JSON.stringify(summary, null, 2));
 }
 
