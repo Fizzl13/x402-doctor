@@ -1214,6 +1214,10 @@ The id is what proves the retry is the buyer's, so pick a random one. A CCD tran
 with the same transaction, and its hash alone, which is public on chain, gets no answer. Without an id there is no way
 to tell a retry from someone else, so it stays refused.
 
+X Layer: Fizzl Pay takes USD₮0 there (`XLAYER_PAY_TO`), so an agent that pays out of a [vault](contracts/agent-vault) can buy at sellers on Base
+too. Only at endpoints that passed the daily test on at least 7 days (90% of those tested) at the same payout address, the rule of the vaults' own seller list;
+for another endpoint the 402 has no X Layer option, and `x-fizzl-pay-quote` says so.
+
 Solana: with `SOLANA_FACILITATOR_URL` set (x402 Doctor's own facilitator), an agent can also pay Fizzl Buy and Fizzl Pay
 from a smart wallet, such as a Metaplex Core agent paying from its asset's own wallet through Core Execute; CDP refuses
 those payments. The same facilitator settled the first such payment for Ichimoku Signal on 12 Dec 2026.

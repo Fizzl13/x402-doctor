@@ -2,7 +2,7 @@
 // answer made up too. The seller sends what the agent signed to the token, as a facilitator does. No network, no real key.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NotPaid, askedBy, vaultPayer } from "../agent.mjs";
+import { FIZZL_PAY, NotPaid, askedBy, vaultPayer } from "../agent.mjs";
 import * as V from "../vault.mjs";
 import { rpc } from "../wallet.mjs";
 import { chain, listAnswer } from "./chain.mjs";
@@ -27,6 +27,7 @@ async function scene({ rules = {}, shop = {}, list = {} } = {}) {
     if (String(url).endsWith("/api/v1/vault/list")) return s.noList ? new Response("busy", { status: 503 }) : Response.json({ ...listAnswer(w, code), ...list });
     const headers = new Headers(init.headers), paid = headers.get("payment-signature");
     seen.push({ url: String(url), method: init.method ?? "GET", body: init.body, headers, paid });
+    if (s.onlyBase && !String(url).startsWith(FIZZL_PAY)) return new Response("{}", { status: 402, headers: { "payment-required": b64({ x402Version: 2, accepts: s.onlyBase }) } });
     if (s.free) return new Response("free");
     if (!paid) return new Response("{}", { status: s.status ?? 402, headers: s.header === null ? {} : { "payment-required": s.header ?? b64({ x402Version: 2, resource: { url: URL_ }, accepts: s.accepts }) } });
     if (s.before) await s.before(w);
@@ -129,7 +130,7 @@ test("the answer got lost: the chain says that the money moved, and the same pay
   const x = await scene({ shop: { lost: true } }), r = await x.pay(URL_, {}, { max: "0.01" });
   assert.equal(r.response, null); assert.match(r.error.message, /hang up/); assert.equal(r.payment.paid, true);
   x.s.lost = false;
-  const again = await x.pay.again(URL_, {}, r.payment);
+  const again = await x.pay.again(r.payment);
   assert.equal(x.seen.at(-1).paid, r.payment.header, "the very same payment");
   assert.equal(again.payment.paid, true); assert.equal(await x.has(SHOP), 10_000n);
 });
@@ -141,7 +142,7 @@ test("not settled: open until it runs out, and then surely not paid", async () =
   const next = await x.pay(URL_, {}, { max: "0.01" });
   assert.equal(next.payment.n, 1, "a number that may still be used is not given out again");
   x.s.settle = false; x.w.at += 61;
-  assert.equal((await x.pay.again(URL_, {}, r.payment)).payment.paid, false);
+  assert.equal((await x.pay.again(r.payment)).payment.paid, false);
 });
 
 test("the seller goes off the list between signing and settling: not paid", async () => {
@@ -160,4 +161,27 @@ test("X Layer doesn't answer: that is no refusal, and nothing is sent", async ()
   const pay = vaultPayer({ vault: x.w.vault, key: KEY, code: x.code, ask: silent, fetchImpl: x.fetchImpl, pause: 0 });
   await assert.rejects(pay(URL_, {}, { max: "0.01" }), (e) => !(e instanceof NotPaid) && /didn't answer/.test(e.message));
   assert.equal(x.seen.filter((c) => c.paid).length, 0);
+});
+
+const BASE = { scheme: "exact", network: "eip155:8453", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "10000", payTo: CROOK, maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } };
+test("a seller that only takes Base: through Fizzl Pay when asked for, which is what the vault pays", async () => {
+  const x = await scene({ shop: { onlyBase: [BASE], accepts: [option({ amount: "12000" })] } });
+  await refuses(x, "no_option");
+  const r = await x.pay(`${URL_}?a=1&b=2`, { method: "POST", body: "{\"q\":1}", headers: { "x-secret": "of the seller" } }, { max: "0.02", through: FIZZL_PAY });
+  assert.deepEqual([r.payment.paid, r.payment.value, r.payment.to], [true, 12_000n, SHOP]);
+  const [asked, sent] = x.seen.slice(-2), u = new URL(sent.url);
+  assert.deepEqual([u.origin + u.pathname, u.searchParams.get("url"), u.searchParams.get("method"), sent.method, sent.body], [FIZZL_PAY, `${URL_}?a=1&b=2`, "POST", "POST", "{\"q\":1}"]);
+  assert.deepEqual([asked.url, asked.paid, sent.headers.get("x-secret")], [sent.url, null, null]);
+  assert.equal(await x.has(CROOK), 0n);
+  const get = await x.pay(URL_, {}, { max: "0.02", through: FIZZL_PAY }), v = new URL(x.seen.at(-1).url);
+  assert.deepEqual([get.payment.n, v.searchParams.get("method"), x.seen.at(-1).method, x.seen.at(-1).body], [1, "GET", "POST", undefined]);
+  await refuses(x, "too_much", URL_, {}, { max: "0.01", through: FIZZL_PAY }); // the fee counts too
+});
+
+test("Fizzl Pay has no X Layer option for a seller it won't take: said, and nothing is sent", async () => {
+  const x = await scene({ shop: { onlyBase: [BASE], accepts: [BASE] } });
+  await refuses(x, "no_option", URL_, {}, { max: "0.02", through: FIZZL_PAY });
+  x.s.onlyBase = [{ ...BASE, network: "eip155:137" }]; const n = x.seen.length;
+  await refuses(x, "no_option", URL_, {}, { max: "0.02", through: FIZZL_PAY });
+  assert.equal(x.seen.length, n + 1, "Fizzl Pay is not asked for a seller that isn't on Base");
 });
