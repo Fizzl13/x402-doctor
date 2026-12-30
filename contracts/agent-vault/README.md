@@ -52,7 +52,7 @@ ok  $0.06, above the limit per payment: refused (TetherToken: invalid signature)
 
 1. The daily scan of x402 Doctor tests every x402 endpoint. [`lib/seller-list.js`](../../lib/seller-list.js) turns that into the list for X Layer, by the
    same rule as Solana's: on after seven good days, off after three failed days in a row, at once when it is sanctioned or blocked.
-2. x402 Doctor signs the next version with its ML-DSA-65 key: `GET /api/v1/vault/list/next` gives the whole transaction. It only signs what it
+2. x402 Doctor signs the next version with an ML-DSA-65 key it uses for nothing else: `GET /api/v1/vault/list/next` gives the whole transaction. It only signs what it
    read and checked itself, on a scan of today or yesterday.
 3. Anyone can send it. [`vault-list.yml`](../../.github/workflows/vault-list.yml) does, with an account that only pays the gas.
 4. An agent gets the sellers and their proofs from `GET /api/v1/vault/list`. A wrong proof is refused by the chain.

@@ -1,6 +1,6 @@
 name: Seller list on X Layer
 
-# Puts the day's seller list on X Layer (contracts/agent-vault/scripts/publish-list.mjs): x402 Doctor signs it with its ML-DSA-65 key,
+# Puts the day's seller list on X Layer (contracts/agent-vault/scripts/publish-list.mjs): x402 Doctor signs it with an ML-DSA-65 key,
 # this sends it. The secret VAULT_GAS_KEY pays the gas and has no power over the list. Without the secret, or before the contracts are
 # deployed, it does nothing.
 on:

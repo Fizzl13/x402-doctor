@@ -5,12 +5,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { decodeFunctionData, keccak256, toHex } = require('viem');
 const { ml_dsa65 } = require('@noble/post-quantum/ml-dsa.js');
-const { createVaultList, check, listDigest, ABI } = require('../lib/vault-list');
+const { createVaultList, check, listDigest, ABI, KEY_LABEL } = require('../lib/vault-list');
 const { createPqSigner } = require('../lib/pq-cosign');
 const { buildSellerList, CHAINS, rootOf } = require('../lib/seller-list');
 const { createApp } = require('../server');
 
-const pq = createPqSigner({ PQ_SIGNER_SEED: '11'.repeat(32) });
+const ENV = { PQ_SIGNER_SEED: '11'.repeat(32) }, pq = createPqSigner(ENV, { label: KEY_LABEL });
 const LIST = '0x00000000000000000000000000000000000000A1', NOW = Date.parse('2026-12-30T12:00:00Z'), DAY = 20817;
 const A = ['0x93053f1e7a5efeda532fe69cbbe43cbec3a0f13f', '0x50ab2018c06c6e4eaa9ba52057eb55ed284912fc', '0x6b0f4651ed42893ab58139938175e4a69f175f25', '0xda60f4d061fc9acf3b107123f0bf44c293b328d0', '0x6e3184c204e596ded89e8a5693b602097f4ab687'];
 const contract = import('../contracts/agent-vault/vault.mjs');
@@ -133,14 +133,22 @@ test('the list itself: the same rule as on Solana, with X Layer\'s addresses, ro
   assert.equal(require('../lib/seller-list-xlayer-first.json').network, net);
 });
 
+test('the list has a key of its own, and says which', async () => {
+  const k = await createVaultList({ env: ENV, where: {} }).key();
+  assert.deepEqual([k.key_hash, keccak256(k.public_key), k.algorithm], [keyHash, keyHash, 'ML-DSA-65']);
+  assert.notEqual(createPqSigner(ENV).publicKeyBase64Url, pq.publicKeyBase64Url); // not the one under receipts
+  await assert.rejects(createVaultList({ env: {}, where: {} }).key(), (e) => e.code === 'not_configured');
+});
+
 test('the routes answer, for anyone, and say what is wrong without a stack', async (t) => {
   const w = world(await file()), error = new Error('secret detail');
-  const app = createApp({ env: {}, vaultList: { summary: w.list.summary, next: async () => { throw error; } } });
+  const app = createApp({ env: {}, vaultList: { summary: w.list.summary, key: w.list.key, next: async () => { throw error; } } });
   const server = app.listen(0); t.after(() => server.close());
   await new Promise((r) => server.once('listening', r));
   const base = `http://127.0.0.1:${server.address().port}/api/v1/vault/list`;
   const ok = await fetch(base);
   assert.deepEqual([ok.status, ok.headers.get('access-control-allow-origin'), (await ok.json()).on_chain.list], [200, '*', LIST]);
+  assert.equal((await (await fetch(`${base}/key`)).json()).key_hash, keyHash);
   const logged = t.mock.method(console, 'error', () => {});
   const bad = await fetch(`${base}/next`), text = await bad.text();
   assert.equal(bad.status, 503);

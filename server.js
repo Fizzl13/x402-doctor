@@ -794,7 +794,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   });
   // The seller list on X Layer (lib/vault-list.js, contracts/agent-vault): the list with its proofs, and the next version signed with
   // ML-DSA-65, for anyone to send. This server sends nothing itself. Free.
-  const vaultLists = vaultList || createVaultList({ env, pq: signer?.pq ?? null });
+  const vaultLists = vaultList || createVaultList({ env });
   const vaultAnswer = (what, cache) => async (_req, res) => {
     try {
       res.set('cache-control', cache).json(await vaultLists[what]());
@@ -807,6 +807,7 @@ function createApp({ allowPrivate = false, rateLimit: limits = RATE_LIMIT, env =
   const vaultLimit = rateLimit({ windowMs: limits.windowMs, max: limits.max * 3, what: 'lookups' });
   app.get('/api/v1/vault/list', openToAll, vaultLimit, vaultAnswer('summary', 'public, max-age=30'));
   app.get('/api/v1/vault/list/next', openToAll, vaultLimit, vaultAnswer('next', 'no-store'));
+  app.get('/api/v1/vault/list/key', openToAll, vaultLimit, vaultAnswer('key', 'no-store'));
   // "Rob my agent" (lib/rob-agent.js, public/rob.html): a devnet agent whose key is published on purpose. Free. GET:
   // what the chain says now. POST { attempt, address }: one of a fixed set of thefts, sent to devnet when
   // ROB_SPONSOR_KEY (devnet SOL only) is set, else simulated. ROB_RPC_URL picks the devnet node.
