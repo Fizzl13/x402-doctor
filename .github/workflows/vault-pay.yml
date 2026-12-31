@@ -11,11 +11,15 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: What to buy (a listed x402 seller on X Layer)
+        description: What to buy (a listed x402 seller on X Layer, or with fizzl_pay an endpoint on Base that passes the daily test)
         required: true
       max:
         description: What it may cost at most, in dollars
         default: "0.01"
+      fizzl_pay:
+        description: Through Fizzl Pay, which pays the seller in USDC on Base (for a seller that takes no payment from a vault)
+        type: boolean
+        default: false
       dry_run:
         type: boolean
         default: true
@@ -45,21 +49,24 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           [ "$DRY_RUN" = false ] || set -- --dry-run
+          [ "$THROUGH_FIZZL_PAY" != true ] || set -- "$@" --fizzl-pay --not-direct
           node scripts/pay.mjs "$VAULT_ADDRESS" "$BUY_URL" --max "$BUY_MAX" "$@"
         env:
           BUY_URL: ${{ inputs.url }}
           BUY_MAX: ${{ inputs.max }}
           DRY_RUN: ${{ inputs.dry_run }}
+          THROUGH_FIZZL_PAY: ${{ inputs.fizzl_pay }}
           VAULT_ADDRESS: ${{ vars.VAULT_ADDRESS }}
           VAULT_AGENT_KEY: ${{ secrets.VAULT_AGENT_KEY }}
       - name: The purchases of the day
         if: github.event_name == 'schedule'
         run: |
           bad=0
-          while IFS=$'\t' read -r url max; do
+          while IFS=$'\t' read -r url max fizzl_pay; do
             echo "== $url"
-            node scripts/pay.mjs "$VAULT_ADDRESS" "$url" --max "$max" </dev/null || bad=1
-          done < <(jq -r '.[] | [.url, .max] | @tsv' purchases.json)
+            set --; [ "$fizzl_pay" != true ] || set -- --fizzl-pay --not-direct
+            node scripts/pay.mjs "$VAULT_ADDRESS" "$url" --max "$max" "$@" </dev/null || bad=1
+          done < <(jq -r '.[] | [.url, .max, .fizzl_pay // false] | @tsv' purchases.json)
           exit $bad
         env:
           VAULT_ADDRESS: ${{ vars.VAULT_ADDRESS }}

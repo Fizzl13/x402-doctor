@@ -7,6 +7,9 @@
 // A seller that takes USDC on Base and nothing on X Layer can be bought from as well: { through: FIZZL_PAY }. Then the vault pays Fizzl Pay,
 // which is on the seller list, and Fizzl Pay pays the seller on Base (2% more, at least $0.002) and passes the answer on. It does that
 // only for endpoints that passed the daily test for a week, the list's own rule. That last rule is kept by Fizzl's server, not by the chain.
+// Not every seller's facilitator takes the signature of a contract, which is what a vault gives: it then answers with a 402 again.
+// When such a seller takes USDC on Base too, { through: FIZZL_PAY, direct: false } leaves its X Layer option alone and goes that way. After a
+// refusal: only once pay.landed(payment) says false. Until then the refused payment can still be sent, and both would be paid.
 //
 // When the owner linked an AFUEL wallet to the vault (/vault), { afuel: true } uses its free calls at x402 Doctor first. Used up, the call is paid.
 //
@@ -30,15 +33,16 @@ const USED = "0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5
 const LOGS = 100; // blocks X Layer's nodes look through at a time
 const STATE = parseAbi(["function authorizationState(address,bytes32) view returns (bool)"]);
 
-/** What a 402 asks, when a vault can pay it: { required, option }. Only an "exact" payment in the vault's dollar on X Layer. */
+/** What a 402 asks, when a vault can pay it: { required, option, onBase }. Only an "exact" payment in the vault's dollar on X Layer. */
 export async function askedBy(response) {
   let required = null;
   try { const h = response.headers.get("payment-required"); required = h ? b64.read(h) : await response.clone().json(); } catch { /* no x402 */ }
   if (required?.x402Version !== 2 || !Array.isArray(required.accepts)) no("not_x402", "The answer is a 402, but not one of x402 version 2.");
+  const onBase = required.accepts.some((a) => a?.scheme === "exact" && a.network === "eip155:8453" && same(a.asset, BASE_USDC));
   const option = required.accepts.find((a) => a?.scheme === "exact" && a.network === NETWORK && same(a.asset, TOKEN.address) && (a.extra?.assetTransferMethod ?? "eip3009") === "eip3009" && a.extra?.name === TOKEN.name && String(a.extra?.version) === TOKEN.version);
-  if (!option) throw Object.assign(new NotPaid("no_option", "This seller doesn't take USD₮0 on X Layer in an \"exact\" payment."), { onBase: required.accepts.some((a) => a?.scheme === "exact" && a.network === "eip155:8453" && same(a.asset, BASE_USDC)) });
+  if (!option) throw Object.assign(new NotPaid("no_option", "This seller doesn't take USD₮0 on X Layer in an \"exact\" payment."), { onBase });
   if (!/^[1-9]\d{0,30}$/.test(option.amount ?? "") || !/^0x[0-9a-fA-F]{40}$/.test(option.payTo ?? "")) no("not_x402", "The amount or the address in this 402 can't be right.");
-  return { required, option };
+  return { required, option, onBase };
 }
 
 /** pay(url, init, { max }) -> { response, payment }; payment is null when the seller asked no money. `ask` is one JSON-RPC call to X Layer. */
@@ -111,7 +115,9 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
   }
 
   // Everything up to sending: { first, payment }, without a payment when the seller asked no money.
-  async function prepare(url, init, max, through, afuel) {
+  async function prepare(url, init, max, through, afuel, direct = true) {
+    if (typeof direct !== "boolean") no("no_way", "`direct` is true or false.");
+    if (!direct && !through) no("no_way", "Not directly, and no other way was given: add { through: FIZZL_PAY }.");
     const most = typeof max === "bigint" ? max : units(max ?? no("no_max", "Say what this call may cost at most: { max: \"0.01\" }."));
     const u = new URL(url); if (u.protocol !== "https:" && !["127.0.0.1", "localhost"].includes(u.hostname)) no("no_https", "Only over https.");
     if (init.body != null && typeof init.body !== "string") no("body", "The body must be text: it is sent twice.");
@@ -119,11 +125,14 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
     const free = afuel && u.origin === new URL(doctor).origin ? await agentHeaders(agent, vault) : null;
     const first = await fetchImpl(url, { ...init, ...(free ? { headers: { ...Object.fromEntries(new Headers(init.headers)), ...free } } : {}), redirect: "manual" });
     if (first.status !== 402) return { first, payment: null };
-    let asked;
-    try { asked = await askedBy(first); } catch (e) {
+    let asked = null, why = null;
+    try { asked = await askedBy(first); } catch (e) { why = e; }
+    if (why || !direct) {
       const method = String(init.method ?? "GET").toUpperCase();
-      if (!through || !e.onBase || !["GET", "POST"].includes(method)) throw e;
-      return prepare(`${through}?url=${encodeURIComponent(url)}&method=${method}`, { method: "POST", ...(init.body ? { body: init.body, headers: { "content-type": "application/json" } } : {}) }, most);
+      if (!through || !(asked ?? why).onBase || !["GET", "POST"].includes(method)) throw why && (direct || why.code !== "no_option") ? why : new NotPaid("no_option", "This seller can't be paid through Fizzl Pay: it takes no USDC on Base, or it is asked with another method than GET or POST.");
+      try { return await prepare(`${through}?url=${encodeURIComponent(url)}&method=${method}`, { method: "POST", ...(init.body ? { body: init.body, headers: { "content-type": "application/json" } } : {}) }, most); } catch (e) {
+        throw e.code === "no_option" ? new NotPaid("no_option", "Fizzl Pay takes no payment from X Layer for this endpoint: it must have passed the daily test on at least 7 days, at an address on Base that the test has known as long.") : e;
+      }
     }
     const { required, option } = asked;
     const mine = turn.catch(() => {}).then(() => make(option, most)); turn = mine; const { n, block, payload } = await mine;
@@ -132,12 +141,12 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
     const header = b64.write({ x402Version: 2, ...(required.resource ? { resource: required.resource } : {}), accepted: option, payload, ...(extensions ? { extensions } : {}) });
     return { first, payment: { n, block, to: payload.authorization.to, value: BigInt(option.amount), authorization: payload.authorization, header, payload, option, request: { url, init } } };
   }
-  async function pay(url, init = {}, { max, through, afuel } = {}) {
-    const { first, payment } = await prepare(url, init, max, through, afuel);
+  async function pay(url, init = {}, { max, through, afuel, direct } = {}) {
+    const { first, payment } = await prepare(url, init, max, through, afuel, direct);
     return payment ? send(payment) : { response: first, error: null, payment: null };
   }
   /** Asks the seller and X Layer, signs, and sends nothing. The number it took is not given out again by this program. Leaves out `afuel`: that would use up a free call. */
-  pay.look = (url, init = {}, { max, through } = {}) => prepare(url, init, max, through);
+  pay.look = (url, init = {}, { max, through, direct } = {}) => prepare(url, init, max, through, undefined, direct);
   /** The same payment once more, for when no answer came. It can't cost twice. A seller without payment ids can refuse it as already paid. */
   pay.again = (payment) => send(payment);
   /** Did this payment move the money? true, false (and it can't any more) or null (not known yet). */

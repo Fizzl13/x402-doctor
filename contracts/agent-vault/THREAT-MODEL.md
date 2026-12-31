@@ -41,7 +41,8 @@ one of the day's `perDay` numbers, to an address on the seller list of that mome
 - **A listed seller can pass money on.** Fizzl Pay is on the list and pays sellers on Base for a vault. Its server lets X Layer pay only for endpoints that passed the daily test for
   a week, at an address on Base that the test has known for a week (`lib/buy/pay-url.js`, `proven`). A thief with the agent's key then needs what the list asks too: a service that passes for a week. But that rule is
   Fizzl's to keep, the chain can't see it.
-- **The list says "passes the daily test"**, not "delivers what it sells".
+- **The list says "passes the daily test"**, not "delivers what it sells", and not "takes the payment of a vault": a facilitator that knows no contract signatures (EIP-1271), or doesn't settle on X Layer, refuses it. Nothing is paid
+  then. The signed payment can still be sent until it runs out, five minutes at most, and only to that seller for that amount.
 - **One agent key is public on purpose**, of the demo vault on /vault. Whoever takes it can do what this page says a thief can: here $0.01 a day, at listed sellers. The account of that key holds nothing
   and must not be used for anything else, and no AFUEL wallet may be linked to that vault: everybody would use up its free checks. The page refuses it.
 - **The owner's key can't be recovered.** Lost means: the agent can pay on, nothing else.

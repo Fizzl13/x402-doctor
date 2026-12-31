@@ -235,6 +235,25 @@ test("a seller that only takes Base: through Fizzl Pay when asked for, which is 
   await refuses(x, "too_much", URL_, {}, { max: "0.01", through: FIZZL_PAY }); // the fee counts too
 });
 
+test("{ direct: false } leaves a seller's own X Layer option alone and goes through Fizzl Pay, or nowhere", async () => {
+  const x = await scene({ shop: { onlyBase: [option(), BASE], accepts: [option({ amount: "12000" })] } });
+  const r = await x.pay(URL_, {}, { max: "0.02", through: FIZZL_PAY, direct: false }), u = new URL(x.seen.at(-1).url);
+  assert.deepEqual([r.payment.paid, r.payment.value, u.origin + u.pathname, u.searchParams.get("url")], [true, 12_000n, FIZZL_PAY, URL_]);
+  const n = x.seen.length, look = await x.pay.look(URL_, {}, { max: "0.02", through: FIZZL_PAY, direct: false });
+  assert.deepEqual([look.payment.value, x.seen.slice(n).some((s) => s.paid)], [12_000n, false]);
+  const here = await x.pay.look(URL_, {}, { max: "0.02", through: FIZZL_PAY }); // not asked for: the seller itself, on X Layer
+  assert.deepEqual([here.payment.value, here.payment.request.url], [BigInt(option().amount), URL_]);
+  await refuses(x, "no_way", URL_, {}, { max: "0.02", direct: false });
+  for (const direct of ["false", null, 0]) await refuses(x, "no_way", URL_, {}, { max: "0.02", through: FIZZL_PAY, direct });
+  await refuses(x, "no_option", URL_, { method: "PUT" }, { max: "0.02", through: FIZZL_PAY, direct: false });
+  x.s.onlyBase = [option()]; const m = x.seen.length; // nothing on Base: never quietly paid directly after all
+  await refuses(x, "no_option", URL_, {}, { max: "0.02", through: FIZZL_PAY, direct: false });
+  assert.equal(x.seen.length, m + 1, "Fizzl Pay is not asked");
+  await assert.rejects(x.pay(URL_, {}, { max: "0.02", through: FIZZL_PAY, direct: false }), /takes no USDC on Base/);
+  x.s.onlyBase = [option(), BASE]; x.s.accepts = [BASE]; // Fizzl Pay doesn't take it from X Layer: its reason, not one about the seller
+  await assert.rejects(x.pay(URL_, {}, { max: "0.02", through: FIZZL_PAY, direct: false }), (e) => e.code === "no_option" && /^Fizzl Pay takes no payment from X Layer/.test(e.message));
+});
+
 test("Fizzl Pay has no X Layer option for a seller it won't take: said, and nothing is sent", async () => {
   const x = await scene({ shop: { onlyBase: [BASE], accepts: [BASE] } });
   await refuses(x, "no_option", URL_, {}, { max: "0.02", through: FIZZL_PAY });
