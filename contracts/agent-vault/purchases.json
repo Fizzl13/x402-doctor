@@ -1,5 +1,4 @@
 [
-  { "url": "https://mcp.barker.money/barker_defi_vaults?asset=usdt&sort=apy&limit=5", "max": "0.002" },
-  { "url": "https://x402-toolbox.shablony-pro.workers.dev/chain/block-number", "max": "0.003" },
-  { "url": "https://api.gentechlabs.net/v1/market/price/ETH", "max": "0.005" }
+  { "url": "https://mcp.barker.money/barker_market_overview", "max": "0.003", "fizzl_pay": true },
+  { "url": "https://x402-toolbox.shablony-pro.workers.dev/chain/block-number", "max": "0.003" }
 ]

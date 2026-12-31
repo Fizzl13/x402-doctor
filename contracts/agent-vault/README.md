@@ -22,8 +22,9 @@ agent signs an x402 payment  ->  facilitator  ->  USD₮0: transferWithAuthoriza
                                                                                           this very transfer · amount · today's number · seller on the list of now
 ```
 
-The agent pays any x402 seller that takes USD₮0 on X Layer, with an "exact" payment. The seller and the facilitator need nothing new:
-the facilitator code of `@x402/evm` 2.34.0 takes these payments as they are. The agent does: it signs with `signPayment` from [`vault.mjs`](vault.mjs) and counts its
+The agent pays x402 sellers that take USD₮0 on X Layer, with an "exact" payment. The seller needs nothing new. The seller's facilitator has to take
+the signature of a contract (EIP-1271): the code of `@x402/evm` 2.34.0 does, and so does PayAI's facilitator. Not every facilitator does; see
+[When a seller refuses a vault](#when-a-seller-refuses-a-vault). The agent does need something: it signs with `signPayment` from [`vault.mjs`](vault.mjs) and counts its
 payments of the day itself (the standard client picks a random number, which the vault refuses): see [An agent that buys](#an-agent-that-buys). The vault answers the
 token's question (EIP-1271) **at the moment the money moves**, so a seller that went off the list a minute ago is not paid.
 
@@ -85,6 +86,13 @@ VAULT_AGENT_KEY=0x… node scripts/pay.mjs <vault> <url> --max 0.01 --dry-run   
 seller list; Fizzl Pay pays the seller on Base and passes the answer on, for the price plus 2% (at least $0.002). It takes a payment from X Layer only for an endpoint that passed the
 daily test on at least 7 days, at a payout address on Base that the test has known as long: as strict as the list. X Layer keeps the vault's limits and pays only Fizzl Pay; which seller comes after that is checked by Fizzl's server, not by the chain.
 
+### When a seller refuses a vault
+
+A vault is a contract, so its payment carries the signature of a contract. Some facilitators only take the signature of an ordinary account, and some sellers name X Layer in their 402 while their facilitator can't settle there. The seller then answers with a 402 again, for
+instance `invalid_signature`, although X Layer itself would let the payment through. `payment.paid` stays `null` until the payment has run out (five minutes at most) and is `false` after that: nothing was paid. This
+can't be seen beforehand: a 402 doesn't say what its facilitator takes, and the daily test reads that 402 without buying. If the seller takes USDC on Base too, `{ max, through: FIZZL_PAY, direct: false }`
+(`--fizzl-pay --not-direct`) leaves its X Layer option alone and goes through Fizzl Pay. The vault then pays Fizzl Pay on X Layer, whose facilitator does take it.
+
 **Free checks for who holds AFUEL.** AFUEL is the token of AgentFuel, launched on Pump.fun. A wallet with at least 100,000 of it has some checks at x402 Doctor free each day. Its owner can link it to a vault on
 [/vault](https://x402-doctor.fizzl.eu/vault#afuel); then `{ max, afuel: true }` (`--afuel`) lets the vault's agent use them, and pays only when they are used up. The link needs two signatures: the Solana wallet's, and the
 vault owner's post-quantum one. So a stolen agent key can't link the vault to another wallet or take the free calls to another vault, and once the owner stops the agent it has none. Until then, whoever has the agent's key can use
@@ -93,7 +101,7 @@ up each day's free calls, no more. Either of the two ends the link; the vault's 
 **Agents from other chains.** The agent only signs. It needs no account, no OKB and no node on X Layer, so any agent that can hold a key can use a vault, whatever chain it lives on
 otherwise. The money in the vault has to be USD₮0 on X Layer.
 
-[`vault-pay.yml`](../../.github/workflows/vault-pay.yml) does this on GitHub: one purchase by hand, and those of [`purchases.json`](purchases.json) every day while `VAULT_PAY_DAILY` is on.
+[`vault-pay.yml`](../../.github/workflows/vault-pay.yml) does this on GitHub: one purchase by hand, and those of [`purchases.json`](purchases.json) (`fizzl_pay`: not directly, but through Fizzl Pay) every day while `VAULT_PAY_DAILY` is on.
 
 ## The seller list, every day
 
