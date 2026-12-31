@@ -109,7 +109,8 @@
   }
   .fine { color: var(--soft); font-size: 15px; margin: 18px 0 0; max-width: 78ch; }
 
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 20px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 20px; }
+  @media (min-width: 641px) { .tile.wide { grid-column: span 2; } .tile.wide .pic { flex: 1 1 auto; aspect-ratio: auto; min-height: 170px; } }
   .tile { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--ink-2); color: var(--text); text-decoration: none; transition: border-color .2s, transform .2s; }
   .tile:hover { border-color: var(--mint-line); transform: translateY(-3px); }
   .tile .pic { aspect-ratio: 16/9; width: 100%; height: auto; object-fit: cover; display: block; background: var(--ink); }
@@ -269,7 +270,12 @@
   .film li b { color: var(--text); font-weight: 600; }
   .tile .pic.type { display: grid; align-content: center; padding: 0 20px; background: radial-gradient(120% 120% at 90% 0%, rgba(97,245,195,.18), transparent 60%), var(--ink); }
   .tile .pic.type b { font: 700 clamp(56px, 5.4vw, 88px)/.9 var(--head); letter-spacing: -.03em; color: transparent; -webkit-text-stroke: 1.5px var(--mint); }
+  .tile .pic.vault { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+  .tile .pic.vault :is(b, span) { display: block; }
+  .tile .pic.vault b { font-size: clamp(40px, 5.4vw, 72px); }
+  .tile .pic.vault svg { height: clamp(120px, 14vw, 176px); width: auto; display: block; }
   .tile .pic.type span { color: var(--soft); font-size: 16px; margin-top: 8px; }
+  @media (max-width: 640px) { .tile .pic.vault { gap: 8px; } .tile .pic.vault b { font-size: clamp(22px, 8.6vw, 34px); line-height: 1; } .tile .pic.vault span { display: none; } .tile .pic.vault svg { height: min(30vw, 40vw - 44px, 120px); } }
 </style>
 <script type="application/ld+json">
 {
@@ -494,8 +500,9 @@
 
   <section aria-labelledby="lookTitle">
     <h2 id="lookTitle">Walk through the market</h2>
-    <p class="intro">Four things to try, all free.</p>
+    <p class="intro">Five things to explore. Looking around is free.</p>
     <div class="tiles">
+      <a class="tile wide" href="/vault"><div class="pic type vault" aria-hidden="true"><div><b>Post-quantum</b><span>the owner's key, checked by X Layer</span></div><svg viewBox="50 40 300 312" aria-hidden="true"><rect x="62" y="52" width="276" height="276" rx="44" fill="#0a1c1b" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><rect x="92" y="82" width="216" height="216" rx="28" fill="#061413" stroke="#61f5c3" stroke-opacity=".22" stroke-width="2"/><circle cx="200" cy="178" r="54" fill="none" stroke="#61f5c3" stroke-width="12"/><circle cx="200" cy="178" r="13" fill="#61f5c3"/><path d="M200 112v132M134 178h132M153 131l94 94M247 131l-94 94" stroke="#61f5c3" stroke-width="7" stroke-linecap="round"/><rect x="152" y="264" width="96" height="13" rx="6.5" fill="#020708" stroke="#61f5c3" stroke-opacity=".5"/><path d="M96 328v18M304 328v18" stroke="#61f5c3" stroke-opacity=".4" stroke-width="16" stroke-linecap="round"/></svg></div><div class="txt"><h3>Agent Vault</h3><p>A wallet for AI agents on X Layer. The money and the rules sit behind a post-quantum key. The agent's own key can only pay sellers that pass my daily test.</p></div></a>
       <a class="tile" href="/trust/city"><img class="pic" src="/media/trust-town-card.webp?v=1" width="720" height="405" alt="A round canal city at sunset, its houses in rings with water between them" loading="lazy" decoding="async"><div class="txt"><h3>Trust City</h3><p>Every seller is a canal house. Lights on: it can be paid today. Walk through it in 3D.</p></div></a>
       <a class="tile" href="/payer-check"><img class="pic" src="/media/payer-check-card.webp?v=2" width="720" height="405" alt="A wallet linked to its funder and to other wallets of the same funder" loading="lazy" decoding="async"><div class="txt"><h3>Payer check</h3><p>Who funded the wallet that pays you? See if many payers share one funder, and screen both against OFAC.</p></div></a>
       <a class="tile" href="/rob"><div class="pic type" aria-hidden="true"><b>10,000</b><span>test dollars, and the key is public</span></div><div class="txt"><h3>Rob my agent</h3><p>I published an AI agent's secret key on Solana's test network. Try to take its money.</p></div></a>
