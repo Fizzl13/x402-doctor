@@ -110,6 +110,7 @@ test('the demo vault: the key in the repository is the agent\'s of that vault, a
   const xlayer = require('../contracts/agent-vault/deployments.json').xlayer, { privateKeyToAccount } = require('viem/accounts');
   assert.deepEqual(Object.keys(xlayer.demo).sort(), ['agent_key', 'vault']);
   assert.equal(privateKeyToAccount(xlayer.demo.agent_key).address, '0x083173f50C6b2643579586dcdea00CEBF13e7d78');
+  assert.ok(require('../lib/own-payers').isOwnPayer(xlayer.demo.vault)); // it is Fizzl's money: never counted as somebody else's
   // The answer of the server has it as it is in the file.
   const zero = `0x${'0'.repeat(64)}`, fetchImpl = async (url, init) => (init?.body ? new Response(JSON.stringify({ result: zero })) : new Response('{}'));
   assert.deepEqual((await createVaultList({ env: {}, blocked: {}, fetchImpl }).summary()).demo, xlayer.demo);
