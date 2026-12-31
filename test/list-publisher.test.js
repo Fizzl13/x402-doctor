@@ -119,11 +119,13 @@ test('refuses a file of an old scan, one that does not add up, and an empty one'
     'not as many': { ...good, total: 9 },
     'not its own': { ...good, sellers: [{ ...good.sellers[0], pay_to: other }, ...good.sellers.slice(1)] },
     'without a number of good days': { ...good, sellers: good.sellers.map((s, i) => (i ? s : { ...s, good_days: undefined })) },
-    'number of good days': { ...good, sellers: good.sellers.map((s, i) => (i ? s : { ...s, good_days: 256 })) },
+    'good days from 0 to 30': { ...good, sellers: good.sellers.map((s, i) => (i ? s : { ...s, good_days: 31 })) },
+    'not those of its history': { ...good, state: { [good.sellers[0].pay_to]: { h: `${'+'.repeat(good.sellers[0].good_days - 2)}-r` } } },
     'not the root': { ...good, root: 'ab'.repeat(32) },
     twice: { ...good, sellers: [good.sellers[0], good.sellers[0], good.sellers[1]] },
     'not a seller list': { ...good, mint: other },
   };
+  assert.equal(await problemWith({ ...good, state: { [good.sellers[0].pay_to]: { h: `${'+'.repeat(good.sellers[0].good_days - 1)} -r` } } }, { now: NOW }), null, 'a retest counts as a good day');
   for (const [why, file] of Object.entries(cases)) await assert.rejects(run(chain, file), new RegExp(why), why);
   assert.ok(isStale(await listFile({ day: '2026-12-21' }), NOW) && !isStale(await listFile({ day: '2026-12-22' }), NOW));
   assert.equal(chain.s.calls.length, 0, 'before anything is asked of the chain');

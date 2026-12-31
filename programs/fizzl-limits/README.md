@@ -210,7 +210,7 @@ no more than that amount a UTC day, **together**. Ten new shops of one thief sha
 | # | Instruction | Signers | What |
 |---|---|---|---|
 | 12 | `init_policy_v4(limits, steps)` | the asset's owner | as `init_policy_v3` |
-| 13 | `update_policy_v4(limits, steps)` | the policy's owner | new limits, steps, agent key or list; the day's spending is kept, per step too |
+| 13 | `update_policy_v4(limits, steps)` | the policy's owner | new limits, steps, agent key or list; the day's spending is kept, per step too (a step whose number of days goes up starts counting its new sellers from that moment) |
 
 Data: v3's three numbers, then 2 x u8 good days and 2 x u64 amounts. The steps are nested: the second amount includes what the
 first group got. Refused: 0 days, days or amounts that go down, an amount above the day limit. An amount of 0 pays that group
@@ -246,6 +246,10 @@ with the 517 real sellers of that day and 5 test sellers; policy: 20 a payment, 
 | 20.01 to it | refused, 0x4c11 | `28T1Ner4bBcKzrWiu4EAoyXAvdY4GAWpdoq2bUH5ZE4uSEDQRaqfXsms3DDiMtZNDADARWnvT7pp1QcAktNktGXX` |
 | a new list: the second shop now has 28 good days | published | `zTgpwQ4NzrPXMzeKS9qroUUrUBGyQ4KDTRCyaSwyb4ETtzVfQW6wsCUh3PEb6YRi8fCk7jTVr79p8wAXsJX9FSf` |
 | 20.00 to it, and the owner signed nothing | paid | `3dUYyBimDhSpiTRT8z2DuNRAVWd6Ljj9TJxyNKDVfdjahi1Byn984aSTm6Ya7c5SFn8AWxYHMkcxW9BBpsNPxPHy` |
+
+The list started on 22 December 2026. For the sellers that were there from the start, the days before that come from the
+older history of their endpoints, which says that the shop worked, not that its Solana option did. From about 20 January 2027
+every day in the window is a day of this list's own test.
 
 What it does not do: a thief who waits four weeks is a proven seller like any other, and is held by the day limit only. The
 good days are the list's word: with the list's updater key *and* an agent's key a thief can claim any number.

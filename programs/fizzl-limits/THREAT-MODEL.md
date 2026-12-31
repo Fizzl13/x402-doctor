@@ -55,7 +55,7 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 | 24 | v3: publish someone else's list, or put an old root over a new one | the updater must sign; the sequence must be exactly the next one | `live list: only the PDA…` (0x4c1c, 0x4c18) |
 | 25 | v3: pre-fund the list address | the same `create_pda` as the policy (row 9) | same test |
 | 26 | v3: pass a policy as a list, or a list as a policy | four different sizes, plus version byte or tag | `v3_accounts_do_not_mix`, `v3 policy: only the owner…` |
-| 27 | v3: publish an old or broken list file, so old tests look fresh | the robot only takes a scan of today or yesterday, and only a file whose root and token accounts add up (not a file somebody changed on purpose: see "The robot") | `test/list-publisher.test.js` in x402-doctor |
+| 27 | v3: publish an old or broken list file, so old tests look fresh | the robot only takes a scan of today or yesterday, and only a file whose root, token accounts and good days add up (not a file somebody changed on purpose: see "The robot") | `test/list-publisher.test.js` in x402-doctor |
 | 28 | v4: get a new shop on the list and spend a stolen agent key on it | sellers with few good days share one small amount a day | `v4 pay: new sellers share…` (0x4c1d) |
 | 29 | v4: open ten shops, or split the payment | the amount counts for all of them together | same test |
 | 30 | v4: say that a new shop is an old one | the good days are under the list's root, tied to the account | `v4 pay: the agent can not make…` (0x4c13) |
@@ -86,6 +86,11 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
   that it is the day limit again: waiting longer still works, it only costs the thief more time in which to be noticed.
 - **Trust steps and honest new sellers (v4).** New sellers share their amount with each other, so one of them can use it up for
   the day. That is on purpose: the agent asks, so only the agent (or who holds its key) can do that to its own owner.
+- **More days for a step, halfway a day (v4).** The policy keeps what each step had, not who had it. When the owner raises a step from 14 to 25
+  days, what a seller of 20 days got earlier that day isn't in the step's count, so that day the step's amount can be spent once more. The day
+  limit still holds, and the next day is right. Against a theft that is going on: a new agent key, or close the policy.
+- **Where the good days come from (v4).** Until about 20 January 2027 part of them is older than the list (README, policy v4): the shop worked, but whether
+  its Solana option did was not kept per day. The robot checks the number against the history in the same file, which catches a mistake, not somebody who can write the file.
 - **Good days can go down (v4).** They count the last 30 days. A proven seller with a few bad days falls back a step until it has
   them again, and an agent that relies on it may hit the smaller amount.
 - **Someone else's endpoints (v3).** Anyone can publish an endpoint that names another seller's payout address. A broken
