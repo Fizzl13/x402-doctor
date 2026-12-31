@@ -1,4 +1,4 @@
 [
-  { "url": "https://mcp.barker.money/barker_market_overview", "max": "0.003", "fizzl_pay": true },
+  { "url": "https://strataagent.pythonanywhere.com/api/v1/premium/gas", "max": "0.005", "fizzl_pay": true },
   { "url": "https://x402-toolbox.shablony-pro.workers.dev/chain/block-number", "max": "0.003" }
 ]
