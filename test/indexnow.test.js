@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { INDEXNOW_KEY, sitemapUrls, pingIndexNow, scheduleIndexNow } = require('../lib/indexnow');
+const { createApp } = require('../server');
 
 const quiet = { log() {}, warn() {} };
 
@@ -71,6 +72,18 @@ test('the homepage and the Trust Index page carry valid JSON-LD', () => {
   const hf = 'https://huggingface.co/datasets/x402Fizzl/x402-trust-index';
   assert.equal(data.sameAs, hf);
   assert.ok(data.distribution.every((d) => d.contentUrl.startsWith('https://x402-doctor.fizzl.eu/api/trust/') || d.contentUrl.startsWith(`${hf}/resolve/main/data/`)));
+});
+
+test('the home page loads pay-again.js, and the server has it', async () => {
+  const app = createApp({ allowPrivate: true, env: {}, bazaarIndex: { lookup: async () => ({ resource: false, origin: false }) } });
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    assert.match(await (await fetch(`${base}/`)).text(), /<script src="\/pay-again\.js"><\/script>/);
+    const res = await fetch(`${base}/pay-again.js`);
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /^\(function payAgain\(window\)/);
+  } finally { server.close(); }
 });
 
 test('the homepage FAQ: every question in the FAQPage JSON-LD is on the page, with the same answer', () => {
