@@ -53,6 +53,9 @@ agent asks to pay  ->  fizzl-limits: amount, day total, token, seller on the cur
   after three failed days in a row or a week without a good test, and at once when it is sanctioned or blocked. From the next update on, the program
   refuses payments to it, and the owner signs nothing for that. A list that is paused, or older than the owner allows, pays nobody.
   Being listed means that a seller's endpoints kept passing the test, not that its work is good.
+- **Trust grows** (policy v4). The owner can give sellers with few good days a small amount a day, all of them together: say $1 under
+  14 good days, $5 under 28, and the whole day limit after that. A thief who gets a new shop on the list, or ten of them, gets that small
+  amount at most, until the shop has passed the tests for as long as the owner asked.
 - **Try to break it:** [Rob my agent](https://x402-doctor.fizzl.eu/rob) publishes the secret key of a devnet agent with 10,000 test dollars.
   The page shows, from the chain, how many attempts failed and how much was stolen.
 - **Check a seller:** `GET /api/v1/seller-list?pay_to=<address>` (free, with a rate limit) says whether it is on the list, why not, and gives

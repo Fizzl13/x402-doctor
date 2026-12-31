@@ -369,3 +369,93 @@ test('v3 pay: too old, paused, the wrong list or no list is refused; the owner\'
   assert.ok((await t.publish(3, [])).ok, 'the updater pauses the list');
   assert.equal((await t.pay(10_000, seller, proof)).code, L.paused);
 });
+
+// Policy v4: trust steps. The list also carries each seller's number of good days, and sellers with few of them share a
+// small limit a day.
+const TRUST = 0x4c1d;
+const trustLeaf = (a, days) => sha([2], enc.encode(a), [days]);
+const place = ({ a, days }) => node(leaf(a), trustLeaf(a, days));
+const trustTree = (all) => { const levels = [all.map(place)]; while (levels.at(-1).length > 1) levels.push(up(levels.at(-1))); return levels; };
+const trustProof = (levels, index) => { let i = index; const p = []; for (const l of levels.slice(0, -1)) { if ((i ^ 1) < l.length) p.push(l[i ^ 1]); i >>= 1; } return p; };
+
+// 0.02 a payment, 0.10 a day; under 14 good days 0.01 a day, under 28 good days 0.03 a day.
+async function worldV4() {
+  const t = await worldV3(1);
+  const all = await Promise.all([8, 9, 20, 30, 14, 28, 13].map(async (days) => ({ a: (await generateKeyPairSigner()).address, days })));
+  const levels = trustTree(all);
+  const rootData = (l) => [...l.at(-1)[0], ...u32(l[0].length)];
+  const made = await t.send([w(t.list), ws(t.admin), ro(t.updater.address), ro(SYSTEM)], [7, 0, ...rootData(levels)]);
+  assert.ok(made.ok, made.text);
+  const data = ({ days = [14, 28], max = [10_000, 30_000], perDay = 100_000 } = {}) => [...u64(20_000), ...u64(perDay), ...u64(86_400), ...days, ...max.flatMap(u64)];
+  const init = (o, signer = t.owner) => t.send([w(t.policy), ws(signer), ro(t.asset), ro(t.agent.address), ro(t.mint), ro(SYSTEM), ro(t.list)], [12, ...data(o)]);
+  const update = (o, signer = t.owner) => t.send([w(t.policy), s(signer), ro(t.agent.address), ro(t.list)], [13, ...data(o)]);
+  const raw = (destination, bytes, signer = t.agent) => t.send([
+    w(t.policy), s(signer), ro(t.executive), ro(CORE), w(t.asset), ro(t.record), ws(t.payer), ro(SYSTEM), ro(TOKEN), ro(t.record),
+    w(t.source), ro(t.mint), w(destination), ro(t.list),
+  ], [4, ...bytes]);
+  const pay = (amount, i, { days = all[i].days, proof = trustProof(levels, i), signer } = {}) => raw(all[i].a, [...u64(amount), days, proof.length, ...proof.flatMap((x) => [...x])], signer);
+  // What was spent today, written straight into the policy: a payment that goes through needs Core.
+  const spent = (total, under) => {
+    const acc = t.policyAccount(), d = new Uint8Array(acc.data), v = new DataView(d.buffer);
+    v.setBigInt64(146, t.svm.getClock().unixTimestamp / DAY, true); v.setBigUint64(154, BigInt(total), true);
+    under.forEach((n, i) => v.setBigUint64(220 + i * 8, BigInt(n), true));
+    t.svm.setAccount({ ...acc, address: t.policy, data: d });
+  };
+  return { ...t, all, levels, initV4: init, updateV4: update, raw, pay, spent };
+}
+
+test('v4 policy: only the owner, steps that go up, 236 bytes; the other versions leave it alone', async () => {
+  const t = await worldV4();
+  assert.equal((await t.initV4({}, t.stranger)).code, E.owner);
+  for (const bad of [{ days: [28, 14] }, { days: [0, 14] }, { max: [30_000, 10_000] }, { max: [10_000, 100_001] }]) assert.equal((await t.initV4(bad)).code, E.data, JSON.stringify(bad));
+  const r = await t.initV4();
+  assert.ok(r.ok, r.text);
+  const { data } = t.policyAccount(), v = new DataView(data.buffer, data.byteOffset);
+  assert.deepEqual([data.length, data[0], data[202], data[203], v.getBigUint64(204, true), v.getBigUint64(212, true)], [236, 4, 14, 28, 10_000n, 30_000n]);
+  assert.ok([...data.slice(220)].every((x) => x === 0));
+  t.spent(30_000, [10_000, 30_000]);
+  assert.equal((await t.updateV3()).code, E.account);
+  assert.equal((await t.updateV4({}, t.stranger)).code, E.owner);
+  assert.ok((await t.updateV4({ max: [20_000, 40_000] })).ok);
+  const after = new DataView(t.policyAccount().data.buffer, t.policyAccount().data.byteOffset);
+  assert.deepEqual([after.getBigUint64(204, true), after.getBigUint64(220, true), after.getBigUint64(228, true)], [20_000n, 10_000n, 30_000n], 'new limits, the same spending');
+  assert.ok((await t.send([w(t.policy), ws(t.owner)], [3])).ok, 'close works for v4 too');
+});
+
+test('v4 pay: new sellers share a small limit, known ones a larger one, proven ones the whole day', async () => {
+  const t = await worldV4();
+  assert.ok((await t.initV4()).ok);
+  const [fresh, fresh2, known, proven, d14, d28, d13] = t.all.keys();
+  reachesCore(await t.pay(10_000, fresh), 'up to the first step');
+  for (const i of [fresh, fresh2, d13]) assert.equal((await t.pay(10_001, i)).code, TRUST);
+  for (const i of [known, d14]) reachesCore(await t.pay(20_000, i), 'under the second step');
+  for (const i of [proven, d28]) reachesCore(await t.pay(20_000, i), 'above both');
+  assert.equal((await t.pay(20_001, proven)).code, E.payment);
+  t.spent(10_000, [10_000, 10_000]); // one new seller had its 0.01
+  assert.equal((await t.pay(1, fresh2)).code, TRUST, 'another new shop of the same thief gets nothing more');
+  reachesCore(await t.pay(20_000, known), 'a known one still has 0.02');
+  t.spent(30_000, [0, 30_000]);
+  for (const i of [fresh, known]) assert.equal((await t.pay(1, i)).code, TRUST);
+  reachesCore(await t.pay(20_000, proven), 'a proven one is not held up by the others');
+  t.spent(90_000, [0, 0]);
+  assert.equal((await t.pay(20_000, proven)).code, E.day);
+  t.later(86_400);
+  assert.ok((await t.send([w(t.list), s(t.updater)], [8, ...u64(2), ...t.levels.at(-1)[0], ...u32(7)])).ok);
+  reachesCore(await t.pay(10_000, fresh), 'a new day');
+});
+
+test('v4 pay: the agent can not make a seller older than the list says, and v3 still works on the same list', async () => {
+  const t = await worldV4();
+  assert.ok((await t.initV4()).ok);
+  for (const days of [0, 7, 9, 28, 30, 255]) assert.equal((await t.pay(10_000, 0, { days })).code, E.seller, `${days} days`);
+  assert.equal((await t.pay(10_000, 0, { proof: trustProof(t.levels, 3), days: 30 })).code, E.seller, 'the proof of a proven seller');
+  assert.equal((await t.pay(10_000, 0, { signer: t.stranger })).code, E.agent);
+  const proof = trustProof(t.levels, 0), bytes = proof.flatMap((x) => [...x]);
+  assert.equal((await t.raw(t.all[0].a, [...u64(10_000), proof.length, ...bytes])).code, E.data, 'v3 pay data, without the days');
+  assert.equal((await t.raw(t.all[0].a, u64(10_000))).code, E.data);
+  assert.ok((await t.send([w(t.policy), ws(t.owner)], [3])).ok);
+  assert.ok((await t.initV3()).ok);
+  const v3 = [trustLeaf(t.all[0].a, 8), ...proof];
+  reachesCore(await t.raw(t.all[0].a, [...u64(20_000), v3.length, ...v3.flatMap((x) => [...x])]), 'v3: the trust leaf first');
+  assert.equal((await t.raw(t.all[0].a, [...u64(20_000), proof.length, ...bytes])).code, E.seller);
+});

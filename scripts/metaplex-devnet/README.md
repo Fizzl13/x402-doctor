@@ -168,7 +168,8 @@ payments, and the day limit (2). `node limits.mjs close`: the owner closes the p
 See `programs/fizzl-limits/README.md`.
 `node limits.mjs live`: policy v3, a live seller list. An updater key publishes the list (`SELLER_LIST=<file>` takes the
 real one of `scripts/seller-list.js`); a seller that drops off is refused with its old proof while the others are still
-paid, and is paid again once it is back. Any mode also runs on a local `solana-test-validator` with `SOLANA_LOCAL=1` and
+paid, and is paid again once it is back. `node limits.mjs trust`: policy v4, where sellers with few good days share a small
+amount a day (`SEND_REFUSED=1` puts the refused payments on the chain too). Any mode also runs on a local `solana-test-validator` with `SOLANA_LOCAL=1` and
 `DEVNET_RPC_URL=http://127.0.0.1:8899`; `DEVNET_KEYS_DIR` moves the throwaway keys, `LIMITS_PROGRAM` names the program.
 
 `node limits.mjs x402`: the same payment as an x402 payment that Fizzl's Solana facilitator verifies and settles (devnet,

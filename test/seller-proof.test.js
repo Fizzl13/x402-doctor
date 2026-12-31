@@ -9,7 +9,7 @@ const { getAddressDecoder, getAddressEncoder } = require('@solana/kit');
 const { createSellerProof } = require('../lib/seller-proof');
 const { createApp } = require('../server');
 const { rootOf, proofFor, tokenAccountOf, leafOf, nodeOf, SOLANA, USDC_MINT, RULE } = require('../lib/seller-list');
-const { accountsFor } = require('../lib/list-publisher');
+const { placesFor, rootFor } = require('../lib/list-publisher');
 const { CLUSTERS } = require('../lib/limits-policy');
 
 const { program: PROGRAM, lists: [LIST] } = CLUSTERS.devnet.v3;
@@ -34,7 +34,7 @@ function account({ root, total, sequence = 7n, at = NOW }) {
   b.writeUInt32LE(total, 99); b.writeBigUInt64LE(sequence, 103); b.writeBigInt64LE(BigInt(Math.floor(at / 1000)), 111);
   return { owner: PROGRAM, data: [b.toString('base64'), 'base64'] };
 }
-const publish = (list, o = {}) => { const a = accountsFor(list, { cluster: 'devnet', extra: EXTRA, ...(o.blocked ? { blocked: o.blocked } : {}) }); return account({ root: rootOf(a).toString('hex'), total: a.length, ...o }); };
+const publish = (list, o = {}) => { const a = placesFor(list, { cluster: 'devnet', extra: EXTRA, ...(o.blocked ? { blocked: o.blocked } : {}) }); return account({ root: rootFor(a).toString('hex'), total: a.length, ...o }); };
 function stand(list, o = {}) {
   const w = { clock: NOW, file: list, chain: list && publish(list), files: 0, calls: 0, fileStatus: 200 };
   w.proofs = createSellerProof({
@@ -134,7 +134,7 @@ test('a node that is behind, and an older file after a newer one: the answer doe
   w.chain = publish(old, { sequence: 7n }); w.clock += 16_000;
   const a = await w.proofs.seller(addr(4));
   assert.deepEqual([a.on, a.current, a.on_chain.sequence], [true, true, 8]);
-  assert.ok(holds(a.token_account, a.proof, rootOf(accountsFor(list, { cluster: 'devnet', extra: EXTRA })).toString('hex')));
+  assert.ok(holds(a.token_account, a.proof, rootFor(placesFor(list, { cluster: 'devnet', extra: EXTRA })).toString('hex')));
   // An older file read for the first time, not on chain: the newer one stays in front.
   const x = stand(list);
   await x.proofs.seller(addr(1));
@@ -325,8 +325,31 @@ test('blocked since the file was built: off the list right away, and the others 
   assert.deepEqual([b.reason, /Taken off by hand/.test(b.how_back)], ['blocked', true]);
 });
 
+test('trust: the good days, a proof that carries them, and how many sellers have how many', async () => {
+  const list = await fileOf(9);
+  list.sellers.forEach((s, i) => { s.good_days = [7, 13, 14, 27, 28, 30, 30, 1, 20][i]; });
+  const w = stand(list);
+  const sha = (...b) => crypto.createHash('sha256').update(Buffer.concat(b.map((x) => Buffer.from(x)))).digest();
+  for (const s of list.sellers) {
+    const a = await w.proofs.seller(s.pay_to), key = enc.encode(s.token_account);
+    assert.equal(a.trust.good_days, s.good_days);
+    const place = (days) => nodeOf(sha([0], key), sha([2], key, [days]));
+    const up = (days) => a.trust.proof.reduce((n, p) => nodeOf(n, Buffer.from(p, 'hex')), place(days)).toString('hex');
+    assert.equal(up(s.good_days), a.on_chain.root);
+    assert.notEqual(up(30 - s.good_days), a.on_chain.root);
+    assert.deepEqual(a.proof.slice(1), a.trust.proof);
+  }
+  const { trust } = await w.proofs.summary();
+  assert.deepEqual([trust.good_days, trust.sellers], [['under 14', '14 to 27', '28 or more'], [3, 3, 3]]);
+  const shop = await w.proofs.seller(addr('test shop'));
+  assert.equal(shop.trust.good_days, 0);
+  assert.match(shop.test_account, /made up/);
+  w.chain = null; w.clock += 60_000;
+  await assert.rejects(w.proofs.seller(list.sellers[0].pay_to));
+});
+
 test('a full tree: the test sellers keep their place, and a seller without one hears that the list is full', async () => {
-  const w = stand(await fileOf(3), { extra: { devnet: { accounts: Array.from({ length: 8190 }, (_, i) => addr(`shop ${i}`)) } } });
+  const w = stand(await fileOf(3), { extra: { devnet: { accounts: Array.from({ length: 4094 }, (_, i) => addr(`shop ${i}`)) } } });
   const all = await Promise.all([0, 1, 2].map((i) => w.proofs.seller(addr(i))));
   assert.deepEqual(all.map((a) => a.reason).filter(Boolean), ['list_full']);
   const s = await w.proofs.summary();

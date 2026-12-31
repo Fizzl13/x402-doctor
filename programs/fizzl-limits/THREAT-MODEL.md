@@ -1,7 +1,7 @@
 # fizzl-limits: threat model
 
 What the program protects, who can attack it, and what stops them. Written for a reviewer before an audit. Devnet only
-so far: `HJXqJq92…RM1Q` runs v1 and v2, `3pBgMkEn…GU3D` runs v3 with the live seller list. Mainnet waits on an outside audit.
+so far: `HJXqJq92…RM1Q` runs v1 and v2, `3pBgMkEn…GU3D` runs v3 and v4 with the live seller list. Mainnet waits on an outside audit.
 
 ## What it protects
 
@@ -55,7 +55,12 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 | 24 | v3: publish someone else's list, or put an old root over a new one | the updater must sign; the sequence must be exactly the next one | `live list: only the PDA…` (0x4c1c, 0x4c18) |
 | 25 | v3: pre-fund the list address | the same `create_pda` as the policy (row 9) | same test |
 | 26 | v3: pass a policy as a list, or a list as a policy | four different sizes, plus version byte or tag | `v3_accounts_do_not_mix`, `v3 policy: only the owner…` |
-| 27 | v3: publish an old or broken list file, so old tests look fresh | the robot only takes a scan of today or yesterday, and only a file whose root and token accounts add up (not a file somebody changed on purpose: see "The robot") | `test/list-publisher.test.js` in x402-doctor |
+| 27 | v3: publish an old or broken list file, so old tests look fresh | the robot only takes a scan of today or yesterday, and only a file whose root, token accounts and good days add up (not a file somebody changed on purpose: see "The robot") | `test/list-publisher.test.js` in x402-doctor |
+| 28 | v4: get a new shop on the list and spend a stolen agent key on it | sellers with few good days share one small amount a day | `v4 pay: new sellers share…` (0x4c1d) |
+| 29 | v4: open ten shops, or split the payment | the amount counts for all of them together | same test |
+| 30 | v4: say that a new shop is an old one | the good days are under the list's root, tied to the account | `v4 pay: the agent can not make…` (0x4c13) |
+| 31 | v4: use v3's pay data or a list without good days to get around the steps | the data's length, and the root, no longer fit | same test, `v4_the_days_are_the_lists_not_the_agents` |
+| 32 | v4: have an old v3 proof prove something else now that the tree has a second kind of leaf | three prefixes: 0x00 account, 0x01 node, 0x02 good days | `v4_the_days_are_the_lists_not_the_agents` |
 
 ## Known limits and open points
 
@@ -77,6 +82,17 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
   and is not built.
 - **What the list says (v3).** It says a seller kept answering its tests and pays out to the same address, not that its
   answers are good. A patient thief can get an endpoint listed (README, "What it does not do"); the day limit is the bound.
+  With trust steps (v4) the bound is smaller until the shop has the owner's number of good days, and all new shops share it. After
+  that it is the day limit again: waiting longer still works, it only costs the thief more time in which to be noticed.
+- **Trust steps and honest new sellers (v4).** New sellers share their amount with each other, so one of them can use it up for
+  the day. That is on purpose: the agent asks, so only the agent (or who holds its key) can do that to its own owner.
+- **More days for a step, halfway a day (v4).** The policy keeps what each step had, not who had it. When the owner raises a step from 14 to 25
+  days, what a seller of 20 days got earlier that day isn't in the step's count, so that day the step's amount can be spent once more. The day
+  limit still holds, and the next day is right. Against a theft that is going on: a new agent key, or close the policy.
+- **Where the good days come from (v4).** Until about 20 January 2027 part of them is older than the list (README, policy v4): the shop worked, but whether
+  its Solana option did was not kept per day. The robot checks the number against the history in the same file, which catches a mistake, not somebody who can write the file.
+- **Good days can go down (v4).** They count the last 30 days. A proven seller with a few bad days falls back a step until it has
+  them again, and an agent that relies on it may hit the smaller amount.
 - **Someone else's endpoints (v3).** Anyone can publish an endpoint that names another seller's payout address. A broken
   one does not push that seller off (the list counts per host); a working one can keep an address on while its own host
   is down. On a platform where strangers share one host name, half of that host's endpoints must work.
@@ -117,5 +133,5 @@ owner gave, tokens in other accounts, or what a seller delivers after being paid
 
 ## Checked by
 
-`cargo test` (policy logic, 13), `tests/limits.spec.mjs` in LiteSVM against the built `.so` (14), the devnet runs
-(13 and 14 Dec 2026, v1 and v2; 22 Dec 2026, v3), a local node with the real Core program (22 Dec 2026, v2 and v3), and x402 Doctor's facilitator tests. CI: `.github/workflows/fizzl-limits.yml`.
+`cargo test` (policy logic, 17), `tests/limits.spec.mjs` in LiteSVM against the built `.so` (17), the devnet runs
+(13 and 14 Dec 2026, v1 and v2; 22 Dec 2026, v3; 31 Dec 2026, v4 and v3 again on the same program), a local node with the real Core program (22 Dec 2026, v2 and v3; 31 Dec 2026, the upgrade and v4), and x402 Doctor's facilitator tests. CI: `.github/workflows/fizzl-limits.yml`.

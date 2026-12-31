@@ -148,11 +148,13 @@ days and does not say per day which network was payable. The first list took the
 its state is in `lib/seller-list-first.json`, and a run that finds no file on the branch starts from there, so an address
 that came later never gets days it did not have. On the index of 22 Dec 2026: 563 payout addresses, 487 on the list, 7
 off because they kept failing, 18 that never had a good enough record, 34 too new, 17 not tested lately. Fizzl's own
-address is on it by the same rule. At most 8,192 sellers (a proof of 13 steps still fits in a transaction with x402's
+address is on it by the same rule. At most 4,096 sellers (a v3 proof is then 13 steps, which still fits in a transaction with x402's
 compute budget instructions and memo); when it is full, the ones known longest stay.
 
 What it does not do: a listed seller answered its tests, it did not promise good work. A patient thief could run an
 honest-looking endpoint for a week, get listed, and then spend a stolen agent key on it, up to the owner's day limit.
+
+Trust steps (policy v4, below) make that small amount smaller for new sellers.
 
 **Who publishes it** (`lib/list-publisher.js`, `.github/workflows/limits-list.yml`, `node scripts/publish-seller-list.js`):
 a robot with the updater's key, after every daily scan, when the blocklist changes, and three times a day in case GitHub
@@ -162,7 +164,7 @@ file that doesn't add up (its root, a token account that isn't its seller's, no 
 a list whose updater it isn't. A list that isn't updated pays nobody after the owner's maximum age. One thing doesn't
 wait for that: a seller that is blocked while the list can't be published without it makes the robot pause the list. The robot
 starts once its key is set and the admin has named it (`limits.mjs robot <address>`); until then Fizzl updates the list
-by hand. On devnet the tree also holds Fizzl's three test sellers (`lib/seller-list-extra.json`), so a proof has to come from
+by hand. On devnet the tree also holds Fizzl's six test sellers (`lib/seller-list-extra.json`), so a proof has to come from
 `node scripts/publish-seller-list.js --list seller-list.json --proof <payout address>` or from
 `GET https://x402-doctor.fizzl.eu/api/v1/seller-list?pay_to=<payout address>` (free): whether the seller is on the list, why not and
 how it gets back, and the proof against the root on chain (`current: false`, and no proof, when the list on
@@ -197,6 +199,60 @@ day on a list of its own (`7puzSGsPM56pAauL56sCqDEcVt5JMmvLesVMY1b58Rqd`, with a
 time, refused a list of two days before, and the agent paid a seller through it
 (`4UByRn3L1dRBF2zW614KwcVQ2HErdhTX4TXA975sD3NLk3AfXCpHEse9EAiFSDNUidi3WsnPmCrsje4Rmd3JMuKu`). The older devnet program `HJXqJq92…RM1Q`
 runs the v2 build and does not know v3.
+
+## Policy v4: trust steps (31 Dec 2026)
+
+A listed seller kept passing its tests, and that is all the list knows. In v3 a seller that got on this morning may get the
+same as one that has been good for a month, so a patient thief with a stolen agent key only has to wait a week. In v4
+trust grows: the owner names two numbers of good days, and an amount for each. All sellers with fewer good days than that get
+no more than that amount a UTC day, **together**. Ten new shops of one thief share one small amount.
+
+| # | Instruction | Signers | What |
+|---|---|---|---|
+| 12 | `init_policy_v4(limits, steps)` | the asset's owner | as `init_policy_v3` |
+| 13 | `update_policy_v4(limits, steps)` | the policy's owner | new limits, steps, agent key or list; the day's spending is kept, per step too (a step whose number of days goes up starts counting its new sellers from that moment) |
+
+Data: v3's three numbers, then 2 x u8 good days and 2 x u64 amounts. The steps are nested: the second amount includes what the
+first group got. Refused: 0 days, days or amounts that go down, an amount above the day limit. An amount of 0 pays that group
+nothing. The number of good days is the seller's in the last 30, as in the list file, so it goes down again when a seller fails.
+
+Policy v4, 236 bytes: 0-201 as v3 with version 4; 202 days of each step (2 x u8); 204 amount of each step (2 x u64 LE); 220 what
+each step had on the day at 146 (2 x u64 LE). New error: 0x4c1d, over what sellers with this few good days may get a day.
+From v3 to v4 is close and init, which also starts the day's spending at 0; only the owner can do it.
+
+**One list for both.** The list account did not change: one root, one sequence. A seller's place in the tree is now a node over
+two leaves: sha256(0x00 ‖ account), as before, and sha256(0x02 ‖ account ‖ good days as one byte). So for a v3 policy only
+the proof got one step longer: it starts with that second leaf. A v4 policy's `pay` sends amount u64, good days u8, n u8 and
+the n steps above the node; the program makes the node itself, so an agent that names other days gets another root, and
+0x4c13. A list without good days pays nobody under v4 (fail closed).
+`GET /api/v1/seller-list?pay_to=` gives both: `proof` for v3, `trust.good_days` and `trust.proof` for v4.
+
+On devnet the program was upgraded in place on 31 Dec 2026 (`3pvqjoVs1xTwBYaP541i9eFyfNcscskjSMvwkD9cX1NzTbvCfZFQHymRP2je3jcLWbk5MN9xZn5XMprSX8TMc6t8`);
+the v3 runs `live` and `follow` still pass on it. `node limits.mjs trust`, on a list of its own (`7A3ebtKnAqkb3ovAZnpakkgetT594C9jP4R1vMfPTyzq`)
+with the 517 real sellers of that day and 5 test sellers; policy: 20 a payment, 50 a day, under 14 good days 1 a day, under
+28 good days 5 a day. The good days of the test sellers were set by hand, and three weeks passed in one step:
+
+| Step | Result | Transaction |
+|---|---|---|
+| 20.00 to the thief's first new shop (7 good days) | refused, 0x4c1d | `44Kpj5aVoCWAJkkRPKSKcLLxSj8xV9KUHGPtN2L1AjCDdMHJAYzCrkjEeULsybJ5LXcuT5Bg8u3aAgqsbxxdYrby` |
+| 1.00 to it | paid | `4maXPPqm3uPu4a39q5hQ8BMfHzBJhAw7VZNWJVKYGdu4WEruDBL4etXf6vfpWxjqZw5aZa8hQKzcywrsryvVC8E7` |
+| 0.01 more to it | refused, 0x4c1d | `3NLtGT5ApQpQ1XhfCWBs5r8hs7RPA92FxotwiyC6zhpk6vVsSE2bEKE3JxKZ8MjN7grMQwdEtqi1tTPwm23JgDWe` |
+| 0.01 to the thief's second shop | refused, 0x4c1d | `3gkkRVhKwp2KpUNG9CCSg4K94CjqgmmcGyJakiNeBQA4SrNPVuEb4qDStwpdSSGbsomzcM3bPdNxJ4q6XFVt5N6g` |
+| 0.01 to the thief's third shop | refused, 0x4c1d | `3LKSj7iHwgXBgXyc7sRezvnRyrC426datUkXXKRFTjNjMFkvef3uJ1MMRofzKJY6pcXX8nzBAMm6Mg2Xeo1KpCcR` |
+| 20.00 to the second shop, saying it has 30 good days | refused, 0x4c13 | `9XxZEFnWh53tjkiaWMamhqoumVk1gjw8LJwcWAEUnPt5fYvmjft4KKHRRt3ejb45dvRXdkS2Ye7q5UKEjtSSGxd` |
+| 4.00 to a seller with 20 good days | paid | `62vy9LnNFbtWXpYbXxdYX3fFPHkD6bdF43AgcXpe3gny8LPhs6apVy6PnNX6iZgh2o9dvCJG7C3x8ZL1MJnxEcnH` |
+| 0.01 more to it | refused, 0x4c1d | `2KHrsQRWzf7GfUrWL3Ybu8JrX2VVapamxVrtkRYrq4hEqg7565mfXoFASW7wFQoMeezkX9aACkBw7Jxu3dgU1s9f` |
+| 20.00 to a seller with 30 good days | paid | `4krQ7sALB9T3DLVkKABH6r5PUuauxMDBFUb7e9RBLiCviAK6nn5RMJQbm8iikUU869TedWzPTtNZD7JS4NsTLhpb` |
+| 20.01 to it | refused, 0x4c11 | `28T1Ner4bBcKzrWiu4EAoyXAvdY4GAWpdoq2bUH5ZE4uSEDQRaqfXsms3DDiMtZNDADARWnvT7pp1QcAktNktGXX` |
+| a new list: the second shop now has 28 good days | published | `zTgpwQ4NzrPXMzeKS9qroUUrUBGyQ4KDTRCyaSwyb4ETtzVfQW6wsCUh3PEb6YRi8fCk7jTVr79p8wAXsJX9FSf` |
+| 20.00 to it, and the owner signed nothing | paid | `3dUYyBimDhSpiTRT8z2DuNRAVWd6Ljj9TJxyNKDVfdjahi1Byn984aSTm6Ya7c5SFn8AWxYHMkcxW9BBpsNPxPHy` |
+
+The list started on 22 December 2026. For the sellers that were there from the start, the days before that come from the
+older history of their endpoints, which says that the shop worked, not that its Solana option did. From about 20 January 2027
+every day in the window is a day of this list's own test.
+
+What it does not do: a thief who waits four weeks is a proven seller like any other, and is held by the day limit only. The
+good days are the list's word: with the list's updater key *and* an agent's key a thief can claim any number.
 
 ## Rob my agent (22 Dec 2026)
 
@@ -239,7 +295,7 @@ before the agent signs. Tested against this program on 14 Dec 2026:
 
 ```sh
 cargo test                     # the policy checks (limits, day roll-over, closed policy, input parsing)
-cargo-build-sbf                # target/deploy/fizzl_limits.so (~70 KB with v3)
+cargo-build-sbf                # target/deploy/fizzl_limits.so (~77 KB with v4)
 cd tests && npm ci && npm test   # the built program in LiteSVM: init (also pre-funded), update, close, every refusal
 ```
 
