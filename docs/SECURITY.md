@@ -103,6 +103,7 @@ These files and `lib/payment-lock.js` are copied to presign-guard and ichimoku-s
 |---|---|---|
 | Its fee payer only pays network fees. No instruction may name it, apart from Lighthouse checks; programs outside the list are refused. | `lib/solana-facilitator.js` | `solana-facilitator` |
 | The payment must move the right amount of USDC to the seller's `payTo`, also from inside a smart wallet. | `lib/solana-facilitator.js` | `solana-facilitator` |
+| Doctor's own Solana payments: a transaction whose network fee is above the maximum is refused, also a version 1 message (which names its fee itself). One that was sent and not confirmed in time isn't checked a second time: the same transaction on the same terms goes to settle, which only looks up how it ended, for five minutes from the first try. One that failed on chain is called failed. | `lib/paid-api.js`, `lib/solana-facilitator.js` | `doctor-solana-self`, `solana-facilitator` |
 | No settle without the OFAC screen of payer and payee. Until a list has been read nothing is settled, and neither when the last one is too old to clear anybody (ten days after its source last knew that there was nothing newer). | `lib/facilitator-service.js` | `facilitator-service` |
 | A daily maximum stops settling (counted in memory: a restart starts it again), and on NEAR so does a relayer that is low. | `lib/facilitator-service.js`, `lib/near-facilitator.js` | `facilitator-service`, `near-facilitator` |
 

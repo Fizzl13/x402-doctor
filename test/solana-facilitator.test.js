@@ -18,7 +18,7 @@ const COMPUTE_BUDGET = 'ComputeBudget111111111111111111111111111111';
 const MEMO_PROGRAM = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
 const BLOCKHASH = '4sGjMW1sUnHzSxGspuhpqLDx6wiyjNtZAMdL4VZHirAn';
 
-const rpcState = { methods: [], sent: [], txVersion: 0, inner: [] };
+const rpcState = { methods: [], sent: [], txVersion: 0, inner: [], failed: null, forgotten: false };
 const servers = [];
 let url;
 let feePayer;
@@ -78,7 +78,11 @@ async function rpc(body) {
       rpcState.sent.push({ signature, tx });
       return ok(signature);
     }
-    case 'getSignatureStatuses': return ok({ ...ctx, value: body.params[0].map(() => ({ slot: 100, confirmations: null, err: null, confirmationStatus: 'confirmed' })) });
+    case 'getSignatureStatuses': {
+      // Like a real node: a status of more than some minutes ago is only found when it is asked to search its history.
+      const known = !rpcState.forgotten || body.params[1]?.searchTransactionHistory === true;
+      return ok({ ...ctx, value: body.params[0].map(() => (known ? { slot: 100, confirmations: null, err: rpcState.failed, confirmationStatus: 'confirmed' } : null)) });
+    }
     case 'getTransaction': {
       const sent = rpcState.sent.find((t) => t.signature === body.params[0]);
       if (!sent) return ok(null);
@@ -168,7 +172,7 @@ before(async () => {
 });
 
 after(() => { for (const s of servers) s.close(); });
-beforeEach(() => { rpcState.methods = []; rpcState.sent = []; rpcState.txVersion = 0; rpcState.inner = []; });
+beforeEach(() => { rpcState.methods = []; rpcState.sent = []; rpcState.txVersion = 0; rpcState.inner = []; rpcState.failed = null; rpcState.forgotten = false; });
 
 test('supported names our fee payer for Solana mainnet', async () => {
   const sup = await (await fetch(`${url}/facilitator/supported`)).json();
@@ -189,6 +193,25 @@ test('a standard agent payment verifies and settles: fee payer co-signs, the pay
   assert.ok(rpcState.sent[0].tx.signatures[feePayer], 'fee payer co-signed');
   assert.ok(rpcState.sent[0].tx.signatures[payer.address], 'payer signature kept');
   assert.equal(out.transaction, rpcState.sent[0].signature);
+});
+
+test('a transaction that failed on chain is called failed, not pending: it can never land any more', async () => {
+  const core = createSolanaFacilitator(coreArgs);
+  const errors = console.error;
+  console.error = () => {};
+  try {
+    rpcState.failed = { InstructionError: [2, { Custom: 1 }] };
+    const { paymentPayload, paymentRequirements } = settleBody(await paymentTransaction());
+    const out = await core.settle(paymentPayload, paymentRequirements);
+    assert.equal(rpcState.sent.length, 1);
+    assert.deepEqual([out.success, out.errorReason, out.transaction], [false, 'invalid_exact_svm_transaction_failed', rpcState.sent[0].signature]);
+  } finally { console.error = errors; }
+});
+
+test('how a payment ended is also looked up in the history of the node', async () => {
+  rpcState.forgotten = true;
+  const { paymentPayload, paymentRequirements } = settleBody(await paymentTransaction());
+  assert.equal((await createSolanaFacilitator(coreArgs).settle(paymentPayload, paymentRequirements)).success, true);
 });
 
 test('a Phantom-style payment with Lighthouse asserts, also on the fee payer, settles', async () => {
