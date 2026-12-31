@@ -273,20 +273,27 @@ test('a payment that was sent but not confirmed in time is not checked again: se
   await capped.settle(payment, terms);
   assert.deepEqual(await capped.verify(payment, terms), { isValid: true, payer: 'buyer' });
   assert.equal(calls.verify, 0);
-  assert.equal((await capped.verify(payment, { ...terms, amount: '50000' })).isValid, false, 'another price is another payment');
+  for (const other of [{ amount: '50000' }, { payTo: 'someone' }, { asset: 'another' }, { network: 'solana:other' }, { scheme: 'upto' }]) {
+    assert.equal((await capped.verify(payment, { ...terms, ...other })).isValid, false, `on other terms it is another payment: ${JSON.stringify(other)}`);
+  }
   assert.equal((await capped.verify({ payload: { transaction: txB64({ version: 1 }) } }, terms)).isValid, false, 'another transaction');
   next = { ...next, payer: '' };
-  assert.equal((await capped.settle(payment, terms)).errorReason, 'settlement_pending', "also when the day's maximum is reached: nothing is sent");
+  assert.deepEqual(await capped.settle(payment, terms), { ...next, payer: 'buyer' }, "also when the day's maximum is reached: nothing is sent");
   assert.deepEqual(await capped.verify(payment, terms), { isValid: true, payer: 'buyer' }, 'the payer that was known first');
   assert.equal(capped.stats().settles, 1, 'a look-up takes no place of the day');
-  next = { success: true, transaction: 'sig', payer: 'buyer' };
-  assert.equal((await capped.settle(payment, terms)).success, true);
+  next = { success: true, transaction: 'sig', payer: '' };
+  assert.deepEqual(await capped.settle(payment, terms), { success: true, transaction: 'sig', payer: 'buyer' }, 'a sale needs to know who paid');
   assert.equal((await capped.verify(payment, terms)).isValid, false, 'settled: from here on it is checked like any other');
   next = { success: false, errorReason: 'settlement_pending', transaction: 'sig', payer: 'buyer' };
   const other = cappedSolanaSelf(inner, { now: () => t, log: { log() {} } });
   await other.settle(payment, terms);
-  t += 5 * 60_000;
-  assert.equal((await other.verify(payment, terms)).isValid, false, 'after five minutes too');
+  t += 4 * 60_000;
+  await other.settle(payment, terms);
+  t += 60_000;
+  assert.equal((await other.verify(payment, terms)).isValid, false, 'after five minutes too, however often it was asked in between');
+  next = { success: false, errorReason: 'settlement_pending', transaction: '', payer: 'buyer' };
+  await other.settle(payment, terms);
+  assert.equal((await other.verify(payment, terms)).isValid, false, 'nothing was sent, so there is nothing to look up');
 });
 
 test('settings: blank or malformed values fall back to the defaults', () => {
