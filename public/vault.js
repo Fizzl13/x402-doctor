@@ -98,9 +98,11 @@
     const day = await W.today(ask, state);
     $('balance').textContent = W.dollars(state.balance);
     $('paid').textContent = String(day.used);
-    $('sellers').textContent = String(list.on_chain.total);
+    // The vault itself refuses everybody when the list is older than its rules say. The list's age counts from the start of the day of its tests.
+    const old = state.now - Date.parse(`${list.on_chain.tested}T00:00:00Z`) / 1000 > state.rules.maxListAge;
+    $('sellers').textContent = old ? '0' : String(list.on_chain.total);
     $('score').hidden = false;
-    say($('read'), 'soft', `Read from X Layer at ${new Date(state.now * 1000).toISOString().slice(11, 16)} UTC. The vault: `, explorer('address', state.vault));
+    say($('read'), 'soft', `Read from X Layer at ${new Date(state.now * 1000).toISOString().slice(11, 16)} UTC. The vault: `, explorer('address', state.vault), old ? `. Its seller list is of ${list.on_chain.tested}, too old for its rules: it pays nobody until there is a newer one.` : '');
     if (!listed().length) { $('tries').replaceChildren(el('li', 'The seller list is changing right now. Come back in a few minutes.')); return; }
     if ($('tries').childElementCount) return;
     const tries = await W.robberies(state, agent, { sellers: listed(), n: day.next ?? 0 });
@@ -301,6 +303,8 @@
     try { await link(vault, key, unlink); } catch (e) { throw mine?.vault === vault ? e : new Error(`The vault you had open before (${vault}): ${message(e)}`); }
   };
   async function link(vault, k, unlink) {
+    // Whoever has the agent's key uses the free checks of a linked wallet, and the key of the demo is public.
+    if (!unlink && vault.toLowerCase() === list?.demo?.vault?.toLowerCase()) throw new Error('Not this vault: the key of its agent is public, so everybody would use up the free checks of your wallet.');
     let wallet = null, sol = null;
     const no = (e) => { throw e?.code === 4001 ? new Error('You said no in your wallet. Nothing changed.') : e; };
     if (!unlink) { // ending a link takes the vault's key alone

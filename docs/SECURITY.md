@@ -127,7 +127,7 @@ These files and `lib/payment-lock.js` are copied to presign-guard and ichimoku-s
 | Credit keys are stored as a hash. | `lib/credits.js` | `credits` |
 | Logs and error reports never hold a payment header, a credit key or a visitor's IP address. The usage log has a code instead, made with a secret. | `lib/usage-log.js`, `lib/error-report.js` | `usage`, `error-report` |
 | What visitors send in (feedback, submitted endpoints) is untrusted. It is never carried out. | `lib/feedback.js`, `lib/trust-submissions.js` | `feedback`, `trust-submissions` |
-| No key in the repository, a log or an answer. One devnet key is public on purpose, for https://x402-doctor.fizzl.eu/rob. | `lib/rob-agent.json` | `rob-agent` |
+| No key in the repository, a log or an answer. Two keys of agents are public on purpose: a devnet one for https://x402-doctor.fizzl.eu/rob, and the one of the demo vault on X Layer mainnet for https://x402-doctor.fizzl.eu/vault, which can spend a cent a day at listed sellers. | `lib/rob-agent.json`, `contracts/agent-vault/deployments.json` | `rob-agent`, `vault-page` |
 
 ## What is not promised
 

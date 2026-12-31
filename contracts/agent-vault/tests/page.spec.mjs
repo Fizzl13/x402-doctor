@@ -180,6 +180,18 @@ test("the demo: seven robberies refused, one honest payment; when its payments a
   await p.press("pq"); assert.deepEqual(p.$("pqout").kids.map((li) => /^Valid/.test(li.kids[1].textContent)), [true, false, false]);
 });
 
+test("the demo says it pays nobody when its list is too old, and takes no AFUEL wallet: its agent's key is everybody's", async () => {
+  // Tests of yesterday are young enough, those of the day before are not: the list's age counts from the start of the day of its tests.
+  for (const [days, sellers] of [[1, /^[1-9]/], [2, /^0$/]]) {
+    let max; const p = await open({ server: (w, code, json) => { max = w.rules.maxListAge; const l = listAnswer(w, code); l.on_chain.tested = new Date((w.now - days * V.DAY) * 1000).toISOString().slice(0, 10); return json(l); } });
+    assert.equal(max, 2 * V.DAY); assert.match(p.text("sellers"), sellers); assert.equal(/too old for its rules: it pays nobody/.test(p.text("read")), days === 2);
+  }
+  const p = await open(), posts = []; p.afuel = (_u, init) => { if (init) posts.push(init); return [{ linked: false }]; };
+  p.solana({ publicKey: "So1anaWa11et", connect: async () => assert.fail("no wallet is asked"), signMessage: async () => assert.fail("no wallet is asked") });
+  p.$("at").value = p.w.vault; await p.press("open"); await p.give("keyfile", W.newOwner((n) => new Uint8Array(n).fill(1)).file); assert.equal(p.$("owneracts").hidden, false);
+  await p.press("link"); assert.match(p.text("actout"), /^Not this vault: the key of its agent is public/); assert.equal(posts.length, 0);
+});
+
 test("a transaction X Layer would refuse is not sent, one it refused did not happen, and one it never confirmed is not called done", async () => {
   const p = await open(), vault = await newVault(p), n = p.sent().length, BALANCE = toFunctionSelector("balanceOf(address)");
   // The page thinks there is money; X Layer's simulation says no.

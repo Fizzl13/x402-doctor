@@ -98,12 +98,22 @@ test('the list tells the page where the contracts are, and the demo only when th
 });
 
 test('the addresses on the page and in the README are those of deployments.json', () => {
-  const { list, factory, code } = require('../contracts/agent-vault/deployments.json').xlayer;
+  const { list, factory, code, demo } = require('../contracts/agent-vault/deployments.json').xlayer;
   const at = (text) => [...new Set(text.match(/0x[0-9a-fA-F]{40}\b/g) || [])];
   // The only other one is USD₮0, in the link to a bridge.
   assert.match(html, /relay\.link\/bridge\/solana\?fromChainId=196&amp;fromCurrency=0x779Ded0c9e1022225f8E0630b35a9b54bE713736&amp;toCurrency=8Qj1i5Q8DJ1HJW2rEpdzED47jNi2f5XvaqwykqQQpump"/);
   assert.deepEqual(at(html.replace(/fromCurrency=0x[0-9a-fA-F]{40}/, '')), [list]);
-  assert.deepEqual(at(fs.readFileSync(path.join(__dirname, '../contracts/agent-vault/README.md'), 'utf8')).filter((a) => !/^0x786C61/i.test(a)).sort(), [list, factory, code].sort());
+  assert.deepEqual(at(fs.readFileSync(path.join(__dirname, '../contracts/agent-vault/README.md'), 'utf8')).filter((a) => !/^0x786C61/i.test(a)).sort(), [list, factory, code, demo.vault].sort());
+});
+
+test('the demo vault: the key in the repository is the agent\'s of that vault, and nothing else is given away', async () => {
+  const xlayer = require('../contracts/agent-vault/deployments.json').xlayer, { privateKeyToAccount } = require('viem/accounts');
+  assert.deepEqual(Object.keys(xlayer.demo).sort(), ['agent_key', 'vault']);
+  assert.equal(privateKeyToAccount(xlayer.demo.agent_key).address, '0x083173f50C6b2643579586dcdea00CEBF13e7d78');
+  assert.ok(require('../lib/own-payers').isOwnPayer(xlayer.demo.vault)); // it is Fizzl's money: never counted as somebody else's
+  // The answer of the server has it as it is in the file.
+  const zero = `0x${'0'.repeat(64)}`, fetchImpl = async (url, init) => (init?.body ? new Response(JSON.stringify({ result: zero })) : new Response('{}'));
+  assert.deepEqual((await createVaultList({ env: {}, blocked: {}, fetchImpl }).summary()).demo, xlayer.demo);
 });
 
 test('when X Layer can\'t be read the server still says where the contracts are', async (t) => {

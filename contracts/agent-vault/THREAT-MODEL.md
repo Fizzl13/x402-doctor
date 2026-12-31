@@ -42,6 +42,8 @@ one of the day's `perDay` numbers, to an address on the seller list of that mome
   a week, at an address on Base that the test has known for a week (`lib/buy/pay-url.js`, `proven`). A thief with the agent's key then needs what the list asks too: a service that passes for a week. But that rule is
   Fizzl's to keep, the chain can't see it.
 - **The list says "passes the daily test"**, not "delivers what it sells".
+- **One agent key is public on purpose**, of the demo vault on /vault. Whoever takes it can do what this page says a thief can: here $0.01 a day, at listed sellers. The account of that key holds nothing
+  and must not be used for anything else, and no AFUEL wallet may be linked to that vault: everybody would use up its free checks. The page refuses it.
 - **The owner's key can't be recovered.** Lost means: the agent can pay on, nothing else.
 - **A payment must settle on the day it was signed for.** One that is signed just before midnight UTC and sent after it is refused, and the vault
   loses nothing. Fizzl Pay can: it pays the seller first, so a vault that refuses at settlement (midnight, a new list, stopped, emptied) costs Fizzl one purchase, with a limit a day. The agent here signs nothing that
