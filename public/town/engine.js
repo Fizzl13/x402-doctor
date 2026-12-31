@@ -71,7 +71,7 @@ export class Engine {
   }
   // the city once more, upside down, for the water
   mirror() {
-    const r = this.r, cam = this.cam, m = this.mir, p = cam.position, f = new V3(0, 0, -1).applyQuaternion(cam.quaternion), y = 2 * WATER; m.position.set(p.x, y - p.y, p.z); m.up.set(0, 1, 0); m.lookAt(p.x + f.x, y - (p.y + f.y), p.z + f.z); m.updateMatrixWorld(); m.matrixWorldInverse.copy(m.matrixWorld).invert(); m.projectionMatrix.copy(cam.projectionMatrix);
+    const r = this.r, cam = this.cam, m = this.mir, p = cam.position, f = new V3(0, 0, -1).applyQuaternion(cam.quaternion), y = 2 * WATER; m.position.set(p.x, y - p.y, p.z); m.up.set(0, 1, 0); m.lookAt(p.x + f.x, y - (p.y + f.y), p.z + f.z); m.updateMatrixWorld(); m.matrixWorldInverse.copy(m.matrixWorld).invert(); m.projectionMatrix.copy(cam.projectionMatrix); m.projectionMatrix.elements[9] *= -1; /* a slid picture slides the other way in the mirror */
     this.waterM.uniforms.uRM.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(m.projectionMatrix).multiply(m.matrixWorldInverse);
     const pl = new THREE.Plane(new V3(0, 1, 0), -WATER).applyMatrix4(m.matrixWorldInverse), cp = new THREE.Vector4(pl.normal.x, pl.normal.y, pl.normal.z, pl.constant), P = m.projectionMatrix.elements, q = new THREE.Vector4((Math.sign(cp.x) + P[8]) / P[0], (Math.sign(cp.y) + P[9]) / P[5], -1, (1 + P[10]) / P[14]); cp.multiplyScalar(2 / cp.dot(q)); P[2] = cp.x; P[6] = cp.y; P[10] = cp.z + 1; P[14] = cp.w;
     m.layers.set(0); r.setClearColor(0, 0); r.setRenderTarget(this.ref); r.clear(); r.render(this.scene, m); this.waterM.uniforms.tR.value = this.ref.texture;

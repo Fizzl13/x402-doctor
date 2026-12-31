@@ -1,11 +1,11 @@
 // Trust City: every seller in x402 Doctor's daily scan as a canal house, every network a quarter with water around it. This file sets the
 // town on its ground plan (plan.js): houses, quays, canals, bridges, elms, lamps, boats, bicycles, the old gate and the tower on the square.
 import * as THREE from '../vendor/three-town.js?v=1';
-import { Engine, WATER, NOISE } from './engine.js?v=3';
-import { plan, hash, near, groundY, landAt, arches, TAU, SIDE, RISE } from './plan.js?v=3';
-import { buildHouses, Buf, KIND, HOUSE_VERTEX, HOUSE_FRAGMENT } from './houses.js?v=3';
-import { People } from './people.js?v=3';
-import { fleet, berths, rounds, drawFlag } from './boats.js?v=3';
+import { Engine, WATER, NOISE } from './engine.js?v=4';
+import { plan, hash, near, groundY, landAt, arches, TAU, SIDE, RISE } from './plan.js?v=4';
+import { buildHouses, Buf, KIND, HOUSE_VERTEX, HOUSE_FRAGMENT } from './houses.js?v=4';
+import { People } from './people.js?v=4';
+import { fleet, berths, rounds, drawFlag } from './boats.js?v=4';
 const V3 = THREE.Vector3, M4 = THREE.Matrix4, C = THREE.Color, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 // One colour per kind of service (lib/services.js CATEGORIES, in that order), for the name boards and the list.
 export const TINT = ['#c8743f', '#2f7f78', '#a8433a', '#3f6ea5', '#8a6a35', '#5c8a4a', '#7a5aa0', '#b98a2e', '#a84f78', '#4a7f9a', '#97603f'];

@@ -1,9 +1,9 @@
 // The controls of Trust City: the map from above, search, a card per seller, walking through the streets, and the door that opens the
 // seller's own website. Everything a seller wrote goes in with textContent.
 import * as THREE from '../vendor/three-town.js?v=1';
-import { City, TINT } from './city.js?v=3';
-import { free, near, groundY, putDown } from './plan.js?v=3';
-import { listed, quarterNamed, networksLike, X_LAYER, sealText, vaultText, anchorOf } from './listed.js?v=3';
+import { City, TINT } from './city.js?v=4';
+import { free, near, groundY, putDown } from './plan.js?v=4';
+import { listed, quarterNamed, networksLike, X_LAYER, sealText, vaultText, anchorOf } from './listed.js?v=4';
 const $ = (s) => document.querySelector(s), V3 = THREE.Vector3, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); }, nf = (n) => n.toLocaleString('en-US'), ease = (t) => (t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2), text = (el, s) => { el.textContent = s; el.hidden = !s; };
 const store = { get: (k) => { try { return localStorage.getItem('tc-' + k); } catch { return null; } }, set: (k, x) => { try { localStorage.setItem('tc-' + k, x); } catch { /* no storage: fine */ } } };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches, tall = () => innerWidth < innerHeight, small = () => innerWidth < 821, TOWERS = '/trust/towers';
@@ -17,6 +17,14 @@ const mapPose = (m = map) => { const p = new V3(m.x + Math.cos(m.yaw) * Math.cos
 const streetPose = (m = me) => ({ p: new V3(m.x, EYE + groundY(P, m.x, m.z), m.z), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(m.pitch, m.yaw, 0, 'YXZ')), fov: tall() ? 76 : 62 });
 const stand = (h) => { let d = h.canal ? 7.4 : 6.6, side = 0; const at = () => [h.x + h.nx * d + h.nz * side, h.z + h.nz * d - h.nx * side]; for (const [a, b] of [[d, 0], [d, 1.6], [d, -1.6], [5.4, 0], [4.4, 0], [3.4, 0], [2.6, 0]]) { d = a; side = b; const [x, z] = at(); if (free(P, x, z, .5)) break; } const [x, z] = at(); return { x, z, yaw: Math.atan2(h.nx, h.nz) + Math.atan2(side, d), pitch: small() ? -.06 : Math.atan2(Math.min(h.h * .30, 3.4) - EYE + 1, d) }; };
 const clear = (a, b) => { const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / .6); for (let i = 0; i <= n; i++) if (!free(P, a.x + (b.x - a.x) * i / n, a.z + (b.z - a.z) * i / n, .35)) return false; return true; };
+// On a phone the panel covers the top of the map (and a card the bottom): the picture slides, so that what the camera looks at is in the middle of what is left.
+let slid = null, panel = 0;   // panel: where it ends, also while it is away during a flight
+function slide(c, dt) {
+  let to = 0;
+  if (small() && (mode === 'map' || fly?.next === 'map')) { const card = $('#card').hidden ? 0 : $('#card').getBoundingClientRect().top; panel = $('#head').getBoundingClientRect().bottom || panel; to = clamp((panel + (card || innerHeight - 60) - innerHeight) / 2, -.35 * innerHeight, .35 * innerHeight); }
+  slid = slid === null || calm ? to : slid + (to - slid) * (1 - Math.exp(-dt * 6)); if (Math.abs(to - slid) < .3) slid = to;
+  if (slid) c.setViewOffset(innerWidth, innerHeight, 0, -slid, innerWidth, innerHeight); else if (c.view) c.clearViewOffset();
+}
 function go(to, next, secs) { const c = city.cam; fly = { t: 0, secs: calm ? .01 : secs, p0: c.position.clone(), q0: c.quaternion.clone(), f0: c.fov, to, next }; city.flying = !calm; }
 function toStreet(s) { if (!s) return; touched = true; const from = { ...me }, was = mode; Object.assign(me, s); const l = Math.hypot(from.x - s.x, from.z - s.z), walk = was === 'street' && l < 46 && clear(from, s); go(streetPose(), 'street', walk ? clamp(l / 7, .7, 3.4) : 3); fly.low = walk; fly.over = was === 'street' && !walk; mode = 'fly'; ui(); }
 function toMap(m = {}) { touched = true; const from = mode === 'street'; if (from) { const h = city.houses[chosen], x = h ? h.x : me.x, z = h ? h.z : me.z; Object.assign(map, { x: x * .9, z: z * .9, d: 210, pitch: .74, yaw: h ? Math.atan2(h.nz, h.nx) : Math.atan2(Math.cos(me.yaw), Math.sin(me.yaw)) }); } Object.assign(map, m); go(mapPose(), 'map', from ? 2.6 : 1.6); fly.up = from; mode = 'fly'; ui(); }
@@ -139,7 +147,7 @@ function step(dt) {
   if (fly) { const f = fly; f.t = Math.min(1, f.t + dt / f.secs); const e = f.low ? smooth(0, 1, f.t) : ease(f.t), a = f.low ? e : f.next === 'street' && !f.over ? smooth(0, .78, e) : f.up ? smooth(.12, 1, e) : e, b = f.low ? e : f.next === 'street' && !f.over ? smooth(.22, 1, e) : f.up ? smooth(0, .8, e) : e, l = Math.hypot(f.to.p.x - f.p0.x, f.to.p.z - f.p0.z); c.position.set(f.p0.x + (f.to.p.x - f.p0.x) * a, f.p0.y + (f.to.p.y - f.p0.y) * b + (f.over ? Math.sin(Math.PI * e) * clamp(l * .28, 36, 150) : 0), f.p0.z + (f.to.p.z - f.p0.z) * a); c.quaternion.slerpQuaternions(f.q0, f.to.q, e); c.fov = f.f0 + (f.to.fov - f.f0) * e; if (f.t >= 1) { mode = f.next; fly = null; city.flying = false; ui(); } }
   else if (mode === 'map') { const s = map.d * dt * .55, fx = -Math.cos(map.yaw), fz = -Math.sin(map.yaw), f = k('w', 'arrowup') - k('s', 'arrowdown'), r = k('d', 'arrowright') - k('a', 'arrowleft'); map.x += (fx * f - fz * r) * s; map.z += (fz * f + fx * r) * s; const l = Math.hypot(map.x, map.z); if (l > P.R) { map.x *= P.R / l; map.z *= P.R / l; } if (k('+', '=')) map.d = Math.max(42, map.d * (1 - dt)); if (keys.has('-')) map.d = Math.min(FAR, map.d * (1 + dt)); if (!touched) map.yaw += dt * .018; const p = mapPose(); c.position.copy(p.p); c.quaternion.copy(p.q); c.fov = p.fov; }
   else { const f = k('w', 'arrowup') - k('s', 'arrowdown'), s = k('d', 'd') - k('a', 'a'); me.yaw += (k('arrowleft', 'arrowleft') - k('arrowright', 'arrowright')) * dt * 1.7; const v = 4.2 * dt, x = (-Math.sin(me.yaw) * f + Math.cos(me.yaw) * s) * v, z = (-Math.cos(me.yaw) * f - Math.sin(me.yaw) * s) * v; if (free(P, me.x + x, me.z)) me.x += x; if (free(P, me.x, me.z + z)) me.z += z; const p = streetPose(); if ((f || s) && !calm) p.p.y += Math.sin(city.time * 9) * .018; c.position.copy(p.p); c.quaternion.copy(p.q); c.fov = p.fov; if ((doorT += dt) > .12) { doorT = 0; atDoor(); } }
-  c.updateProjectionMatrix(); c.updateMatrixWorld(); city.arcO.visible = mode === 'map' && map.d > 420; city.tick(dt, mode === 'street' || (Boolean(fly) && fly.next === 'street' && c.position.y < 9));
+  slide(c, dt); c.updateProjectionMatrix(); c.updateMatrixWorld(); city.arcO.visible = mode === 'map' && map.d > 420; city.tick(dt, mode === 'street' || (Boolean(fly) && fly.next === 'street' && c.position.y < 9));
 }
 const draw = () => { city.render(); placeLabels(); };
 function loop(t) {
