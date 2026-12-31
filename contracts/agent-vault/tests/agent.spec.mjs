@@ -244,10 +244,14 @@ test("{ direct: false } leaves a seller's own X Layer option alone and goes thro
   const here = await x.pay.look(URL_, {}, { max: "0.02", through: FIZZL_PAY }); // not asked for: the seller itself, on X Layer
   assert.deepEqual([here.payment.value, here.payment.request.url], [BigInt(option().amount), URL_]);
   await refuses(x, "no_way", URL_, {}, { max: "0.02", direct: false });
+  for (const direct of ["false", null, 0]) await refuses(x, "no_way", URL_, {}, { max: "0.02", through: FIZZL_PAY, direct });
   await refuses(x, "no_option", URL_, { method: "PUT" }, { max: "0.02", through: FIZZL_PAY, direct: false });
   x.s.onlyBase = [option()]; const m = x.seen.length; // nothing on Base: never quietly paid directly after all
   await refuses(x, "no_option", URL_, {}, { max: "0.02", through: FIZZL_PAY, direct: false });
   assert.equal(x.seen.length, m + 1, "Fizzl Pay is not asked");
+  await assert.rejects(x.pay(URL_, {}, { max: "0.02", through: FIZZL_PAY, direct: false }), /takes no USDC on Base/);
+  x.s.onlyBase = [option(), BASE]; x.s.accepts = [BASE]; // Fizzl Pay doesn't take it from X Layer: its reason, not one about the seller
+  await assert.rejects(x.pay(URL_, {}, { max: "0.02", through: FIZZL_PAY, direct: false }), (e) => e.code === "no_option" && /^Fizzl Pay takes no payment from X Layer/.test(e.message));
 });
 
 test("Fizzl Pay has no X Layer option for a seller it won't take: said, and nothing is sent", async () => {

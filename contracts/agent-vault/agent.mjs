@@ -7,8 +7,9 @@
 // A seller that takes USDC on Base and nothing on X Layer can be bought from as well: { through: FIZZL_PAY }. Then the vault pays Fizzl Pay,
 // which is on the seller list, and Fizzl Pay pays the seller on Base (2% more, at least $0.002) and passes the answer on. It does that
 // only for endpoints that passed the daily test for a week, the list's own rule. That last rule is kept by Fizzl's server, not by the chain.
-// Not every seller's facilitator takes the signature of a contract, which is what a vault gives: it then answers with a 402 again, and nothing
-// is paid. When such a seller takes USDC on Base too, { through: FIZZL_PAY, direct: false } leaves its X Layer option alone and goes that way.
+// Not every seller's facilitator takes the signature of a contract, which is what a vault gives: it then answers with a 402 again.
+// When such a seller takes USDC on Base too, { through: FIZZL_PAY, direct: false } leaves its X Layer option alone and goes that way. After a
+// refusal: only once pay.landed(payment) says false. Until then the refused payment can still be sent, and both would be paid.
 //
 // When the owner linked an AFUEL wallet to the vault (/vault), { afuel: true } uses its free calls at x402 Doctor first. Used up, the call is paid.
 //
@@ -115,6 +116,7 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
 
   // Everything up to sending: { first, payment }, without a payment when the seller asked no money.
   async function prepare(url, init, max, through, afuel, direct = true) {
+    if (typeof direct !== "boolean") no("no_way", "`direct` is true or false.");
     if (!direct && !through) no("no_way", "Not directly, and no other way was given: add { through: FIZZL_PAY }.");
     const most = typeof max === "bigint" ? max : units(max ?? no("no_max", "Say what this call may cost at most: { max: \"0.01\" }."));
     const u = new URL(url); if (u.protocol !== "https:" && !["127.0.0.1", "localhost"].includes(u.hostname)) no("no_https", "Only over https.");
@@ -127,8 +129,10 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
     try { asked = await askedBy(first); } catch (e) { why = e; }
     if (why || !direct) {
       const method = String(init.method ?? "GET").toUpperCase();
-      if (!through || !(asked ?? why).onBase || !["GET", "POST"].includes(method)) throw why ?? new NotPaid("no_option", "This seller can't be paid through Fizzl Pay: it takes no USDC on Base, or it is asked with another method than GET or POST.");
-      return prepare(`${through}?url=${encodeURIComponent(url)}&method=${method}`, { method: "POST", ...(init.body ? { body: init.body, headers: { "content-type": "application/json" } } : {}) }, most);
+      if (!through || !(asked ?? why).onBase || !["GET", "POST"].includes(method)) throw why && (direct || why.code !== "no_option") ? why : new NotPaid("no_option", "This seller can't be paid through Fizzl Pay: it takes no USDC on Base, or it is asked with another method than GET or POST.");
+      try { return await prepare(`${through}?url=${encodeURIComponent(url)}&method=${method}`, { method: "POST", ...(init.body ? { body: init.body, headers: { "content-type": "application/json" } } : {}) }, most); } catch (e) {
+        throw e.code === "no_option" ? new NotPaid("no_option", "Fizzl Pay takes no payment from X Layer for this endpoint: it must have passed the daily test on at least 7 days, at an address on Base that the test has known as long.") : e;
+      }
     }
     const { required, option } = asked;
     const mine = turn.catch(() => {}).then(() => make(option, most)); turn = mine; const { n, block, payload } = await mine;

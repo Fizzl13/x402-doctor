@@ -23,7 +23,9 @@ const what = (p) => `${dollars(p.value)} to ${p.to}, payment ${p.n + 1} of today
 try {
   if (o["dry-run"]) {
     const { first, payment } = await pay.look(url, init, terms);
-    console.log(payment ? `X Layer would let this through: ${what(payment)}. Nothing was sent to the seller.` : `the seller asked no money (HTTP ${first.status})`);
+    const by = payment && payment.request.url !== url ? " (Fizzl Pay, for the seller)" : "";
+    console.log(line(payment ? `X Layer would let this through: ${what(payment)}${by}. Nothing was sent to the seller.` : first.ok ? `the seller asked no money (HTTP ${first.status})` : `refused before any payment, HTTP ${first.status}: ${(await first.text()).slice(0, 400)}`));
+    process.exitCode = payment || first.ok ? 0 : 1;
   } else {
     let { response, error, payment } = await pay(url, init, terms);
     // No answer: the same payment once more. It can't be charged twice.

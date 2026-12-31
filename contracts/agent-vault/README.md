@@ -89,9 +89,10 @@ daily test on at least 7 days, at a payout address on Base that the test has kno
 ### When a seller refuses a vault
 
 A vault is a contract, so its payment carries the signature of a contract. Some facilitators only take the signature of an ordinary account, and some sellers name X Layer in their 402 while their facilitator can't settle there. The seller then answers with a 402 again, for
-instance `invalid_signature`, although X Layer itself would let the payment through. `payment.paid` stays `null` until the payment has run out (five minutes at most) and is `false` after that: nothing was paid. This
+instance `invalid_signature`, although X Layer itself would let the payment through. `payment.paid` is `null` then: nothing was paid, but the signed payment can still be sent until it runs out, five minutes at most.
+`await pay.landed(payment)` asks again and says `false` once it can't move any more. **Wait for that before you buy another way**, or both can be paid (`scripts/pay.mjs` waits by itself). This
 can't be seen beforehand: a 402 doesn't say what its facilitator takes, and the daily test reads that 402 without buying. If the seller takes USDC on Base too, `{ max, through: FIZZL_PAY, direct: false }`
-(`--fizzl-pay --not-direct`) leaves its X Layer option alone and goes through Fizzl Pay. The vault then pays Fizzl Pay on X Layer, whose facilitator does take it.
+(`--fizzl-pay --not-direct`) leaves its X Layer option alone and goes through Fizzl Pay. The vault then pays Fizzl Pay on X Layer, whose facilitator does take it. Your own headers don't go along on that way, so an API key stays with you, and a body is sent as JSON.
 
 **Free checks for who holds AFUEL.** AFUEL is the token of AgentFuel, launched on Pump.fun. A wallet with at least 100,000 of it has some checks at x402 Doctor free each day. Its owner can link it to a vault on
 [/vault](https://x402-doctor.fizzl.eu/vault#afuel); then `{ max, afuel: true }` (`--afuel`) lets the vault's agent use them, and pays only when they are used up. The link needs two signatures: the Solana wallet's, and the

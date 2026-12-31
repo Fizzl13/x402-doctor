@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: What to buy (a listed x402 seller on X Layer)
+        description: What to buy (a listed x402 seller on X Layer, or with fizzl_pay an endpoint on Base that passes the daily test)
         required: true
       max:
         description: What it may cost at most, in dollars
