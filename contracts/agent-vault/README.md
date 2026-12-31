@@ -27,6 +27,13 @@ the facilitator code of `@x402/evm` 2.34.0 takes these payments as they are. The
 payments of the day itself (the standard client picks a random number, which the vault refuses): see [An agent that buys](#an-agent-that-buys). The vault answers the
 token's question (EIP-1271) **at the moment the money moves**, so a seller that went off the list a minute ago is not paid.
 
+## Rob one yourself
+
+[`0x1676bbb923003334085b84828c0418ac72aa461f`](https://www.oklink.com/x-layer/address/0x1676bbb923003334085b84828c0418ac72aa461f) is a vault of mine on X Layer
+mainnet with a little money in it, and **the key of its agent is public on purpose** (`demo` in [deployments.json](deployments.json)). Its rules: $0.002 a payment, five payments a
+day, listed sellers only. On [x402-doctor.fizzl.eu/vault](https://x402-doctor.fizzl.eu/vault#rob) every try is a question to X Layer; with the key in hand you can also really send one. Anyone may use up
+its payments, a cent a day, so a payment of this vault says nothing about how many people use the vaults. Its owner's key is not public.
+
 ## How the day limit works without bookkeeping
 
 The token asks a read-only question, so the vault can't count. It uses the token's own memory: every payment has a number (EIP-3009's nonce)
