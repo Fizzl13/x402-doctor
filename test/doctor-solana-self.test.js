@@ -55,7 +55,7 @@ function fakeOwn() {
 
 // A Solana transaction in wire format (base64, signatures left empty) with the given compute budget, for the fee
 // checks. `signers` extra signer accounts besides the fee payer.
-function txB64({ limit = null, microLamports = null, signers = 0 } = {}) {
+function txB64({ limit = null, microLamports = null, signers = 0, version = 0, config = null } = {}) {
   const kit = require('@solana/kit');
   const crypto = require('node:crypto');
   const b58 = kit.getBase58Decoder();
@@ -69,10 +69,11 @@ function txB64({ limit = null, microLamports = null, signers = 0 } = {}) {
   const extra = Array.from({ length: signers }, () => ({ address: addr(), role: kit.AccountRole.READONLY_SIGNER }));
   ixs.push({ programAddress: addr(), accounts: extra, data: new Uint8Array([1]) });
   const msg = kit.pipe(
-    kit.createTransactionMessage({ version: 0 }),
+    kit.createTransactionMessage({ version }),
     (m) => kit.setTransactionMessageFeePayer(addr(), m),
     (m) => kit.setTransactionMessageLifetimeUsingBlockhash({ blockhash: b58.decode(new Uint8Array(32).fill(7)), lastValidBlockHeight: 1n }, m),
     (m) => kit.appendTransactionMessageInstructions(ixs, m),
+    (m) => (config ? { ...m, config } : m),
   );
   return kit.getBase64EncodedWireTransaction(kit.compileTransaction(msg));
 }
@@ -236,6 +237,11 @@ test('the fee limit: signatures plus priority fee, refused above the maximum and
   // upper bound, the runtime gives the compute-budget program itself less.
   assert.equal(solanaFeeLamports(txB64({ microLamports: 1_000_000 })), 405_000n);
 
+  // Version 1 (what @x402/svm signs by default since 2.34) names its priority fee as an amount.
+  assert.equal(solanaFeeLamports(txB64({ version: 1 })), 5000n);
+  assert.equal(solanaFeeLamports(txB64({ version: 1, signers: 1, config: { computeUnitLimit: 80000, priorityFeeLamports: 7n } })), 10007n);
+  assert.equal(solanaFeeLamports(txB64({ version: 1, config: { computeUnitLimit: 1_400_000 } })), 5000n);
+
   let verified = 0;
   const inner = { getSupported: async () => ({ kinds: [] }), verify: async () => { verified++; return { isValid: true }; }, settle: async () => ({ success: true }) };
   const capped = cappedSolanaSelf(inner, { maxFeeLamports: 20000, log: { log() {} } });
@@ -244,9 +250,43 @@ test('the fee limit: signatures plus priority fee, refused above the maximum and
   const dear = await capped.verify({ payload: { transaction: txB64({ limit: 1_400_000, microLamports: 5_000_000 }) } }, req);
   assert.equal(dear.isValid, false);
   assert.equal(dear.invalidReason, 'doctor_solana_fee_too_high');
+  assert.equal((await capped.verify({ payload: { transaction: txB64({ version: 1, config: { priorityFeeLamports: 15_000n } }) } }, req)).isValid, true);
+  assert.equal((await capped.verify({ payload: { transaction: txB64({ version: 1, config: { priorityFeeLamports: 15_001n } }) } }, req)).invalidReason, 'doctor_solana_fee_too_high');
   const junk = await capped.verify({ payload: { transaction: 'bm90IGEgdHJhbnNhY3Rpb24=' } }, req);
   assert.equal(junk.invalidReason, 'doctor_solana_unreadable_transaction');
-  assert.equal(verified, 1, 'only the cheap one reached the facilitator');
+  assert.equal(verified, 2, 'only the cheap ones reached the facilitator');
+});
+
+test('a payment that was sent but not confirmed in time is not checked again: settle only looks up how it ended', async () => {
+  const { cappedSolanaSelf } = require('../lib/paid-api');
+  let t = Date.parse('2026-12-31T10:00:00Z');
+  const calls = { verify: 0, settle: 0 };
+  let next = { success: false, errorReason: 'settlement_pending', transaction: 'sig', payer: 'buyer' };
+  const inner = {
+    getSupported: async () => ({ kinds: [] }),
+    verify: async () => { calls.verify++; return { isValid: false, invalidReason: 'simulation failed: already processed' }; },
+    settle: async () => { calls.settle++; return next; },
+  };
+  const capped = cappedSolanaSelf(inner, { max: 1, now: () => t, log: { log() {} } });
+  const terms = { scheme: 'exact', network: SOLANA, asset: 'usdc', amount: '10000', payTo: 'seller' };
+  const payment = { payload: { transaction: txB64({ version: 1 }) } };
+  await capped.settle(payment, terms);
+  assert.deepEqual(await capped.verify(payment, terms), { isValid: true, payer: 'buyer' });
+  assert.equal(calls.verify, 0);
+  assert.equal((await capped.verify(payment, { ...terms, amount: '50000' })).isValid, false, 'another price is another payment');
+  assert.equal((await capped.verify({ payload: { transaction: txB64({ version: 1 }) } }, terms)).isValid, false, 'another transaction');
+  next = { ...next, payer: '' };
+  assert.equal((await capped.settle(payment, terms)).errorReason, 'settlement_pending', "also when the day's maximum is reached: nothing is sent");
+  assert.deepEqual(await capped.verify(payment, terms), { isValid: true, payer: 'buyer' }, 'the payer that was known first');
+  assert.equal(capped.stats().settles, 1, 'a look-up takes no place of the day');
+  next = { success: true, transaction: 'sig', payer: 'buyer' };
+  assert.equal((await capped.settle(payment, terms)).success, true);
+  assert.equal((await capped.verify(payment, terms)).isValid, false, 'settled: from here on it is checked like any other');
+  next = { success: false, errorReason: 'settlement_pending', transaction: 'sig', payer: 'buyer' };
+  const other = cappedSolanaSelf(inner, { now: () => t, log: { log() {} } });
+  await other.settle(payment, terms);
+  t += 5 * 60_000;
+  assert.equal((await other.verify(payment, terms)).isValid, false, 'after five minutes too');
 });
 
 test('settings: blank or malformed values fall back to the defaults', () => {
