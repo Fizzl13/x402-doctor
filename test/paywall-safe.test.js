@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { createPaywall, evmPaywall, svmPaywall } = require('@x402/paywall');
 const { scriptSafe, scriptSafePaywall } = require('../lib/paywall-safe');
+const { PAY_AGAIN_SCRIPT } = require('../lib/pay-again');
 
 const accepts = [{ scheme: 'exact', network: 'eip155:8453', asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', amount: '10000', payTo: '0x6B0F4651eD42893ab58139938175E4a69f175F25', maxTimeoutSeconds: 300, extra: { name: 'USD Coin', version: '2' } }];
 const ATTACK = '</script><script>window.__injected=1</script>';
@@ -28,6 +29,7 @@ test('paywall: a raw </script> in the URL or description reaches the page only a
 
   const html = scriptSafePaywall(paywallOf()).generateHtml(pr, config);
   assert.ok(!html.includes('<script>window.__injected'), 'no injected script element');
+  assert.ok(html.includes(`<head>${PAY_AGAIN_SCRIPT}`), 'the script that keeps a lost payment from being paid twice, before any other');
   const x402 = configOf(html);
   assert.equal(x402.__injected, undefined);
   assert.match(x402.currentUrl, /%3C\/script%3E%3Cscript%3Ewindow\.__injected=1%3C\/script%3E%24%27$/, 'the same URL, percent-encoded');

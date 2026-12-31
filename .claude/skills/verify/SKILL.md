@@ -24,6 +24,7 @@ OFF="--import=$PWD/$S/no-network.mjs"      # for NODE_OPTIONS: Node can't connec
 |---|---|
 | anything | the whole test set, offline |
 | `lib/payment-lock.js`, `lib/payment-retry.js`, `lib/payment-rail.js`, `lib/answer-store.js`, `lib/verdict-evidence.js`, `lib/mpp-pay.js` | also `race.mjs`, `reorg.mjs`, `takeout.mjs`, then `copies.mjs` |
+| `lib/pay-again.js` (runs in the browser of who pays) | also `copies.mjs` |
 | the nodes or networks in `lib/payment-rail.js` | also `live-chain.mjs` |
 | `lib/buy/`, `lib/spot-wallet.js`, `buy-server.js` | also the rules under "Fizzl's own wallet" in docs/SECURITY.md, one by one |
 | a page, its script or its style | also `pages.mjs` on the server started here |

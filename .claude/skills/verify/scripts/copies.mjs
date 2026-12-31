@@ -1,4 +1,4 @@
-// The payment-id code is written here (lib/payment-lock.js, payment-retry.js, payment-rail.js, answer-store.js, verdict-evidence.js) and copied to presign-guard
+// The payment-id code is written here (lib/payment-lock.js, payment-retry.js, payment-rail.js, answer-store.js, verdict-evidence.js) and what goes with it in the browser (pay-again.js), and copied to presign-guard
 // (src/, ES modules) and ichimoku-signal (the root), with its tests. Only the paths and the way of importing differ. A
 // change is made here and then copied, never in a copy.
 //
@@ -13,7 +13,7 @@ const args = process.argv.slice(2).filter((a) => a !== "--write"), write = proce
 if (args.length !== 2 || args.every((a) => a === "-")) { console.log("node copies.mjs [--write] <folder of presign-guard, or -> <folder of ichimoku-signal, or ->"); process.exit(2); }
 const repo = fileURLToPath(new URL("../../../../", import.meta.url));
 const read = (file) => fs.readFileSync(path.join(repo, file), "utf8");
-const FILES = "payment-lock|payment-retry|payment-rail|answer-store|verdict-evidence|fizzl-vault";
+const FILES = "payment-lock|payment-retry|payment-rail|answer-store|verdict-evidence|pay-again|fizzl-vault";
 function must(good, what) { if (!good) { console.log(`copies.mjs has to learn something new: ${what}`); process.exit(2); } }
 const without = (text, pattern, what) => { const left = text.split("\n").filter((l) => pattern.test(l)); must(!left.length, `${what}: ${left[0]}`); return text; };
 
@@ -61,6 +61,7 @@ ${["the store writes a payment id only once", "the store: no URL is no store", "
     "payment-rail": ["payment-rail", read("test/payment-rail.test.js")],
     "payment-lock": ["payment-lock", read("test/payment-lock.test.js")],
     "verdict-evidence": ["verdict-evidence", read("test/verdict-evidence.test.js")],
+    "pay-again": ["pay-again", read("test/pay-again.test.js")],
     "answer-store": ["answer-store", store.replaceAll("require('node:crypto').", "crypto.")],
   };
 }
@@ -76,7 +77,7 @@ function put(folder, file, text) {
   console.log(`${write ? "written " : "differs "} ${at}`);
 }
 const [presign, ichimoku] = args;
-for (const file of ["payment-lock.js", "payment-retry.js", "payment-rail.js", "answer-store.js", "verdict-evidence.js"]) {
+for (const file of ["payment-lock.js", "payment-retry.js", "payment-rail.js", "answer-store.js", "verdict-evidence.js", "pay-again.js"]) {
   if (presign !== "-") put(presign, `src/${file}`, esm(code(file, "src/"), { source: true }));
   if (ichimoku !== "-") put(ichimoku, file, code(file, ""));
 }
