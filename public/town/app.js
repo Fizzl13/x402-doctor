@@ -1,9 +1,9 @@
 // The controls of Trust City: the map from above, search, a card per seller, walking through the streets, and the door that opens the
 // seller's own website. Everything a seller wrote goes in with textContent.
 import * as THREE from '../vendor/three-town.js?v=1';
-import { City, TINT } from './city.js?v=3';
-import { free, near, groundY, putDown } from './plan.js?v=3';
-import { listed, quarterNamed, networksLike, X_LAYER, sealText, vaultText, anchorOf } from './listed.js?v=3';
+import { City, TINT } from './city.js?v=4';
+import { free, near, groundY, putDown } from './plan.js?v=4';
+import { listed, quarterNamed, networksLike, X_LAYER, sealText, vaultText, anchorOf } from './listed.js?v=4';
 const $ = (s) => document.querySelector(s), V3 = THREE.Vector3, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); }, nf = (n) => n.toLocaleString('en-US'), ease = (t) => (t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2), text = (el, s) => { el.textContent = s; el.hidden = !s; };
 const store = { get: (k) => { try { return localStorage.getItem('tc-' + k); } catch { return null; } }, set: (k, x) => { try { localStorage.setItem('tc-' + k, x); } catch { /* no storage: fine */ } } };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches, tall = () => innerWidth < innerHeight, small = () => innerWidth < 821, TOWERS = '/trust/towers';
@@ -76,7 +76,9 @@ function makeLabels() {
 }
 // One network: the camera goes there, a line of mint light runs round it, and the houses of the others go dim. -1: all of them again.
 function network(i) { net = i; dark = false; boxText(); if (i < 0) return ui(); card(null); chosen = null; city.select(null); toQuarter(P.quarters.find((q) => q.q === i)); }
-function toQuarter(q) { const more = P.vault?.from === q.ro && D.quarters[q.q].id === X_LAYER ? 19 : 0, r = (q.ri + q.ro) / 2 + more, a = q.full ? map.yaw : (q.a0 + q.a1) / 2, w = q.full ? q.ro * 2 : Math.max(q.ro - q.ri, (q.a1 - q.a0) * r); toMap({ x: q.full ? 0 : Math.cos(a) * r, z: q.full ? 0 : Math.sin(a) * r, d: clamp(w * (tall() ? 1.6 : q.full ? 1.5 : .95) + more * 2.4, 110, 1050), yaw: a, pitch: .72 }); }
+// On a phone the panel covers the top: how far behind the middle to look, so that a place shows in the middle of what is left.
+function below(d, pitch) { if (!small()) return 0; const top = $('#head').getBoundingClientRect().bottom, low = innerHeight - 60; return Math.max(0, (top + low - innerHeight) / 2) * d * 2 * Math.tan(58 * Math.PI / 360) / innerHeight / Math.sin(pitch); }
+function toQuarter(q) { const more = P.vault?.from === q.ro && D.quarters[q.q].id === X_LAYER ? 19 : 0, r = (q.ri + q.ro) / 2 + more, a = q.full ? map.yaw : (q.a0 + q.a1) / 2, w = q.full ? q.ro * 2 : Math.max(q.ro - q.ri, (q.a1 - q.a0) * r), d = clamp(w * (tall() ? 1.6 : q.full ? 1.5 : .95) + more * 2.4, 110, 1050), at = q.full ? 0 : r - below(d, .72); toMap({ x: Math.cos(a) * at, z: Math.sin(a) * at, d, yaw: a, pitch: .72 }); }
 function placeLabels() {
   if (mode !== 'map') return; const taken = [], q = new V3(); for (const el of [$('#head'), $('#card'), $('#set')]) if (!el.hidden) { const r = el.getBoundingClientRect(); taken.push([r.left, r.top, r.right, r.bottom]); }
   for (const l of [...labels].sort((a, b) => (b.q >= 0 && b.q === net) - (a.q >= 0 && a.q === net) || b.n - a.n)) { l.w ||= l.b.offsetWidth; q.copy(l.p()).project(city.cam); const x = (q.x * .5 + .5) * innerWidth - l.w / 2, y = (.5 - q.y * .5) * innerHeight - 14, r = [x - 4, y - 3, x + l.w + 4, y + 31], ok = q.z < 1 && x > 4 && x + l.w < innerWidth - 4 && y > 4 && y < innerHeight - 44 && !taken.some((t) => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]); l.b.style.visibility = ok ? '' : 'hidden'; if (ok) { taken.push(r); l.b.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; } }

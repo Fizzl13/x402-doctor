@@ -2,7 +2,7 @@
 // so no two in a row are alike. The walls are plain shapes; windows, doors, sashes and the rooms behind them are worked out per pixel.
 // Gables as in the centre of Amsterdam: step, neck, bell, spout and cornice, and stone palaces for the largest sellers.
 import * as THREE from '../vendor/three-town.js?v=1';
-import { hash } from './plan.js?v=3';
+import { hash } from './plan.js?v=4';
 const V3 = THREE.Vector3, C = THREE.Color, clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 export const GABLES = ['step', 'neck', 'bell', 'spout', 'cornice', 'palace'];
 export const KIND = { WALL: 0, SIDE: 1, TILE: 2, STONE: 3, WOOD: 4, STEP: 5, GLASSY: 6, SLATE: 7, METAL: 8, ROAD: 9, LIGHT: 10, DIAL: 11, GOLD: 12, COPPER: 13 };
