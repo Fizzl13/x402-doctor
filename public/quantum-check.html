@@ -83,12 +83,24 @@
       <h2>What you can do now</h2>
     </div>
     <div class="main">
-      <p>There is no hurry, and moving everything today mostly costs fees. A few things do help:</p>
+      <p>Nobody can break these keys with a quantum computer today, and moving everything now mostly costs fees. A few things do help:</p>
       <ul>
         <li>On EVM chains and the XRP Ledger, an address that never signed shows less than one you use every day. That can matter for money you keep for years, and it ends with the first signature.</li>
         <li>Pick wallets and chains that say how they will move to post-quantum signatures. Below is where each one stands.</li>
         <li>Be careful with anyone who sells a "quantum upgrade" for your wallet and asks for your recovery phrase. That is theft.</li>
       </ul>
+    </div>
+  </section>
+
+  <section class="row">
+    <div class="side">
+      <h2>The dates of NIST</h2>
+      <p class="note">Looked up on 31 December 2026.</p>
+    </div>
+    <div class="main">
+      <p>NIST, the American standards office, now calls elliptic curves smaller than 384 bits deprecated, and recommends moving off them now. It names Ed25519, which signs on Solana, Algorand, Stellar and Concordium. The secp256k1 curve of Bitcoin and the EVM chains is smaller than 384 bits too.</p>
+      <div class="card"><div class="top"><b>After 31 December 2027</b><a href="https://csrc.nist.gov/projects/crypto-transitions">Source</a></div><p class="note">NIST no longer allows these curves, except to check signatures that already exist and to open what is already protected.</p></div>
+      <p class="note">These dates are for those who follow NIST's standards, such as the American government and its suppliers. They don't switch anything off on a chain: each chain decides for itself.</p>
     </div>
   </section>
 
