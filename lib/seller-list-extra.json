@@ -1,10 +1,21 @@
 {
   "devnet": {
-    "why": "Fizzl's own test sellers (scripts/metaplex-devnet/limits.mjs): token accounts of a test token, so the demo agents have somebody to pay (the last one: the approved seller of the page /rob, lib/rob-agent.json). They are not tested and exist on devnet only.",
+    "why": "Fizzl's own test sellers (scripts/metaplex-devnet/limits.mjs): token accounts of a test token, so the demo agents have somebody to pay (the third one: the approved seller of the page /rob, lib/rob-agent.json; the last three: the new shops of the thief in `limits.mjs trust`). They are not tested and exist on devnet only. days: their number of good days, made up for the demo; none means 0.",
     "accounts": [
       "96cv1dyZb67DnSd2dHYoRAmFxYsVbq8YGHuHYQGRE7wv",
       "BgmrcLdDVVj86WFtaYxwsSQhLRauGcekdWXcvPLTYayB",
-      "CXKAB1nyBrmVroNoS4zJgDPYWH19yushUCevraPdeWeX"
-    ]
+      "CXKAB1nyBrmVroNoS4zJgDPYWH19yushUCevraPdeWeX",
+      "5aA2ZtpkyXKBZTbYF449qfJWCSaWUhPtBSV3mMV3sME7",
+      "4Fuwq8U6WVyThHPQUugDXAjSLYq5Bug3fYDpE4EpCzeS",
+      "DLXhGLCvQHFPTLq17EDNz468WZkckpMu5bDNbviaJsLZ"
+    ],
+    "days": {
+      "96cv1dyZb67DnSd2dHYoRAmFxYsVbq8YGHuHYQGRE7wv": 20,
+      "BgmrcLdDVVj86WFtaYxwsSQhLRauGcekdWXcvPLTYayB": 30,
+      "CXKAB1nyBrmVroNoS4zJgDPYWH19yushUCevraPdeWeX": 30,
+      "5aA2ZtpkyXKBZTbYF449qfJWCSaWUhPtBSV3mMV3sME7": 7,
+      "4Fuwq8U6WVyThHPQUugDXAjSLYq5Bug3fYDpE4EpCzeS": 8,
+      "DLXhGLCvQHFPTLq17EDNz468WZkckpMu5bDNbviaJsLZ": 9
+    }
   }
 }

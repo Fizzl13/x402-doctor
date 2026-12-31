@@ -5,15 +5,15 @@
 //   node scripts/publish-seller-list.js --list seller-list.json --dry-run   check everything, send nothing
 //   node scripts/publish-seller-list.js --address                           the robot's address, for the list's admin
 //   node scripts/publish-seller-list.js --list seller-list.json --proof <payout address or token account>
-//          the proof for the root on chain (no key needed); an error when the chain has another list than this file
+//          the proof for the root on chain (no key needed), for a v3 policy and (trust) for a v4 one; an error when the
+//          chain has another list than this file
 //   --urgent   the blocklist just changed: when this file can't be published, pause the list on chain
 //
 // LIST_UPDATER_KEY: the updater's key, 32 random bytes as 64 hex characters. Never printed.
 // LIMITS_CLUSTER (devnet), LIMITS_RPC_URL and LIMITS_LIST: another cluster, node or list.
 const fs = require('node:fs');
 const { CLUSTERS, decodeList } = require('../lib/limits-policy');
-const { proofOf, rootOf } = require('../lib/seller-list');
-const { signerFrom, accountsFor, unknownBlocked, createRpc, publishList } = require('../lib/list-publisher');
+const { signerFrom, placesFor, treeFor, proofsFor, unknownBlocked, createRpc, publishList } = require('../lib/list-publisher');
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const has = (name) => process.argv.includes(`--${name}`);
@@ -29,13 +29,15 @@ async function main() {
   const rpc = createRpc({ url: process.env.LIMITS_RPC_URL || CLUSTERS[cluster].rpcUrl });
   if (has('proof')) {
     if (!file?.sellers) throw new Error('name the list file (--list)');
-    const want = arg('proof'), accounts = accountsFor(file, { cluster });
+    const want = arg('proof'), places = placesFor(file, { cluster }), tree = treeFor(places), root = tree.at(-1)[0].toString('hex');
     const { value } = await rpc('getAccountInfo', [list, { encoding: 'base64', commitment: 'confirmed' }]);
     const live = value?.owner === cfg.program ? decodeList(list, value.data[0]) : null;
-    if (live?.root !== rootOf(accounts).toString('hex')) throw new Error(live?.paused ? 'the list on chain is paused' : 'the list on chain is not the one of this file (and this checkout): get the latest of both');
-    const i = accounts.indexOf(accounts.includes(want) ? want : file.sellers.find((s) => s.pay_to === want)?.token_account);
+    if (live?.root !== root) throw new Error(live?.paused ? 'the list on chain is paused' : 'the list on chain is not the one of this file (and this checkout): get the latest of both');
+    const at = (account) => places.findIndex((p) => p.account === account);
+    const i = at(want) >= 0 ? at(want) : at(file.sellers.find((s) => s.pay_to === want)?.token_account);
     if (i < 0) { console.error('not on the list'); process.exit(1); }
-    console.log(JSON.stringify({ token_account: accounts[i], root: rootOf(accounts).toString('hex'), proof: proofOf(accounts, i).map((p) => p.toString('hex')) }, null, 2));
+    const { days, v3, v4 } = proofsFor(places, i, tree), hex = (proof) => proof.map((p) => p.toString('hex'));
+    console.log(JSON.stringify({ token_account: places[i].account, root, proof: hex(v3), trust: { good_days: days, proof: hex(v4) } }, null, 2));
     return;
   }
   const signer = await signerFrom(process.env.LIST_UPDATER_KEY);

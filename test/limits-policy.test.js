@@ -256,6 +256,21 @@ test('a v3 policy comes with the live list it follows: sellers, sequence, paused
   assert.equal(decodeList('x', policy.toString('base64')), null);
 });
 
+test('a v4 policy shows its trust steps, with what they had today', async () => {
+  const at = Date.parse('2026-12-31T12:00:00Z'), today = Math.floor(at / 86_400_000);
+  const b = Buffer.alloc(236);
+  b[0] = 4;
+  b.writeBigUInt64LE(20_000_000n, 130); b.writeBigUInt64LE(50_000_000n, 138); b.writeBigInt64LE(BigInt(today), 146); b.writeBigUInt64LE(4_000_000n, 154);
+  b.writeBigInt64LE(172_800n, 194); b[202] = 14; b[203] = 28;
+  [1_000_000n, 5_000_000n, 500_000n, 4_000_000n].forEach((n, i) => b.writeBigUInt64LE(n, 204 + i * 8));
+  const p = decodePolicy('policy', b.toString('base64'), today);
+  assert.deepEqual([p.version, p.active, p.list_max_age_s, p.sellers, p.max_per_day], [4, true, 172_800, [], '50000000']);
+  assert.deepEqual(p.trust_steps, [{ under_good_days: 14, max_per_day: '1000000', spent_today: '500000' }, { under_good_days: 28, max_per_day: '5000000', spent_today: '4000000' }]);
+  assert.deepEqual(decodePolicy('policy', b.toString('base64'), today + 1).trust_steps.map((s) => s.spent_today), ['0', '0']);
+  b[0] = 3;
+  assert.equal(decodePolicy('policy', b.toString('base64'), today), null, 'the version and the size go together');
+});
+
 test('the program with live lists is read next to the first one, and its failure hides nothing', async () => {
   const { fetchImpl } = fakeRpc([['Policy1', policyBytes()]]);
   const v = await createLimitsReader({ env: {}, fetchImpl, now: () => DAY * 86_400_000 }).policies();

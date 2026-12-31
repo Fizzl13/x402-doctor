@@ -9,7 +9,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createKeyPairSignerFromBytes, createNoopSigner, getAddressEncoder, getBase58Encoder, getBase64Encoder, getCompiledTransactionMessageDecoder, getTransactionDecoder, address } = require('@solana/kit');
 const { createRobAgent, instructionFor, whyFailed, ATTEMPTS, AGENT } = require('../lib/rob-agent');
-const { accountsFor, signerFrom, GENESIS } = require('../lib/list-publisher');
+const { placesFor, rootFor, signerFrom, GENESIS } = require('../lib/list-publisher');
 const { rootOf, tokenAccountOf } = require('../lib/seller-list');
 const { createApp } = require('../server');
 
@@ -18,12 +18,12 @@ const THIEF = '7bWgW1JrftBzuagzFciumZRiZVTGKcFM33EDtDE5ZynK';
 const SPONSOR = '4f3b8a1c5d6e7f90a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0';
 const NOW = Date.parse('2026-12-22T12:00:00Z');
 const FILE = { version: 1, sellers: [], off: [], state: {} };
-const LISTED = accountsFor(FILE, { cluster: 'devnet' });
+const LISTED = placesFor(FILE, { cluster: 'devnet' });
 
 const data = (b, owner = AGENT.program) => ({ owner, data: [b.toString('base64'), 'base64'] });
 const mintBytes = (supply, authority = 0) => { const b = Buffer.alloc(82); b.writeUInt32LE(authority, 0); b.writeBigUInt64LE(BigInt(supply), 36); b[44] = 6; return b; };
 const tokenBytes = (amount) => { const b = Buffer.alloc(165); b.writeBigUInt64LE(BigInt(amount), 64); return b; };
-function listBytes(root = rootOf(LISTED), sequence = 11n) {
+function listBytes(root = rootFor(LISTED), sequence = 11n) {
   const b = Buffer.alloc(119);
   b[0] = 76; // 'L'
   Buffer.from(root).copy(b, 67);
@@ -85,7 +85,7 @@ test('the published key is the agent\'s, and not the owner\'s or the seller\'s',
   assert.match(AGENT.why, /PUBLISHED ON PURPOSE/);
   assert.equal(await tokenAccountOf(AGENT.vault_owner, AGENT.mint), AGENT.vault);
   assert.equal(await tokenAccountOf(AGENT.seller, AGENT.mint), AGENT.seller_account);
-  assert.ok(LISTED.includes(AGENT.seller_account)); // the robot keeps it on the devnet list
+  assert.ok(LISTED.some((p) => p.account === AGENT.seller_account)); // the robot keeps it on the devnet list
 });
 
 test('without a sponsor key an attempt is simulated, never sent', async () => {
@@ -134,7 +134,7 @@ test('every attempt asks for what its button says', async () => {
     assert.equal(i.data.readBigUInt64LE(1), amount, kind);
     assert.equal(i.data.length, 10 + i.data[9] * 32);
     const proof = Array.from({ length: i.data[9] }, (_, n) => i.data.subarray(10 + n * 32, 42 + n * 32));
-    assert.deepEqual(climb(AGENT.seller_account, proof), rootOf(LISTED), kind);
+    assert.deepEqual(climb(AGENT.seller_account, proof), rootFor(LISTED), kind);
   }
   const join = await ix('join_list');
   assert.deepEqual([join.accounts, join.data[0], join.data.readBigUInt64LE(1), join.data.readUInt32LE(41)], [[AGENT.list, AGENT.agent_key], 8, 12n, 1]);
@@ -233,7 +233,7 @@ test('a good list survives a failed look, and is read again when the chain is ah
   answer = () => file(FILE);
   time += 61_000;
   await r.attempt('pay_seller', THIEF);
-  list = listBytes(rootOf(accountsFor(next, { cluster: 'devnet' })));
+  list = listBytes(rootFor(placesFor(next, { cluster: 'devnet' })));
   await assert.rejects(r.attempt('pay_seller', THIEF), (e) => e.status === 503);
   answer = () => file(next);
   await assert.rejects(r.attempt('pay_seller', THIEF), (e) => e.status === 503); // not asked for again within a minute

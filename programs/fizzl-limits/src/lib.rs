@@ -33,6 +33,13 @@
 //! - 8 `publish_list(sequence, root, total)`: the updater replaces the root; the time comes from the Clock.
 //! - 9 `set_list_updater`: the admin (a cold key) replaces the updater (the robot's hot key); pauses the list.
 //! - 10 `init_policy_v3`, 11 `update_policy_v3`: limits, the list account and the list's maximum age.
+//!
+//! Trust grows (v4). A v3 policy pays a seller that joined the list this morning as much as one that has worked for a
+//! month, so a patient thief can run an honest endpoint for a week and then spend a stolen agent key's whole day limit
+//! on it. The list can also say how many good days a seller has. A v4 policy has two *trust steps*: sellers with fewer
+//! than `days` good days get, all of them together, at most `max` a UTC day. Together, so ten new shops of one thief
+//! get no more than one. The number of days is under the list's root: the agent names it, the proof has to carry it.
+//! - 12 `init_policy_v4`, 13 `update_policy_v4`: as v3, plus the two trust steps.
 #![allow(unexpected_cfgs)]
 
 use solana_program::{
@@ -88,6 +95,16 @@ pub const POLICY_V2_LEN: usize = SELLER_TOTAL + 4; // 198
 const LIST: usize = 162; // 32
 const MAX_AGE: usize = 194; // i64, seconds
 pub const POLICY_V3_LEN: usize = MAX_AGE + 8; // 202
+
+// Policy v4 (version byte 4): the first 202 bytes as v3; then two trust steps. Step i: sellers with fewer than days[i]
+// good days get at most max[i] a UTC day, all of them together. The steps are nested: what a seller under the first step
+// gets also counts for the second one, so max[1] is the most that all sellers under days[1] can get.
+const STEP_DAYS: usize = 202; // 2 x u8
+const STEP_MAX: usize = 204; // 2 x u64
+const STEP_SPENT: usize = 220; // 2 x u64, of the UTC day in `day`
+pub const STEPS: usize = 2;
+pub const POLICY_V4_LEN: usize = STEP_SPENT + STEPS * 8; // 236
+
 /// The maximum age an owner can choose: an hour to 30 days.
 pub const MIN_MAX_AGE: i64 = 3_600;
 pub const MAX_MAX_AGE: i64 = 30 * 86_400;
@@ -145,12 +162,27 @@ pub fn seller_proof(sellers: &[Pubkey], index: usize) -> Vec<[u8; 32]> {
     proof
 }
 
-fn on_root(root: &[u8], seller: &Pubkey, proof: &[[u8; 32]]) -> bool {
-    let mut h = seller_leaf(seller);
+fn folds_to(root: &[u8], start: [u8; 32], proof: &[[u8; 32]]) -> bool {
+    let mut h = start;
     for p in proof {
         h = merkle_node(&h, p);
     }
     h[..] == root[..32]
+}
+
+fn on_root(root: &[u8], seller: &Pubkey, proof: &[[u8; 32]]) -> bool {
+    folds_to(root, seller_leaf(seller), proof)
+}
+
+/// What the list says about a seller: sha256(0x02 || account || good days). A prefix of its own again.
+pub fn trust_leaf(seller: &Pubkey, days: u8) -> [u8; 32] {
+    hashv(&[&[2u8], seller.as_ref(), &[days]]).to_bytes()
+}
+
+/// In a list with trust, a seller's place in the tree is the node over its seller leaf and its trust leaf. A v3 policy
+/// follows the same root: its proof is one step longer and starts with the trust leaf.
+pub fn trust_node(seller: &Pubkey, days: u8) -> [u8; 32] {
+    merkle_node(&seller_leaf(seller), &trust_leaf(seller, days))
 }
 
 /// Custom errors (`custom program error: 0x4c1n` in a failed transaction).
@@ -171,6 +203,7 @@ pub enum LimitError {
     ListStale = 0x4c1a,
     ListPaused = 0x4c1b,
     NotListKey = 0x4c1c,
+    OverTrustLimit = 0x4c1d,
 }
 
 impl From<LimitError> for ProgramError {
@@ -296,6 +329,37 @@ fn write_limits_v3(d: &mut [u8], limits: &LimitsV3, list: &Pubkey) {
     d[MAX_AGE..MAX_AGE + 8].copy_from_slice(&limits.max_age.to_le_bytes());
 }
 
+/// The v4 limits: v3's, and the two trust steps.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LimitsV4 {
+    pub limits: LimitsV3,
+    pub step_days: [u8; STEPS],
+    pub step_max: [u64; STEPS],
+}
+
+/// v3's 24 bytes, `days u8 x 2, max u64 x 2` (42 bytes). The steps go up: a seller with more good days never gets less.
+/// A maximum of 0 is allowed: no payment at all to sellers under that step. Equal days make it one step.
+pub fn parse_limits_v4(data: &[u8]) -> Result<LimitsV4, ProgramError> {
+    if data.len() != 42 {
+        return Err(LimitError::BadData.into());
+    }
+    let limits = parse_limits_v3(&data[..24])?;
+    let step_days = [data[24], data[25]];
+    let step_max = [u64_at(data, 26), u64_at(data, 34)];
+    if step_days[0] == 0 || step_days[0] > step_days[1] || step_max[0] > step_max[1] || step_max[1] > limits.max_per_day {
+        return Err(LimitError::BadData.into());
+    }
+    Ok(LimitsV4 { limits, step_days, step_max })
+}
+
+fn write_limits_v4(d: &mut [u8], new: &LimitsV4, list: &Pubkey) {
+    write_limits_v3(d, &new.limits, list);
+    d[STEP_DAYS..STEP_DAYS + STEPS].copy_from_slice(&new.step_days);
+    for (i, max) in new.step_max.iter().enumerate() {
+        d[STEP_MAX + i * 8..STEP_MAX + (i + 1) * 8].copy_from_slice(&max.to_le_bytes());
+    }
+}
+
 /// `root [32], total u32`. An empty root goes with total 0 (the list is paused), and only with it.
 pub fn parse_list_root(data: &[u8]) -> Result<([u8; 32], u32), ProgramError> {
     if data.len() != 36 {
@@ -355,6 +419,42 @@ pub fn check_payment_v3(policy: &[u8], list: &[u8], amount: u64, destination: &P
     if policy.len() != POLICY_V3_LEN || policy[VERSION] != 3 {
         return Err(LimitError::PolicyClosed);
     }
+    check_list(policy, list, mint, now)?;
+    if proof.len() > MAX_PROOF || !on_root(&list[L_ROOT..L_ROOT + 32], destination, proof) {
+        return Err(LimitError::SellerNotAllowed);
+    }
+    check_amount(policy, amount, now.div_euclid(86_400))
+}
+
+/// The v4 check: as v3, with the seller's good days under the same root, and then the trust steps. Returns the new
+/// (day, spent) and what the sellers under each step have had that day.
+#[allow(clippy::too_many_arguments)]
+pub fn check_payment_v4(policy: &[u8], list: &[u8], amount: u64, days: u8, destination: &Pubkey, mint: &Pubkey, now: i64, proof: &[[u8; 32]]) -> Result<(i64, u64, [u64; STEPS]), LimitError> {
+    if policy.len() != POLICY_V4_LEN || policy[VERSION] != 4 {
+        return Err(LimitError::PolicyClosed);
+    }
+    check_list(policy, list, mint, now)?;
+    if proof.len() > MAX_PROOF || !folds_to(&list[L_ROOT..L_ROOT + 32], trust_node(destination, days), proof) {
+        return Err(LimitError::SellerNotAllowed);
+    }
+    let (day, spent) = check_amount(policy, amount, now.div_euclid(86_400))?;
+    let mut steps = [0u64; STEPS];
+    for (i, s) in steps.iter_mut().enumerate() {
+        if i64_at(policy, DAY) == day {
+            *s = u64_at(policy, STEP_SPENT + i * 8);
+        }
+        if days < policy[STEP_DAYS + i] {
+            *s = s.checked_add(amount).ok_or(LimitError::OverTrustLimit)?;
+            if *s > u64_at(policy, STEP_MAX + i * 8) {
+                return Err(LimitError::OverTrustLimit);
+            }
+        }
+    }
+    Ok((day, spent, steps))
+}
+
+/// What v3 and v4 ask of the list and the token, before they look for the seller.
+fn check_list(policy: &[u8], list: &[u8], mint: &Pubkey, now: i64) -> Result<(), LimitError> {
     if list.len() != LIST_LEN || list[L_TAG] != LIST_TAG {
         return Err(LimitError::BadAccount);
     }
@@ -368,10 +468,7 @@ pub fn check_payment_v3(policy: &[u8], list: &[u8], amount: u64, destination: &P
     if list[L_TOTAL..L_TOTAL + 4] == [0u8; 4] {
         return Err(LimitError::ListPaused);
     }
-    if proof.len() > MAX_PROOF || !on_root(&list[L_ROOT..L_ROOT + 32], destination, proof) {
-        return Err(LimitError::SellerNotAllowed);
-    }
-    check_amount(policy, amount, now.div_euclid(86_400))
+    Ok(())
 }
 
 fn check_amount(policy: &[u8], amount: u64, today: i64) -> Result<(i64, u64), LimitError> {
@@ -401,6 +498,8 @@ pub fn process_instruction(program_id: &Pubkey, accounts: &[AccountInfo], data: 
         9 => set_list_updater(program_id, accounts),
         10 => init_policy(program_id, accounts, rest, 3),
         11 => update_policy_v3(program_id, accounts, rest),
+        12 => init_policy(program_id, accounts, rest, 4),
+        13 => update_policy_v4(program_id, accounts, rest),
         _ => Err(ProgramError::InvalidInstructionData),
     }
 }
@@ -502,14 +601,16 @@ fn create_pda<'a>(program_id: &Pubkey, payer: &AccountInfo<'a>, target: &Account
     Ok(())
 }
 
-/// 1 init_policy (v1), 5 init_policy_v2 and 10 init_policy_v3: [policy (w), owner (s, w), asset, agent key, mint,
-/// system program, v3: list]; data = limits (v1: up to four sellers; v2: a seller root; v3: the list's maximum age).
+/// 1 init_policy (v1), 5 init_policy_v2, 10 init_policy_v3 and 12 init_policy_v4: [policy (w), owner (s, w), asset, agent
+/// key, mint, system program, v3 and v4: list]; data = limits (v1: up to four sellers; v2: a seller root; v3: the list's
+/// maximum age; v4: that and the trust steps).
 fn init_policy(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8], version: u8) -> ProgramResult {
     let [policy, owner, asset, agent, mint, system, more @ ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
     enum New {
         V1(Limits),
         V2(LimitsV2),
         V3(LimitsV3, Pubkey),
+        V4(LimitsV4, Pubkey),
     }
     let (new, len) = match version {
         1 => (New::V1(parse_limits(data)?), POLICY_LEN),
@@ -517,7 +618,7 @@ fn init_policy(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8], versi
         _ => {
             let list = more.first().ok_or(ProgramError::NotEnoughAccountKeys)?;
             is_list(program_id, list)?;
-            (New::V3(parse_limits_v3(data)?, *list.key), POLICY_V3_LEN)
+            if version == 3 { (New::V3(parse_limits_v3(data)?, *list.key), POLICY_V3_LEN) } else { (New::V4(parse_limits_v4(data)?, *list.key), POLICY_V4_LEN) }
         }
     };
     if !owner.is_signer || asset_owner(asset)? != *owner.key {
@@ -553,6 +654,11 @@ fn init_policy(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8], versi
         New::V3(limits, list) => {
             write_limits_v3(&mut d, &limits, &list);
             msg!("fizzl-limits: policy v3 set, {} per payment, {} per day, follows a live seller list", limits.max_per_payment, limits.max_per_day);
+        }
+        New::V4(new, list) => {
+            write_limits_v4(&mut d, &new, &list);
+            msg!("fizzl-limits: policy v4 set, {} per payment, {} per day, {} a day under {} good days, {} under {}", new.limits.max_per_payment, new.limits.max_per_day,
+                new.step_max[0], new.step_days[0], new.step_max[1], new.step_days[1]);
         }
     }
     Ok(())
@@ -603,6 +709,20 @@ fn update_policy_v3(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) 
     d[AGENT_KEY..AGENT_KEY + 32].copy_from_slice(agent.key.as_ref());
     write_limits_v3(&mut d, &limits, list.key);
     msg!("fizzl-limits: policy v3 updated");
+    Ok(())
+}
+
+/// 13 update_policy_v4: [policy (w), owner (s), agent key, list]; data = v4 limits. The day's spending is kept, also per
+/// trust step: it was counted with the steps of the moment, so new `days` count from the next payment on.
+fn update_policy_v4(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
+    let [policy, owner, agent, list, ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+    let new = parse_limits_v4(data)?;
+    owned_policy(program_id, policy, owner, &[POLICY_V4_LEN])?;
+    is_list(program_id, list)?;
+    let mut d = policy.try_borrow_mut_data()?;
+    d[AGENT_KEY..AGENT_KEY + 32].copy_from_slice(agent.key.as_ref());
+    write_limits_v4(&mut d, &new, list.key);
+    msg!("fizzl-limits: policy v4 updated");
     Ok(())
 }
 
@@ -681,7 +801,7 @@ fn set_list_updater(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramRes
 /// 3 close_policy: [policy (w), owner (s, w)]. Rent goes back to the owner; the account is emptied.
 fn close_policy(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
     let [policy, owner, ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
-    owned_policy(program_id, policy, owner, &[POLICY_LEN, POLICY_V2_LEN, POLICY_V3_LEN])?;
+    owned_policy(program_id, policy, owner, &[POLICY_LEN, POLICY_V2_LEN, POLICY_V3_LEN, POLICY_V4_LEN])?;
     let lamports = policy.lamports();
     **owner.try_borrow_mut_lamports()? += lamports;
     **policy.try_borrow_mut_lamports()? = 0;
@@ -693,20 +813,23 @@ fn close_policy(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult 
 
 /// 4 pay(amount u64) for a v1 policy; pay(amount u64, n u8, n x 32-byte proof) for a v2 policy:
 /// [policy (w), agent key (s), executive PDA, Core program, asset (w), asset signer, payer (s, w), system program,
-///  token program, execution delegate record, source token account (w), mint, destination token account (w), v3: list]
-/// A v3 policy takes the v2 data; the proof is against the list's current root.
+///  token program, execution delegate record, source token account (w), mint, destination token account (w), v3, v4: list]
+/// A v3 policy takes the v2 data; the proof is against the list's current root. A v4 policy takes pay(amount u64, the
+/// seller's good days u8, n u8, n x 32-byte proof): the proof only fits the number of days that the list gives the seller.
 fn pay(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let [policy, agent, exec, core, asset, asset_signer, payer, system, token, record, source, mint, destination, more @ ..] = accounts else {
         return Err(ProgramError::NotEnoughAccountKeys);
     };
     let v2 = policy.data_len() == POLICY_V2_LEN;
     let v3 = policy.data_len() == POLICY_V3_LEN;
-    let proof: Vec<[u8; 32]> = if v2 || v3 {
-        let n = *data.get(8).ok_or(LimitError::BadData)? as usize;
-        if n > MAX_PROOF || data.len() != 9 + n * 32 {
+    let v4 = policy.data_len() == POLICY_V4_LEN;
+    let at = if v4 { 9 } else { 8 }; // where the proof's length is
+    let proof: Vec<[u8; 32]> = if v2 || v3 || v4 {
+        let n = *data.get(at).ok_or(LimitError::BadData)? as usize;
+        if n > MAX_PROOF || data.len() != at + 1 + n * 32 {
             return Err(LimitError::BadData.into());
         }
-        data[9..].chunks(32).map(|c| { let mut a = [0u8; 32]; a.copy_from_slice(c); a }).collect()
+        data[at + 1..].chunks(32).map(|c| { let mut a = [0u8; 32]; a.copy_from_slice(c); a }).collect()
     } else {
         if data.len() != 8 {
             return Err(LimitError::BadData.into());
@@ -718,7 +841,7 @@ fn pay(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramRes
     if *core.key != CORE || *system.key != SYSTEM || (*token.key != TOKEN && *token.key != TOKEN_2022) {
         return fail(LimitError::BadAccount, "wrong program account");
     }
-    if policy.owner != program_id || !(policy.data_len() == POLICY_LEN || v2 || v3) || *policy.key != policy_pda(program_id, asset.key).0 {
+    if policy.owner != program_id || !(policy.data_len() == POLICY_LEN || v2 || v3 || v4) || *policy.key != policy_pda(program_id, asset.key).0 {
         return fail(LimitError::BadAccount, "not this asset's policy");
     }
     if *mint.owner != *token.key || mint.data_len() < 45 {
@@ -728,7 +851,7 @@ fn pay(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramRes
     let now = Clock::get()?.unix_timestamp;
     let today = now.div_euclid(86_400);
     // Checked before the policy is borrowed: the policy itself posing as the list is then refused like any other account.
-    let list = if v3 {
+    let list = if v3 || v4 {
         let list = more.first().ok_or(ProgramError::NotEnoughAccountKeys)?;
         is_list(program_id, list)?;
         Some(list)
@@ -748,7 +871,16 @@ fn pay(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramRes
                 return fail(LimitError::BadAccount, "not the list this policy follows");
             }
             let l = list.try_borrow_data()?;
-            check_payment_v3(&d, &l, amount, destination.key, mint.key, now, &proof)
+            if v4 {
+                check_payment_v4(&d, &l, amount, data[8], destination.key, mint.key, now, &proof).map(|(day, spent, steps)| {
+                    for (i, s) in steps.iter().enumerate() {
+                        d[STEP_SPENT + i * 8..STEP_SPENT + (i + 1) * 8].copy_from_slice(&s.to_le_bytes());
+                    }
+                    (day, spent)
+                })
+            } else {
+                check_payment_v3(&d, &l, amount, destination.key, mint.key, now, &proof)
+            }
         } else if v2 { check_payment_v2(&d, amount, destination.key, mint.key, today, &proof) } else { check_payment(&d, amount, destination.key, mint.key, today) };
         match checked {
             Ok((day, spent)) => {
@@ -759,6 +891,8 @@ fn pay(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramRes
                 return fail(e, match e {
                     LimitError::OverPaymentLimit => "over the per-payment limit",
                     LimitError::OverDayLimit => "over the day limit",
+                    LimitError::OverTrustLimit => "over what sellers with this few good days may get a day",
+                    LimitError::SellerNotAllowed if v4 => "seller not on the live list with this number of good days",
                     LimitError::SellerNotAllowed if v3 => "seller not on the live list",
                     LimitError::SellerNotAllowed => "seller not on the owner's list",
                     LimitError::WrongMint => "not the policy's token",
@@ -1040,7 +1174,7 @@ mod tests {
     #[test]
     fn v3_accounts_do_not_mix() {
         // Every account kind has its own size, so none can stand in for another.
-        let sizes = [POLICY_LEN, POLICY_V2_LEN, POLICY_V3_LEN, LIST_LEN];
+        let sizes = [POLICY_LEN, POLICY_V2_LEN, POLICY_V3_LEN, POLICY_V4_LEN, LIST_LEN];
         for (i, a) in sizes.iter().enumerate() {
             assert!(!sizes[i + 1..].contains(a));
         }
@@ -1052,6 +1186,132 @@ mod tests {
         let p2 = policy_v2(1, 1, &sellers, &mint, 0, 0);
         assert_eq!(check_payment_v3(&p2, &list_of(&sellers, 0), 1, &sellers[0], &mint, 0, &[]), Err(LimitError::PolicyClosed));
         assert_eq!(check_payment_v3(&p3, &p2, 1, &sellers[0], &mint, 0, &[]), Err(LimitError::BadAccount));
+    }
+
+    fn trust_list(sellers: &[(Pubkey, u8)], updated: i64) -> (Vec<u8>, Vec<Vec<[u8; 32]>>) {
+        let mut level: Vec<[u8; 32]> = sellers.iter().map(|(s, d)| trust_node(s, *d)).collect();
+        let mut at: Vec<usize> = (0..sellers.len()).collect();
+        let mut proofs = vec![Vec::new(); sellers.len()];
+        while level.len() > 1 {
+            for (i, p) in proofs.iter_mut().enumerate() {
+                if let Some(s) = level.get(at[i] ^ 1) { p.push(*s); }
+                at[i] /= 2;
+            }
+            level = level.chunks(2).map(|c| if c.len() == 2 { merkle_node(&c[0], &c[1]) } else { c[0] }).collect();
+        }
+        let mut l = vec![0u8; LIST_LEN];
+        l[L_TAG] = LIST_TAG;
+        write_list_root(&mut l, &level[0], sellers.len() as u32, 1, updated);
+        (l, proofs)
+    }
+
+    // 20 a payment, 50 a day; under 14 good days 1 a day, under 28 5 a day.
+    fn policy_v4(mint: &Pubkey, day: i64, spent: u64, steps: [u64; 2]) -> Vec<u8> {
+        let mut d = vec![0u8; POLICY_V4_LEN];
+        d[VERSION] = 4;
+        d[MINT..MINT + 32].copy_from_slice(mint.as_ref());
+        write_limits_v4(&mut d, &LimitsV4 { limits: LimitsV3 { max_per_payment: 20, max_per_day: 50, max_age: 86_400 }, step_days: [14, 28], step_max: [1, 5] }, &Pubkey::new_unique());
+        d[DAY..DAY + 8].copy_from_slice(&day.to_le_bytes());
+        d[SPENT..SPENT + 8].copy_from_slice(&spent.to_le_bytes());
+        for (i, s) in steps.iter().enumerate() {
+            d[STEP_SPENT + i * 8..STEP_SPENT + (i + 1) * 8].copy_from_slice(&s.to_le_bytes());
+        }
+        d
+    }
+
+    #[test]
+    fn v4_new_sellers_share_a_small_limit_and_proven_ones_get_the_whole_day() {
+        let mint = Pubkey::new_unique();
+        let sellers: Vec<(Pubkey, u8)> = [7u8, 13, 14, 27, 28, 30, 0].iter().map(|d| (Pubkey::new_unique(), *d)).collect();
+        let now = 1_797_000_000;
+        let today = now / 86_400;
+        let (l, proofs) = trust_list(&sellers, now);
+        let pay = |p: &[u8], i: usize, amount| check_payment_v4(p, &l, amount, sellers[i].1, &sellers[i].0, &mint, now, &proofs[i]);
+        let fresh = policy_v4(&mint, 0, 9, [9, 9]); // another day: its counts don't matter
+        assert_eq!(pay(&fresh, 0, 1), Ok((today, 1, [1, 1])));
+        assert_eq!(pay(&fresh, 0, 2), Err(LimitError::OverTrustLimit));
+        assert_eq!(pay(&fresh, 6, 2), Err(LimitError::OverTrustLimit));
+        assert_eq!(pay(&fresh, 2, 5), Ok((today, 5, [0, 5])));
+        assert_eq!(pay(&fresh, 3, 6), Err(LimitError::OverTrustLimit));
+        assert_eq!(pay(&fresh, 4, 20), Ok((today, 20, [0, 0])));
+        assert_eq!(pay(&fresh, 5, 21), Err(LimitError::OverPaymentLimit));
+        // One new seller had its 1: the other new one gets nothing, a known one gets what is left of 5.
+        let used = policy_v4(&mint, today, 1, [1, 1]);
+        assert_eq!(pay(&used, 1, 1), Err(LimitError::OverTrustLimit));
+        assert_eq!(pay(&used, 2, 4), Ok((today, 5, [1, 5])));
+        assert_eq!(pay(&used, 2, 5), Err(LimitError::OverTrustLimit));
+        // And the other way round: known sellers had the 5, so there is nothing left for a new one.
+        assert_eq!(pay(&policy_v4(&mint, today, 5, [0, 5]), 0, 1), Err(LimitError::OverTrustLimit));
+        // The whole day still counts everybody.
+        assert_eq!(pay(&policy_v4(&mint, today, 45, [1, 5]), 4, 5), Ok((today, 50, [1, 5])));
+        assert_eq!(pay(&policy_v4(&mint, today, 45, [1, 5]), 4, 6), Err(LimitError::OverDayLimit));
+        assert_eq!(pay(&policy_v4(&mint, today, 1, [u64::MAX, u64::MAX]), 0, 1), Err(LimitError::OverTrustLimit)); // no overflow
+    }
+
+    #[test]
+    fn v4_the_days_are_the_lists_not_the_agents() {
+        let mint = Pubkey::new_unique();
+        let sellers: Vec<(Pubkey, u8)> = (0..9).map(|i| (Pubkey::new_unique(), i * 3 + 1)).collect();
+        let now = 1_797_000_000;
+        let (l, proofs) = trust_list(&sellers, now);
+        let p = policy_v4(&mint, 0, 0, [0, 0]);
+        for (i, (s, d)) in sellers.iter().enumerate() {
+            for claimed in 0..=255u8 {
+                let r = check_payment_v4(&p, &l, 1, claimed, s, &mint, now, &proofs[i]);
+                if claimed == *d { assert!(r.is_ok()) } else { assert_eq!(r, Err(LimitError::SellerNotAllowed)) }
+            }
+            // A v3 policy follows the same list: the trust leaf first, then the same steps.
+            let mut long = vec![trust_leaf(s, *d)];
+            long.extend_from_slice(&proofs[i]);
+            let p3 = policy_v3(20, 50, 86_400, &mint, 0, 0);
+            assert!(check_payment_v3(&p3, &l, 1, s, &mint, now, &long).is_ok());
+            assert_eq!(check_payment_v3(&p3, &l, 1, s, &mint, now, &proofs[i]), Err(LimitError::SellerNotAllowed));
+            // The seller leaf or trust leaf in the proof doesn't help a v4 payment.
+            assert_eq!(check_payment_v4(&p, &l, 1, 30, s, &mint, now, &long), Err(LimitError::SellerNotAllowed));
+        }
+        // A list without trust says nothing about days, so a v4 policy pays nobody on it.
+        let plain: Vec<Pubkey> = sellers.iter().map(|x| x.0).collect();
+        for d in 0..=255u8 {
+            assert_eq!(check_payment_v4(&p, &list_of(&plain, now), 1, d, &plain[2], &mint, now, &seller_proof(&plain, 2)), Err(LimitError::SellerNotAllowed));
+        }
+    }
+
+    #[test]
+    fn v4_keeps_what_v3_checks() {
+        let mint = Pubkey::new_unique();
+        let sellers = [(Pubkey::new_unique(), 30u8), (Pubkey::new_unique(), 30u8)];
+        let now = 1_797_000_000;
+        let p = policy_v4(&mint, 0, 0, [0, 0]);
+        let pay = |l: &[u8], m: &Pubkey, pr: &[[u8; 32]]| check_payment_v4(&p, l, 1, 30, &sellers[0].0, m, now, pr);
+        let (l, proofs) = trust_list(&sellers, now);
+        assert!(pay(&l, &mint, &proofs[0]).is_ok());
+        assert_eq!(pay(&l, &Pubkey::new_unique(), &proofs[0]), Err(LimitError::WrongMint));
+        assert_eq!(pay(&l, &mint, &[[0; 32]; MAX_PROOF + 1]), Err(LimitError::SellerNotAllowed));
+        assert_eq!(pay(&trust_list(&sellers, now - 86_401).0, &mint, &proofs[0]), Err(LimitError::ListStale));
+        let mut paused = l.clone();
+        write_list_root(&mut paused, &[0u8; 32], 0, 2, now);
+        assert_eq!(pay(&paused, &mint, &proofs[0]), Err(LimitError::ListPaused));
+        assert_eq!(pay(&p, &mint, &proofs[0]), Err(LimitError::BadAccount));
+        let p3 = policy_v3(20, 50, 86_400, &mint, 0, 0);
+        assert_eq!(check_payment_v4(&p3, &l, 1, 30, &sellers[0].0, &mint, now, &proofs[0]), Err(LimitError::PolicyClosed));
+        assert_eq!(check_payment_v3(&p, &l, 1, &sellers[0].0, &mint, now, &proofs[0]), Err(LimitError::PolicyClosed));
+    }
+
+    #[test]
+    fn parse_v4_rejects_steps_that_go_down() {
+        let data = |days: [u8; 2], max: [u64; 2]| [20u64.to_le_bytes().to_vec(), 50u64.to_le_bytes().to_vec(), 86_400i64.to_le_bytes().to_vec(), days.to_vec(), max[0].to_le_bytes().to_vec(), max[1].to_le_bytes().to_vec()].concat();
+        let ok = parse_limits_v4(&data([14, 28], [1, 5])).unwrap();
+        assert_eq!((ok.step_days, ok.step_max, ok.limits.max_per_day), ([14, 28], [1, 5], 50));
+        assert!(parse_limits_v4(&data([14, 14], [0, 0])).is_ok()); // one step, nothing for anybody under it
+        assert!(parse_limits_v4(&data([1, 255], [50, 50])).is_ok());
+        assert!(parse_limits_v4(&data([0, 28], [1, 5])).is_err());
+        assert!(parse_limits_v4(&data([28, 14], [1, 5])).is_err());
+        assert!(parse_limits_v4(&data([14, 28], [6, 5])).is_err());
+        assert!(parse_limits_v4(&data([14, 28], [1, 51])).is_err());
+        assert!(parse_limits_v4(&data([14, 28], [1, 5])[..41]).is_err());
+        let mut bad_v3 = data([14, 28], [1, 5]);
+        bad_v3[..8].fill(0);
+        assert!(parse_limits_v4(&bad_v3).is_err());
     }
 
     #[test]

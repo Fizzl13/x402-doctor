@@ -41,6 +41,14 @@
 //                            list until it publishes: do it when there is a list of today or yesterday to publish.
 //   node limits.mjs follow   the owner points the v3 policy at list 0, and the agent pays seller 1 through it with the
 //                            proof from SELLER_LIST=<the file the robot published>
+//   node limits.mjs trust    policy v4 (trust steps): 20 test dollars a payment, 50 a day, but sellers with fewer than 14
+//                            good days get 1 a day, all of them together, and those with fewer than 28 get 5. A thief with
+//                            the agent's key and three new shops on the list gets 1 in all; a proven seller is paid 20. Then
+//                            one shop reaches 28 good days and is paid 20 too, without the owner signing anything. Its
+//                            list is number 3 (LIST_ID), with SELLER_LIST's real sellers next to the test ones.
+//                            LIST_ID=0 SELLER_LIST=<the file the robot published> uses the real list: the test sellers of
+//                            lib/seller-list-extra.json, without the last step.
+//   SEND_REFUSED=1           sends the payments that are refused too, so that they are on the chain as failed transactions
 //
 // SOLANA_LOCAL=1 with DEVNET_RPC_URL=http://127.0.0.1:8899 runs any mode on a local solana-test-validator (with Core and
 // the agent programs loaded) instead of devnet. DEVNET_KEYS_DIR moves the throwaway keys out of this folder.
@@ -54,7 +62,7 @@ import { createUmi } from '@metaplex-foundation/umi-bundle-defaults';
 import { createNoopSigner, createSignerFromKeypair, generateSigner, keypairIdentity, publicKey, sol, transactionBuilder } from '@metaplex-foundation/umi';
 import { base58, base64, string, publicKey as pkSer } from '@metaplex-foundation/umi/serializers';
 import { mplCore } from '@metaplex-foundation/mpl-core';
-import { findAssociatedTokenPda, mplToolbox, setComputeUnitLimit, setComputeUnitPrice, transferSol } from '@metaplex-foundation/mpl-toolbox';
+import { createTokenIfMissing, findAssociatedTokenPda, mintTokensTo, mplToolbox, setComputeUnitLimit, setComputeUnitPrice, transferSol } from '@metaplex-foundation/mpl-toolbox';
 import {
   delegateExecutionV1, findAgentIdentityV1Pda, findExecutionDelegateRecordV1Pda, findExecutiveProfileV1Pda,
   mplAgentIdentity, mplAgentTools, safeFetchExecutionDelegateRecordV1,
@@ -73,11 +81,11 @@ const TOOLS = publicKey('TLREGni9ZEyGC3vnPZtqUh95xQ8oPqJSvNjvB7FGK8S');
 const SYSTEM = publicKey('11111111111111111111111111111111');
 const DIR = process.env.DEVNET_KEYS_DIR || path.join(HERE, '.devnet-exec');
 // fizzl-limits errors are 0x4c10 + n, apart from token program errors (SPL Token's InsufficientFunds is also 1).
-const ERRORS = { 0x4c11: 'over the per-payment limit', 0x4c12: 'over the day limit', 0x4c13: 'seller not on the owner\'s list', 0x4c14: 'wrong token', 0x4c15: 'not the agent\'s key', 0x4c16: 'not the owner', 0x4c17: 'bad account', 0x4c18: 'bad data', 0x4c19: 'policy closed', 0x4c1a: 'the seller list is too old', 0x4c1b: 'the seller list is paused', 0x4c1c: 'not the list\'s key' };
+const ERRORS = { 0x4c11: 'over the per-payment limit', 0x4c12: 'over the day limit', 0x4c13: 'seller not on the owner\'s list', 0x4c14: 'wrong token', 0x4c15: 'not the agent\'s key', 0x4c16: 'not the owner', 0x4c17: 'bad account', 0x4c18: 'bad data', 0x4c19: 'policy closed', 0x4c1a: 'the seller list is too old', 0x4c1b: 'the seller list is paused', 0x4c1c: 'not the list\'s key', 0x4c1d: 'over what sellers with so few good days may get' };
 const MAX_PER_PAYMENT = 20_000n; // 0.02 of the 6-decimal test token
 const MAX_PER_DAY = 60_000n; // 0.06 a UTC day
 const mode = process.argv[2] || 'run';
-if (!['run', 'close', 'x402', 't22', 'v2', 'agentos', 'live', 'robot', 'follow'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402 | t22 | v2 | agentos | live | robot <address> | follow]');
+if (!['run', 'close', 'x402', 't22', 'v2', 'agentos', 'live', 'robot', 'follow', 'trust'].includes(mode)) throw new Error('usage: node limits.mjs [run | close | x402 | t22 | v2 | agentos | live | robot <address> | follow | trust]');
 
 const umi = createUmi(RPC, 'confirmed').use(mplCore()).use(mplToolbox()).use(mplAgentIdentity()).use(mplAgentTools());
 const genesis = await umi.rpc.call('getGenesisHash', []);
@@ -133,7 +141,14 @@ async function refused(items, label, expected) {
     process.exitCode = 1;
     return;
   }
-  console.log(`${label}: refused on chain (error ${code != null ? `0x${Number(code).toString(16)}` : JSON.stringify(err)}: ${ERRORS[code] || 'see logs'})${why ? ` [${why.replace(/^Program log: /, '')}]` : ''}`);
+  let sent = '';
+  if (process.env.SEND_REFUSED === '1') {
+    const signature = await umi.rpc.sendTransaction(tx, { skipPreflight: true });
+    const { value } = await umi.rpc.confirmTransaction(signature, { strategy: { type: 'blockhash', ...(await umi.rpc.getLatestBlockhash()) }, commitment: 'confirmed' });
+    if (value.err?.InstructionError?.[1]?.Custom !== code) { console.error(`FAIL ${label}: on chain ${JSON.stringify(value.err)}`); process.exitCode = 1; }
+    sent = ` ${sig58(signature)}`;
+  }
+  console.log(`${label}:${sent} refused on chain (error ${code != null ? `0x${Number(code).toString(16)}` : JSON.stringify(err)}: ${ERRORS[code] || 'see logs'})${why ? ` [${why.replace(/^Program log: /, '')}]` : ''}`);
 }
 
 // payer: who pays Core's execute fee (the fee payer here; the agent's own key in an x402 payment, where the
@@ -246,15 +261,16 @@ if (mode === 'v2') {
     'restore: the original v1 policy (0.02 a payment, 0.10 a day, 2 sellers)');
   process.exit(process.exitCode || 0);
 }
-if (['live', 'robot', 'follow'].includes(mode)) {
+if (['live', 'robot', 'follow', 'trust'].includes(mode)) {
   const require = createRequire(import.meta.url);
   const { rootOf, proofOf } = require('../../lib/seller-list.js'); // the same code that builds the real list
+  const { placesFor, treeFor, rootFor, proofsFor } = require('../../lib/list-publisher.js');
   const { randomBytes } = await import('node:crypto');
   const admin = createSignerFromKeypair(umi, loadOrCreate('list-admin')); // a cold key: names the updater, nothing else
   const updater = createSignerFromKeypair(umi, loadOrCreate('list-updater')); // the robot's hot key: publishes roots
   const thief = strangerKey;
   const listOf = (who, id = 0) => umi.eddsa.findPda(PROGRAM, [seed('list'), pkSer().serialize(who), Uint8Array.from([id])])[0];
-  const listId = Number(process.env.LIST_ID ?? (mode === 'live' ? 1 : 0));
+  const listId = Number(process.env.LIST_ID ?? ({ live: 1, trust: 3 }[mode] ?? 0));
   const list = listOf(admin.publicKey, listId);
   for (const k of [admin, thief]) {
     if ((await umi.rpc.getBalance(k.publicKey)).basisPoints < sol(0.003).basisPoints) await send([transferSol(umi, { destination: k.publicKey, amount: sol(0.005) })], 'devnet SOL for a list account');
@@ -291,11 +307,76 @@ if (['live', 'robot', 'follow'].includes(mode)) {
   }
   if (mode === 'follow') {
     if (!file) throw new Error('SELLER_LIST=<the published file> is needed for the proof');
-    const { accountsFor } = require('../../lib/list-publisher.js');
+    const places = placesFor(file);
+    const payReal = (amount, to) => { // a stranger borrows the first seller's proof
+      const { v3 } = proofsFor(places, Math.max(0, places.findIndex((x) => x.account === String(to)))), p = payLive(amount, to, [String(to)]);
+      p.instruction.data = Uint8Array.from([4, ...u64(amount), v3.length, ...v3.flatMap((x) => [...x])]);
+      return p;
+    };
     await send([ix([meta(policy, false, true), meta(owner.publicKey, true), meta(agentKey.publicKey), meta(list)],
       [11, ...u64(MAX_PER_PAYMENT), ...u64(100_000n), ...u64(2 * 86_400)], [owner])], `owner follows list ${list}, at most 2 days old`);
-    await send([payLive(10_000n, sellerAtas[0], accountsFor(file))], 'pay 0.01 to seller 1 through the list the robot published');
-    await refused([payLive(10_000n, notListed, accountsFor(file))], 'pay 0.01 to a stranger', 0x4c13);
+    await send([payReal(10_000n, sellerAtas[0])], 'pay 0.01 to seller 1 through the list the robot published');
+    await refused([payReal(10_000n, notListed)], 'pay 0.01 to a stranger', 0x4c13);
+    process.exit(process.exitCode || 0);
+  }
+  if (mode === 'trust') {
+    const $ = (n) => BigInt(Math.round(n * 1e6)); // test dollars
+    // Three new shops of one thief: token accounts of addresses whose keys nobody kept, made once.
+    const shopFile = path.join(DIR, 'trust-shops.json');
+    const owners = fs.existsSync(shopFile) ? JSON.parse(fs.readFileSync(shopFile)) : Array.from({ length: 3 }, () => String(generateSigner(umi).publicKey));
+    if (!fs.existsSync(shopFile)) fs.writeFileSync(shopFile, JSON.stringify(owners));
+    const shops = owners.map((o) => ata(o));
+    const missing = [];
+    for (const o of owners) if (!(await exists(ata(o)))) missing.push(createTokenIfMissing(umi, { mint: publicKey(s.mint), owner: publicKey(o) }));
+    if (missing.length) await send(missing, `token accounts of the three new shops: ${shops.join(', ')}`);
+    const [known, proven] = sellerAtas;
+    if (await balance(s.signerAta) < $(60)) await send([mintTokensTo(umi, { mint: publicKey(s.mint), token: publicKey(s.signerAta), amount: $(1_000) })], '1,000 test dollars for the agent');
+
+    const own = [{ account: String(known), days: 20 }, { account: String(proven), days: 30 }, ...shops.map((a, i) => ({ account: String(a), days: 7 + i }))];
+    const placesWith = (days = {}) => (listId === 0 ? placesFor(file)
+      : [...(file ? placesFor(file, { extra: {} }) : others.map((account) => ({ account, days: 30 }))), ...own.map((p) => ({ ...p, days: days[p.account] ?? p.days }))].sort((a, b) => (a.account < b.account ? -1 : 1)));
+    const publishPlaces = async (places, label) => {
+      const next = (await sequence()) + 1n, root = [...rootFor(places), ...u32(places.length)];
+      if (next === 1n) return send([ix([meta(list, false, true), meta(admin.publicKey, true, true), meta(updater.publicKey), meta(SYSTEM)], [7, listId, ...root], [admin])], `${label} (list ${list} created, update 1)`);
+      return send([ix([meta(list, false, true), meta(updater.publicKey, true)], [8, ...u64(next), ...root], [updater])], `${label} (update ${next})`);
+    };
+    let places = placesWith(), tree = treeFor(places);
+    const payTrust = (amount, to, claimed) => {
+      const { days, v4 } = proofsFor(places, places.findIndex((x) => x.account === String(to)), tree), p = payIx(amount, to);
+      p.instruction.data = Uint8Array.from([4, ...u64(amount), claimed ?? days, v4.length, ...v4.flatMap((x) => [...x])]);
+      p.instruction.keys.push(meta(list));
+      return p;
+    };
+    if (listId === 0) {
+      const live = (await umi.rpc.getAccount(list)).data.slice(67, 99);
+      if (Buffer.compare(Buffer.from(live), rootFor(places))) throw new Error('the list on chain is not the one of SELLER_LIST');
+    } else await publishPlaces(places, `the updater publishes ${places.length} sellers with their good days`);
+    if (await exists(policy)) await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true)], [3], [owner])], 'owner closes the old policy');
+    await send([ix([meta(policy, false, true), meta(owner.publicKey, true, true), meta(s.asset), meta(agentKey.publicKey), meta(s.mint), meta(SYSTEM), meta(list)],
+      [12, ...u64($(20)), ...u64($(50)), ...u64(2 * 86_400), 14, 28, ...u64($(1)), ...u64($(5))], [owner])], 'owner writes a v4 policy: 20 a payment, 50 a day; under 14 good days 1 a day in all, under 28 good days 5 a day in all');
+    const before = await Promise.all([...shops, known, proven].map(balance));
+    await refused([payTrust($(20), shops[0])], 'the stolen agent key pays 20.00 to the thief\'s new shop', 0x4c1d);
+    await send([payTrust($(1), shops[0])], 'it gets 1.00 there, the most that new sellers get in a day');
+    await refused([payTrust($(0.01), shops[0])], '0.01 more to the same shop', 0x4c1d);
+    await refused([payTrust($(0.01), shops[1])], '0.01 to the thief\'s second shop', 0x4c1d);
+    await refused([payTrust($(0.01), shops[2])], '0.01 to the thief\'s third shop', 0x4c1d);
+    await refused([payTrust($(20), shops[1], 30)], '20.00 to the second shop, saying it has 30 good days', 0x4c13);
+    await send([payTrust($(4), known)], '4.00 to a seller with 20 good days');
+    await refused([payTrust($(0.01), known)], '0.01 more to it', 0x4c1d);
+    await send([payTrust($(20), proven)], '20.00 to a seller with 30 good days');
+    await refused([payTrust($(20.01), proven)], '20.01 to it', 0x4c11);
+    const want = [1, 0, 0, 4, 20].map($);
+    if (listId !== 0) {
+      places = placesWith({ [shops[1]]: 28 }); tree = treeFor(places);
+      await publishPlaces(places, 'three weeks later in the tests: the second shop has 28 good days');
+      await send([payTrust($(20), shops[1])], '20.00 to it, and the owner signed nothing');
+      want[1] = $(20);
+    }
+    const got = (await Promise.all([...shops, known, proven].map(balance))).map((b, i) => b - before[i]);
+    if (got.some((g, i) => g !== want[i])) { console.error(`FAIL: received ${got}, expected ${want}`); process.exitCode = 1; }
+    const d = Buffer.from((await umi.rpc.getAccount(policy)).data);
+    console.log(`policy ${policy}: ${d.length} bytes, version ${d[0]}, spent ${d.readBigUInt64LE(154)}, under 14 good days ${d.readBigUInt64LE(220)}, under 28 ${d.readBigUInt64LE(228)}`);
+    console.log(`program ${PROGRAM}  list ${list}`);
     process.exit(process.exitCode || 0);
   }
 

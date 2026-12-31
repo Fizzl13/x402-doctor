@@ -9,7 +9,7 @@ const os = require('node:os');
 const { once } = require('node:events');
 const { execFile } = require('node:child_process');
 const { getAddressEncoder, getAddressDecoder, getBase58Decoder, getBase64Encoder, getTransactionDecoder, getCompiledTransactionMessageDecoder } = require('@solana/kit');
-const { signerFrom, accountsFor, problemWith, isStale, unknownBlocked, publishInstruction, publishList, GENESIS } = require('../lib/list-publisher');
+const { signerFrom, placesFor, rootFor, proofsFor, problemWith, isStale, unknownBlocked, publishInstruction, publishList, GENESIS } = require('../lib/list-publisher');
 const { leafOf, nodeOf, rootOf, tokenAccountOf, SOLANA, USDC_MINT } = require('../lib/seller-list');
 const { CLUSTERS } = require('../lib/limits-policy');
 
@@ -19,10 +19,12 @@ const { program: PROGRAM, lists: [LIST] } = CLUSTERS.devnet.v3;
 const KEY = crypto.createHash('sha256').update('a test key').digest('hex');
 const NOW = Date.parse('2026-12-23T04:00:00Z');
 const NONE = { extra: {}, blocked: {} };
+const accountsFor = (...a) => placesFor(...a).map((p) => p.account);
+const chainRoot = (file, o = NONE) => rootFor(placesFor(file, o)); // the file's own root is of the accounts alone
 
 async function listFile({ n = 3, day = '2026-12-23', built = '2026-12-23T03:40:00.000Z', name = 'seller', ...over } = {}) {
   const sellers = [];
-  for (let i = 0; i < n; i++) { const pay_to = addr(`${name} ${i}`); sellers.push({ pay_to, token_account: await tokenAccountOf(pay_to) }); }
+  for (let i = 0; i < n; i++) { const pay_to = addr(`${name} ${i}`); sellers.push({ pay_to, token_account: await tokenAccountOf(pay_to), good_days: 7 + (i % 24) }); }
   sellers.sort((a, b) => (a.token_account < b.token_account ? -1 : 1));
   return { version: 1, network: SOLANA, mint: USDC_MINT, index_day: day, built, root: rootOf(sellers.map((s) => s.token_account)).toString('hex'), total: n, sellers, ...over };
 }
@@ -81,8 +83,8 @@ test('the key: 64 random hex characters, and an error never shows what was in it
 test('publishes once, then has nothing to do until the next scan', async () => {
   const signer = await signerFrom(KEY), chain = fakeChain({ updater: signer.address }), file = await listFile();
   const r = await run(chain, file);
-  assert.deepEqual([r.status, r.sequence, r.total, r.root, r.before.total], ['published', 6, 3, file.root, 0]);
-  assert.equal(chain.s.root.toString('hex'), file.root);
+  assert.deepEqual([r.status, r.sequence, r.total, r.root, r.before.total], ['published', 6, 3, chainRoot(file).toString('hex'), 0]);
+  assert.deepEqual(chain.s.root, chainRoot(file));
   assert.equal((await run(chain, file)).status, 'up_to_date');
   assert.equal(chain.s.sent, 1);
   // The same sellers from a newer scan: published again, for its age.
@@ -116,6 +118,8 @@ test('refuses a file of an old scan, one that does not add up, and an empty one'
     'no sellers': await listFile({ n: 0 }),
     'not as many': { ...good, total: 9 },
     'not its own': { ...good, sellers: [{ ...good.sellers[0], pay_to: other }, ...good.sellers.slice(1)] },
+    'without a number of good days': { ...good, sellers: good.sellers.map((s, i) => (i ? s : { ...s, good_days: undefined })) },
+    'number of good days': { ...good, sellers: good.sellers.map((s, i) => (i ? s : { ...s, good_days: 256 })) },
     'not the root': { ...good, root: 'ab'.repeat(32) },
     twice: { ...good, sellers: [good.sellers[0], good.sellers[0], good.sellers[1]] },
     'not a seller list': { ...good, mint: other },
@@ -201,7 +205,7 @@ test('the transaction it names is the one that landed; a chain clock behind ours
 test('a seller blocked while the last scan is too old: the list is paused, once', async () => {
   const { address } = await signerFrom(KEY);
   const old = await listFile({ day: '2026-12-20', built: '2026-12-20T03:40:00.000Z' });
-  const live = { updater: address, root: Buffer.from(old.root, 'hex'), total: 3 };
+  const live = { updater: address, root: chainRoot(old), total: 3 };
   const blocked = { [old.sellers[0].pay_to]: 'key stolen' };
   const chain = fakeChain(live);
   await assert.rejects(run(chain, old), /not of today or yesterday/);
@@ -213,10 +217,30 @@ test('a seller blocked while the last scan is too old: the list is paused, once'
   assert.equal(chain.s.sent, 1);
   assert.equal((await run(chain, await listFile(), { blocked })).status, 'published', 'a new scan opens it again');
   // Already off the chain before the file got old: no reason to pause.
-  const gone = accountsFor(old, { extra: {}, blocked });
-  const without = fakeChain({ ...live, root: rootOf(gone), total: 2 });
+  const gone = chainRoot(old, { extra: {}, blocked });
+  const without = fakeChain({ ...live, root: gone, total: 2 });
   await assert.rejects(run(without, old, { blocked }), /not of today or yesterday/);
   assert.equal(without.s.sent, 0);
+});
+
+test('the good days are under the root: one day more is another list, and each proof fits its own policy', async () => {
+  const file = await listFile({ n: 6 }), extra = { devnet: { accounts: [addr('t1'), addr('t2')], days: { [addr('t1')]: 20 } } };
+  const places = placesFor(file, { extra, blocked: {} }), root = rootFor(places);
+  assert.deepEqual(places.map((p) => p.account), [...file.sellers.map((s) => s.token_account), addr('t1'), addr('t2')].sort());
+  assert.deepEqual([addr('t1'), addr('t2')].map((a) => places.find((p) => p.account === a).days), [20, 0], 'without a number: the least');
+  const sha = (...b) => crypto.createHash('sha256').update(Buffer.concat(b.map((x) => Buffer.from(x)))).digest();
+  places.forEach(({ account, days }, i) => {
+    const p = proofsFor(places, i), key = enc.encode(account);
+    const said = (d) => nodeOf(sha([0], key), sha([2], key, [d]));
+    assert.equal(p.days, days);
+    assert.deepEqual(p.v4.reduce(nodeOf, said(days)), root);
+    assert.notDeepEqual(p.v4.reduce(nodeOf, said(days + 1)), root);
+    assert.deepEqual(p.v3.reduce(nodeOf, leafOf(account)), root, 'v3: as before, one step longer');
+    assert.equal(p.v3.length, p.v4.length + 1);
+  });
+  const older = { ...file, sellers: file.sellers.map((s, i) => (i ? s : { ...s, good_days: s.good_days + 1 })) };
+  assert.equal(await problemWith(older, { now: NOW }), null);
+  assert.notDeepEqual(chainRoot(older), chainRoot(file));
 });
 
 test('a full list still has room for the test sellers: the sellers known shortest make it', async () => {
@@ -229,7 +253,10 @@ test('a full list still has room for the test sellers: the sellers known shortes
 
 test('the committed test sellers and blocklist are used', async () => {
   const file = await listFile(), extra = require('../lib/seller-list-extra.json').devnet.accounts, blocked = require('../lib/seller-list-blocked.json');
-  assert.equal(extra.length, 3); // two of limits.mjs, one of "Rob my agent"
+  assert.equal(extra.length, 6); // five of limits.mjs, one of "Rob my agent"
+  const { days } = require('../lib/seller-list-extra.json').devnet;
+  assert.deepEqual(Object.keys(days), extra);
+  assert.ok(Object.values(days).every((n) => Number.isInteger(n) && n >= 0 && n <= 30));
   assert.ok(extra.every((a) => accountsFor(file).includes(a)));
   const chain = fakeChain({ updater: (await signerFrom(KEY)).address });
   const name = file.sellers[0].pay_to;
@@ -242,17 +269,17 @@ test('the committed test sellers and blocklist are used', async () => {
 
 test('a refresh with the same sellers whose send was lost is not reported as done', async () => {
   const { address } = await signerFrom(KEY), file = await listFile();
-  const chain = fakeChain({ updater: address, root: Buffer.from(file.root, 'hex'), total: 3, drop: ['never arrived'] });
+  const chain = fakeChain({ updater: address, root: chainRoot(file), total: 3, drop: ['never arrived'] });
   const r = await run(chain, file);
   assert.deepEqual([r.status, r.sequence, chain.s.sent, chain.s.at], ['published', 6, 2, NOW]);
 });
 
 test('one seller swapped for another is another list; one root with another count too', async () => {
   const { address } = await signerFrom(KEY), file = await listFile(), other = await listFile({ name: 'other' });
-  const chain = fakeChain({ updater: address, root: Buffer.from(other.root, 'hex'), total: 3, at: NOW });
+  const chain = fakeChain({ updater: address, root: chainRoot(other), total: 3, at: NOW });
   assert.equal((await run(chain, file)).status, 'published');
-  assert.equal(chain.s.root.toString('hex'), file.root);
-  const count = fakeChain({ updater: address, root: Buffer.from(file.root, 'hex'), total: 4, at: NOW });
+  assert.deepEqual(chain.s.root, chainRoot(file));
+  const count = fakeChain({ updater: address, root: chainRoot(file), total: 4, at: NOW });
   assert.equal((await run(count, file)).status, 'published');
 });
 
@@ -283,7 +310,7 @@ test('a confirmed update that is not on chain when read back is tried again; the
 
 test('right after a seller was blocked, a file that cannot be published pauses the list, whatever is wrong with it', async () => {
   const { address } = await signerFrom(KEY), good = await listFile();
-  const live = { updater: address, root: Buffer.from(good.root, 'hex'), total: 3 };
+  const live = { updater: address, root: chainRoot(good), total: 3 };
   const old = await listFile({ n: 2, day: '2026-12-20', built: '2026-12-20T03:40:00.000Z' }); // without the blocked one
   for (const file of [old, {}, null, { ...good, total: 1, sellers: [null] }, await listFile({ n: 0 }), { ...good, root: 'ab'.repeat(32) }]) {
     const chain = fakeChain(live);
@@ -295,7 +322,7 @@ test('right after a seller was blocked, a file that cannot be published pauses t
   }
   const chain = fakeChain(live);
   assert.equal((await run(chain, good, { urgent: true })).status, 'published', 'a good file is simply published');
-  const same = fakeChain({ ...live, root: Buffer.from(old.root, 'hex'), total: 2 });
+  const same = fakeChain({ ...live, root: chainRoot(old), total: 2 });
   await assert.rejects(run(same, old, { urgent: true }), /not published/);
   assert.equal(same.s.sent, 0, 'the chain already is what this file asks');
 });
@@ -351,7 +378,7 @@ test('the command: publishes, looks, proves, and ends in an error after a pause'
     assert.deepEqual([dry.code, chain.s.sent], [0, 0], dry.out);
     assert.match((await cmd('--list', f, '--proof', seller.pay_to)).out, /not the one of this file/);
     const done = await cmd('--list', f);
-    assert.deepEqual([done.code, chain.s.sent, chain.s.total], [0, 1, 3 + 3], done.out);
+    assert.deepEqual([done.code, chain.s.sent, chain.s.total], [0, 1, 3 + 6], done.out);
     // What the job for the second signature gets: the version on chain, after a publish, and never after a look.
     assert.equal(told(), `sequence=${chain.s.sequence}\nroot=${chain.s.root.toString('hex')}\n`);
     fs.rmSync(outputs);
