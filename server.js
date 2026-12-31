@@ -29,6 +29,7 @@ const { x402TrustTxtRoute } = require('./lib/x402-trust-txt');
 const { ALGORITHM, verifyReceipt, AUTHORITY, SERVICE } = require('./lib/receipt');
 const { didDocument } = require('./lib/offer-receipt');
 const { securityHeaders } = require('./lib/security-headers');
+const { servePayAgain } = require('./lib/pay-again');
 const { securityTxtRoute } = require('./lib/security-txt');
 const { headGuard } = require('./lib/head-guard');
 const { nohumansClaim } = require('./lib/nohumans-claim');
@@ -684,6 +685,7 @@ function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./c
   // The game's textures, shapes and fonts likewise (its pages ask for them with ?v=).
   for (const dir of ['media', 'vendor', 'game/t', 'game/f', 'game/kit']) app.use(`/${dir}`, express.static(path.join(__dirname, 'public', dir), { maxAge: '7d', index: false }));
   app.use(express.static(path.join(__dirname, 'public')));
+  app.get('/pay-again.js', servePayAgain); // for the pay buttons on the home page
 
   // Intentionally broken x402 endpoint for demos and videos: a price written
   // as dollars instead of atomic units, and a Solana option without a fee
