@@ -1101,7 +1101,6 @@ test("where the chain can't be read, the first word on a payment without an end 
 });
 
 test("whether a payment was sent before, while the store is away: nobody can say, until that has lasted a while", async () => {
-  const { createUsedIds } = require("../lib/payment-retry");
   const no = async () => { throw new Error("away"); }, payment = { x402Version: 2, accepted: { scheme: "exact", network: BASE }, payload: { signature: "0x1", authorization: { from: PAY_TO, nonce: FIRST, validBefore: "9999999999" } } };
   let clock = Date.now();
   const used = createUsedIds({ store: { get: no, put: no, claim: no, replace: no, del: no }, now: () => clock, awayMs: 60_000, log: { warn() {} } });

@@ -28,7 +28,7 @@ function esm(text, { source }) {
 }
 function code(file, to) {
   const out = read(`lib/${file}`).replace(new RegExp(`lib/(${FILES})\\.js`, "g"), (_, name) => `${to}${name}.js`)
-    .replaceAll("lib/mpp-pay.js", to ? `${to}mpp-pay.cjs` : "mpp-pay.js").replaceAll(" (lib/after-end.js)", "").replaceAll("(lib/sealed-delivery.js)", "(x402 Doctor's)");
+    .replaceAll("lib/mpp-pay.js", to ? `${to}mpp-pay.cjs` : "mpp-pay.js").replaceAll(" (lib/after-end.js)", "").replaceAll(" (lib/buy/once.js)", " (x402 Doctor's Fizzl Buy)").replaceAll("(lib/sealed-delivery.js)", "(x402 Doctor's)");
   return without(out, /lib\//, "a path the other repository doesn't have");
 }
 
