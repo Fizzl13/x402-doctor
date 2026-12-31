@@ -76,7 +76,7 @@
         <div class="card"><svg viewBox="0 0 240 176" width="100%" aria-hidden="true" fill="#a9d9a0"></svg><p><b class="count">Known sellers</b><br>14 to 27 good days</p><p class="note">with the new ones, <b>$5</b> a day</p><svg viewBox="0 0 240 12" width="100%" aria-hidden="true"><rect width="240" height="12" rx="6" fill="#f4f8f7" opacity=".1"/><rect width="24" height="12" rx="6" fill="#a9d9a0"/></svg></div>
         <div class="card"><svg viewBox="0 0 240 176" width="100%" aria-hidden="true" fill="#61f5c3"></svg><p><b class="count">Proven sellers</b><br>28 good days and up</p><p class="note">the whole day limit, <b>$50</b></p><svg viewBox="0 0 240 12" width="100%" aria-hidden="true"><rect width="240" height="12" rx="6" fill="#f4f8f7" opacity=".1"/><rect width="240" height="12" rx="6" fill="#61f5c3"/></svg></div>
       </div>
-      <p class="note">Every dot is a real seller on <span id="dots">the list</span>. The amounts are an example, the ones of my test agent on devnet: each owner picks their own days and amounts. The number of good days sits under the same root on Solana as the seller, so an agent cannot make a shop older than it is. A thief who waits four weeks is held by the ordinary day limit only, and a good day means that a shop asked for its payment correctly, not that its work was good. For the oldest sellers, days before 22 December 2026 come from an older test that looked at the shop, not at its Solana option.</p>
+      <p class="note">Every dot is a real seller on <span id="dots">the list</span>. The amounts are an example, the ones of my test agent on devnet: each owner picks their own days and amounts. The number of good days sits under the same root on Solana as the seller, so an agent cannot make a shop older than it is. A thief who waits four weeks is held by the ordinary day limit only, and a good day means that a shop asked for its payment correctly, not that its work was good. For the oldest sellers, days before 22 December 2026 come from the scan's older history, which kept that the shop worked, not whether its Solana option did.</p>
     </div>
   </section>
 
@@ -153,6 +153,7 @@ ${(p.trust_steps || []).map((s) => `      <li>Sellers with fewer than ${esc(s.un
 }).catch(() => { document.getElementById('src').textContent = 'Could not read the chain right now.'; });
 // One dot for every seller on the list, filled from the bottom of its step.
 fetch('/api/v1/seller-list').then((r) => r.json()).then((d) => {
+  if (!d.trust) return; // the list could not be read
   document.getElementById('dots').textContent = `the list of ${d.index_day}`;
   document.querySelectorAll('#steps .card').forEach((card, i) => {
     const n = Number(d.trust.sellers[i]), name = card.querySelector('.count');
