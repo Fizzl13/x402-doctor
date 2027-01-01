@@ -264,3 +264,34 @@ test("the largest real tools on every network: a 500-character description and a
   assert.ok(worst > 0);
   console.log(`# worst PAYMENT-REQUIRED header with three more accepts: ${worst} bytes`);
 });
+
+// The page for people (public/tools.html, /tools): served with a link preview, linked from the home page and every
+// footer, in the sitemap, and the list it reads says what a tool can be paid with.
+test("/tools: the page, its links, and the networks in the list", async (t) => {
+  const { createApp } = require("../server.js");
+  const app = createApp({ env: {}, trustIndex: { lookup: async () => null, seller: async () => ({ resources: 0 }), summary: () => null, refresh: async () => {} }, status: { snapshot: async () => ({}) } });
+  const web = await new Promise((ok) => { const s = app.listen(0, "127.0.0.1", () => ok(s)); });
+  t.after(() => web.close());
+  const base = `http://127.0.0.1:${web.address().port}`;
+  const res = await fetch(`${base}/tools`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /text\/html/);
+  const html = await res.text();
+  assert.match(html, /property="og:title"/);
+  for (const s of ['<script src="/tools.js?v=1" defer></script>', 'href="https://forge.fizzl.eu/"', 'href="/api/v1/tools"', 'id="list"', 'id="q"', 'id="count"', 'id="nets"']) assert.ok(html.includes(s), s);
+  const js = await (await fetch(`${base}/tools.js`)).text();
+  assert.match(js, /fetch\('\/api\/v1\/tools'\)/);
+  assert.match(js, /can't be loaded/);
+  const home = await (await fetch(`${base}/`)).text();
+  assert.match(home, /<a href="\/tools"><b>Tools to buy<\/b>/);
+  assert.match(home, /<a href="\/tools">Tools to buy<\/a><\/div>/);
+  assert.match(await (await fetch(`${base}/sitemap.xml`)).text(), /<loc>https:\/\/x402-doctor\.fizzl\.eu\/tools<\/loc>/);
+
+  const s = await service({ env: { CELO_USDT: "off" } });
+  try {
+    const list = await (await fetch(`${s.base}/api/v1/tools`)).json();
+    assert.deepEqual(list.pay_with.map((n) => n.name), ["Base", "X Layer", "Monad", "Polygon", "Arbitrum", "Avalanche"]);
+    assert.deepEqual(list.pay_with.find((n) => n.name === "X Layer").coins, "USD₮0");
+    assert.equal(list.pay_with[0].coins, "USDC");
+  } finally { s.close(); }
+});

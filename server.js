@@ -1226,6 +1226,8 @@ function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./c
   const statusBoard = status || createStatus({ trustIndex });
   app.get('/status', page('status.html', '/status'));
   app.get('/sellers', page('sellers.html', '/sellers'));
+  // x402 Forge's tools sold here (lib/forge-resale.js), for people: the page reads GET /api/v1/tools.
+  app.get('/tools', page('tools.html', '/tools'));
   // The repair recipes as public pages, made from lib/recipes.js (lib/recipe-book.js, lib/recipe-pages/).
   const recipePages = require('./lib/recipe-pages');
   const recipePage = (res, file, pagePath, fill) => res.type('html').send(pageMeta.render(path.join(__dirname, 'lib', 'recipe-pages', file), { path: pagePath, fill }));
