@@ -9,11 +9,12 @@ const { dayFiles } = require('../scripts/hf-days');
 const { card } = require('../scripts/hf-export');
 
 const file = (day, line = '["https://a.example/x",{"h":"g","v":"go"}]') => ({ name: `trust-records-${day}.ndjson.gz`, state: 'uploaded', browser_download_url: `https://github.com/f/${day}`, gz: zlib.gzipSync(`${line}\n`) });
-function net(files, there) {
+function net(files, there, fail = {}) {
   const asked = [];
   return { asked, fetchImpl: async (url, o = {}) => {
     const u = new URL(url);
     asked.push(url);
+    if (fail[u.host]-- > 0) return new Response('{}', { status: 503 });
     if (u.host === 'huggingface.co') { assert.equal(u.pathname, '/api/datasets/me/index/tree/main/days'); return there ? Response.json(there.map((d) => ({ type: 'file', path: `days/trust-records-${d}.ndjson.gz` }))) : new Response('{}', { status: 404 }); }
     if (u.host === 'api.github.com') { assert.equal(o.headers.authorization, 'Bearer t'); return Response.json([{ tag_name: 'v1', assets: [file('2027-01-09')] }, { tag_name: 'trust-records-2026-12', assets: files }]); }
     const f = files.find((x) => x.browser_download_url === url);
@@ -22,7 +23,7 @@ function net(files, there) {
 }
 const run = async (n, log = { warn() {} }) => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-days-'));
-  const added = await dayFiles({ dataset: 'me/index', out, fetchImpl: n.fetchImpl, githubToken: 't', log });
+  const added = await dayFiles({ dataset: 'me/index', out, fetchImpl: n.fetchImpl, githubToken: 't', log, pause: async () => {} });
   const has = (f) => fs.existsSync(path.join(out, f));
   const result = { added, recount: has('recount.mjs'), days: has('days') ? fs.readdirSync(path.join(out, 'days')) : [], bytes: has(`days/${added[0]}`) ? fs.readFileSync(path.join(out, 'days', added[0])) : null };
   fs.rmSync(out, { recursive: true });
@@ -48,7 +49,17 @@ test('a broken or refused file is left out, the others go on; without any file t
   assert.deepEqual((await run(net(files, null), { warn: (m) => said.push(m) })).added, [name('2027-01-03')]);
   assert.match(said.join('\n'), /12-31.*HTTP 502\n.*01-01.*not added.*\n.*01-02.*nohumans/);
   assert.deepEqual(await run(net([file('2026-12-30')], null)), { added: [], recount: false, days: [], bytes: null });
-  assert.equal((await run(net([files[0]], null))).recount, false, 'the only file refused: nothing to recount yet');
+  assert.equal((await run(net(files, null))).recount, false, "the card's example is the first day: not without that file");
+  const network = file('2026-12-31', '["https://a.example/x",{"h":"g","pt":{"eip155:8453":"aa","dn":"25f94a2a5c"}}]');
+  assert.deepEqual((await run(net([network], null))).added, [name('2026-12-31')], 'a network a seller called "dn" is no delivery result');
+  assert.deepEqual((await run(net([file('2026-12-31', '["https://a.example/x",{"h":"\u2028","dn":["2026-12-29","verified"]}]')], null))).added, []);
+});
+
+test('a list that fails is asked again; without the releases the card keeps what the dataset has', async () => {
+  const files = [file('2026-12-31'), file('2027-01-01')];
+  assert.equal((await run(net(files, null, { 'huggingface.co': 2, 'api.github.com': 2 }))).added.length, 2);
+  assert.deepEqual(await run(net(files, ['2026-12-31'], { 'api.github.com': 3 })), { added: [], recount: true, days: [], bytes: null });
+  await assert.rejects(run(net(files, null, { 'huggingface.co': 3 })), /huggingface\.co answered 503/);
 });
 
 test('the card tells how to recount a day, only when the files are there', () => {

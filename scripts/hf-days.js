@@ -14,16 +14,29 @@ const FIRST = '2026-12-31';
 const REPO = 'Fizzl13/x402-doctor';
 const NAME = /^trust-records-(\d{4}-\d{2}-\d{2})\.ndjson\.gz$/;
 
-async function getJson(url, { fetchImpl, token, missing = null }) {
-  const res = await fetchImpl(url, { headers: token ? { authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(60000) });
-  if (res.status === 404 && missing) return missing;
-  if (!res.ok) throw new Error(`${new URL(url).host} answered ${res.status}`);
-  return res.json();
+const nameOf = (day) => `trust-records-${day}.ndjson.gz`;
+// A delivery result of nohumans.directory in a record is a list. A seller can offer a network called "dn", which makes
+// a text under that name in `pt`; that is not one.
+const NOHUMANS = /^\["(?:[^"\\]|\\.)*",\{[^\n]*"dn":\[/m;
+
+async function getJson(url, { fetchImpl, token, missing = null, pause }) {
+  for (let tries = 1; ; tries++) {
+    try {
+      const res = await fetchImpl(url, { headers: token ? { authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(60000) });
+      if (res.status === 404 && missing) return missing;
+      if (!res.ok) throw new Error(`${new URL(url).host} answered ${res.status}`);
+      return await res.json();
+    } catch (err) {
+      if (tries === 3) throw err;
+      await pause(tries * 5000);
+    }
+  }
 }
 
-async function dayFiles({ dataset, out, fetchImpl = fetch, githubToken, log = console }) {
-  const there = new Set((await getJson(`https://huggingface.co/api/datasets/${dataset}/tree/main/days?limit=1000`, { fetchImpl, missing: [] })).map((f) => path.posix.basename(f.path)));
-  const releases = await getJson(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { fetchImpl, token: githubToken });
+async function dayFiles({ dataset, out, fetchImpl = fetch, githubToken, log = console, pause = (ms) => new Promise((done) => { setTimeout(done, ms); }) }) {
+  const there = new Set((await getJson(`https://huggingface.co/api/datasets/${dataset}/tree/main/days?limit=1000`, { fetchImpl, missing: [], pause })).map((f) => path.posix.basename(f.path)));
+  let releases = [];
+  try { releases = await getJson(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { fetchImpl, token: githubToken, pause }); } catch (err) { log.warn(`::warning::no new day files: ${err.message}`); }
   const files = releases.filter((r) => r.tag_name.startsWith('trust-records-')).flatMap((r) => r.assets).filter((a) => a.state === 'uploaded' && NAME.exec(a.name)?.[1] >= FIRST && !there.has(a.name));
   if (!files.length && !there.size) return [];
   fs.mkdirSync(path.join(out, 'days'), { recursive: true });
@@ -34,13 +47,13 @@ async function dayFiles({ dataset, out, fetchImpl = fetch, githubToken, log = co
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const gz = Buffer.from(await res.arrayBuffer());
       const text = zlib.gunzipSync(gz).toString('utf8'); // whole, or this throws
-      if (/^\["(?:[^"\\]|\\.)*",\{.*"dn":/m.test(text)) throw new Error('holds delivery results of nohumans.directory');
+      if (NOHUMANS.test(text)) throw new Error('holds delivery results of nohumans.directory');
       fs.writeFileSync(path.join(out, 'days', a.name), gz);
       added.push(a.name);
     } catch (err) { log.warn(`::warning::${a.name} not added: ${err.message}`); }
   }
-  // The card tells about the day files when this script is there (scripts/hf-export.js).
-  if (added.length || there.size) fs.copyFileSync(path.join(__dirname, 'recount.mjs'), path.join(out, 'recount.mjs'));
+  // The card tells about the day files when this script is there (scripts/hf-export.js), with the first day as its example.
+  if (there.has(nameOf(FIRST)) || added.includes(nameOf(FIRST))) fs.copyFileSync(path.join(__dirname, 'recount.mjs'), path.join(out, 'recount.mjs'));
   return added;
 }
 

@@ -169,7 +169,7 @@ ${spot.length ? `- \`data/spot_buys.jsonl\`: what came back when x402 Doctor act
   - The XRP Ledger (\`xrpl:0\`, RLUSD or USDC): payments marked by an x402 client (t54's SourceTag 804681468, or @x402/xrpl's InvoiceID); a cashed Check of x402's batch settlement counts once. To the payout addresses in this index.
   - Stellar (\`stellar:pubnet\`, Circle's USDC): Soroban transfers that the payer authorized and a facilitator sent, to the payout addresses in this index and to the accounts the x402 facilitators (OpenZeppelin, agent402.tools) delivered USDC to.
   - Algorand (\`algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=\`, USDC ASA 31566704): transfers in an atomic group whose fee another transaction paid (the facilitator's fee pooling), to the payout addresses in this index and to the addresses GoPlausible's facilitator settled payments for.
-` : ''}${days ? `- \`days/trust-records-<day>.ndjson.gz\`: all records of one day, one line each, exactly as they were registered on chain. From 31 December 2026; a day's file follows the day after.
+` : ''}${days ? `- \`days/trust-records-<day>.ndjson.gz\`: all records of one day, one line each, exactly the lines the fingerprint on chain was made from. From 31 December 2026; a day's file follows the day after.
 - \`recount.mjs\`: recounts such a file.
 
 ## Recount a day yourself
