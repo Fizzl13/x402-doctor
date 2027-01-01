@@ -4,9 +4,13 @@
 //   node scripts/payout-moves.js <folder with the day files> [first day] [last day]
 //
 // One line of a day file is [endpoint, record]; record.pt holds one fingerprint of the payout address per network. A move:
-// the same endpoint, on the same network, has another fingerprint than in the last file that had one. A network that is
-// new or gone is no move. Endpoints are counted per site (lib/site.js). A site that moves on 20 days or more hands out
-// addresses as it goes, as payment processors do; it is counted apart.
+// the same endpoint, on the same network, has another fingerprint than the last time it was tested. A network that is
+// new or gone is no move; a second address added on a network is one (the fingerprint covers them together).
+//
+// Only days on which the endpoint was tested and could be paid count (the last letter of record.h is g or c): on other
+// days the record keeps the address of before, which says nothing about that day. Endpoints are counted per site
+// (lib/site.js): one domain, or on shared hosting one host name. A site that moves on 20 days or more hands out addresses
+// as it goes, as payment processors do; it is counted apart.
 'use strict';
 
 const fs = require('node:fs');
@@ -22,26 +26,33 @@ const weeks = (moves, days) => (days ? Math.round((moves / days) * 7 * 10000) / 
 
 function counter() {
   const last = new Map(); // endpoint -> { site, print per network }
-  const sites = new Map(); // site -> { first, days, moves: [{ day, moved, known }] }
+  const sites = new Map(); // site -> { first, days, had (every print seen there, per network), moves: [{ day, moved, known, fresh, nets }] }
   let days = 0;
   let today = new Map();
   const add = (endpoint, record) => {
-    if (!record?.pt) return;
+    if (!record?.pt || !/[gc]$/.test(record.h || '')) return;
     let e = last.get(endpoint);
     if (!e) { const h = host(endpoint); if (!h) return; e = { site: siteOf(h), pt: {} }; last.set(endpoint, e); }
     let t = today.get(e.site);
-    if (!t) { t = { moved: 0, known: 0 }; today.set(e.site, t); }
+    if (!t) { t = { moved: 0, known: 0, fresh: 0, nets: new Set(), prints: new Set() }; today.set(e.site, t); }
     const nets = Object.entries(record.pt);
     if (nets.some(([net]) => e.pt[net])) t.known += 1;
-    if (nets.some(([net, print]) => e.pt[net] && e.pt[net] !== print)) t.moved += 1;
-    for (const [net, print] of nets) e.pt[net] = print;
+    const other = nets.filter(([net, print]) => e.pt[net] && e.pt[net] !== print);
+    if (other.length) {
+      t.moved += 1;
+      for (const [net] of other) t.nets.add(net);
+      const had = sites.get(e.site)?.had; // up to the day before
+      if (other.some(([net, print]) => !had?.has(`${net} ${print}`))) t.fresh += 1;
+    }
+    for (const [net, print] of nets) { e.pt[net] = print; t.prints.add(`${net} ${print}`); }
   };
   const endDay = (day) => {
     days += 1;
     for (const [site, t] of today) {
-      const s = sites.get(site) || { first: day, days: 0, moves: [] };
+      const s = sites.get(site) || { first: day, days: 0, moves: [], had: new Set() };
       s.days += 1;
-      if (t.moved) s.moves.push({ day, ...t });
+      if (t.moved) s.moves.push({ day, moved: t.moved, known: t.known, fresh: t.fresh, nets: [...t.nets] });
+      for (const x of t.prints) s.had.add(x);
       sites.set(site, s);
     }
     today = new Map();
@@ -59,17 +70,22 @@ function counter() {
     const later = rest.filter((s) => s.first !== start);
     const early = rest.filter((s) => s.first === start);
     const siteDays = (list) => list.reduce((a, s) => a + s.days - 1, 0);
+    const alone = several.filter((m) => m.moved === 1);
+    const perNet = (s) => s.moves.reduce((a, m) => { for (const n of m.nets) a[n] = (a[n] || 0) + 1; return a; }, {});
     return {
-      days, endpoints: last.size, sites: all.length,
+      days, endpoints: last.size, sites: all.length, seen_on_one_day: all.filter((s) => s.days === 1).length,
       same_address: all.length - moved.length - often.length, moved: moved.length, new_address_often: often.length,
-      seen_the_whole_time: { sites: whole.length, moved: whole.filter((s) => s.moves.length && s.moves.length < OFTEN).length, new_address_often: whole.filter((s) => s.moves.length >= OFTEN).length },
-      moves: events.length, moved_once: moved.filter((s) => s.moves.length === 1).length,
+      seen_the_whole_time: { sites: whole.length, same_address: whole.filter((s) => !s.moves.length).length, moved: whole.filter((s) => s.moves.length && s.moves.length < OFTEN).length, new_address_often: whole.filter((s) => s.moves.length >= OFTEN).length },
+      often: often.map((s) => ({ days_with_a_move: s.moves.length, of_days: s.days - 1, moves_per_network: perNet(s) })),
+      moves: events.length, moves_to_an_address_the_site_already_had: events.filter((m) => !m.fresh).length, moved_once: moved.filter((s) => s.moves.length === 1).length,
       sites_with_several_endpoints: {
         moves: several.length,
         all_at_once: several.filter((m) => m.moved === m.known).length,
         a_part: several.filter((m) => m.moved > 1 && m.moved < m.known).length,
-        one_alone: several.filter((m) => m.moved === 1).length,
-        one_alone_three_or_more_stayed: several.filter((m) => m.moved === 1 && m.known >= 4).length,
+        one_alone: alone.length,
+        one_alone_three_or_more_stayed: alone.filter((m) => m.known >= 4).length,
+        one_alone_to_an_address_new_to_the_site: alone.filter((m) => m.fresh).length,
+        one_alone_to_a_new_address_three_or_more_stayed: alone.filter((m) => m.fresh && m.known >= 4).length,
       },
       per_1000_site_weeks: {
         all: weeks(events.length, siteDays(rest)),
@@ -84,12 +100,19 @@ function counter() {
 
 async function main([folder, from = '0000', to = '9999'] = []) {
   if (!folder) throw new Error('usage: node scripts/payout-moves.js <folder with the day files> [first day] [last day]');
-  const files = fs.readdirSync(folder).map((f) => [f, FILE.exec(f)?.[1]]).filter(([, day]) => day && day >= from && day <= to).sort((a, b) => (a[1] < b[1] ? -1 : 1));
+  const byDay = new Map(); // one file per day, also when it is there both packed and unpacked
+  for (const f of fs.readdirSync(folder).sort()) { const day = FILE.exec(f)?.[1]; if (day && day >= from && day <= to) byDay.set(day, f); }
+  const files = [...byDay].map(([day, f]) => [f, day]).sort((a, b) => (a[1] < b[1] ? -1 : 1));
   if (!files.length) throw new Error(`no day files (trust-records-YYYY-MM-DD.ndjson.gz) in ${folder}`);
   const c = counter();
   for (const [file, day] of files) {
     const raw = fs.createReadStream(path.join(folder, file));
-    for await (const line of readline.createInterface({ input: file.endsWith('.gz') ? raw.pipe(zlib.createGunzip()) : raw, crlfDelay: Infinity })) if (line) c.add(...JSON.parse(line));
+    for await (const line of readline.createInterface({ input: file.endsWith('.gz') ? raw.pipe(zlib.createGunzip()) : raw, crlfDelay: Infinity })) {
+      if (!line) continue;
+      let row;
+      try { row = JSON.parse(line); } catch { throw new Error(`${file} has a line that is no JSON: download it again`); }
+      c.add(...row);
+    }
     c.endDay(day);
   }
   return { from: files[0][1], to: files[files.length - 1][1], ...c.result() };
