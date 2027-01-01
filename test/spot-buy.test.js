@@ -506,6 +506,12 @@ test('Forge tools from its catalog: Base at most $0.01, forge.fizzl.eu only, the
   assert.equal(flat.url, 'https://forge.fizzl.eu/p/flat', 'the Forge targets are left as they were');
   assert.deepEqual(Object.fromEntries(moved.skipped.map((s) => [s.slug, s.why])), { nulls: "not in Doctor's list", edge: "not in Doctor's list" });
   assert.deepEqual(viaDoctor(targets, null).targets, [], 'no list, nothing to pay');
+  assert.equal(dFlat.requirePayTo, DOCTOR_TOOLS.payTo, 'only a 402 naming our payout wallet is paid');
+  assert.deepEqual(viaDoctor([{ url: 'https://forge.fizzl.eu/p/x', request: { url: 'https://forge.fizzl.eu/p/x' } }], doctorList).skipped.map((s) => s.why), ['no slug']);
+  // Listed and stale on Doctor's tool URLs: one Bazaar entry per tool, a fresh one is left alone.
+  const dNow = Date.parse('2027-01-01T20:00:00Z');
+  const dDue = staleRoutes([{ resource: 'https://x402-doctor.fizzl.eu/api/v1/tool/flat', quality: { lastCalledAt: '2027-01-01T19:25:00Z' } }, { resource: 'https://x402-doctor.fizzl.eu/api/v1/diagnose', quality: { lastCalledAt: '2026-11-01T00:00:00Z' } }], { routes: moved.targets, now: dNow, staleDays: 21 });
+  assert.deepEqual(dDue.map((d) => d.slug), ['nested', 'none'], 'flat was paid today; another Doctor route says nothing about a tool');
   assert.deepEqual(viaDoctor(null, doctorList), { targets: [], skipped: [] });
 
   // Listed and stale: a listed tool paid within --days is left alone; unlisted and stale ones are due, oldest first.
