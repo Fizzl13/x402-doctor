@@ -5,11 +5,14 @@
 //
 // Writes, from the published trust-data files only (nothing is fetched or paid):
 //   hf/data/endpoints.jsonl  every endpoint in today's scan: verdict, reasons, price, networks, category, 30-day record
-//   hf/data/daily.csv        go / caution / no_go per day over the history in index.json
+//   hf/data/daily.jsonl      go / caution / no_go per day over the history in index.json (and as daily.csv)
 //   hf/data/spot_buys.jsonl  every purchase of the weekly spot-buy (--spot: the spot-data branch's results/ folder)
-//   hf/data/onchain_payments.csv  x402 payments per payout address per day on Base, Solana, the XRP Ledger, Stellar and Algorand
-//                            (--payments: payments.json, and the other networks' files, comma-separated)
+//   hf/data/onchain_payments.jsonl  x402 payments per payout address per day on Base, Solana, the XRP Ledger, Stellar and Algorand
+//                            (--payments: payments.json, and the other networks' files, comma-separated; and as onchain_payments.csv)
 //   hf/README.md             the dataset card, with today's counts (and the day files, when scripts/hf-days.js put them there)
+//
+// Hugging Face reads every table of a dataset with one reader, so all tables the card names are JSON lines: a CSV among
+// them shows an error instead of a table. The two CSV files are for those who already download them.
 'use strict';
 
 const fs = require('fs');
@@ -132,12 +135,13 @@ size_categories:
 configs:
 - config_name: endpoints
   data_files: data/endpoints.jsonl
+  default: true
 - config_name: daily
-  data_files: data/daily.csv${spot.length ? `
+  data_files: data/daily.jsonl${spot.length ? `
 - config_name: spot_buys
   data_files: data/spot_buys.jsonl` : ''}${payments.length ? `
 - config_name: onchain_payments
-  data_files: data/onchain_payments.csv` : ''}
+  data_files: data/onchain_payments.jsonl` : ''}
 ---
 
 # x402 Trust Index
@@ -158,12 +162,12 @@ Scan of **${date}**: ${rows.length.toLocaleString('en-US')} endpoints, ${payable
   - \`same_service_endpoints\`: how many of the seller's endpoints are the same service (one per coin, city or ticker)
   - \`days_checked\`, \`days_payable\`, \`payable_ratio\`, and \`history\`: one letter per day, oldest first (\`g\` go, \`c\` caution, \`n\` no_go, \`x\` error, \`-\` not listed that day)
   - \`description\`: the seller's own description, cut at 300 characters
-- \`data/daily.csv\`: \`date, go, caution, no_go, checked\` for every day in the history.
+- \`data/daily.jsonl\` (and \`daily.csv\`): \`date, go, caution, no_go, checked\` for every day in the history.
 ${spot.length ? `- \`data/spot_buys.jsonl\`: what came back when x402 Doctor actually paid. Every week it buys a random sample of up to 30 endpoints that are \`go\` here (one per seller, at most $0.05 each, USDC on Base, from a dedicated wallet) with the example input from the seller's own listing. ${spot.length} purchases so far:
   - \`date\`, \`run\`, \`url\`, \`host\`, \`price_usd\`, \`charged_usd\` (measured on chain)
   - \`result\`: \`delivered\`, \`off_schema\` (an answer that doesn't match the declared schema), \`empty\`, \`charged_not_delivered\`, \`payment_rejected\` (asked to pay again, not charged), \`error_not_charged\` or \`payment_failed\`
   - \`status\`, \`reason\`, \`answer_s\` (seconds from the first request to the paid answer), \`timed_out\`, \`request\` (\`example\`: the listing's own example input)
-` : ''}${payments.length ? `- \`data/onchain_payments.csv\`: real payments. Per payout address and per UTC day (the last 8): \`date, pay_to, payments, usd, payers\` (different paying wallets), \`day_coverage\` (the share of that day that was read) and \`network\` (CAIP-2). Only payments settled the way x402 settles count:
+` : ''}${payments.length ? `- \`data/onchain_payments.jsonl\` (and \`onchain_payments.csv\`): real payments. Per payout address and per UTC day (the last 8): \`date, pay_to, payments, usd, payers\` (different paying wallets), \`day_coverage\` (the share of that day that was read) and \`network\` (CAIP-2). Only payments settled the way x402 settles count:
   - Base (\`eip155:8453\`): USDC that the payer signed with EIP-3009 (\`transferWithAuthorization\`), to the payout addresses in this index. Plain transfers, Permit2 and Circle Gateway batches don't count; x402 Doctor's own test wallet is left out.
   - Solana (USDC): transfers whose network fee a facilitator named in the sellers' offers paid (\`extra.feePayer\`), to the payout addresses in this index.
   - The XRP Ledger (\`xrpl:0\`, RLUSD or USDC): payments marked by an x402 client (t54's SourceTag 804681468, or @x402/xrpl's InvoiceID); a cashed Check of x402's batch settlement counts once. To the payout addresses in this index.
@@ -215,6 +219,8 @@ CC BY 4.0: free to use, share and adapt with credit to "x402 Trust Index by x402
 `;
 }
 
+const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+
 function main() {
   const index = readIndex(arg('index', 'trust-data/index.json'));
   if (!index || !index.resources) { console.error('hf-export: no index.json'); process.exit(1); }
@@ -223,12 +229,14 @@ function main() {
   const rows = endpointRows(index, categories);
   const daily = dailyRows(index);
   fs.mkdirSync(path.join(out, 'data'), { recursive: true });
-  fs.writeFileSync(path.join(out, 'data', 'endpoints.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  fs.writeFileSync(path.join(out, 'data', 'endpoints.jsonl'), jsonl(rows));
+  fs.writeFileSync(path.join(out, 'data', 'daily.jsonl'), jsonl(daily.map(({ date, go, caution, no_go, checked }) => ({ date, go, caution, no_go, checked }))));
   fs.writeFileSync(path.join(out, 'data', 'daily.csv'), ['date,go,caution,no_go,checked', ...daily.map((d) => `${d.date},${d.go},${d.caution},${d.no_go},${d.checked}`)].join('\n') + '\n');
   const date = (index.days || []).slice(-1)[0] || String(index.updated || '').slice(0, 10);
   const spot = spotRows(arg('spot', null));
-  if (spot.length) fs.writeFileSync(path.join(out, 'data', 'spot_buys.jsonl'), spot.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  if (spot.length) fs.writeFileSync(path.join(out, 'data', 'spot_buys.jsonl'), jsonl(spot));
   const payments = paymentRows(...String(arg('payments', '')).split(',').filter(Boolean).map(readJson));
+  if (payments.length) fs.writeFileSync(path.join(out, 'data', 'onchain_payments.jsonl'), jsonl(payments));
   if (payments.length) fs.writeFileSync(path.join(out, 'data', 'onchain_payments.csv'), ['date,pay_to,payments,usd,payers,day_coverage,network', ...payments.map((p) => `${p.date},${p.pay_to},${p.payments},${p.usd},${p.payers},${p.day_coverage},${p.network}`)].join('\n') + '\n');
   fs.writeFileSync(path.join(out, 'README.md'), card({ date, rows, daily, sanctions: index.sanctions, spot, payments, days: fs.existsSync(path.join(out, 'recount.mjs')) }));
   console.log(`hf-export: ${rows.length} endpoints, ${daily.length} days, ${spot.length} spot-buy purchases, ${payments.length} payment rows → ${out}`);

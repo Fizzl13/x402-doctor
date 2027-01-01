@@ -1,8 +1,8 @@
 name: Trust Index to Hugging Face
 
 # After the Trust Index scan, and by hand: publishes the day's Trust Index as an open dataset on Hugging Face
-# (data/endpoints.jsonl, data/daily.csv, the weekly spot-buy purchases data/spot_buys.jsonl, the on-chain payments
-# data/onchain_payments.csv (Base, Solana, the XRP Ledger, Stellar and Algorand) and the dataset card, from scripts/hf-export.js). Reads only the published trust-data,
+# (data/endpoints.jsonl, data/daily.jsonl, the weekly spot-buy purchases data/spot_buys.jsonl, the on-chain payments
+# data/onchain_payments.jsonl (Base, Solana, the XRP Ledger, Stellar and Algorand) and the dataset card, from scripts/hf-export.js; daily and onchain_payments also as CSV). Reads only the published trust-data,
 # spot-data and payments-data branches and the day files on the releases (days/, scripts/hf-days.js); nothing is scanned, fetched from sellers or paid. It also keeps the dataset in
 # a Hugging Face collection, "x402 agent payments" (skipped when the token may not write collections).
 #
