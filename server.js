@@ -837,7 +837,7 @@ function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./c
   // What a vault's owner signed, sent to X Layer on Fizzl's network fee (lib/vault-send.js). GET: whether it does that now. Off without VAULT_SEND_KEY.
   const vaultSender = vaultSend || createVaultSend({ env, sanctions: paidApi.sanctions });
   app.get('/api/v1/vault/send', vaultLimit, async (_req, res) => res.set('cache-control', 'no-store').json(await vaultSender.status()));
-  app.post('/api/v1/vault/send', rateLimit({ windowMs: limits.windowMs, max: limits.max, what: 'transactions' }), express.json({ limit: '32kb' }), async (req, res) => {
+  app.post('/api/v1/vault/send', rateLimit({ windowMs: limits.windowMs, max: limits.max, what: 'transactions', keyOf: visitorKeyOf }), express.json({ limit: '32kb' }), async (req, res) => {
     res.set('cache-control', 'no-store');
     try { res.json(await vaultSender.send(req.body ?? {}, visitorKeyOf(req.ip))); } catch (err) {
       const known = err instanceof SendError;

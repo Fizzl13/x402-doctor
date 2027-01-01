@@ -82,7 +82,7 @@ node vault-agent.mjs agent-key.json "https://…" --max 0.01     # buys: the ans
 ```
 
 It is [`cli.mjs`](cli.mjs) and what it uses in one file (`npm run build`), and a module too: `import { vaultPayer, openAgentFile } from "./vault-agent.mjs"`. It pays a seller on Base through Fizzl Pay by itself;
-`--direct-only` turns that off. It refuses the owner's key file.
+`--direct-only` turns that off. It refuses the owner's key file, makes the file of `--out` before it pays and never overwrites one, and when the seller's answer is there but not yet whether the money moved, it gives the answer first and then waits for that.
 
 [`agent.mjs`](agent.mjs) is `fetch` for an agent with a vault. The key it holds can pay listed sellers inside the rules, and nothing else.
 

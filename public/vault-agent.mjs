@@ -5739,7 +5739,7 @@ var init_secp256k1 = __esm({
 });
 
 // cli.mjs
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -7281,7 +7281,7 @@ function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fizzl.eu",
     const { n, block, payload } = await mine;
     const id = required.extensions?.["payment-identifier"], extensions = id?.info ? { "payment-identifier": { ...id, info: { ...id.info, id: `vault_${randomUUID()}` } } } : null;
     const header = b64.write({ x402Version: 2, ...required.resource ? { resource: required.resource } : {}, accepted: option, payload, ...extensions ? { extensions } : {} });
-    return { first, payment: { n, block, to: payload.authorization.to, value: BigInt(option.amount), authorization: payload.authorization, header, payload, option, request: { url, init } } };
+    return { first, payment: { n, block, signed: performance.now(), to: payload.authorization.to, value: BigInt(option.amount), authorization: payload.authorization, header, payload, option, request: { url, init } } };
   }
   async function pay(url, init = {}, { max, through, afuel, direct } = {}) {
     const { first, payment: payment2 } = await prepare(url, init, max, through, afuel, direct);
@@ -7289,12 +7289,31 @@ function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fizzl.eu",
   }
   pay.look = (url, init = {}, { max, through, direct } = {}) => prepare(url, init, max, through, void 0, direct);
   pay.again = (payment2) => send(payment2);
+  async function whole({ response, error, payment: payment2 }) {
+    if (!response) return { response, error, payment: payment2, cut: true };
+    const parts = [];
+    let cut = null;
+    try {
+      for await (const part of response.body ?? []) parts.push(part);
+    } catch (e) {
+      cut = e;
+    }
+    const body = await new Blob(parts).arrayBuffer(), { status, statusText, headers } = response;
+    return { response: new Response(body.byteLength ? body : null, { status, statusText, headers }), error: cut, payment: payment2, cut: Boolean(cut) };
+  }
   pay.finish = async (url, init = {}, terms = {}) => {
-    let { response, error, payment: payment2 } = await pay(url, init, terms);
-    if (payment2 && !response) ({ response, error, payment: payment2 } = await send(payment2));
+    let got = await whole(await pay(url, init, terms));
+    if (got.payment && got.cut) {
+      const more = await whole(await send(got.payment));
+      got = more.response || !got.response ? more : { ...got, payment: more.payment };
+    }
+    let { response, error, payment: payment2 } = got;
     if (payment2?.paid === null) {
-      const left = Number(payment2.authorization.validBefore) - Math.floor(Date.now() / 1e3) + 5;
-      if (left > 0) await new Promise((r) => setTimeout(r, left * (pause / 2)));
+      const a = payment2.authorization, seconds = Math.ceil(Number(BigInt(a.validBefore) - BigInt(a.validAfter)) - 60 + 5 - (performance.now() - payment2.signed) / 1e3);
+      if (seconds > 0) {
+        await terms.waiting?.({ response, error, payment: payment2, seconds });
+        await new Promise((r) => setTimeout(r, seconds * (pause / 2)));
+      }
       payment2 = { ...payment2, paid: await landed(payment2) };
     }
     return { response, error, payment: payment2 };
@@ -7310,7 +7329,7 @@ var HELP = `node vault-agent.mjs <the agent's key file>                       th
 node vault-agent.mjs <the agent's key file> <url> [--max 0.01]    buy from this x402 address
   --max 0.01       the most this call may cost; without it, what the vault allows for one payment
   --method POST    --body '{"q":"…"}'
-  --out file       write the answer to a file
+  --out file       write the answer to a new file
   --direct-only    pay only sellers that take USD₮0 on X Layer. Otherwise one that only takes USDC on Base is paid through Fizzl Pay: 2% more, at least $0.002
   --afuel          first the free checks at x402 Doctor of the AFUEL wallet that is linked to the vault
   --dry-run        ask the seller and X Layer, and pay nothing`;
@@ -7351,11 +7370,11 @@ ${HELP}`);
 `);
       out(stopped ? "Its owner stopped it: it pays nobody now.\n" : `It pays at most ${dollars(rules.perPayment)} at a time, ${rules.perDay} times a day (UTC). ${day.next === null ? "All of today's payments are used." : `Used today: ${day.used}.`}
 `);
-      const hosts = [...new Set((r?.sellers ?? []).flatMap((s) => s.hosts ?? []))].map(clean2).sort();
+      const other = r?.on_chain?.list && r.on_chain.list.toLowerCase() !== rules.list.toLowerCase(), hosts = [...new Set((other ? [] : r?.sellers ?? []).flatMap((s) => s.hosts ?? []))].map(clean2).sort();
       out(hosts.length ? `It may pay these sellers directly:
 ${hosts.map((h) => `  ${h}`).join("\n")}
 And through Fizzl Pay, sellers on Base that passed the daily test for a week.
-` : "The seller list can't be read now.\n");
+` : other ? "It follows another seller list than x402 Doctor's, and this program only knows that one.\n" : "The seller list can't be read now.\n");
       return 0;
     }
     if (stopped) throw new Error("The owner stopped this vault: it pays nobody now.");
@@ -7364,23 +7383,52 @@ And through Fizzl Pay, sellers on Base that passed the daily test for a week.
     const terms = { max: o.max ?? rules.perPayment, ...o["direct-only"] ? {} : { through: FIZZL_PAY } };
     const what = (p) => `${dollars(p.value)}${p.request.url === url ? "" : " (Fizzl Pay, for the seller)"}, payment ${p.n + 1} of ${rules.perDay} today`;
     if (o["dry-run"]) {
-      const { first, payment: payment3 } = await pay.look(url, init, terms);
-      say(payment3 ? `X Layer would let this through: ${what(payment3)}. Nothing was paid.` : first.ok ? `The seller asks no money (HTTP ${first.status}).` : `The seller refuses before any payment (HTTP ${first.status}): ${clean2(await first.text())}`);
-      return payment3 || first.ok ? 0 : 1;
+      const { first, payment: payment2 } = await pay.look(url, init, terms);
+      say(payment2 ? `X Layer would let this through: ${what(payment2)}. Nothing was paid.` : first.ok ? `The seller asks no money (HTTP ${first.status}).` : `The seller refuses before any payment (HTTP ${first.status}): ${clean2(await first.text())}`);
+      return payment2 || first.ok ? 0 : 1;
     }
-    const { response, error, payment: payment2 } = await pay.finish(url, init, { ...terms, ...o.afuel ? { afuel: true } : {} });
-    say(payment2 ? `${{ true: "Paid", false: "Not paid, and it can't be any more", null: "Not known if it was paid" }[payment2.paid]}: ${what(payment2)}.${payment2.transaction ? ` https://www.oklink.com/x-layer/tx/${payment2.transaction}` : ""}` : "Nothing was paid: the seller asked no money.");
-    if (!response) {
-      say(`No answer: ${clean2(error?.message)}`);
-      return 1;
+    let to = null, given = false, written = false;
+    if (o.out) try {
+      to = openSync(o.out, "wx");
+    } catch (e) {
+      throw new Error(e.code === "EEXIST" ? `Nothing was paid: ${o.out} is there already. Give --out another name.` : `Nothing was paid: ${o.out} can't be made (${e.code}).`);
     }
-    const body = Buffer.from(await response.arrayBuffer());
-    if (!response.ok) say(`HTTP ${response.status}`);
-    if (o.out && response.ok) {
-      writeFileSync(o.out, body);
-      say(`Written to ${o.out} (${body.length} bytes).`);
-    } else out(body);
-    return response.ok && payment2?.paid !== false && payment2?.paid !== null ? 0 : 1;
+    const give = async (response) => {
+      given = true;
+      const body = Buffer.from(await response.arrayBuffer());
+      if (!response.ok) say(`HTTP ${response.status}`);
+      if (to !== null && response.ok) try {
+        writeFileSync(to, body);
+        written = true;
+        say(`Written to ${o.out} (${body.length} bytes).`);
+        return;
+      } catch (e) {
+        say(`Could not write to ${o.out}: ${clean2(e.message)}. The answer:`);
+      }
+      out(body);
+    };
+    try {
+      const { response, error, payment: payment2 } = await pay.finish(url, init, { ...terms, ...o.afuel ? { afuel: true } : {}, waiting: async ({ response: r, payment: p, seconds }) => {
+        if (r) await give(r);
+        say(`${r ? "That is the seller's answer. " : ""}It is not known yet if ${dollars(p.value)} was paid. Waiting for that, ${seconds} seconds at most. Don't buy it again before you know.`);
+      } });
+      say(payment2 ? `${{ true: "Paid", false: "Not paid, and it can't be any more", null: "Not known if it was paid" }[payment2.paid]}: ${what(payment2)}.${payment2.transaction ? ` The seller gives this transaction: https://www.oklink.com/x-layer/tx/${payment2.transaction}` : ""}` : "Nothing was paid: the seller asked no money.");
+      if (!response) {
+        say(`No answer: ${clean2(error?.message)}`);
+        return 1;
+      }
+      if (!given) await give(response);
+      if (error) say(`The answer stopped halfway: ${clean2(error.message)}`);
+      return response.ok && !error && payment2?.paid !== false && payment2?.paid !== null ? 0 : 1;
+    } finally {
+      if (to !== null) {
+        closeSync(to);
+        if (!written) try {
+          unlinkSync(o.out);
+        } catch {
+        }
+      }
+    }
   } catch (e) {
     say(e instanceof NotPaid ? `Nothing was paid (${e.code}): ${clean2(e.message)}` : clean2(e.message));
     return 1;

@@ -5,7 +5,7 @@
 //   node vault-agent.mjs agent-key.json https://… --max 0.01     buys: the answer goes to stdout, what was paid to stderr
 //
 // Or in code: import { vaultPayer, openAgentFile } from "./vault-agent.mjs".
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { FIZZL_PAY, NotPaid, vaultPayer } from "./agent.mjs";
@@ -17,7 +17,7 @@ const HELP = `node vault-agent.mjs <the agent's key file>                       
 node vault-agent.mjs <the agent's key file> <url> [--max 0.01]    buy from this x402 address
   --max 0.01       the most this call may cost; without it, what the vault allows for one payment
   --method POST    --body '{"q":"…"}'
-  --out file       write the answer to a file
+  --out file       write the answer to a new file
   --direct-only    pay only sellers that take USD₮0 on X Layer. Otherwise one that only takes USDC on Base is paid through Fizzl Pay: 2% more, at least $0.002
   --afuel          first the free checks at x402 Doctor of the AFUEL wallet that is linked to the vault
   --dry-run        ask the seller and X Layer, and pay nothing`;
@@ -43,8 +43,8 @@ export async function main(argv, { ask = rpc(), fetchImpl = (...a) => fetch(...a
       const day = await today(ask, state), r = await fetchImpl(`${DOCTOR}/api/v1/vault/list`, { signal: AbortSignal.timeout(15_000) }).then((a) => a.json()).catch(() => null);
       out(`The vault ${state.vault} has ${dollars(state.balance)}.\n`);
       out(stopped ? "Its owner stopped it: it pays nobody now.\n" : `It pays at most ${dollars(rules.perPayment)} at a time, ${rules.perDay} times a day (UTC). ${day.next === null ? "All of today's payments are used." : `Used today: ${day.used}.`}\n`);
-      const hosts = [...new Set((r?.sellers ?? []).flatMap((s) => s.hosts ?? []))].map(clean).sort();
-      out(hosts.length ? `It may pay these sellers directly:\n${hosts.map((h) => `  ${h}`).join("\n")}\nAnd through Fizzl Pay, sellers on Base that passed the daily test for a week.\n` : "The seller list can't be read now.\n");
+      const other = r?.on_chain?.list && r.on_chain.list.toLowerCase() !== rules.list.toLowerCase(), hosts = [...new Set((other ? [] : r?.sellers ?? []).flatMap((s) => s.hosts ?? []))].map(clean).sort();
+      out(hosts.length ? `It may pay these sellers directly:\n${hosts.map((h) => `  ${h}`).join("\n")}\nAnd through Fizzl Pay, sellers on Base that passed the daily test for a week.\n` : other ? "It follows another seller list than x402 Doctor's, and this program only knows that one.\n" : "The seller list can't be read now.\n");
       return 0;
     }
     if (stopped) throw new Error("The owner stopped this vault: it pays nobody now.");
@@ -57,13 +57,27 @@ export async function main(argv, { ask = rpc(), fetchImpl = (...a) => fetch(...a
       say(payment ? `X Layer would let this through: ${what(payment)}. Nothing was paid.` : first.ok ? `The seller asks no money (HTTP ${first.status}).` : `The seller refuses before any payment (HTTP ${first.status}): ${clean(await first.text())}`);
       return payment || first.ok ? 0 : 1;
     }
-    const { response, error, payment } = await pay.finish(url, init, { ...terms, ...(o.afuel ? { afuel: true } : {}) });
-    say(payment ? `${{ true: "Paid", false: "Not paid, and it can't be any more", null: "Not known if it was paid" }[payment.paid]}: ${what(payment)}.${payment.transaction ? ` https://www.oklink.com/x-layer/tx/${payment.transaction}` : ""}` : "Nothing was paid: the seller asked no money.");
-    if (!response) { say(`No answer: ${clean(error?.message)}`); return 1; }
-    const body = Buffer.from(await response.arrayBuffer());
-    if (!response.ok) say(`HTTP ${response.status}`);
-    if (o.out && response.ok) { writeFileSync(o.out, body); say(`Written to ${o.out} (${body.length} bytes).`); } else out(body);
-    return response.ok && payment?.paid !== false && payment?.paid !== null ? 0 : 1;
+    // The file is there before anything is paid, and never one that was there already.
+    let to = null, given = false, written = false;
+    if (o.out) try { to = openSync(o.out, "wx"); } catch (e) { throw new Error(e.code === "EEXIST" ? `Nothing was paid: ${o.out} is there already. Give --out another name.` : `Nothing was paid: ${o.out} can't be made (${e.code}).`); }
+    const give = async (response) => {
+      given = true;
+      const body = Buffer.from(await response.arrayBuffer());
+      if (!response.ok) say(`HTTP ${response.status}`);
+      if (to !== null && response.ok) try { writeFileSync(to, body); written = true; say(`Written to ${o.out} (${body.length} bytes).`); return; } catch (e) { say(`Could not write to ${o.out}: ${clean(e.message)}. The answer:`); }
+      out(body);
+    };
+    try {
+      const { response, error, payment } = await pay.finish(url, init, { ...terms, ...(o.afuel ? { afuel: true } : {}), waiting: async ({ response: r, payment: p, seconds }) => {
+        if (r) await give(r);
+        say(`${r ? "That is the seller's answer. " : ""}It is not known yet if ${dollars(p.value)} was paid. Waiting for that, ${seconds} seconds at most. Don't buy it again before you know.`);
+      } });
+      say(payment ? `${{ true: "Paid", false: "Not paid, and it can't be any more", null: "Not known if it was paid" }[payment.paid]}: ${what(payment)}.${payment.transaction ? ` The seller gives this transaction: https://www.oklink.com/x-layer/tx/${payment.transaction}` : ""}` : "Nothing was paid: the seller asked no money.");
+      if (!response) { say(`No answer: ${clean(error?.message)}`); return 1; }
+      if (!given) await give(response);
+      if (error) say(`The answer stopped halfway: ${clean(error.message)}`);
+      return response.ok && !error && payment?.paid !== false && payment?.paid !== null ? 0 : 1;
+    } finally { if (to !== null) { closeSync(to); if (!written) try { unlinkSync(o.out); } catch { /* gone already */ } } }
   } catch (e) { say(e instanceof NotPaid ? `Nothing was paid (${e.code}): ${clean(e.message)}` : clean(e.message)); return 1; }
 }
 

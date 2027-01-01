@@ -12,8 +12,8 @@ import { AgentVault, AgentVaultFactory, CROOK, HOME, MockToken, agent, other, ow
 
 const { createVaultSend, SendError, A_VISITOR, A_DAY, GAS_CAP } = createRequire(import.meta.url)("../../../lib/vault-send.js");
 const salt = (n) => `0x${n.toString(16).padStart(64, "0")}`;
-async function scene({ sanctions, key = generatePrivateKey(), hook = () => {} } = {}) {
-  const w = await world(), code = (await w.call(AgentVaultFactory, w.factory, "code")).result, node = chain(w), sent = [], x = { w, code, hook, balance: 10n ** 16n, sent, lost: null };
+async function scene({ sanctions, key = generatePrivateKey(), hook = () => {}, ...more } = {}) {
+  const w = await world(), code = (await w.call(AgentVaultFactory, w.factory, "code")).result, node = chain(w), sent = [], x = { w, code, node, hook, balance: 10n ** 16n, sent, lost: null };
   w.now = Math.floor(Date.now() / 1000);
   const fetchImpl = async (url, init) => {
     const { id, method, params } = JSON.parse(init.body);
@@ -25,7 +25,7 @@ async function scene({ sanctions, key = generatePrivateKey(), hook = () => {} } 
     } catch (e) { if (e.silent) throw e; return Response.json({ id, error: { code: e.code ?? -32000, message: e.message, data: e.data } }); }
   };
   x.clock = Date.now();
-  x.fizzl = createVaultSend({ env: { VAULT_SEND_KEY: key }, fetchImpl, sanctions, contracts: { factory: w.factory, list: w.list, code }, pauseMs: 1, now: () => x.clock });
+  x.fizzl = createVaultSend({ env: { VAULT_SEND_KEY: key }, fetchImpl, sanctions, contracts: { factory: w.factory, list: w.list, code }, pauseMs: 1, now: () => x.clock, ...more });
   x.rules = (o = {}) => W.rulesOf({ agent: agent.address, list: w.list, perPayment: usd(0.05), perDay: 20, ...o });
   x.make = (n = 1, o = {}, by = owner) => W.createCall({ factory: w.factory, code, owner: by, rules: x.rules(o), salt: salt(n) });
   x.read = (v) => W.readVault(node, v, { code });
@@ -104,7 +104,7 @@ test("many at once go one after the other, each with its own number; too many ar
 test("the next one goes out only when the last one is in a block", async () => {
   const x = await scene(), seen = []; let early = 5;
   x.hook = (m) => { if (m === "eth_sendRawTransaction") seen.push("send"); if (m === "eth_getTransactionReceipt") { seen.push("look"); if (early-- > 0) return null; } };
-  const both = await Promise.all([x.fizzl.send(x.make(1)), x.fizzl.send(x.make(2))]); assert.equal(new Set(both.map((r) => r.transaction)).size, 2);
+  const both = await Promise.all([x.fizzl.send(x.make(1), "one"), x.fizzl.send(x.make(2), "two")]); assert.equal(new Set(both.map((r) => r.transaction)).size, 2);
   assert.deepEqual(seen.slice(0, 8), ["send", ...Array(6).fill("look"), "send"]);
 });
 
@@ -128,4 +128,58 @@ test("the account that pays has a key of this server and appears in no answer bu
   const key = generatePrivateKey(), x = await scene({ key }); const r = await x.fizzl.send(x.make());
   assert.equal(x.fizzl.address, privateKeyToAccount(key).address);
   assert.ok(!JSON.stringify([r, await x.fizzl.status()]).includes(key.slice(2, 20)));
+});
+
+// ---- what the first review found
+
+const silent = () => { throw Object.assign(new Error("no network"), { silent: true }); }, first = (u) => u.includes("rpc.xlayer.tech");
+const funded = async (x, o = {}) => { const { vault, to, data } = x.make(1, o); await x.fizzl.send({ to, data }, "maker"); await x.w.call(MockToken, x.w.token, "mint", [vault, usd(5)]); return vault; };
+
+test("a withdrawal whose answer got lost is found again, not signed a second time", async () => {
+  const x = await scene(), vault = await funded(x), s = await x.read(vault), n = x.sent.length; let lost = false; const offered = [];
+  // The first node takes it and says nothing, and knows nothing of it afterwards; the second has it in a block already.
+  x.hook = async (m, p, u) => {
+    if (m === "eth_sendRawTransaction") { offered.push(p[0]); if (first(u) && !lost) { lost = true; await x.node(m, p); silent(); } throw new Error("nonce too low"); }
+    if (lost && first(u) && m === "eth_getTransactionByHash") return null;
+  };
+  const r = await x.fizzl.send(W.withdrawCall(s, owner, { to: HOME, amount: usd(5) }), "me"); x.hook = () => {};
+  assert.equal(new Set(offered).size, 1); assert.equal(await x.w.balance(HOME), usd(5)); assert.equal((await x.node("eth_getTransactionReceipt", [r.transaction])).status, "0x1"); assert.equal(x.sent.length, n);
+});
+
+test("no clear answer and not to be found: it says that it may have been sent, and only once", async () => {
+  const x = await scene(), vault = await funded(x), s = await x.read(vault); let offered = 0;
+  x.hook = (m) => { if (m === "eth_sendRawTransaction") { offered++; throw new Error("internal error"); } if (m === "eth_getTransactionByHash") return null; };
+  await assert.rejects(x.fizzl.send(W.withdrawCall(s, owner, { to: HOME, amount: usd(1) }), "me"), (e) => e.code === "unclear" && /may have been sent/.test(e.message) && !/Nothing was sent/.test(e.message)); assert.equal(offered, 2);
+});
+
+test("a clear refusal of every node is no transaction", async () => {
+  const x = await scene(); x.hook = (m) => { if (m === "eth_sendRawTransaction") throw new Error("insufficient funds for gas * price + value"); };
+  await refused(x.fizzl.send(x.make(), "me"), "closed"); assert.equal(x.sent.length, 0); assert.deepEqual(await x.fizzl.status(), { open: false, why: "closed" });
+  x.hook = () => {}; x.clock += 61_000; await x.fizzl.send(x.make(), "me"); assert.equal(x.sent.length, 1);
+});
+
+test("one visitor has one place, what can't go through has none, and there is one left for who stops an agent", async () => {
+  const x = await scene(), vault = await funded(x), s = await x.read(vault); let go; const gate = new Promise((r) => { go = r; });
+  x.hook = (m) => (m === "eth_gasPrice" ? gate.then(() => undefined) : undefined);
+  const all = Array.from({ length: 6 }, (_, i) => x.fizzl.send(x.make(i + 10), `v${i}`)); await new Promise((r) => setTimeout(r, 300));
+  await refused(x.fizzl.send(x.make(20), "v0"), "busy"); await refused(x.fizzl.send(x.make(21), "late"), "busy");
+  await assert.rejects(x.fizzl.send(x.make(20), "v0"), /still on its way/); // not because it is full
+  await refused(x.fizzl.send({ to: CROOK, data: W.setRulesCall(s, owner, { ...s.rules, perDay: 0 }).data }, "junk"), "not_a_vault"); await refused(x.fizzl.send(W.withdrawCall({ ...s, ownerHash: other.hash }, other, { to: CROOK, amount: 1n }), "junk"), "refused");
+  const stop = x.fizzl.send(W.setRulesCall(s, owner, { ...s.rules, perDay: 0 }), "v1"); await new Promise((r) => setTimeout(r, 300)); go();
+  await Promise.all([...all, stop]); assert.equal((await x.read(vault)).rules.perDay, 0);
+  await x.fizzl.send(x.make(20), "v0"); // its place is free again
+});
+
+test("the day has an end for everybody, and stopping an agent a number of its own", async () => {
+  const x = await scene({ aDay: 2 }), vault = await funded(x); await x.fizzl.send(x.make(2), "b"); await refused(x.fizzl.send(x.make(3), "c"), "used_up"); assert.deepEqual(await x.fizzl.status(), { open: false, why: "used_up" });
+  let s = await x.read(vault); await x.fizzl.send(W.setRulesCall(s, owner, { ...s.rules, perDay: 0 }), "c"); s = await x.read(vault); assert.equal(s.rules.perDay, 0);
+  await refused(x.fizzl.send(W.setRulesCall(s, owner, { ...s.rules, perPayment: 0n }), "d"), "used_up"); // stopped already: a change like any other
+  assert.equal(x.sent.length, 3);
+});
+
+test("one that never gets into a block holds the others up for a while, not for ever, and who waited too long is not sent", async () => {
+  const x = await scene({ landsMs: 60 }); x.hook = (m) => (m === "eth_getTransactionReceipt" ? null : undefined);
+  const t = Date.now(); await Promise.all([x.fizzl.send(x.make(1), "a"), x.fizzl.send(x.make(2), "b")]); assert.ok(Date.now() - t >= 60 && Date.now() - t < 3000); assert.equal(x.sent.length, 2);
+  const y = await scene({ landsMs: 400, patienceMs: 100 }); y.hook = x.hook; const [, late] = await Promise.allSettled([y.fizzl.send(y.make(1), "a"), y.fizzl.send(y.make(2), "b")]);
+  assert.equal(late.reason?.code, "busy"); assert.equal(y.sent.length, 1);
 });

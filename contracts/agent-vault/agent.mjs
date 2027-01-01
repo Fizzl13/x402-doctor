@@ -139,7 +139,7 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
     // With an id of its own, where the seller keeps answers by one: then the same payment once more gets the answer that was lost.
     const id = required.extensions?.["payment-identifier"], extensions = id?.info ? { "payment-identifier": { ...id, info: { ...id.info, id: `vault_${randomUUID()}` } } } : null;
     const header = b64.write({ x402Version: 2, ...(required.resource ? { resource: required.resource } : {}), accepted: option, payload, ...(extensions ? { extensions } : {}) });
-    return { first, payment: { n, block, to: payload.authorization.to, value: BigInt(option.amount), authorization: payload.authorization, header, payload, option, request: { url, init } } };
+    return { first, payment: { n, block, signed: performance.now(), to: payload.authorization.to, value: BigInt(option.amount), authorization: payload.authorization, header, payload, option, request: { url, init } } };
   }
   async function pay(url, init = {}, { max, through, afuel, direct } = {}) {
     const { first, payment } = await prepare(url, init, max, through, afuel, direct);
@@ -149,14 +149,26 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
   pay.look = (url, init = {}, { max, through, direct } = {}) => prepare(url, init, max, through, undefined, direct);
   /** The same payment once more, for when no answer came. It can't cost twice. A seller without payment ids can refuse it as already paid. */
   pay.again = (payment) => send(payment);
-  /** pay, and if no answer came the same payment once more, and then until it is known whether the money moved (five minutes at most). */
+  // The whole answer, or as much of it as came and why it stopped.
+  async function whole({ response, error, payment }) {
+    if (!response) return { response, error, payment, cut: true };
+    const parts = []; let cut = null;
+    try { for await (const part of response.body ?? []) parts.push(part); } catch (e) { cut = e; }
+    const body = await new Blob(parts).arrayBuffer(), { status, statusText, headers } = response;
+    return { response: new Response(body.byteLength ? body : null, { status, statusText, headers }), error: cut, payment, cut: Boolean(cut) };
+  }
+  /** pay, with the whole answer. When it didn't come, or not all of it, the same payment once more; and then it waits until it is known whether the
+   *  money moved, for as long as the payment can still be used (five minutes at most). `waiting({ response, error, payment, seconds })` gets what
+   *  there is before that wait. */
   pay.finish = async (url, init = {}, terms = {}) => {
-    let { response, error, payment } = await pay(url, init, terms);
-    if (payment && !response) ({ response, error, payment } = await send(payment)); // it can't be charged twice
+    let got = await whole(await pay(url, init, terms));
+    if (got.payment && got.cut) { const more = await whole(await send(got.payment)); got = more.response || !got.response ? more : { ...got, payment: more.payment }; } // it can't be charged twice
+    let { response, error, payment } = got;
     // Not known yet: until it has run out, the next purchase could take the same number.
     if (payment?.paid === null) {
-      const left = Number(payment.authorization.validBefore) - Math.floor(Date.now() / 1000) + 5;
-      if (left > 0) await new Promise((r) => setTimeout(r, left * (pause / 2)));
+      // Counted from when it was signed: this computer's clock can differ from X Layer's.
+      const a = payment.authorization, seconds = Math.ceil(Number(BigInt(a.validBefore) - BigInt(a.validAfter)) - 60 + 5 - (performance.now() - payment.signed) / 1000);
+      if (seconds > 0) { await terms.waiting?.({ response, error, payment, seconds }); await new Promise((r) => setTimeout(r, seconds * (pause / 2))); }
       payment = { ...payment, paid: await landed(payment) };
     }
     return { response, error, payment };
