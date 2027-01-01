@@ -16,7 +16,7 @@ test('payToMap: one fingerprint per network, EVM case-insensitive, Solana case-s
   assert.deepEqual(Object.keys(m).sort(), ['eip155:8453', 'solana:x']);
   assert.equal(payToMap([opt('eip155:8453', A.toUpperCase().replace('0X', '0x'))])['eip155:8453'], m['eip155:8453']);
   assert.notEqual(payToMap([opt('solana:x', SOL.toLowerCase())])['solana:x'], m['solana:x']);
-  assert.match(m['eip155:8453'], /^[0-9a-f]{10}$/);
+  assert.match(m['eip155:8453'], /^[0-9a-f]{32}$/);
   assert.deepEqual(payToMap([{ network: 'eip155:8453' }, null]), {});
 });
 
@@ -49,6 +49,38 @@ test('mergePayTo: a new or dropped network is no change; another address on the 
   assert.equal(moved.s, '2026-10-30');
   assert.deepEqual(moved.c, ['eip155:8453']);
   assert.equal(mergePayTo(moved, {}, '2026-10-31'), moved, 'nothing seen today: kept');
+});
+
+// Two real addresses whose SHA-256 begins with the same ten characters, found by trying (about 1.5 million keys): under the
+// fingerprints from before January 2027 they were one address.
+const TWINS = ['4DL8tK5D94ZJSi6mqRkgwmqxcc9irejkg64d7rX2MRr3', 'GQfMiTbGgS2WQHgsfrPDmdLoeiwXYD55XxM9s8S2R2zu'];
+const short = (a) => Object.fromEntries(Object.entries(a).map(([n, p]) => [n, p.slice(0, 10)]));
+
+test('a look-alike address with the same first ten characters is another address', () => {
+  const now = Date.parse('2026-10-20T12:00:00Z'), net = 'solana:x', [x, y] = TWINS.map((t) => [opt(net, t)]), a = payToMap(x), b = payToMap(y);
+  assert.equal(a[net].slice(0, 10), b[net].slice(0, 10));
+  const entry = mergePayTo(undefined, a, '2026-10-01'), record = { payto: entry, days: ['2026-10-19'] };
+  assert.deepEqual(changeReasons({ record, options: x, now }), []);
+  assert.deepEqual(changeReasons({ record, options: y, now }).map((r) => r.code), ['payto_changed']);
+  assert.deepEqual([knownPayTo({ record, options: x, now }), knownPayTo({ record, options: y, now })], [[net], []]);
+  const moved = mergePayTo(entry, b, '2026-10-20');
+  assert.deepEqual([moved.s, moved.c, moved.a], ['2026-10-20', [net], b]);
+});
+
+test('a fingerprint from before, ten characters, still counts as the same address, and the next scan replaces it', () => {
+  const now = Date.parse('2026-10-20T12:00:00Z'), two = [opt('eip155:8453', A), opt('solana:x', SOL)], a = payToMap(two);
+  const old = { a: short(a), s: '2026-10-01', f: { 'solana:x': '2026-10-18' } }, record = { payto: old };
+  assert.deepEqual(changeReasons({ record, options: two, now }), []);
+  assert.deepEqual(knownPayTo({ record: { payto: { a: old.a, s: old.s } }, options: two, now }), ['eip155:8453', 'solana:x']);
+  assert.deepEqual(mergePayTo(old, a, '2026-10-20'), { ...old, a }, 'no move; the day it was first seen stays');
+  const base = payToMap([two[0]]);
+  assert.deepEqual(mergePayTo(old, base, '2026-10-20').a, { ...old.a, ...base }, 'not offered today: the old one stays');
+  const other = [opt('eip155:8453', B), two[1]];
+  assert.deepEqual(changeReasons({ record, options: other, now }).map((r) => r.change.networks), [['eip155:8453']]);
+  assert.deepEqual(knownPayTo({ record: { payto: { a: old.a, s: old.s } }, options: other, now }), ['solana:x']);
+  assert.deepEqual(mergePayTo(old, payToMap(other), '2026-10-20').c, ['eip155:8453']);
+  // Only a whole old fingerprint: a shorter piece or a cut-off new one is no match.
+  for (const cut of [9, 11, 31]) assert.equal(changeReasons({ record: { payto: { a: { 'eip155:8453': base['eip155:8453'].slice(0, cut) }, s: '2026-10-01' } }, options: two, now }).length, 1, `${cut} characters`);
 });
 
 test('mergePrice: the day it changed and the price before', () => {
@@ -182,6 +214,11 @@ test('a token burn added beside a real payout address is no payout move; a payTo
   // The preflight against that older entry: no payto_changed for the live 402 with the burn.
   const record = { payto: { a: legacy.a, s: '2026-10-01' }, days: ['2026-11-09'] };
   assert.ok(!changeReasons({ record, options: [real, burn], now }).some((r) => r.code === 'payto_changed'));
+  // The same with the ten characters such an entry really has.
+  const ten = { ...legacy, a: short(legacy.a) };
+  assert.deepEqual(mergePayTo(ten, payToMap([real, burn]), '2026-11-10', payToMapWithBurns([real, burn])), migrated);
+  assert.ok(!changeReasons({ record: { ...record, payto: { a: ten.a, s: '2026-10-01' } }, options: [real, burn], now }).some((r) => r.code === 'payto_changed'));
+  assert.deepEqual(knownPayTo({ record: { payto: { a: ten.a, s: '2026-10-01' } }, options: [real, burn], now }), [RH]);
 
   // A real move beside the burn still counts.
   const moved = mergePayTo(before, payToMap([{ ...real, pay_to: B }, burn]), '2026-11-04', payToMapWithBurns([{ ...real, pay_to: B }, burn]));

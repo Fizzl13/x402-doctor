@@ -5,7 +5,8 @@
 //
 // One line of a day file is [endpoint, record]; record.pt holds one fingerprint of the payout address per network. A move:
 // the same endpoint, on the same network, has another fingerprint than the last time it was tested. A network that is
-// new or gone is no move; a second address added on a network is one (the fingerprint covers them together).
+// new or gone is no move; a second address added on a network is one (the fingerprint covers them together). From
+// January 2027 on a fingerprint has 32 characters instead of 10: the same first 10 is the same address.
 //
 // Only days on which the endpoint was tested and could be paid count (the last letter of record.h is g or c): on other
 // days the record keeps the address of before, which says nothing about that day. Endpoints are counted per site
@@ -18,6 +19,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const readline = require('node:readline');
 const { siteOf } = require('../lib/site');
+const { samePrint, OLD_PRINT } = require('../lib/payee-history');
 
 const OFTEN = 20;
 const FILE = /^trust-records-(\d{4}-\d{2}-\d{2})\.ndjson(\.gz)?$/;
@@ -37,14 +39,14 @@ function counter() {
     if (!t) { t = { moved: 0, known: 0, fresh: 0, nets: new Set(), prints: new Set() }; today.set(e.site, t); }
     const nets = Object.entries(record.pt);
     if (nets.some(([net]) => e.pt[net])) t.known += 1;
-    const other = nets.filter(([net, print]) => e.pt[net] && e.pt[net] !== print);
+    const other = nets.filter(([net, print]) => e.pt[net] && !samePrint(e.pt[net], print));
     if (other.length) {
       t.moved += 1;
       for (const [net] of other) t.nets.add(net);
       const had = sites.get(e.site)?.had; // up to the day before
-      if (other.some(([net, print]) => !had?.has(`${net} ${print}`))) t.fresh += 1;
+      if (other.some(([net, print]) => !had?.has(`${net} ${print.slice(0, OLD_PRINT)}`))) t.fresh += 1;
     }
-    for (const [net, print] of nets) { e.pt[net] = print; t.prints.add(`${net} ${print}`); }
+    for (const [net, print] of nets) { e.pt[net] = print; t.prints.add(`${net} ${print.slice(0, OLD_PRINT)}`); }
   };
   const endDay = (day) => {
     days += 1;
