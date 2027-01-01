@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createTrustIndex } = require('../lib/trust-index');
 const { descKey } = require('../lib/services');
-const { marketDigest } = require('../lib/market-digest');
+const { marketDigest, renderPosts } = require('../lib/market-digest');
 
 const index = {
   updated: '2026-10-19T01:00:00Z',
@@ -114,4 +114,61 @@ test('market digest: a heavy route with the same 30-day count as last week is no
   assert.match(posts.linkedin, /the same count as last week/);
   assert.ok(posts.x_length <= 280);
   assert.doesNotMatch(markdown + posts.x + posts.linkedin, /quest\.example/);
+});
+
+test('market digest: week on week, a heavy route whose count stood still in one of the two weeks is left out of both', async () => {
+  const map = await atlasMap();
+  const week = (n, quest, ordinary, { wallets = 4_000, paidDaysAgo = 0.05 } = {}) => ({
+    at: at + n * 7 * 864e5,
+    calls: new Map([['seller.ai', ordinary], ['quest.example', quest]]),
+    active: new Map([['seller.ai', ordinary], ...(paidDaysAgo <= 3 ? [['quest.example', quest]] : [])]),
+    payers: new Map([['seller.ai', 5_000], ['quest.example', wallets]]),
+    top: [{ route: 'https://quest.example/verdict', site: 'quest.example', calls: quest, payers: wallets, last: new Date(at + (n * 7 - paidDaysAgo) * 864e5).toISOString() }],
+  });
+  const first = marketDigest({ map, bazaar: week(0, 400_000, 50_000) });
+  assert.equal(first.stats.week, null);
+  assert.equal(first.snapshot.heavy_counted.length, 1);
+
+  // It freezes: this week's still-paid calls lose 400,000 that did not go anywhere.
+  const froze = marketDigest({ map, bazaar: week(1, 400_000, 45_000), previous: first.snapshot });
+  assert.equal(froze.stats.calls_active, 45_000);
+  assert.deepEqual(froze.stats.week, { from: 50_000, to: 45_000, change: -5_000, left_out: 1 });
+  assert.match(froze.markdown, /went down by 5,000 \(50,000 → 45,000\), without one route whose count stood still in one of the two weeks\./);
+  assert.deepEqual([froze.snapshot.heavy_counted, froze.snapshot.heavy_unchanged.length], [[], 1]);
+  // A snapshot from before heavy_counted was kept reads the same.
+  const { heavy_counted: _a, heavy_unchanged: _b, ...old } = first.snapshot;
+  assert.deepEqual(marketDigest({ map, bazaar: week(1, 400_000, 45_000), previous: old }).stats.week, froze.stats.week);
+
+  // Still frozen the week after: in neither week, so there is nothing to leave out.
+  const still = marketDigest({ map, bazaar: week(2, 400_000, 44_000), previous: froze.snapshot });
+  assert.deepEqual(still.stats.week, { from: 45_000, to: 44_000, change: -1_000, left_out: 0 });
+
+  // It moves again: 700,000 calls that did not all come in this week.
+  const back = marketDigest({ map, bazaar: week(2, 700_000, 40_000), previous: froze.snapshot });
+  assert.equal(back.stats.calls_active, 740_000, 'the headline counts it');
+  assert.deepEqual(back.stats.week, { from: 45_000, to: 40_000, change: -5_000, left_out: 1 });
+  for (const text of [back.markdown, back.posts.linkedin]) assert.match(text, /still-paid calls went down by 5,000 \(45,000 → 40,000\)/);
+  assert.ok(back.posts.x_length <= 280);
+  // The X draft has room for the week only when it names few kinds and no heavy route.
+  const small = renderPosts({ ...back.stats, heavy_routes: [], kinds: [] }).x;
+  assert.match(small, /Week on week: -5,000 still-paid calls, without one route whose count stood still\./);
+
+  // The same when it comes back with many more wallets, so that it is no heavy route any more.
+  const wider = marketDigest({ map, bazaar: week(2, 700_000, 40_000, { wallets: 70_000 }), previous: froze.snapshot });
+  assert.equal(wider.stats.heavy_routes.length, 0);
+  assert.deepEqual(wider.stats.week, back.stats.week);
+  // And when its last-paid date stood still with its count.
+  const quiet = marketDigest({ map, bazaar: week(1, 400_000, 45_000, { paidDaysAgo: 7 }), previous: first.snapshot });
+  assert.deepEqual([quiet.stats.unchanged_calls, quiet.stats.week], [0, froze.stats.week]);
+  assert.deepEqual(marketDigest({ map, bazaar: week(2, 700_000, 40_000), previous: quiet.snapshot }).stats.week, back.stats.week);
+
+  // A frozen route whose seller is missing from today's map was never in the still-paid calls: not taken out twice.
+  const gone = marketDigest({ map: { ...map, sellers: map.sellers.filter((s) => s[0] !== 'quest.example') }, bazaar: week(1, 400_000, 45_000), previous: first.snapshot });
+  assert.equal(gone.stats.calls_active, 45_000);
+  assert.deepEqual(gone.stats.week, froze.stats.week);
+  assert.deepEqual(marketDigest({ map, bazaar: week(2, 700_000, 40_000), previous: gone.snapshot }).stats.week, back.stats.week);
+
+  // Two weeks that both count it: compared as they are.
+  const both = marketDigest({ map, bazaar: week(3, 710_000, 41_000), previous: back.snapshot });
+  assert.deepEqual(both.stats.week, { from: 740_000, to: 751_000, change: 11_000, left_out: 0 });
 });

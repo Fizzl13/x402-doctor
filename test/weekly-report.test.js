@@ -143,9 +143,9 @@ test('weekly report: the spot-buy of the window (or the Sunday before it) is add
   assert.match(markdown, /## Paid and delivered \(spot-buy\)/);
   assert.match(markdown, /\*\*82\.8%\*\* paid and delivered \(24 of 29\)/);
   assert.match(markdown, /\*\*0\*\* took the money without an answer\./);
-  assert.match(posts.x, /We also bought 29 at random: 82\.8% paid and delivered\./);
+  assert.match(posts.x, /I also bought 29 at random: 82\.8% paid and delivered\./);
   assert.ok(posts.x_length <= 280, `X post is ${posts.x_length} characters`);
-  assert.match(posts.discord, /Spot-buy: we bought 29 payable endpoints at random; 82\.8% paid and delivered/);
+  assert.match(posts.discord, /Spot-buy: I bought 29 payable endpoints at random; 82\.8% paid and delivered/);
   assert.match(posts.reddit, /Paid and delivered \(spot-buy\)/);
   assert.equal(weeklyReport(index, { spot: run('2026-09-22') }).stats.spot.date, '2026-09-22', 'the day before the window (the Sunday run before a Monday report) counts');
   assert.equal(weeklyReport(index, { spot: run('2026-09-21') }).stats.spot, undefined, 'older than the window');
