@@ -79,6 +79,17 @@
     if (!wallet()) throw new Error('There is no wallet in this browser. Open this page in a browser with OKX Wallet or MetaMask.');
     return wallet();
   }
+  // What X Layer asks now, and a little more so it goes in soon. Left to itself MetaMask adds a tip of 1.5 gwei, where X Layer asks 0.02 in all: cents
+  // instead of a tenth of a cent. Less than X Layer's lowest fee would leave a transaction hanging in the wallet, so that is never proposed.
+  // No answer within 2.5 seconds (a stop must not wait for this), or one that is far from normal: then the wallet decides, as it does for any other page.
+  // Up to HIGHEST a new vault, 300,000 gas, can't take more than 0.00009 OKB: that is what "well under a cent" on this page rests on.
+  const LOWEST = 20_000_000n, HIGHEST = 100_000_000n;
+  async function fee() {
+    const said = await Promise.race([ask('eth_gasPrice', []).catch(() => null), pause(2500)]);
+    if (!/^0x[0-9a-f]{1,16}$/i.test(said) || BigInt(said) > HIGHEST) return {};
+    const price = BigInt(said) > LOWEST ? BigInt(said) : LOWEST, hex = (n) => `0x${n.toString(16)}`;
+    return { maxFeePerGas: hex(price * 3n), maxPriorityFeePerGas: hex(price / 2n) };
+  }
   async function sendMyself(tx, out, signed) {
     const wallet = theWallet();
     say(out, 'soft', 'Your wallet asks for your permission…');
@@ -92,9 +103,11 @@
       }
       if (await wallet.request({ method: 'eth_chainId' }) !== CHAIN) throw new Error('Switch your wallet to X Layer first. Nothing was sent.');
     }
-    const would = await W.simulate(ask, { from, to: tx.to, data: tx.data });
+    const [would, cost] = await Promise.all([W.simulate(ask, { from, to: tx.to, data: tx.data }), fee()]);
     if (!would.through) throw new Error(`X Layer would refuse this: ${would.said}. Nothing was sent.${seen}`);
-    const hash = await wallet.request({ method: 'eth_sendTransaction', params: [{ from, to: tx.to, data: tx.data, chainId: CHAIN }] }).catch(no);
+    const send = (fees) => wallet.request({ method: 'eth_sendTransaction', params: [{ from, to: tx.to, data: tx.data, chainId: CHAIN, ...fees }] });
+    // -32602: the wallet doesn't take these fields, and nothing was asked of anybody yet. Then without them.
+    const hash = await send(cost).catch((e) => { if (e?.code !== -32602 || !cost.maxFeePerGas) throw e; return send({}); }).catch(no);
     return landed(hash, out);
   }
 

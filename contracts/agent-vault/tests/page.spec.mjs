@@ -41,11 +41,11 @@ async function open({ hash = "", hook = () => {}, server, refuse, wallet: has = 
   p.sent = () => p.log.filter((l) => l.sent).map((l) => l.sent); p.saved = () => p.log.filter((l) => l.saved);
   const wallet = { request: async ({ method, params }) => {
     if (method === "eth_chainId") return p.chainId;
-    if (method === "eth_sendTransaction") { if (p.refuse) throw Object.assign(new Error("no"), { code: 4001 }); p.log.push({ sent: params[0] }); }
+    if (method === "eth_sendTransaction") { if (p.refuse) throw Object.assign(new Error("no"), { code: 4001 }); p.before?.(params[0]); p.log.push({ sent: params[0] }); }
     return answer(method, params);
   } };
   const box = vm.createContext({ TextEncoder, TextDecoder, crypto, AbortSignal, Response, console, location: { hash: hash && hash(w) }, history: { replaceState: (_a, _b, h) => { box.location.hash = h; } }, ethereum: has ? wallet : undefined,
-    setTimeout: (f, ms) => setTimeout(f, ms / 1000), Blob: class { constructor([text]) { this.text = text; } }, URL: { createObjectURL: (b) => b, revokeObjectURL() {} }, addEventListener: (n, f) => { p[n] = f; },
+    setTimeout: (f, ms) => setTimeout(f, ms === 2500 ? ms : ms / 1000), Blob: class { constructor([text]) { this.text = text; } }, URL: { createObjectURL: (b) => b, revokeObjectURL() {} }, addEventListener: (n, f) => { p[n] = f; },
     document: { getElementById: $, createElement: (t) => new El(t, p), body: new El("body", p), activeElement: null }, getSelection: () => ({ selectAllChildren() {} }),
     fetch: async (url, init) => {
       if (url === "/api/v1/vault/list") return server ? server(w, code, json) : json(listAnswer(w, code));
@@ -507,4 +507,29 @@ test("the sentence about money follows the rules, and a read that failed is no n
   const q = await open({ wallet: false, sender: true }); let n = 0; old(q, () => { if (n++ % 3 === 1) throw new Error("busy"); return three; }); await newVault(q); await until(() => n > 12); assert.match(q.text("arrived"), /^Waiting/);
   // Other dollars came, and after half an hour it says that it stopped looking.
   const r = await open({ wallet: false, sender: true }); let there = false; old(r, () => (there ? three : `0x${"0".repeat(64)}`)); await newVault(r); there = true; await until(() => /in the older USDT.*stopped looking now/.test(r.text("arrived")));
+});
+
+test("the wallet gets a fee that X Layer really asks, and decides itself when the node says something odd or nothing", async () => {
+  const fees = async (said) => {
+    const p = await open({ hook: (m) => { if (m === "eth_gasPrice") return typeof said === "function" ? said() : said; } });
+    await newVault(p); assert.match(p.text("createout"), /Your vault is there/, String(said)); assert.equal(p.sent().length, 1);
+    const { from, to, data, chainId, ...fee } = p.sent()[0]; return { ...fee };
+  };
+  assert.deepEqual(await fees("0x1312d01"), { maxFeePerGas: "0x3938703", maxPriorityFeePerGas: "0x989680" }); // 0.020000001 gwei, as X Layer said on 1 January 2027
+  assert.deepEqual(await fees("0x5f5e100"), { maxFeePerGas: "0x11e1a300", maxPriorityFeePerGas: "0x2faf080" }); // 0.1 gwei, the highest
+  for (const low of ["0x0", "0x1", "0x1312cff"]) assert.deepEqual(await fees(low), { maxFeePerGas: "0x3938700", maxPriorityFeePerGas: "0x989680" }, low); // below what X Layer takes
+  for (const odd of ["0x5f5e101", "0xffffffffffffffffffff", "0x", "20000000", 20_000_000, null, {}, () => { throw new Error("busy"); }]) assert.deepEqual(await fees(odd), {}, String(odd));
+  const began = Date.now(); assert.deepEqual(await fees(() => new Promise(() => {})), {}); assert.ok(Date.now() - began < 8000, "a node that is silent holds nothing up");
+});
+
+test("a wallet that doesn't take a fee from a page is asked once more without it, and a no is a no", async () => {
+  const p = await open(), vault = await newVault(p), asked = [];
+  p.before = (tx) => { asked.push("maxFeePerGas" in tx); if (tx.maxFeePerGas) throw Object.assign(new Error("Invalid params"), { code: -32602 }); };
+  const n = p.sent().length; await p.press("stop"); assert.deepEqual(asked, [true, false]); assert.equal(p.sent().length, n + 1);
+  assert.equal(p.sent().at(-1).maxFeePerGas, undefined); assert.equal((await p.state(vault)).rules.perDay, 0);
+  for (const code of [4001, -32000, -32603, -32602]) {
+    const q = await open(); await newVault(q); const tries = [], had = q.sent().length;
+    q.before = () => { tries.push(1); throw Object.assign(new Error("no"), { code }); };
+    await q.press("stop"); assert.equal(tries.length, code === -32602 ? 2 : 1, String(code)); assert.equal(q.sent().length, had);
+  }
 });
