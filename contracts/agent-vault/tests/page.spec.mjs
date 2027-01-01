@@ -508,3 +508,16 @@ test("the sentence about money follows the rules, and a read that failed is no n
   // Other dollars came, and after half an hour it says that it stopped looking.
   const r = await open({ wallet: false, sender: true }); let there = false; old(r, () => (there ? three : `0x${"0".repeat(64)}`)); await newVault(r); there = true; await until(() => /in the older USDT.*stopped looking now/.test(r.text("arrived")));
 });
+
+test("the wallet gets a fee that X Layer really asks, and decides itself when the node says something odd", async () => {
+  const fees = async (said) => {
+    const p = await open({ hook: (m) => { if (m === "eth_gasPrice") return typeof said === "function" ? said() : said; } });
+    await newVault(p); assert.match(p.text("createout"), /Your vault is there/, String(said));
+    const { maxFeePerGas: most, maxPriorityFeePerGas: tip, gasPrice } = p.sent()[0]; assert.equal(gasPrice, undefined);
+    return most === undefined && tip === undefined ? "the wallet's own" : [BigInt(most), BigInt(tip)];
+  };
+  assert.deepEqual(await fees("0x1312d01"), [60_000_003n, 10_000_000n]); // 0.020000001 gwei, as X Layer said on 1 January 2027
+  assert.deepEqual(await fees("0x3b9aca00"), [3_000_000_000n, 500_000_000n]); // 1 gwei
+  for (const low of ["0x0", "0x1", "0x1312cff"]) assert.deepEqual(await fees(low), [60_000_000n, 10_000_000n], low); // below what X Layer takes
+  for (const odd of ["0x3b9aca01", "0xffffffffffffffffffff", "0x", "20000000", 20_000_000, null, {}, () => { throw new Error("busy"); }]) assert.equal(await fees(odd), "the wallet's own", String(odd));
+});

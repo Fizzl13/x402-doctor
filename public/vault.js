@@ -79,6 +79,16 @@
     if (!wallet()) throw new Error('There is no wallet in this browser. Open this page in a browser with OKX Wallet or MetaMask.');
     return wallet();
   }
+  // What X Layer asks now, and a little more so it goes in soon. Left to itself MetaMask adds a tip of 1.5 gwei, where X Layer asks 0.02 in all: cents
+  // instead of a tenth of a cent. Less than X Layer's lowest fee would leave a transaction hanging in the wallet, so that is never proposed.
+  // No answer, or one that is far from normal: then the wallet decides, as it does for any other page.
+  const LOWEST = 20_000_000n, HIGHEST = 1_000_000_000n;
+  async function fee() {
+    const said = await ask('eth_gasPrice', []).catch(() => null);
+    if (!/^0x[0-9a-f]{1,16}$/i.test(said) || BigInt(said) > HIGHEST) return {};
+    const price = BigInt(said) > LOWEST ? BigInt(said) : LOWEST, hex = (n) => `0x${n.toString(16)}`;
+    return { maxFeePerGas: hex(price * 3n), maxPriorityFeePerGas: hex(price / 2n) };
+  }
   async function sendMyself(tx, out, signed) {
     const wallet = theWallet();
     say(out, 'soft', 'Your wallet asks for your permission…');
@@ -92,9 +102,9 @@
       }
       if (await wallet.request({ method: 'eth_chainId' }) !== CHAIN) throw new Error('Switch your wallet to X Layer first. Nothing was sent.');
     }
-    const would = await W.simulate(ask, { from, to: tx.to, data: tx.data });
+    const [would, cost] = await Promise.all([W.simulate(ask, { from, to: tx.to, data: tx.data }), fee()]);
     if (!would.through) throw new Error(`X Layer would refuse this: ${would.said}. Nothing was sent.${seen}`);
-    const hash = await wallet.request({ method: 'eth_sendTransaction', params: [{ from, to: tx.to, data: tx.data, chainId: CHAIN }] }).catch(no);
+    const hash = await wallet.request({ method: 'eth_sendTransaction', params: [{ from, to: tx.to, data: tx.data, chainId: CHAIN, ...cost }] }).catch(no);
     return landed(hash, out);
   }
 
