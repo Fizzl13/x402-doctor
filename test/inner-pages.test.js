@@ -50,3 +50,24 @@ test('the pieces the server fills in are still there', () => {
     assert.equal(html.split('<p class="note" id="updated"></p>').length, 2, p);
   }
 });
+
+test('the facilitator page (made by the server) has the same bar, footer and stylesheet, and every address in it is escaped', () => {
+  const { renderFacilitatorPage } = require('../lib/facilitator-page');
+  const home = read('index.html');
+  const html = renderFacilitatorPage({
+    enabled: true, url: 'https://x.test/facilitator', fee_payer: '<b>"payer', pricing: { settle: '20 free a day', credits: 'https://x.test/credits' },
+    near: { asset: 'usdc', relayer: 'r.near', settle: '5 free a day' }, endpoints: {},
+    today: { day: '2027-01-01', by_network: { 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp': { settled: 1234, refused: 0, daily_max: 5000 } } },
+  });
+  assert.equal(plain(between(html, '<header class="topbar">', '</header>')), plain(between(home, '<header class="topbar">', '</header>')));
+  assert.equal(plain(html.slice(html.lastIndexOf('<footer>'), html.lastIndexOf('</footer>') + 9)), plain(home.slice(home.lastIndexOf('<footer>'), home.lastIndexOf('</footer>') + 9)));
+  assert.match(html, /<link rel="stylesheet" href="\/pages\.css\?v=\d+">/);
+  assert.equal((html.match(/<\/head>/g) || []).length, 1);
+  assert.match(html, /Fee payer <code>&lt;b&gt;&quot;payer<\/code>/);
+  assert.match(html, /<td>Solana<\/td><td class="num">1,234<\/td><td class="num">0<\/td><td class="num">5,000<\/td>/);
+  assert.doesNotMatch(html, /undefined|NaN|<td>NEAR/);
+  for (const t of ['div', 'section', 'p', 'ul', 'li', 'table', 'svg', 'main']) assert.equal((html.match(new RegExp(`<${t}[ >]`, 'g')) || []).length, (html.match(new RegExp(`</${t}>`, 'g')) || []).length, t);
+  const off = renderFacilitatorPage({ enabled: false, url: 'https://x.test/facilitator', fee_payer: null, near: null, pricing: {}, endpoints: {}, today: { day: '2027-01-01', by_network: {} } });
+  assert.match(off, /switched off here/);
+  assert.doesNotMatch(off, /undefined|NaN|<table/);
+});
