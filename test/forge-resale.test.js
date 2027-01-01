@@ -30,12 +30,19 @@ const IBAN = {
 
 // Forge as safeFetch sees it: its resale list and its resale route.
 function forgeFetch() {
-  const state = { tools: [IBAN, { ...IBAN, slug: "dear-tool", price: "$0.06" }, { ...IBAN, slug: "free-tool", price: "$0" }], list: 200, run: 200, runs: [], lists: 0, throws: false };
+  const state = { tools: [IBAN, { ...IBAN, slug: "dear-tool", price: "$0.06" }, { ...IBAN, slug: "free-tool", price: "$0" }], list: 200, run: 200, runs: [], lists: 0, details: 0, throws: false, truncated: false, detailPrice: null };
+  const slim = (t) => ({ slug: t.slug, name: t.name, price: t.price, description: t.description.slice(0, 90), input: Object.keys(t.input_schema.properties) });
   const answer = (status, body) => ({ status, text: typeof body === "string" ? body : JSON.stringify(body), headers: new Headers(), redirects: [], url: "", truncated: false });
   const safeFetch = async (url, opts = {}) => {
     if (url === `${FORGE}/forge/resale/catalog.json`) {
       state.lists++;
-      return state.list === 200 ? answer(200, { tools: state.tools }) : answer(state.list, "down");
+      return state.list === 200 ? { ...answer(200, { tools: state.tools.map(slim) }), truncated: state.truncated } : answer(state.list, "down");
+    }
+    const detail = /^https:\/\/forge\.test\/forge\/resale\/catalog\/([a-z0-9-]+)\.json$/.exec(url);
+    if (detail) {
+      state.details++;
+      const t = state.tools.find((x) => x.slug === detail[1]);
+      return t ? answer(200, { ...t, ...(state.detailPrice && { price: state.detailPrice }) }) : answer(404, { error: "unknown_product" });
     }
     if (url.startsWith(`${FORGE}/forge/resale/`)) {
       state.runs.push({ url, body: opts.body, headers: opts.headers });
@@ -76,7 +83,8 @@ test("the list and a tool's 402: Forge's price on every network, the tool's own 
   const s = await service();
   try {
     const list = await (await fetch(`${s.base}/api/v1/tools`)).json();
-    assert.deepEqual(list.tools.map((t) => [t.slug, t.price]), [["iban-nl", "$0.002"]], "above the cap and free tools are left out");
+    assert.deepEqual(list.tools.map((t) => [t.slug, t.price, t.input]), [["iban-nl", "$0.002", ["iban"]]], "above the cap and free tools are left out");
+    assert.equal(list.tools[0].input_schema, undefined, "the list is slim");
     const bare = await fetch(s.tool);
     assert.equal(bare.status, 402);
     const req = asked(bare);
@@ -94,6 +102,7 @@ test("the list and a tool's 402: Forge's price on every network, the tool's own 
     assert.match(diag.resource.description, /preflight/);
     assert.ok(diag.extensions.bazaar.info.input.queryParams.url);
     assert.equal(s.forge.state.runs.length, 0, "nothing ran unpaid");
+    assert.equal(s.forge.state.details, 1, "one tool's schemas read once, then kept");
   } finally { s.close(); }
 });
 
@@ -111,7 +120,7 @@ test("an unknown tool, one above the cap or a bad slug: 404 before any 402", asy
 test("a paid run: Forge is asked once, signed by the receipt signer over that body; the answer is signed and settled once", async () => {
   const s = await service();
   try {
-    const res = await s.pay(`${s.tool}?iban=NL91ABNA0417164300`);
+    const res = await s.pay(`${s.tool}?iban=NL91ABNA0417164300&payWith=usdc&pq=1`);
     const body = await res.json();
     assert.equal(res.status, 200, JSON.stringify(body));
     assert.deepEqual([body.ok, body.result.iban, s.seen.settled, s.seen.amounts], [true, "NL91ABNA0417164300", 1, ["2000"]]);
@@ -125,7 +134,7 @@ test("a paid run: Forge is asked once, signed by the receipt signer over that bo
     const message = resaleMessage({ slug: "iban-nl", bodySha256: crypto.createHash("sha256").update(run.body).digest("hex"), ts: Number(h["x-resale-ts"]), nonce: h["x-resale-nonce"] });
     assert.equal(await recoverMessageAddress({ message, signature: h["x-resale-signature"] }), s.router.signer.address);
     assert.equal(body.receipt.route, "GET /api/v1/tool/iban-nl");
-    const checked = await verifyReceipt(body, { signers: s.router.signer.signers, route: "GET /api/v1/tool/iban-nl", input: { iban: "NL91ABNA0417164300" } });
+    const checked = await verifyReceipt(body, { signers: s.router.signer.signers, route: "GET /api/v1/tool/iban-nl", input: { iban: "NL91ABNA0417164300", payWith: "usdc" } });
     assert.equal(checked.valid, true, JSON.stringify(checked));
     // POST with a JSON body: the same body goes to Forge.
     const posted = await s.pay(s.tool, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ iban: "NL02ABNA0123456789" }) });
@@ -158,7 +167,7 @@ test("Forge's list can't be read: 503 and no 402; a list read before serves for 
     assert.equal((await fetch(`${s.base}/api/v1/tools`)).status, 503);
   } finally { s.close(); }
   let t = 0;
-  const catalog = createForgeCatalog({ safeFetch: f.safeFetch, url: `${FORGE}/forge/resale/catalog.json`, now: () => t, log: { warn() {} } });
+  const catalog = createForgeCatalog({ safeFetch: f.safeFetch, forgeUrl: FORGE, now: () => t, log: { warn() {} } });
   f.state.list = 200;
   assert.ok(await catalog.get("iban-nl"));
   f.state.list = 500;
@@ -166,6 +175,24 @@ test("Forge's list can't be read: 503 and no 402; a list read before serves for 
   assert.ok(await catalog.get("iban-nl"), "stale but within the hour");
   t = 61 * 60 * 1000;
   await assert.rejects(catalog.get("iban-nl"), (err) => err.statusCode === 503);
+});
+
+test("a list cut off at safeFetch's size cap is not read, and the log says why; a tool whose schemas disagree on the price is left out", async () => {
+  const f = forgeFetch();
+  f.state.truncated = true;
+  const said = [];
+  const catalog = createForgeCatalog({ safeFetch: f.safeFetch, forgeUrl: FORGE, log: { warn: (m) => said.push(m) } });
+  await assert.rejects(catalog.get("iban-nl"), (err) => err.statusCode === 503);
+  assert.match(said.join("\n"), /\[forge-resale\] tool list not read: the list is larger than safeFetch reads \(2048 kB\); Forge's \/forge\/resale\/catalog\.json must stay slim/);
+  const g = forgeFetch();
+  g.state.detailPrice = "$0.001";
+  const other = createForgeCatalog({ safeFetch: g.safeFetch, forgeUrl: FORGE, log: { warn() {} } });
+  assert.ok(await other.get("iban-nl"));
+  assert.equal(await other.tool("iban-nl"), null);
+  const s = await service({ forge: g });
+  try {
+    assert.equal((await fetch(s.tool)).status, 404, "no 402 at a price the list doesn't say");
+  } finally { s.close(); }
 });
 
 test("the cap and the slug: prices above $0.05 never count, FORGE_MAX_USD only lowers it; routes in one spelling", async () => {

@@ -195,7 +195,8 @@ on every network Doctor takes (USDC on Base, Solana, Monad, Polygon, Arbitrum, A
 USD₮0 on X Layer, RLUSD and XRP on the XRP Ledger), to Doctor's payout addresses, with Doctor's signed receipt. The
 tool runs at Forge; Doctor takes the payment.
 
-- `GET /api/v1/tools` (free): every tool with its price, input and output schema. A new Forge tool shows up by itself.
+- `GET /api/v1/tools` (free): every tool with its price and input names; each tool's 402 carries its input and output
+  schema. A new Forge tool shows up by itself.
 - `GET /api/v1/tool/{slug}?<params>`, or `POST` with the parameters as one JSON object: unpaid, the x402 challenge with
   the tool's own Bazaar schemas; paid, the tool's answer. An unknown tool is a 404 before any 402.
 - Only an answer that succeeded is settled: the tool refusing the input (400, 422), or Forge not answering (502, 504),
