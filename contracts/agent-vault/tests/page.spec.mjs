@@ -27,12 +27,12 @@ class El {
   remove() {} scrollIntoView() {}
   click() { if (this.download) this.page.log.push({ saved: this.download, text: this.href.text }); }
 }
-async function open({ hash = "", hook = () => {}, server, refuse, wallet: has = true } = {}) {
+async function open({ hash = "", hook = () => {}, server, refuse, wallet: has = true, sender = null } = {}) {
   const w = await world({ rules: { perPayment: usd(0.01), perDay: 3 } }), answer = chain(w);
   w.now = Math.floor(Date.now() / 1000);
   await w.publish({ sequence: 2, scanDay: Math.floor(w.now / V.DAY) });
   await w.call(MockToken, w.token, "mint", [HOME, usd(100)]);
-  const code = (await w.call(AgentVaultFactory, w.factory, "code")).result, p = { w, code, log: [], hook, chainId: "0xc4", refuse };
+  const code = (await w.call(AgentVaultFactory, w.factory, "code")).result, p = { w, code, log: [], hook, chainId: "0xc4", refuse, sender, posts: [] };
   const els = new Map([...HTML.matchAll(/<(\w+)\b([^>]*?)\bid="([^"]+)"([^>]*)>/g)].map(([, tag, a, id, b]) => { const e = new El(tag, p); e.hidden = /\bhidden\b/.test(a + b); e.disabled = /\bdisabled\b/.test(a + b); e.value = /\bvalue="([^"]*)"/.exec(a + b)?.[1] ?? ""; return [id, e]; }));
   const $ = p.$ = (id) => els.get(id) ?? assert.fail(`no #${id}`), json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers });
   p.text = (id) => $(id).textContent;
@@ -49,6 +49,13 @@ async function open({ hash = "", hook = () => {}, server, refuse, wallet: has = 
     document: { getElementById: $, createElement: (t) => new El(t, p), body: new El("body", p), activeElement: null }, getSelection: () => ({ selectAllChildren() {} }),
     fetch: async (url, init) => {
       if (url === "/api/v1/vault/list") return server ? server(w, code, json) : json(listAnswer(w, code));
+      // My server's side (lib/vault-send.js has tests of its own). p.sender: what it says to a call, or true when it sends it.
+      if (url === "/api/v1/vault/send") {
+        if (init?.method !== "POST") { if (p.slow) await new Promise(() => {}); return p.sender ? json({ open: true }) : json({ open: false, why: "off" }); }
+        const body = JSON.parse(init.body); p.posts.push(body); if (!p.sender) return json({ error: "off", message: "This server doesn't send for owners now. Your own wallet can send it." }, 503);
+        const say = typeof p.sender === "function" ? await p.sender(body, json) : undefined; if (say) return say;
+        return json({ transaction: await answer("eth_sendTransaction", [{ from: TO, ...body }]), sent: "x" });
+      }
       if (url.startsWith("/api/v1/vault/afuel")) return p.afuel ? json(...await p.afuel(url, init)) : json({ linked: false });
       const { id, method, params } = JSON.parse(init.body);
       try {
@@ -59,6 +66,7 @@ async function open({ hash = "", hook = () => {}, server, refuse, wallet: has = 
   box.window = box; p.solana = (s) => { box.solana = s; }; p.location = box.location;
   BUNDLE.runInContext(box); JS.runInContext(box);
   for (let i = 0; i < 400 && /^Reading/.test(p.text("read") || "Reading"); i++) await new Promise((r) => setTimeout(r, 5));
+  p.land = (call) => answer("eth_sendTransaction", [{ from: TO, to: call.to, data: call.data }]);
   p.balance = (who) => w.balance(who); p.state = (vault) => W.readVault(answer, vault, { code });
   return p;
 }
@@ -200,7 +208,7 @@ test("without a wallet in the browser no vault is promised: no address, and no k
   const p = await open({ wallet: false });
   await newVault(p); assert.match(p.text("createout"), /no wallet in this browser/); assert.equal(p.text("createat"), "");
   assert.equal(p.saved().length, 1); // the owner's key alone
-  const q = await open(); await newVault(q); assert.match(q.text("createat"), new RegExp(`second file, ${q.saved().at(-1).saved}\\. That one is for your agent`));
+  const q = await open(); await newVault(q); assert.match(q.text("createat"), new RegExp(`second file, ${q.saved().at(-1).saved}: the one for your agent`));
 });
 
 test("the demo says it pays nobody when its list is too old, and takes no AFUEL wallet: its agent's key is everybody's", async () => {
@@ -314,4 +322,189 @@ test("what the page says about a link is about the vault that is open", async ()
   wait = null; const no = p.press("link"); while (!wait) await later();
   p.$("at").value = b; await p.press("open"); await p.give("keyfile", keyB); wait(); await no;
   assert.match(p.text("actout"), new RegExp(`^The vault you had open before \\(${a}\\): You said no`, "i"));
+});
+
+test("without a wallet: my server sends it all, and gets nothing of a key", async () => {
+  const p = await open({ wallet: false, sender: true }); assert.deepEqual([p.$("free").hidden, p.$("ownway").hidden, p.$("ownrow").hidden], [false, true, false]);
+  await p.press("pick1"); assert.deepEqual([p.$("per").value, p.$("day").value, p.$("custom").hidden, p.$("pick1").attrs["aria-pressed"], p.$("pick2").attrs["aria-pressed"]], ["0.01", "20", true, "true", "false"]);
+  await p.press("newkey"); p.key = p.saved().at(-1).text; assert.match(p.saved().at(-1).saved, /^KEEP-THIS-vault-key-/);
+  p.$("paste").value = p.key.replace(/\n/g, ""); p.$("paste").oninput(); assert.match(p.text("keyout"), /Good, that is your key/); // as a one-line field gives it back
+  await p.press("create"); const vault = p.$("at").value, s = await p.state(vault), file = p.saved().at(-1);
+  assert.deepEqual([s.rules.perPayment, s.rules.perDay, s.ownerHash], [usd(0.01), 20, W.openOwner(p.key).hash]);
+  // The money and the agent: the right address, and a text that names the file and holds no key.
+  assert.deepEqual([p.text("intoat"), p.$("money").hidden, p.$("hand").hidden, p.text("handfile"), file.saved], [vault, false, false, `agent-key-${vault.slice(2, 10)}.json`, `agent-key-${vault.slice(2, 10)}.json`]);
+  assert.match(p.$("qr").src, /^data:image\/svg\+xml,/); assert.match(p.text("prompt"), new RegExp(`node vault-agent\\.mjs ${file.saved} "https://…" --max`)); assert.match(p.text("prompt"), /at most \$0\.01 at a time and 20 times a day/);
+  assert.ok(!p.text("prompt").includes(JSON.parse(file.text).agent_key));
+  // It sees the money come in.
+  await p.w.call(MockToken, p.w.token, "mint", [vault, usd(2)]); for (let i = 0; i < 200 && !/arrived/.test(p.text("arrived")); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(p.text("arrived"), "$2.00 arrived. Your agent can pay now."); assert.match(p.text("facts"), /\$2\.00/);
+  await p.press("open"); await p.give("keyfile", p.key); assert.match(p.text("arrived"), /^\$2\.00 arrived/, "the same vault opened again");
+  p.$("outto").value = TO; p.$("outby").value = "0.5"; await p.press("out"); await p.press("out"); assert.match(p.text("actout"), /^\$0\.50 went to/); assert.equal(await p.balance(TO), usd(0.5));
+  await p.press("newagent"); await p.press("rules"); assert.equal(p.text("handfile"), p.saved().at(-1).saved); assert.equal((await p.state(vault)).rules.agent, privateKeyToAccount(JSON.parse(p.saved().at(-1).text).agent_key).address);
+  await p.press("stop"); assert.equal((await p.state(vault)).rules.perDay, 0);
+  assert.equal(p.sent().length, 0); assert.equal(p.posts.length, 4);
+  const { seed } = JSON.parse(p.key); for (const b of p.posts) { assert.deepEqual(Object.keys(b), ["to", "data"]); assert.ok(!b.data.toLowerCase().includes(seed.slice(2))); }
+  for (const f of p.saved().slice(1)) assert.ok(!p.posts.some((b) => b.data.toLowerCase().includes(JSON.parse(f.text).agent_key.slice(2).toLowerCase())));
+});
+
+test("another vault of the same owner: its own address, and its own money", async () => {
+  const p = await open({ wallet: false, sender: true }), a = await newVault(p), keyA = p.key, b = await newVault(p); assert.equal(p.text("intoat"), b);
+  p.$("at").value = a; await p.press("open"); assert.equal(p.text("intoat"), b, "not before its key is there"); await p.give("keyfile", keyA); assert.equal(p.text("intoat"), a); assert.match(p.text("arrived"), /^Waiting/);
+  await p.w.call(MockToken, p.w.token, "mint", [b, usd(2)]); await new Promise((r) => setTimeout(r, 60)); assert.match(p.text("arrived"), /^Waiting/, "the money of the other one is not this one's");
+  await p.w.call(MockToken, p.w.token, "mint", [a, usd(1)]); for (let i = 0; i < 200 && !/arrived/.test(p.text("arrived")); i++) await new Promise((r) => setTimeout(r, 10)); assert.match(p.text("arrived"), /^\$1\.00 arrived/);
+});
+
+test("my server says no, loses its answer or stops: nothing happens twice, and what happened is found", async () => {
+  const p = await open({ sender: true }), vault = await newVault(p), n = p.posts.length;
+  p.sender = (_b, json) => json({ error: "sanctioned", message: "That address is on the list." }, 403);
+  p.$("day2").value = "9"; await p.press("rules"); assert.match(p.text("actout"), /^That address is on the list\. It was signed with your key file already/); assert.equal((await p.state(vault)).rules.perDay, 5);
+  // Sent, and the answer got lost: the vault itself tells.
+  const real = (b) => p.w.raw(b.to, b.data).then(() => { throw new Error("gone"); });
+  p.sender = real; await p.press("rules"); assert.match(p.text("actout"), /^The new rules hold/); assert.equal((await p.state(vault)).rules.perDay, 9); assert.equal(p.$("day2").value, "9");
+  p.sender = () => { throw new Error("gone"); }; p.$("day2").value = "8"; await p.press("rules"); assert.match(p.text("actout"), /^My server gave no clear answer\. It may have been sent/); assert.equal((await p.state(vault)).rules.perDay, 9);
+  p.sender = (_b, json) => json({ error: "internal", message: "x" }, 500); await p.press("rules"); assert.match(p.text("actout"), /no clear answer/);
+  p.sender = (_b, json) => json({ error: "Too many transactions; try again" }, 429); await p.press("rules"); assert.match(p.text("actout"), /^Too many at once\. Nothing was sent/);
+  p.sender = (_b, json) => json({ transaction: "https://elsewhere" }); await p.press("rules"); assert.match(p.text("actout"), /no clear answer/);
+  assert.equal(p.sent().length, 0); assert.ok(p.posts.length > n);
+  // It stopped sending: that is said, and the next press asks the wallet.
+  p.sender = (_b, json) => json({ error: "closed", message: "This server sends nothing now. Your own wallet can send it." }, 503); await p.press("rules"); assert.match(p.text("actout"), /^This server sends nothing now/);
+  assert.equal(p.$("free").hidden, true); await p.press("rules"); assert.equal(p.sent().length, 1); assert.equal((await p.state(vault)).rules.perDay, 8);
+  // A vault whose making got lost is found too, and not made twice.
+  const q = await open({ wallet: false, sender: (b) => q.w.raw(b.to, b.data).then(() => { throw new Error("gone"); }) }); await newVault(q); assert.match(q.text("createout"), /^Your vault is there/); assert.equal(q.posts.length, 1);
+});
+
+test("whoever wants to sends it with their own wallet, and without one an agent can always be stopped", async () => {
+  const p = await open({ sender: true }); p.$("own").onchange({ target: { checked: true } }); assert.match(p.text("how"), /Your wallet asks/); assert.equal(p.$("own2").checked, true);
+  await newVault(p); assert.deepEqual([p.sent().length, p.posts.length], [1, 0]);
+  const q = await open({ wallet: false, sender: true }), vault = await newVault(q); q.sender = (_b, json) => json({ error: "used_up", message: "All for today." }, 429); q.$("day2").value = "9"; await q.press("rules"); assert.match(q.text("actout"), /^All for today/);
+  q.sender = null; await q.press("rules"); assert.match(q.text("actout"), /no wallet in this browser/); q.sender = true; await q.press("stop"); assert.equal((await q.state(vault)).rules.perDay, 0);
+});
+
+test("dollars of another kind: the page says so, and its owner takes them out", async () => {
+  const p = await open({ wallet: false, sender: true }), BALANCE = toFunctionSelector("balanceOf(address)"), old = W.OTHERS[0]; let there = false;
+  p.hook = (m, a) => (m === "eth_call" && a.data.startsWith(BALANCE) && a.to === old.address ? `0x${(there ? usd(3) : 0n).toString(16).padStart(64, "0")}` : undefined);
+  await newVault(p); there = true; for (let i = 0; i < 200 && !/arrived/.test(p.text("arrived")); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.match(p.text("arrived"), /^\$3\.00 arrived, but in the older USDT\. Your agent can't pay with that/); await new Promise((r) => setTimeout(r, 30)); assert.equal(p.$("stray").hidden, false); assert.match(p.text("straysays"), /\$3\.00 in the older USDT/);
+  await p.press("strayout"); assert.match(p.text("actout"), /Fill in the address/); p.$("outto").value = TO; await p.press("strayout"); assert.match(p.text("actout"), /Send \$3\.00 of the older USDT on X Layer to 0x1{40}\?/);
+  const n = p.posts.length; p.sender = (b, json) => { const { functionName, args } = decodeFunctionData({ abi: AgentVault.abi, data: b.data }); assert.deepEqual([functionName, args[0], args[1], args[2]], ["withdraw", old.address, TO, usd(3)]); return json({ error: "x", message: "No." }, 400); };
+  await p.press("strayout"); assert.equal(p.posts.length, n + 1); assert.match(p.text("actout"), /^No\./);
+  // What was in there already is no news.
+  const q = await open({ wallet: false, sender: true }); q.hook = p.hook; await newVault(q); await new Promise((r) => setTimeout(r, 80)); assert.match(q.text("arrived"), /^Waiting/); assert.equal(q.$("stray").hidden, false);
+});
+
+// ---- what the first review found
+
+const until = async (ok) => { for (let i = 0; i < 300 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(ok()); };
+
+test("a transaction that failed doesn't say that nothing happened: the vault does", async () => {
+  const p = await open({ wallet: false, sender: true }), vault = await newVault(p); await p.w.call(MockToken, p.w.token, "mint", [vault, usd(4)]); await p.press("open"); await p.give("keyfile", p.key);
+  // The first one went through and its answer got lost; this is the hash of a second one, which failed because of that.
+  p.hook = (m) => (m === "eth_getTransactionReceipt" ? { status: "0x0" } : undefined);
+  p.$("outto").value = TO; p.$("outby").value = "1"; await p.press("out"); await p.press("out"); assert.match(p.text("actout"), /^\$1\.00 went to/); assert.equal(await p.balance(TO), usd(1));
+  // My server can't tell: the vault can.
+  p.sender = async (b, json) => { await p.w.raw(b.to, b.data); return json({ error: "unclear", message: "It may have been sent." }, 503); }; p.$("day2").value = "5"; p.$("per2").value = "0.03"; await p.press("rules"); assert.match(p.text("actout"), /^The new rules hold/);
+  // And one that really failed.
+  p.sender = (_b, json) => json({ transaction: `0x${"ab".repeat(32)}` }); p.$("day2").value = "9"; await p.press("rules"); assert.match(p.text("actout"), /^X Layer refused it, and nothing changed\./); assert.equal((await p.state(vault)).rules.perDay, 5);
+  // The same for a new vault.
+  const q = await open({ wallet: false, sender: true }); q.hook = p.hook; await newVault(q); assert.match(q.text("createout"), /^Your vault is there/);
+});
+
+test("the text for the agent belongs to the vault that is open, with its rules of now", async () => {
+  const p = await open({ wallet: false, sender: true }), a = await newVault(p), keyA = p.key, fileA = p.text("handfile"), b = await newVault(p); assert.notEqual(p.text("handfile"), fileA);
+  p.$("at").value = a; await p.press("open"); await p.give("keyfile", keyA); assert.deepEqual([p.text("intoat"), p.text("handfile"), p.$("hand").hidden], [a, fileA, false]);
+  p.$("per2").value = "0.01"; p.$("day2").value = "3"; await p.press("rules"); assert.match(p.text("prompt"), /at most \$0\.01 at a time and 3 times a day/);
+  await p.press("stop"); assert.match(p.text("prompt"), /Its owner stopped it for now/);
+  // A new key: a file with a name of its own, and only once the vault follows it.
+  await p.press("newagent"); const fresh = p.saved().at(-1).saved; assert.notEqual(fresh, fileA); assert.equal(p.text("handfile"), fileA); p.$("day2").value = "3"; await p.press("rules"); assert.deepEqual([p.$("hand").hidden, p.text("handfile")], [false, fresh]); assert.ok(p.text("prompt").includes(fresh) && !p.text("prompt").includes(fileA));
+  // An agent this page has no file of.
+  p.$("agent2").value = HOME; p.$("day2").value = "4"; await p.press("rules"); assert.deepEqual([p.$("hand").hidden, p.$("ownagent").hidden], [true, false]); assert.ok(b);
+});
+
+test("money is seen too when some went out while it waited", async () => {
+  const p = await open({ wallet: false, sender: true }), vault = await newVault(p); await p.w.call(MockToken, p.w.token, "mint", [vault, usd(5)]); await until(() => /^\$5\.00 arrived/.test(p.text("arrived")));
+  const q = await open({ wallet: false, sender: true }); let balance = usd(5); const BALANCE = toFunctionSelector("balanceOf(address)"); q.hook = (m, a) => (m === "eth_call" && a.data.startsWith(BALANCE) && a.to.toLowerCase() === W.TOKEN.address.toLowerCase() ? `0x${balance.toString(16).padStart(64, "0")}` : undefined);
+  await newVault(q); balance = usd(1); await new Promise((r) => setTimeout(r, 80)); assert.match(q.text("arrived"), /^Waiting/); balance = usd(4); await until(() => /^\$3\.00 arrived/.test(q.text("arrived")));
+});
+
+test("a key that was saved before makes a vault too", async () => {
+  const p = await open({ wallet: false, sender: true }), file = W.newOwner().file; assert.equal(p.$("create").disabled, true);
+  await p.press("havekey"); assert.deepEqual([p.$("again").hidden, p.$("havekey").hidden], [false, true]); await p.give("check", file); assert.match(p.text("keyout"), /Good, that is your key/);
+  await p.press("create"); assert.equal((await p.state(p.$("at").value)).ownerHash, W.openOwner(file).hash);
+});
+
+// ---- what the second review found
+
+test("another change that came first is not taken for this one", async () => {
+  const p = await open({ wallet: false, sender: true }), vault = await newVault(p); await p.w.call(MockToken, p.w.token, "mint", [vault, usd(4)]); await p.press("open"); await p.give("keyfile", p.key);
+  // A change that seemed lost, and lands right before the next one.
+  let kept = null; const lose = (b) => { kept = b; throw new Error("gone"); }, behind = (say) => async (_b, json) => { await p.land(kept); return say(json); };
+  const unclear = (json) => json({ error: "unclear", message: "It may have been sent." }, 503), failed = (json) => json({ transaction: `0x${"ab".repeat(32)}` }); p.hook = (m, a) => (m === "eth_getTransactionReceipt" && a === `0x${"ab".repeat(32)}` ? { status: "0x0" } : undefined);
+  p.sender = lose; p.$("day2").value = "9"; await p.press("rules"); assert.match(p.text("actout"), /no clear answer/);
+  p.sender = behind(unclear); await p.press("stop"); assert.match(p.text("actout"), /^Another change of this vault came first/); assert.equal((await p.state(vault)).rules.perDay, 9); assert.match(p.text("facts"), /9 payments/);
+  for (const [day, how] of [["8", unclear], ["7", failed]]) {
+    p.sender = lose; p.$("day2").value = day; await p.press("rules"); p.sender = behind(how); p.$("outto").value = TO; p.$("outby").value = "1"; await p.press("out"); await p.press("out");
+    assert.match(p.text("actout"), /^Another change of this vault came first/); assert.equal(await p.balance(TO), 0n); assert.equal((await p.state(vault)).rules.perDay, Number(day));
+  }
+  p.sender = true; await p.press("stop"); assert.match(p.text("actout"), /^Stopped\./); assert.equal((await p.state(vault)).rules.perDay, 0);
+});
+
+test("a withdrawal that seemed lost and came late is not done again with the next press", async () => {
+  const p = await open({ wallet: false, sender: true }), vault = await newVault(p); await p.w.call(MockToken, p.w.token, "mint", [vault, usd(4)]); await p.press("open"); await p.give("keyfile", p.key);
+  let kept = null; p.sender = (b) => { kept = b; throw new Error("gone"); }; p.$("outto").value = TO; p.$("outby").value = "1"; await p.press("out"); await p.press("out"); assert.match(p.text("actout"), /no clear answer/);
+  await p.land(kept); p.sender = true; const n = p.posts.length; await p.press("out"); await p.press("out"); assert.match(p.text("actout"), /^Something changed in this vault since you looked at it/); assert.equal(p.posts.length, n); assert.equal(await p.balance(TO), usd(1)); assert.match(p.text("facts"), /\$3\.00/);
+  await p.press("out"); await p.press("out"); assert.match(p.text("actout"), /^\$1\.00 went to/); assert.equal(await p.balance(TO), usd(2)); // asked for again, knowing that
+  // Stopping an agent doesn't wait for a second look.
+  p.sender = (b) => { kept = b; throw new Error("gone"); }; await p.press("out"); await p.press("out"); await p.land(kept); p.sender = true; await p.press("stop"); assert.match(p.text("actout"), /^Stopped\./); assert.equal((await p.state(vault)).rules.perDay, 0);
+});
+
+test("no money to an address where no vault came, and my server is asked again when there is no wallet", async () => {
+  const p = await open({ wallet: false, sender: (_b, json) => json({ error: "too_dear", message: "The network fee is unusually high now. Nothing was sent. Try again later." }, 503) }); await newVault(p);
+  assert.match(p.text("createout"), /^The network fee is unusually high/); assert.match(p.text("createat"), /^Your vault gets this address: 0x\w{40}\. It is not there yet: send no money to it/); assert.equal(p.$("free").hidden, true);
+  p.sender = true; await p.press("create"); assert.match(p.text("createout"), /^Your vault is there/); assert.match(p.text("createat"), /^Its address: /); assert.equal(p.$("free").hidden, false);
+});
+
+test("what it says about money is true for the vault as it is", async () => {
+  const p = await open({ wallet: false, sender: true }), vault = await newVault(p); await p.press("stop"); await p.w.call(MockToken, p.w.token, "mint", [vault, usd(2)]); await until(() => /arrived/.test(p.text("arrived"))); assert.match(p.text("arrived"), /^\$2\.00 arrived\. Your agent is stopped, so it can't pay with it/);
+  // Half an hour of nothing, and the money comes after it.
+  const q = await open({ wallet: false, sender: true }), b = await newVault(q); await until(() => /^Nothing came in half an hour/.test(q.text("arrived"))); await q.w.call(MockToken, q.w.token, "mint", [b, usd(1)]); await q.press("open"); await q.give("keyfile", q.key); assert.match(q.text("arrived"), /^\$1\.00 arrived\. Your agent can pay now/);
+  const s = await open({ wallet: false, sender: true }); await newVault(s); await until(() => /^Nothing came in half an hour/.test(s.text("arrived"))); await s.press("open"); await s.give("keyfile", s.key); assert.match(s.text("arrived"), /^Waiting/);
+  // Other dollars, taken out again, and then the right ones.
+  const BALANCE = toFunctionSelector("balanceOf(address)"); let old = 0n; const r = await open({ wallet: false, sender: true }); r.hook = (m, a) => (m === "eth_call" && a.data.startsWith(BALANCE) && a.to === W.OTHERS[0].address ? `0x${old.toString(16).padStart(64, "0")}` : undefined);
+  const c = await newVault(r); old = usd(3); await until(() => /in the older USDT/.test(r.text("arrived"))); old = 0n; await until(() => /^Waiting/.test(r.text("arrived"))); await r.w.call(MockToken, r.w.token, "mint", [c, usd(1)]); await until(() => /^\$1\.00 arrived\. Your agent can pay now/.test(r.text("arrived")));
+});
+
+// ---- what the third review found
+
+test("a stop goes to my server first, wallet or not, and to the wallet when that says no", async () => {
+  const p = await open({ sender: true }), vault = await newVault(p); p.sender = (_b, json) => json({ error: "used_up", message: "All for today." }, 429); p.$("day2").value = "9"; await p.press("rules"); assert.equal(p.$("free").hidden, true); p.chainId = "0x1";
+  p.sender = true; const n = p.posts.length; await p.press("stop"); assert.equal(p.posts.length, n + 1); assert.match(p.text("actout"), /^Stopped\./); assert.equal((await p.state(vault)).rules.perDay, 0); assert.equal(p.sent().length, 0);
+  const q = await open({ sender: true }), b = await newVault(q); q.sender = (_b, json) => json({ error: "closed", message: "Closed." }, 503); await q.press("stop"); assert.equal(q.sent().length, 1); assert.equal((await q.state(b)).rules.perDay, 0);
+  // With the box ticked it is the wallet's alone.
+  const r = await open({ sender: true }); await newVault(r); r.$("own").onchange({ target: { checked: true } }); const m = r.posts.length; await r.press("stop"); assert.deepEqual([r.posts.length, r.sent().length], [m, 1]);
+  // And it doesn't wait for a server that only has to say if it is open.
+  const s = await open({ wallet: false, sender: true }); await newVault(s); s.sender = (_b, json) => json({ error: "closed", message: "Closed." }, 503); await s.press("stop"); s.sender = true; s.slow = true; await s.press("stop"); assert.match(s.text("actout"), /^Stopped\./);
+});
+
+test("a withdrawal that happened is never called another change, also when a node doesn't have its record yet", async () => {
+  const p = await open({ wallet: false, sender: true }), vault = await newVault(p); await p.w.call(MockToken, p.w.token, "mint", [vault, usd(4)]); await p.press("open"); await p.give("keyfile", p.key);
+  const unclear = async (b, json) => { await p.land(b); return json({ error: "unclear", message: "It may have been sent." }, 503); }, LOGS = (m, a) => m === "eth_getLogs" && a.address?.toLowerCase() === vault.toLowerCase(); let asked = 0;
+  p.sender = unclear; p.hook = (m, a) => (LOGS(m, a) && asked++ < 2 ? [] : undefined); p.$("outto").value = TO; p.$("outby").value = "1"; await p.press("out"); await p.press("out"); assert.match(p.text("actout"), /^\$1\.00 went to/); assert.ok(asked > 2);
+  p.hook = (m, a) => { if (LOGS(m, a)) throw new Error("no logs"); }; await p.press("out"); await p.press("out"); assert.match(p.text("actout"), /^The vault changed, but this page can't see if it was by this withdrawal\. Don't do it again before/); assert.equal(await p.balance(TO), usd(2)); assert.match(p.text("facts"), /\$2\.00/);
+});
+
+test("a node that is behind is waited for, and what it says isn't shown as news", async () => {
+  const p = await open({ wallet: false, sender: true }), vault = await newVault(p); await p.w.call(MockToken, p.w.token, "mint", [vault, usd(4)]); await p.press("open"); await p.give("keyfile", p.key);
+  p.$("outto").value = TO; p.$("outby").value = "1"; await p.press("out"); await p.press("out"); assert.match(p.text("facts"), /\$3\.00/);
+  const NONCE = toFunctionSelector("ownerNonce()"); let old = Infinity; p.hook = (m, a) => (m === "eth_call" && a.data === NONCE && old-- > 0 ? `0x${"0".repeat(64)}` : undefined);
+  const n = p.posts.length; await p.press("out"); await p.press("out"); assert.match(p.text("actout"), /^X Layer's node is behind/); assert.match(p.text("facts"), /\$3\.00/); assert.equal(p.posts.length, n);
+  old = 2; await p.press("out"); await p.press("out"); assert.match(p.text("actout"), /^\$1\.00 went to/); assert.equal(await p.balance(TO), usd(2));
+});
+
+test("the sentence about money follows the rules, and a read that failed is no news", async () => {
+  const p = await open({ wallet: false, sender: true }), vault = await newVault(p); await p.w.call(MockToken, p.w.token, "mint", [vault, usd(2)]); await until(() => /^\$2\.00 arrived\. Your agent can pay now/.test(p.text("arrived"))); await p.press("stop"); assert.match(p.text("arrived"), /^\$2\.00 arrived\. Your agent is stopped/);
+  p.$("day2").value = "4"; await p.press("rules"); assert.match(p.text("arrived"), /^\$2\.00 arrived\. Your agent can pay now/);
+  const BALANCE = toFunctionSelector("balanceOf(address)"), old = (q, say) => { q.hook = (m, a) => (m === "eth_call" && a.data.startsWith(BALANCE) && a.to === W.OTHERS[0].address ? say() : undefined); }, three = `0x${usd(3).toString(16).padStart(64, "0")}`;
+  const q = await open({ wallet: false, sender: true }); let n = 0; old(q, () => { if (n++ % 3 === 1) throw new Error("busy"); return three; }); await newVault(q); await until(() => n > 12); assert.match(q.text("arrived"), /^Waiting/);
+  // Other dollars came, and after half an hour it says that it stopped looking.
+  const r = await open({ wallet: false, sender: true }); let there = false; old(r, () => (there ? three : `0x${"0".repeat(64)}`)); await newVault(r); there = true; await until(() => /in the older USDT.*stopped looking now/.test(r.text("arrived")));
 });

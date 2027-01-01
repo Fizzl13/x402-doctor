@@ -6,11 +6,12 @@
   "license": "AGPL-3.0-only",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test tests/vault.spec.mjs tests/scripts.spec.mjs tests/wallet.spec.mjs tests/agent.spec.mjs tests/pay.spec.mjs tests/page.spec.mjs tests/sdk.spec.mjs"
+    "test": "node --test tests/vault.spec.mjs tests/scripts.spec.mjs tests/wallet.spec.mjs tests/agent.spec.mjs tests/pay.spec.mjs tests/page.spec.mjs tests/sdk.spec.mjs tests/send.spec.mjs tests/cli.spec.mjs"
   },
   "dependencies": {
     "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1",
+    "uqr": "0.1.2",
     "viem": "2.58.15"
   },
   "devDependencies": {

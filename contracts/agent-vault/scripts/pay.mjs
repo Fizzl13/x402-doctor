@@ -27,15 +27,7 @@ try {
     console.log(line(payment ? `X Layer would let this through: ${what(payment)}${by}. Nothing was sent to the seller.` : first.ok ? `the seller asked no money (HTTP ${first.status})` : `refused before any payment, HTTP ${first.status}: ${(await first.text()).slice(0, 400)}`));
     process.exitCode = payment || first.ok ? 0 : 1;
   } else {
-    let { response, error, payment } = await pay(url, init, terms);
-    // No answer: the same payment once more. It can't be charged twice.
-    if (payment && !response) ({ response, error, payment } = await pay.again(payment));
-    // Not known yet: until it has run out, the next purchase could take the same number.
-    if (payment?.paid === null) {
-      const wait = Number(payment.authorization.validBefore) - Math.floor(Date.now() / 1000) + 5;
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait * 1000));
-      payment = { ...payment, paid: await pay.landed(payment) };
-    }
+    const { response, error, payment } = await pay.finish(url, init, terms);
     if (payment) console.log(line(`${{ true: "paid", false: "not paid, and it can't be any more", null: "not known if it was paid" }[payment.paid]}: ${what(payment)}${payment.request.url === url ? "" : " (Fizzl Pay, for the seller)"}${payment.transaction ? ` https://www.oklink.com/x-layer/tx/${payment.transaction}` : ""}`));
     console.log(line(response ? `HTTP ${response.status}: ${(await response.text()).slice(0, 400)}` : `no answer: ${error?.message}`));
     process.exitCode = response?.ok && payment?.paid !== false && payment?.paid !== null ? 0 : 1;

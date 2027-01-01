@@ -1538,6 +1538,7 @@ Or the CLI in a plain `run:` step:
 | `PORT` | Web server port (default `3001`) |
 | `SOLANA_RPC_URL` | RPC for the Solana payout-account check (default: public mainnet RPC, which rate-limits) |
 | `ROB_SPONSOR_KEY` | Pays the devnet network fee of the attempts on `/rob` ("Rob my agent"), so a refusal lands on chain. 32 random bytes as 64 hex characters, used for nothing else, holding only devnet SOL. Unset: attempts are simulated against the live program |
+| `VAULT_SEND_KEY` | Pays X Layer's network fee when x402 Doctor sends what the owner of an [agent vault](contracts/agent-vault) signed, so an owner needs no wallet (`/api/v1/vault/send`, `lib/vault-send.js`). The private key of an account used for nothing else, with about 0.01 OKB on X Layer: about 1,100 new vaults. Unset: off, and the page asks for the owner's own wallet |
 | `ROB_RPC_URL` | Solana devnet RPC for `/rob` (default: the public node) |
 | `AGENT_PAYOUT_WALLET` | Base address that receives paid-API payments (or `DOCTOR_PAYOUT_WALLET`) |
 | `AGENT_PAYOUT_WALLET_SOLANA` | Solana address that receives paid-API payments (or `DOCTOR_PAYOUT_WALLET_SOLANA`); needs a USDC token account |

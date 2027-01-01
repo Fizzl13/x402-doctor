@@ -24,6 +24,9 @@ one of the day's `perDay` numbers, to an address on the seller list of that mome
 
 ## What is left
 
+- **x402 Doctor sends for owners who have no wallet** (`lib/vault-send.js`). It gets a call with the owner's signature in it, never a key. It can refuse it, send it late (a change within the 15 minutes its signature is good for; a new vault whenever, and then it is that very vault),
+  and see which vault changed what; it can't change a word. An owner who is refused needs a wallet with a little OKB to do the same. Stopping an agent is let through longest.
+- **The page is served by x402 Doctor.** Whoever could change that page could read an owner's key as it is used there. This repository has all it needs to make, open and change a vault without the page (`wallet.mjs`, `vault.mjs`).
 - **The agent's key is ordinary ECDSA**, like every X Layer transaction. A quantum computer that breaks it has what a thief has: `perPayment × perDay` a day, at
   listed sellers. Around midnight UTC two days' worth can go in a few minutes. The thief can be a listed seller, by running a service that passes the daily test for a week.
 - **An owner's action that fails can be sent again**, by anyone, until its deadline or until the owner does something else: a refused transaction leaves the number

@@ -1,4 +1,4 @@
-// Compiles src/ to out/contracts.json (ABI and bytecode) and abis.mjs, and puts wallet.mjs in one file for the page. `node build.mjs --check` says whether what is committed is
+// Compiles src/ to out/contracts.json (ABI and bytecode) and abis.mjs, and puts wallet.mjs in one file for the page and cli.mjs in one for an agent. `node build.mjs --check` says whether what is committed is
 // what the sources give. The compiler is pinned; its Yul optimizer is off (bug UnusedStoreEliminatorStaleOverlap in 0.8.13 – 0.9.0).
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -20,11 +20,18 @@ export function compile(dir = "src", { code = false } = {}) {
   return { compiler: solc.version(), settings: SETTINGS, contracts };
 }
 
-/** wallet.mjs and all it needs in one file for the page (public/vendor/agent-vault.js), as window.AgentVault. */
+/** page.mjs (wallet.mjs, and a QR code) and all it needs in one file for the page (public/vendor/agent-vault.js), as window.AgentVault. */
 export async function bundle() {
   const { build } = await import("esbuild");
-  const { outputFiles } = await build({ entryPoints: [`${here}wallet.mjs`], bundle: true, write: false, minify: true, format: "iife", globalName: "AgentVault", target: "es2022", legalComments: "eof", charset: "utf8" });
-  return `// Built from contracts/agent-vault (npm run build): wallet.mjs with viem and @noble/post-quantum, both MIT, and X Layer's post-quantum SDK (xlayer-pqc, MIT or Apache-2.0).\n${outputFiles[0].text}`;
+  const { outputFiles } = await build({ entryPoints: [`${here}page.mjs`], bundle: true, write: false, minify: true, format: "iife", globalName: "AgentVault", target: "es2022", legalComments: "eof", charset: "utf8" });
+  return `// Built from contracts/agent-vault (npm run build): wallet.mjs with viem, @noble/post-quantum and uqr (QR codes), all MIT, and X Layer's post-quantum SDK (xlayer-pqc, MIT or Apache-2.0).\n${outputFiles[0].text}`;
+}
+
+/** cli.mjs and all it needs in one file that an agent runs (public/vault-agent.mjs). Not minified: who runs it can read it. */
+export async function agentFile() {
+  const { build } = await import("esbuild");
+  const { outputFiles } = await build({ absWorkingDir: here, entryPoints: [`${here}cli.mjs`], bundle: true, write: false, format: "esm", platform: "node", target: "node20", preserveSymlinks: true, legalComments: "eof", charset: "utf8" });
+  return `// Built from contracts/agent-vault in https://github.com/Fizzl13/x402-doctor (npm run build): cli.mjs and agent.mjs, AGPL-3.0, with viem and @noble/post-quantum, both MIT, and X Layer's post-quantum SDK (xlayer-pqc, MIT or Apache-2.0).\n${outputFiles[0].text}`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -39,5 +46,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   put("out/contracts.json", text);
   put("abis.mjs", abis);
   put("../../public/vendor/agent-vault.js", await bundle());
+  put("../../public/vault-agent.mjs", await agentFile());
   for (const [n, c] of Object.entries(JSON.parse(text).contracts)) if (!["MLDSA65"].includes(n)) console.log(n, c.size, "bytes");
 }

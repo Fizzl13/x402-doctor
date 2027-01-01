@@ -1,11 +1,11 @@
 // The EVM of world.mjs as a node and a browser wallet see it: JSON-RPC methods with X Layer's errors. For the page, on this machine and in tests.
 import { bytesToHex, createAddressFromString as at } from "@ethereumjs/util";
-import { keccak256, toHex } from "viem";
+import { keccak256, parseTransaction, recoverTransactionAddress, toHex } from "viem";
 import * as V from "../vault.mjs";
 import { HOME } from "./world.mjs";
 
 export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
-  const sent = new Map(), state = w.evm.stateManager;
+  const sent = new Map(), state = w.evm.stateManager, numbers = new Map(); // numbers: how many transactions each account sent
   const answer = async (method, [a] = []) => {
     w.now = clock();
     if (method === "eth_chainId") return "0xc4";
@@ -19,15 +19,29 @@ export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
       if (Number(BigInt(a.toBlock) - BigInt(a.fromBlock)) >= 100) throw Object.assign(new Error("block range greater than 100 max"), { code: -32602 });
       return [...sent.values()].flatMap((r) => r.logs).filter((l) => BigInt(l.blockNumber) >= BigInt(a.fromBlock) && BigInt(l.blockNumber) <= BigInt(a.toBlock) && l.address === a.address.toLowerCase() && a.topics.every((t, i) => t.toLowerCase() === l.topics[i]));
     }
-    const send = method === "eth_sendTransaction";
-    if (!send && method !== "eth_call") throw Object.assign(new Error(`no ${method} here`), { code: -32601 });
-    if (!send) await state.checkpoint();
+    if (method === "eth_gasPrice") return "0x1312d01";
+    if (method === "eth_getTransactionCount") return toHex(numbers.get(a.toLowerCase()) ?? 0);
+    if (method === "eth_getTransactionByHash") return sent.has(a) ? { hash: a } : null;
+    if (method === "eth_sendRawTransaction") { // signed by somebody else than the wallet of this page: lib/vault-send.js
+      const tx = parseTransaction(a), from = (await recoverTransactionAddress({ serializedTransaction: a })).toLowerCase(), hash = keccak256(a), n = numbers.get(from) ?? 0;
+      if (tx.chainId !== 196 || (tx.nonce ?? 0) !== n) throw Object.assign(new Error((tx.nonce ?? 0) < n ? "nonce too low" : "nonce too high"), { code: -32000 });
+      numbers.set(from, n + 1); await run({ from, to: tx.to, data: tx.data }, hash); return hash;
+    }
+    const send = method === "eth_sendTransaction", estimate = method === "eth_estimateGas";
+    if (!send && !estimate && method !== "eth_call") throw Object.assign(new Error(`no ${method} here`), { code: -32601 });
+    if (send) { const hash = keccak256(toHex(`${sent.size}${a.data}`)); await run(a, hash); return hash; }
+    await state.checkpoint();
     const r = await w.raw(a.to, a.data, a.from ? { caller: at(a.from), origin: at(a.from) } : {}), data = bytesToHex(r.execResult.returnValue);
-    if (!send) await state.revert();
-    if (send) { const hash = keccak256(toHex(`${sent.size}${a.data}`)); const block = toHex(sent.size + 2), logs = r.execResult.exceptionError ? [] : (r.execResult.logs ?? []).map(([to, topics, d], i) => ({ address: bytesToHex(to), topics: topics.map((t) => bytesToHex(t)), data: bytesToHex(d), logIndex: toHex(i), transactionHash: hash, blockNumber: block })); sent.set(hash, { status: r.execResult.exceptionError ? "0x0" : "0x1", logs }); return hash; }
+    await state.revert();
     if (r.execResult.exceptionError) throw Object.assign(new Error("execution reverted"), { code: 3, data });
-    return data;
+    return estimate ? toHex(r.execResult.executionGasUsed + 21_000n + BigInt(a.data.length) * 8n) : data;
   };
+  // In a block: what it did, and its logs.
+  async function run(a, hash) {
+    const r = await w.raw(a.to, a.data, a.from ? { caller: at(a.from), origin: at(a.from) } : {}), block = toHex(sent.size + 2);
+    const logs = r.execResult.exceptionError ? [] : (r.execResult.logs ?? []).map(([to, topics, d], i) => ({ address: bytesToHex(to), topics: topics.map((t) => bytesToHex(t)), data: bytesToHex(d), logIndex: toHex(i), transactionHash: hash, blockNumber: block }));
+    sent.set(hash, { status: r.execResult.exceptionError ? "0x0" : "0x1", logs });
+  }
   let turn = Promise.resolve(); // one at a time: the EVM in memory has one state
   return (...q) => (turn = turn.catch(() => {}).then(() => answer(...q)));
 }

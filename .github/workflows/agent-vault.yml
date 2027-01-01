@@ -4,10 +4,10 @@ name: Agent vault (X Layer)
 # every refusal). No network after npm ci, no keys.
 on:
   pull_request:
-    paths: ['contracts/agent-vault/**', 'public/vault.*', 'public/vendor/agent-vault.js', '.github/workflows/agent-vault.yml']
+    paths: ['contracts/agent-vault/**', 'public/vault.*', 'public/vendor/agent-vault.js', 'public/vault-agent.mjs', 'lib/vault-send.js', 'lib/sanctions.js', 'package-lock.json', '.github/workflows/agent-vault.yml']
   push:
     branches: [master]
-    paths: ['contracts/agent-vault/**', 'public/vault.*', 'public/vendor/agent-vault.js', '.github/workflows/agent-vault.yml']
+    paths: ['contracts/agent-vault/**', 'public/vault.*', 'public/vendor/agent-vault.js', 'public/vault-agent.mjs', 'lib/vault-send.js', 'lib/sanctions.js', 'package-lock.json', '.github/workflows/agent-vault.yml']
 
 permissions:
   contents: read
@@ -25,5 +25,13 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
+      # lib/vault-send.js of the server is tested against the contracts: it takes its packages from the root
+      - run: npm ci --ignore-scripts
+        working-directory: .
       - run: node build.mjs --check
       - run: npm test
+      # what an agent runs says it needs Node 20
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - run: node ../../public/vault-agent.mjs --help

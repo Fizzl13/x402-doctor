@@ -12,6 +12,8 @@ services:
         sync: false
       - key: ROB_SPONSOR_KEY # optional: 64 random hex characters, devnet SOL only; the attempts on /rob then go on chain (lib/rob-agent.js)
         sync: false
+      - key: VAULT_SEND_KEY # optional: an account used for nothing else, with a little OKB on X Layer; sends what the owner of an agent vault signed (lib/vault-send.js)
+        sync: false
       - key: AGENT_PAYOUT_WALLET
         sync: false
       - key: AGENT_PAYOUT_WALLET_SOLANA
