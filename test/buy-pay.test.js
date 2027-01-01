@@ -331,3 +331,29 @@ test('pay: only an endpoint that gets a "go": with a caution nothing is quoted, 
   await assert.rejects(payUrl(quote, {}, deps), refused);
   assert.equal(paid, 0);
 });
+
+test('pay: a private or local address is a 400 with a reason, before the 402 and after the quote; the address found is not named', async () => {
+  const { createSafeFetch, BlockedAddressError } = require('../lib/safe-fetch');
+  const refused = (e) => e instanceof PayError && e.status === 400 && /private or local address.*Nothing was charged/.test(e.message) && !/10\.0\.0\.7/.test(e.message);
+  const real = { safeFetch: createSafeFetch(), capUsd: 1 };
+  for (const url of ['https://127.0.0.1/x', 'https://10.0.0.7/x', 'https://[::1]/x', 'https://seller.internal/x']) await assert.rejects(quoteFor({ url, method: 'GET' }, real), refused, url);
+  // A name that resolves to one, or a redirect to one, after an honest quote.
+  const state = { amount: 10000 };
+  let paid = 0;
+  const deps = { safeFetch: sellerFetch(state), capUsd: 1, payFetch: async () => { paid++; return new Response('{}'); }, balance: async () => 5_000_000, budget: createBudget({ dailyUsd: 5 }) };
+  const quote = await quoteFor({ url: 'https://seller.test/w', method: 'GET' }, deps);
+  const moved = { ...deps, safeFetch: async () => { throw new BlockedAddressError('seller.test resolves to a private/internal address (10.0.0.7).'); } };
+  await assert.rejects(payUrl(quote, {}, moved), refused);
+  assert.equal(paid, 0);
+  // A seller that can't be reached is something else: the preflight says so.
+  await assert.rejects(quoteFor({ url: 'https://seller.test/w', method: 'GET' }, { ...deps, safeFetch: async () => { throw new Error('getaddrinfo ENOTFOUND seller.test'); } }), (e) => e.status === 422 && /preflight says/.test(e.message));
+  const noLog = { middleware: () => (_req, _res, next) => next(), record() {} };
+  const app = createBuyApp({ env: { PUBLIC_URL: 'https://buy.test', AGENT_PAYOUT_WALLET: PAY_TO, XRPL_XRP: 'off' }, deps: { safeFetch: real.safeFetch, sanctions: null, trustIndex: null, lure: null, answerCheck: { enabled: false }, filler: { enabled: false }, wallet: null, payWallet: { address: '0xBuy', payFetch: deps.payFetch, balance: deps.balance }, usageLog: noLog } });
+  const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+  try {
+    const r = await fetch(`http://127.0.0.1:${server.address().port}/v1/pay?url=${encodeURIComponent('https://127.0.0.1/x')}`, { method: 'POST' });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /only pays endpoints on the public internet/);
+    assert.equal(paid, 0);
+  } finally { server.close(); }
+});

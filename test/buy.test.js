@@ -145,6 +145,19 @@ test('purchase: the first candidate that delivers; a bad answer moves on to the 
   assert.equal(d.budget.spent(), 0.004, 'both payments count toward the day');
 });
 
+test('purchase: a candidate that leads to a private address is passed over, not an error', async () => {
+  const { BlockedAddressError } = require('../lib/safe-fetch');
+  const a = await seller();
+  const b = await seller();
+  const { paid, d } = await deps({ results: [result(`${a}/w`, { relevance: 0.99 }), result(`${b}/w`, { relevance: 0.9 })] });
+  const safeFetch = async (url, o) => { if (String(url).startsWith(a)) throw new BlockedAddressError('a.test resolves to a private/internal address (10.0.0.7).'); return d.safeFetch(url, o); };
+  const out = await buy({ need: 'weather amsterdam' }, { ...d, safeFetch });
+  assert.deepEqual([out.attempts[0].step, out.attempts[0].why], ['preflight', 'it leads to a private or local address']);
+  assert.equal(out.service.url, `${b}/w?place=Amsterdam`);
+  assert.deepEqual(paid.map((p) => p.url), [`${b}/w?place=Amsterdam`]);
+  assert.equal(d.budget.spent(), 0.002);
+});
+
 test('purchase: nothing delivered is a 502 with the attempts; a seller above the cap is not paid', async () => {
   const a = await seller('20000');
   const b = await seller();

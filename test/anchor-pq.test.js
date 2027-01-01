@@ -51,11 +51,11 @@ test('anchor pq: deliveries path, missing day, unsigned day, failures', async ()
     'anchors/deliveries/2026-12-15.json': { day: '2026-12-15', count: 0, root: null },
     'anchors/2026-12-14.json': 500,
   });
-  const pq = createAnchorCosignatures({ token: 't', fetchImpl: gh.fetchImpl });
+  const pq = createAnchorCosignatures({ token: 't', fetchImpl: gh.fetchImpl, now: () => Date.parse('2026-12-19T03:00:00Z') });
   assert.equal((await pq.get('delivery', '2026-12-17')).check.valid, true);
   const missing = await pq.get('trust', '2026-12-19');
   assert.equal(missing.pq_cosignature, null);
-  assert.match(missing.reason, /no anchor file/);
+  assert.equal(missing.reason, 'no anchor file for this day yet');
   const unsigned = await pq.get('trust', '2026-12-16');
   assert.equal(unsigned.pq_cosignature, null);
   assert.equal(unsigned.root, ROOT);
@@ -83,6 +83,25 @@ test('anchor pq: a cosignature over another root, a pinned key and a broken sign
   assert.equal((await pq.get('trust', '2026-12-20')).check.code, 'PQ_COSIGNATURE_INVALID');
   const pinned = createAnchorCosignatures({ token: 't', fetchImpl: gh.fetchImpl, trustedKeyIds: ['00'.repeat(32)] });
   assert.equal((await pinned.get('trust', '2026-12-19')).check.code, 'UNTRUSTED_PQ_SIGNER');
+});
+
+test('anchor pq: "yet" only while an anchor can still come', async () => {
+  let t;
+  const why = async (kind, day, at) => {
+    t = Date.parse(at);
+    return (await createAnchorCosignatures({ token: 't', fetchImpl: fakeGitHub({}).fetchImpl, now: () => t }).get(kind, day)).reason;
+  };
+  const YET = 'no anchor file for this day yet';
+  const NONE = 'this day has no anchor';
+  assert.equal(await why('trust', '2026-12-18', '2026-12-18T00:00:00Z'), YET);
+  assert.equal(await why('delivery', '2026-12-18', '2026-12-19T23:59:59Z'), YET, 'deliveries come the day after');
+  assert.equal(await why('trust', '2026-12-18', '2026-12-20T00:00:00Z'), NONE);
+  assert.equal(await why('delivery', '2026-12-18', '2026-12-20T00:00:00Z'), NONE);
+  assert.match(await why('trust', '2026-12-21', '2026-12-20T23:59:59Z'), /still to come/);
+  assert.match(await why('trust', '2026-11-10', '2026-12-20T00:00:00Z'), /the first one is of 2026-11-11/);
+  assert.match(await why('delivery', '2026-12-15', '2026-12-20T00:00:00Z'), /the first one is of 2026-12-16/);
+  for (const day of ['2026-13-45', '2026-11-31', '2027-02-29']) await assert.rejects(why('trust', day, '2026-12-20T00:00:00Z'), { status: 400 }, day);
+  assert.match(await why('trust', '2028-02-29', '2026-12-20T00:00:00Z'), /still to come/);
 });
 
 test('anchor pq: misses are cached for 10 minutes, then asked again', async () => {
