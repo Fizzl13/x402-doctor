@@ -9,7 +9,7 @@
 //   hf/data/spot_buys.jsonl  every purchase of the weekly spot-buy (--spot: the spot-data branch's results/ folder)
 //   hf/data/onchain_payments.csv  x402 payments per payout address per day on Base, Solana, the XRP Ledger, Stellar and Algorand
 //                            (--payments: payments.json, and the other networks' files, comma-separated)
-//   hf/README.md             the dataset card, with today's counts
+//   hf/README.md             the dataset card, with today's counts (and the day files, when scripts/hf-days.js put them there)
 'use strict';
 
 const fs = require('fs');
@@ -101,7 +101,8 @@ function paymentRows(...states) {
   return rows.sort((a, b) => a.date.localeCompare(b.date) || a.network.localeCompare(b.network) || b.payments - a.payments || a.pay_to.localeCompare(b.pay_to));
 }
 
-function card({ date, rows, daily, sanctions, spot = [], payments = [] }) {
+function card({ date, rows, daily, sanctions, spot = [], payments = [], days = false }) {
+  const dataset = process.env.HF_DATASET || 'fizzl/x402-trust-index';
   const payable = rows.filter((r) => r.verdict === 'go' || r.verdict === 'caution').length;
   const pct = rows.length ? Math.round((1000 * payable) / rows.length) / 10 : 0;
   const first = daily.find((d) => d.checked > 0)?.date || date;
@@ -122,7 +123,10 @@ tags:
 - base
 - solana
 - api
-- monitoring
+- monitoring${days ? `
+- concordium
+- merkle-tree
+- verifiable-data` : ''}
 size_categories:
 - 10K<n<100K
 configs:
@@ -165,6 +169,23 @@ ${spot.length ? `- \`data/spot_buys.jsonl\`: what came back when x402 Doctor act
   - The XRP Ledger (\`xrpl:0\`, RLUSD or USDC): payments marked by an x402 client (t54's SourceTag 804681468, or @x402/xrpl's InvoiceID); a cashed Check of x402's batch settlement counts once. To the payout addresses in this index.
   - Stellar (\`stellar:pubnet\`, Circle's USDC): Soroban transfers that the payer authorized and a facilitator sent, to the payout addresses in this index and to the accounts the x402 facilitators (OpenZeppelin, agent402.tools) delivered USDC to.
   - Algorand (\`algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=\`, USDC ASA 31566704): transfers in an atomic group whose fee another transaction paid (the facilitator's fee pooling), to the payout addresses in this index and to the addresses GoPlausible's facilitator settled payments for.
+` : ''}${days ? `- \`days/trust-records-<day>.ndjson.gz\`: all records of one day, one line each, exactly the lines the fingerprint on chain was made from. From 31 December 2026; a day's file follows the day after.
+- \`recount.mjs\`: recounts such a file.
+
+## Recount a day yourself
+
+Every day, all records of the Trust Index go under one fingerprint (a Merkle root), and that is registered on [Concordium](https://fizzl.eu/concordium/). So you don't have to trust me that an old day wasn't changed afterwards. Node 18 or newer, nothing to install:
+
+\`\`\`sh
+curl -fsSLO https://huggingface.co/datasets/${dataset}/resolve/main/recount.mjs
+curl -fsSLO https://huggingface.co/datasets/${dataset}/resolve/main/days/trust-records-2026-12-31.ndjson.gz
+node recount.mjs 2026-12-31 trust-records-2026-12-31.ndjson.gz
+\`\`\`
+
+It rebuilds the fingerprint from the file, reads the one on chain, and says SAME or DIFFERENT. SAME means that no record was changed, added or removed since that day. It does not say that each test was right.
+
+Each line is \`[endpoint, record]\`: \`h\` the history as in \`history\` above, \`v\` the verdict, \`c\` the codes, \`p\` the price in USD, \`n\` the networks, \`m\` the method, \`pt\` a fingerprint of the payout address per network, \`dp\` the last purchase [PayAPI Market](https://payapi.market) made there. The days from 11 November to 30 December 2026 are [on GitHub](https://github.com/Fizzl13/x402-doctor/releases), where \`node recount.mjs 2026-11-11\` fetches them by itself.
+
 ` : ''}
 ## How it is collected
 
@@ -176,7 +197,7 @@ ${spot.length ? `- \`data/spot_buys.jsonl\`: what came back when x402 Doctor act
 
 \`\`\`python
 from datasets import load_dataset
-endpoints = load_dataset("${process.env.HF_DATASET || 'fizzl/x402-trust-index'}", "endpoints", split="train")
+endpoints = load_dataset("${dataset}", "endpoints", split="train")
 \`\`\`
 
 - One endpoint's live record: \`GET https://x402-doctor.fizzl.eu/api/trust?url=<endpoint>\` (free)
@@ -209,7 +230,7 @@ function main() {
   if (spot.length) fs.writeFileSync(path.join(out, 'data', 'spot_buys.jsonl'), spot.map((r) => JSON.stringify(r)).join('\n') + '\n');
   const payments = paymentRows(...String(arg('payments', '')).split(',').filter(Boolean).map(readJson));
   if (payments.length) fs.writeFileSync(path.join(out, 'data', 'onchain_payments.csv'), ['date,pay_to,payments,usd,payers,day_coverage,network', ...payments.map((p) => `${p.date},${p.pay_to},${p.payments},${p.usd},${p.payers},${p.day_coverage},${p.network}`)].join('\n') + '\n');
-  fs.writeFileSync(path.join(out, 'README.md'), card({ date, rows, daily, sanctions: index.sanctions, spot, payments }));
+  fs.writeFileSync(path.join(out, 'README.md'), card({ date, rows, daily, sanctions: index.sanctions, spot, payments, days: fs.existsSync(path.join(out, 'recount.mjs')) }));
   console.log(`hf-export: ${rows.length} endpoints, ${daily.length} days, ${spot.length} spot-buy purchases, ${payments.length} payment rows → ${out}`);
 }
 

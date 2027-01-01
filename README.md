@@ -715,7 +715,7 @@ After each scan, [`hf-sync.yml`](.github/workflows/hf-sync.yml) publishes it as 
 verdict, reasons, price, networks, category and history), `data/daily.csv` (go / caution / no_go per day),
 `data/spot_buys.jsonl` (every purchase of the weekly spot-buy, from the `spot-data` branch), `data/onchain_payments.csv`
 (signed USDC payments on Base per payout address and day, from the `payments-data` branch) and the dataset card
-(`scripts/hf-export.js`). It also keeps the dataset in the Hugging Face collection "x402 agent payments" when the token
+(`scripts/hf-export.js`), with the day files from 31 Dec 2026 on and the recount script (`scripts/hf-days.js`). It also keeps the dataset in the Hugging Face collection "x402 agent payments" when the token
 may write collections. It needs the repository secret `HF_TOKEN` (a Hugging Face write token); the variable
 `HF_DATASET` overrides the dataset name.
 [`hf-bench.yml`](.github/workflows/hf-bench.yml) publishes the
