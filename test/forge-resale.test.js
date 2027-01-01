@@ -1,0 +1,199 @@
+// x402 Forge's tools sold by x402 Doctor (lib/forge-resale.js), through the real paid routes with a facilitator that
+// settles on paper and a Forge that is a function: the price is the tool's and capped, an unknown tool or a list that
+// can't be read gets no 402, the request to Forge is signed, and a run that fails is not charged.
+process.env.BASE_RPC_URL = "http://127.0.0.1:1";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const http = require("node:http");
+const crypto = require("node:crypto");
+const express = require("express");
+const { recoverMessageAddress } = require("viem");
+const { generatePrivateKey, privateKeyToAccount } = require("viem/accounts");
+const { x402Client, wrapFetchWithPayment } = require("@x402/fetch");
+const { ExactEvmScheme } = require("@x402/evm/exact/client");
+const { createPaidApi } = require("../lib/paid-api");
+const { createForgeCatalog, resaleMessage, priceOf, toolSlugOf, MAX_USD } = require("../lib/forge-resale");
+const { verifyReceipt } = require("../lib/receipt");
+
+const BASE = "eip155:8453", OURS = "0x6B0F4651eD42893ab58139938175E4a69f175F25", FORGE = "https://forge.test";
+const NETWORKS = [BASE, "eip155:137", "eip155:42161", "eip155:43114", "eip155:196", "eip155:143"];
+const listen = (handler) => new Promise((ok) => { const s = http.createServer(handler).listen(0, "127.0.0.1", () => ok({ url: `http://127.0.0.1:${s.address().port}`, close: () => { s.closeAllConnections(); s.close(); } })); });
+const asked = (res) => JSON.parse(Buffer.from(res.headers.get("payment-required"), "base64"));
+
+const IBAN = {
+  slug: "iban-nl", name: "IBAN check (NL)", description: "Validate a Dutch IBAN.", price: "$0.002",
+  input_schema: { type: "object", properties: { iban: { type: "string", maxLength: 64, description: "The IBAN" } }, required: ["iban"] },
+  input_example: { iban: "NL91ABNA0417164300" },
+  output_schema: { type: "object", properties: { ok: { type: "boolean" }, result: { type: "object" } }, required: ["ok"] },
+  output_example: { ok: true, result: { valid: true } },
+};
+
+// Forge as safeFetch sees it: its resale list and its resale route.
+function forgeFetch() {
+  const state = { tools: [IBAN, { ...IBAN, slug: "dear-tool", price: "$0.06" }, { ...IBAN, slug: "free-tool", price: "$0" }], list: 200, run: 200, runs: [], lists: 0, throws: false };
+  const answer = (status, body) => ({ status, text: typeof body === "string" ? body : JSON.stringify(body), headers: new Headers(), redirects: [], url: "", truncated: false });
+  const safeFetch = async (url, opts = {}) => {
+    if (url === `${FORGE}/forge/resale/catalog.json`) {
+      state.lists++;
+      return state.list === 200 ? answer(200, { tools: state.tools }) : answer(state.list, "down");
+    }
+    if (url.startsWith(`${FORGE}/forge/resale/`)) {
+      state.runs.push({ url, body: opts.body, headers: opts.headers });
+      if (state.throws) throw new Error("timed out after 8s");
+      if (state.run === 200) return answer(200, { ok: true, result: { valid: true, iban: JSON.parse(opts.body).iban }, warnings: [] });
+      if (state.run === 400) return answer(400, { ok: false, error: "invalid_input", warnings: [] });
+      return answer(state.run, { ok: false, error: "resale_bad_signature" });
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  return { state, safeFetch };
+}
+
+async function service({ forge = forgeFetch(), env = {} } = {}) {
+  const seen = { settled: 0, amounts: [], networks: [] };
+  const facilitator = await listen(async (req, res) => {
+    let raw = ""; for await (const c of req) raw += c;
+    const say = (v) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(v)); };
+    if (req.url.endsWith("/supported")) return say({ kinds: NETWORKS.map((network) => ({ x402Version: 2, scheme: "exact", network })), extensions: [], signers: {} });
+    const { paymentPayload: p, paymentRequirements: r } = JSON.parse(raw), payer = p.payload.authorization.from;
+    if (req.url.endsWith("/verify")) return say({ isValid: true, payer });
+    seen.settled++; seen.amounts.push(r.amount); seen.networks.push(r.network);
+    return say({ success: true, transaction: `0x${"ab".repeat(32)}`, network: r.network, payer });
+  });
+  const router = createPaidApi({
+    safeFetch: forge.safeFetch,
+    env: { AGENT_PAYOUT_WALLET: OURS, POLYGON_PAY_TO: OURS, ARBITRUM_PAY_TO: OURS, AVALANCHE_PAY_TO: OURS, XLAYER_PAY_TO: OURS, MONAD_PAY_TO: OURS, MONAD_FACILITATOR_URL: "off", FACILITATOR_URL: facilitator.url, DOCTOR_WARM_BAZAAR_INDEX: "0", RECEIPT_SIGNER_SECRET: "a-test-secret-that-is-long-enough-0123456789", FORGE_URL: FORGE, ...env },
+    creditStore: null, answerStore: undefined, deliveryStore: null,
+    bazaarIndex: { lookup: async () => null }, trustIndex: { lookup: async () => null, refresh: async () => {}, summary: () => null }, sanctions: { enabled: true, check: () => ({ listed: false }), ready: async () => true, status: () => ({}) },
+  });
+  const app = express().use(router), web = await new Promise((ok) => { const s = app.listen(0, "127.0.0.1", () => ok(s)); });
+  const client = new x402Client(); client.register(BASE, new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
+  const base = `http://127.0.0.1:${web.address().port}`;
+  return { seen, forge, router, base, tool: `${base}/api/v1/tool/iban-nl`, pay: wrapFetchWithPayment(fetch, client), close: () => { web.closeAllConnections(); web.close(); facilitator.close(); } };
+}
+
+test("the list and a tool's 402: Forge's price on every network, the tool's own schemas and description, small enough for a header", async () => {
+  const s = await service();
+  try {
+    const list = await (await fetch(`${s.base}/api/v1/tools`)).json();
+    assert.deepEqual(list.tools.map((t) => [t.slug, t.price]), [["iban-nl", "$0.002"]], "above the cap and free tools are left out");
+    const bare = await fetch(s.tool);
+    assert.equal(bare.status, 402);
+    const req = asked(bare);
+    assert.ok(bare.headers.get("payment-required").length < 16000, `header ${bare.headers.get("payment-required").length} bytes`);
+    assert.deepEqual([...new Set(req.accepts.map((a) => a.network))].sort(), [...NETWORKS].sort());
+    for (const a of req.accepts) assert.equal(a.amount, "2000", `${a.network}: $0.002`);
+    assert.ok(req.accepts.every((a) => a.payTo === OURS), "paid to Doctor");
+    assert.match(req.resource.description, /^IBAN check \(NL\): Validate a Dutch IBAN\. An x402 Forge tool/);
+    assert.deepEqual(req.extensions.bazaar.info.input.queryParams, IBAN.input_example);
+    assert.ok(req.extensions.bazaar.schema.properties.input.properties.queryParams.properties.iban, "the tool's input schema");
+    const post = asked(await fetch(s.tool, { method: "POST" }));
+    assert.deepEqual([post.extensions.bazaar.info.input.method, post.extensions.bazaar.info.input.body], ["POST", IBAN.input_example]);
+    // The other routes keep their own Bazaar part.
+    const diag = asked(await fetch(`${s.base}/api/v1/preflight`));
+    assert.match(diag.resource.description, /preflight/);
+    assert.ok(diag.extensions.bazaar.info.input.queryParams.url);
+    assert.equal(s.forge.state.runs.length, 0, "nothing ran unpaid");
+  } finally { s.close(); }
+});
+
+test("an unknown tool, one above the cap or a bad slug: 404 before any 402", async () => {
+  const s = await service();
+  try {
+    for (const slug of ["no-such-tool", "dear-tool", "free-tool", "..%2Fetc", "a_b"]) {
+      const res = await fetch(`${s.base}/api/v1/tool/${slug}`);
+      assert.equal(res.status, 404, slug);
+      assert.equal(res.headers.get("payment-required"), null, slug);
+    }
+  } finally { s.close(); }
+});
+
+test("a paid run: Forge is asked once, signed by the receipt signer over that body; the answer is signed and settled once", async () => {
+  const s = await service();
+  try {
+    const res = await s.pay(`${s.tool}?iban=NL91ABNA0417164300`);
+    const body = await res.json();
+    assert.equal(res.status, 200, JSON.stringify(body));
+    assert.deepEqual([body.ok, body.result.iban, s.seen.settled, s.seen.amounts], [true, "NL91ABNA0417164300", 1, ["2000"]]);
+    assert.equal(s.forge.state.runs.length, 1);
+    const run = s.forge.state.runs[0];
+    assert.equal(run.url, `${FORGE}/forge/resale/iban-nl`);
+    assert.equal(run.body, JSON.stringify({ iban: "NL91ABNA0417164300" }));
+    const h = run.headers;
+    assert.ok(Math.abs(Number(h["x-resale-ts"]) - Date.now() / 1000) < 5);
+    assert.match(h["x-resale-nonce"], /^[0-9a-f]{32}$/);
+    const message = resaleMessage({ slug: "iban-nl", bodySha256: crypto.createHash("sha256").update(run.body).digest("hex"), ts: Number(h["x-resale-ts"]), nonce: h["x-resale-nonce"] });
+    assert.equal(await recoverMessageAddress({ message, signature: h["x-resale-signature"] }), s.router.signer.address);
+    assert.equal(body.receipt.route, "GET /api/v1/tool/iban-nl");
+    const checked = await verifyReceipt(body, { signers: s.router.signer.signers, route: "GET /api/v1/tool/iban-nl", input: { iban: "NL91ABNA0417164300" } });
+    assert.equal(checked.valid, true, JSON.stringify(checked));
+    // POST with a JSON body: the same body goes to Forge.
+    const posted = await s.pay(s.tool, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ iban: "NL02ABNA0123456789" }) });
+    assert.equal(posted.status, 200);
+    assert.equal(s.forge.state.runs[1].body, JSON.stringify({ iban: "NL02ABNA0123456789" }));
+    assert.equal(s.seen.settled, 2);
+  } finally { s.close(); }
+});
+
+test("Forge down, slow, refusing the signature or the input: the buyer is not charged", async () => {
+  const s = await service();
+  try {
+    for (const [what, set, status] of [["down", { run: 503 }, 502], ["refuses the signature", { run: 401 }, 502], ["times out", { throws: true }, 504], ["refuses the input", { run: 400 }, 400]]) {
+      Object.assign(s.forge.state, { run: 200, throws: false }, set);
+      const res = await s.pay(`${s.tool}?iban=NL91ABNA0417164300&n=${encodeURIComponent(what)}`);
+      assert.equal(res.status, status, what);
+      assert.equal((await res.json()).receipt, undefined, what);
+      assert.equal(s.seen.settled, 0, `${what}: nothing settled`);
+    }
+  } finally { s.close(); }
+});
+
+test("Forge's list can't be read: 503 and no 402; a list read before serves for an hour", async () => {
+  const f = forgeFetch();
+  f.state.list = 500;
+  const s = await service({ forge: f });
+  try {
+    const res = await fetch(s.tool);
+    assert.deepEqual([res.status, res.headers.get("payment-required")], [503, null]);
+    assert.equal((await fetch(`${s.base}/api/v1/tools`)).status, 503);
+  } finally { s.close(); }
+  let t = 0;
+  const catalog = createForgeCatalog({ safeFetch: f.safeFetch, url: `${FORGE}/forge/resale/catalog.json`, now: () => t, log: { warn() {} } });
+  f.state.list = 200;
+  assert.ok(await catalog.get("iban-nl"));
+  f.state.list = 500;
+  t = 30 * 60 * 1000;
+  assert.ok(await catalog.get("iban-nl"), "stale but within the hour");
+  t = 61 * 60 * 1000;
+  await assert.rejects(catalog.get("iban-nl"), (err) => err.statusCode === 503);
+});
+
+test("the cap and the slug: prices above $0.05 never count, FORGE_MAX_USD only lowers it; routes in one spelling", async () => {
+  assert.equal(MAX_USD, 0.05);
+  assert.deepEqual([priceOf("$0.001", 0.05), priceOf("0.05", 0.05), priceOf("$0.0500001", 0.05), priceOf("$1", 0.05), priceOf("$0", 0.05), priceOf("1e-3", 0.05), priceOf("$0.0000001", 0.05)],
+    [{ price: "$0.001", usd: 0.001 }, { price: "$0.05", usd: 0.05 }, null, null, null, null, null]);
+  assert.deepEqual([toolSlugOf("/api/v1/tool/IBAN-NL/"), toolSlugOf("/api/v1/tool/a/b"), toolSlugOf("/api/v1/tools"), toolSlugOf("/api/v1/tool/")], ["iban-nl", null, null, null]);
+  const s = await service({ env: { FORGE_MAX_USD: "0.001" } });
+  try {
+    assert.equal((await fetch(s.tool)).status, 404, "$0.002 is above the lowered cap");
+  } finally { s.close(); }
+  const t = await service({ env: { FORGE_MAX_USD: "5" } });
+  try {
+    assert.equal((await fetch(`${t.base}/api/v1/tool/dear-tool`)).status, 404, "the cap is not raised");
+  } finally { t.close(); }
+});
+
+test("without the receipt signer the tools are not sold (503, no 402)", async () => {
+  const s = await service({ env: { RECEIPT_SIGNER_SECRET: "" } });
+  try {
+    const res = await fetch(s.tool);
+    assert.deepEqual([res.status, res.headers.get("payment-required")], [503, null]);
+  } finally { s.close(); }
+});
+
+test("the signed text is Forge's, and nothing else can be made into one", () => {
+  assert.equal(resaleMessage({ slug: "iban-nl", bodySha256: "0".repeat(64), ts: 1767225600, nonce: "a".repeat(32) }), `x402-doctor forge resale v1\nslug: iban-nl\nbody_sha256: ${"0".repeat(64)}\nts: 1767225600\nnonce: ${"a".repeat(32)}`);
+  for (const bad of [{ slug: "iban-nl\nts: 1" }, { bodySha256: "zz" }, { ts: 1.5 }, { nonce: "short" }]) {
+    assert.throws(() => resaleMessage({ slug: "iban-nl", bodySha256: "0".repeat(64), ts: 1, nonce: "a".repeat(32), ...bad }));
+  }
+});

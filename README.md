@@ -187,6 +187,21 @@ const paidFetch = wrapFetchWithPayment(fetch, client);   // client with an EVM o
 const report = await (await paidFetch("https://<host>/api/v1/diagnose?url=https://api.example.com/paid")).json();
 ```
 
+### x402 Forge's tools: `GET /api/v1/tool/{slug}`
+
+x402 Doctor sells the tools of [x402 Forge](https://forge.fizzl.eu) (small offline tools for agents: IBAN, VAT and
+phone checks, dates, amounts and more), each at Forge's own price ($0.001 to $0.002 now, never more than $0.05 here),
+on every network Doctor takes (USDC on Base, Solana, Monad, Polygon, Arbitrum, Avalanche, Algorand, Stellar and NEAR,
+USD₮0 on X Layer, RLUSD and XRP on the XRP Ledger), to Doctor's payout addresses, with Doctor's signed receipt. The
+tool runs at Forge; Doctor takes the payment.
+
+- `GET /api/v1/tools` (free): every tool with its price, input and output schema. A new Forge tool shows up by itself.
+- `GET /api/v1/tool/{slug}?<params>`, or `POST` with the parameters as one JSON object: unpaid, the x402 challenge with
+  the tool's own Bazaar schemas; paid, the tool's answer. An unknown tool is a 404 before any 402.
+- Only an answer that succeeded is settled: the tool refusing the input (400, 422), or Forge not answering (502, 504),
+  costs nothing. x402 only: no credits, vault or MPP.
+- How Doctor asks Forge: `lib/forge-resale.js` (signed by the receipt signer, over a text no receipt starts with).
+
 ### Pre-payment check for buyers: `GET /api/v1/preflight`
 
 `GET /api/v1/preflight?url=<endpoint>&max_usd=0.05&network=<caip2>&method=GET|POST`, **$0.001 USDC per call**:

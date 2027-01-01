@@ -127,5 +127,8 @@ test('a route with a limit of its own above 4 kB is on the list that skips the g
   const [before, after] = source.split('const smallJson = ');
   const list = before.slice(before.lastIndexOf('app.post([')).match(/'\/api[^']*'/g).map((s) => s.slice(1, -1)).sort();
   const own = [...after.matchAll(/app\.post\('([^']+)'.*express\.json\(\{ limit: '(\d+)kb' \}\)/g)].filter((m) => Number(m[2]) > 4).map((m) => m[1]).sort();
-  assert.deepEqual(own, list);
+  // An x402 Forge tool's body is read in the paid router, before the payment id (lib/forge-resale.js, MAX_BODY).
+  const inRouter = ['/api/v1/tool/:slug'];
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'lib', 'forge-resale.js'), 'utf8'), /const MAX_BODY = '256kb';/);
+  assert.deepEqual(own, list.filter((r) => !inRouter.includes(r)));
 });
