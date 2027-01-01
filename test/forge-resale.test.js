@@ -314,7 +314,7 @@ test("the list says what a tool answers and its group, from Forge's public catal
     assert.ok(iban.description.length <= 180 && /(register|country|the|in|Every)…$/.test(iban.description), `ends on a whole word: ${iban.description}`);
     assert.equal(more, undefined, "only what is for sale");
     assert.deepEqual([vat.slug, "question" in vat, "category" in vat, vat.description], ["vat-nl", false, false, "Validate a Dutch IBAN."], "nonsense in the catalog is left out");
-    await fetch(`${s.base}/api/v1/tools`);
+    assert.equal((await fetch(`${s.base}/api/v1/tools`)).headers.get("cache-control"), "public, max-age=300");
     assert.equal(forge.state.abouts, 1, "kept");
     await fetch(s.tool);
     assert.equal(forge.state.abouts, 1, "a tool's 402 doesn't read it");
@@ -323,7 +323,16 @@ test("the list says what a tool answers and its group, from Forge's public catal
   try {
     const list = await (await fetch(`${down.base}/api/v1/tools`)).json();
     assert.deepEqual(list.tools.map((x) => [x.slug, x.description, "question" in x]), [["iban-nl", "Validate a Dutch IBAN.", false]], "without the catalog the list is there all the same");
+    assert.equal((await fetch(`${down.base}/api/v1/tools`)).headers.get("cache-control"), "public, max-age=15", "and not kept for long");
   } finally { down.close(); }
+  const slow = forgeFetch();
+  slow.state.catalog = "hangs";
+  const first = await service({ forge: slow });
+  try {
+    assert.equal((await fetch(first.tool)).status, 402);
+    assert.equal((await first.pay(`${first.tool}?iban=NL91ABNA0417164300`)).status, 200);
+    assert.equal(slow.state.abouts, 0, "a buyer who comes first never asks for the catalog, nor waits for it");
+  } finally { first.close(); }
 });
 
 test("Forge's public catalog: read again after 6 hours or for a new tool, at most once a minute when it fails, and waited for only when there is none", async () => {
@@ -346,9 +355,11 @@ test("Forge's public catalog: read again after 6 hours or for a new tool, at mos
   assert.equal(forge.state.abouts, 4, "a listed tool that isn't in it");
   await later(5 * min);
   assert.equal(forge.state.abouts, 4, "at most every 10 minutes");
-  forge.state.catalog = null;
-  await later(11 * min);
-  assert.equal((await later(0)).get("iban-nl").question, "New?", "a failed read keeps the old one");
+  for (const bad of [null, { products: [] }, { products: [{ slug: "No slug" }] }]) {
+    forge.state.catalog = bad;
+    await later(11 * min);
+    assert.equal((await later(0)).get("iban-nl")?.question, "New?", `a read that brings nothing keeps the old one: ${JSON.stringify(bad)}`);
+  }
   forge.state.catalog = "hangs";
   const slow = createForgeCatalog({ safeFetch: forge.safeFetch, forgeUrl: FORGE, log, aboutWaitMs: 30 });
   await slow.all();

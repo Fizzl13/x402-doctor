@@ -196,7 +196,8 @@ USD₮0 on X Layer, RLUSD and XRP on the XRP Ledger), to Doctor's payout address
 tool runs at Forge; Doctor takes the payment.
 
 - `GET /api/v1/tools` (free): every tool with its price, input names, category and the question it answers (the last two
-  from Forge's public catalog, when it can be read); each tool's 402 carries its input and output schema. A new Forge
+  from Forge's public catalog, when it can be read); each tool's 402 carries its input schema, and its output
+  schema when that fits (the full ones are on forge.fizzl.eu). A new Forge
   tool shows up by itself. People read the same list, by category and with a search, at `/tools`.
 - `GET /api/v1/tool/{slug}?<params>`, or `POST` with the parameters as one JSON object: unpaid, the x402 challenge with
   the tool's own Bazaar schemas; paid, the tool's answer. An unknown tool is a 404 before any 402.

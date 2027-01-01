@@ -26,8 +26,8 @@
 
   function draw() {
     const words = $('q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const shown = tools.filter((t) => { const hay = `${t.name} ${t.slug} ${t.question || ''} ${t.description}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
-    $('count').textContent = words.length ? `${shown.length} of ${tools.length} tools match.` : `${tools.length} tools. Prices are per call.`;
+    const shown = tools.filter((t) => { const hay = `${t.name} ${t.slug} ${t.question || ''} ${t.description} ${title(groupOf(t))} ${groupOf(t)}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+    $('count').textContent = words.length ? `${shown.length} of ${tools.length} tools match.` : `${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}. Prices are per call.`;
     const groups = new Map();
     for (const t of shown) groups.set(groupOf(t), [...(groups.get(groupOf(t)) || []), t]);
     const names = [...groups.keys()].sort((a, b) => place(a) - place(b) || a.localeCompare(b));
