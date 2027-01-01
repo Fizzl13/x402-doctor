@@ -47,9 +47,10 @@
   };
   // The call holds a public key and a signature, and nothing else of the key file. `unsure`: it may have been sent, only the vault can tell.
   async function send(tx, out, signed, stops) {
-    // Stopping an agent can't wait: without a wallet here the server is asked for it, also when it sends nothing else any more.
-    await askAgain();
-    if (!byServer() && !(stops && !$('own').checked && !wallet())) return sendMyself(tx, out, signed);
+    // Stopping an agent can't wait: my server is asked for it first, also when it sends nothing else any more, and then the wallet here.
+    const first = stops && !$('own').checked;
+    if (!first) await askAgain();
+    if (!byServer() && !first) return sendMyself(tx, out, signed);
     say(out, 'soft', 'Sending it to X Layer for you…');
     const unsure = () => Object.assign(new Error('My server gave no clear answer. It may have been sent: look at your vault in a minute before you try again.'), { unsure: true });
     let r, d;
@@ -58,6 +59,7 @@
       if (!d.message && r.status !== 429 || d.error === 'internal' || d.error === 'unclear') throw unsure();
       // It stopped sending since this page was opened: the next press asks the wallet in this browser.
       if (['off', 'closed', 'used_up', 'no_list', 'too_dear'].includes(d.error)) showSender(false);
+      if (first && wallet() && !['refused', 'not_a_vault', 'bad_call'].includes(d.error)) return sendMyself(tx, out, signed);
       throw new Error(`${d.message || 'Too many at once. Nothing was sent. Try again in a minute.'}${signed ? SEEN : ''}`);
     }
     if (d.already) return null;
@@ -67,7 +69,7 @@
 
   // Whoever has no wallet has nobody but my server. It can be back a minute after it said no.
   const wallet = () => window.okxwallet || window.ethereum;
-  const itSends = () => fetch('/api/v1/vault/send').then((a) => a.json()).then((a) => a.open === true).catch(() => false);
+  const itSends = () => fetch('/api/v1/vault/send', { signal: AbortSignal.timeout(10_000) }).then((a) => a.json()).then((a) => a.open === true).catch(() => false);
   async function askAgain() {
     if (byServer() || $('own').checked || wallet()) return;
     if (await itSends()) showSender(true);
@@ -261,9 +263,10 @@
   // Where the money goes, and whether it came: of the vault that was made or opened last.
   function into(state) {
     if ($('intoat').textContent === state.vault) {
+      if (arrived?.vault === state.vault) return say($('arrived'), 'ok', came(arrived.n, state.rules));
       if (missed?.vault !== state.vault) return;
       const { balance } = missed; missed = null;
-      if (state.balance > balance) say($('arrived'), 'ok', came(state.balance - balance, state.rules)); else watch(state);
+      if (state.balance > balance) itCame(state, balance); else watch(state);
       return;
     }
     $('intoat').textContent = state.vault; $('qr').src = W.qr(state.vault); $('money').hidden = false; $('nomoney').hidden = true;
@@ -271,28 +274,31 @@
   }
   $('copyat').onclick = copying($('copyat'), () => $('intoat').textContent, $('intoat'));
   // watched: the vault this page looks at. missed: the one it stopped looking at, and what was in it then. strayed: it says that other dollars came.
-  let watched = null, missed = null, strayed = false;
+  // arrived: how much came, of which vault. That sentence follows the rules.
+  let watched = null, missed = null, strayed = '', arrived = null;
   const stoppedBy = (r) => r.agent === W.zeroAddress || r.perDay === 0 || r.perPayment === 0n;
   const came = (n, rules) => `${W.dollars(n)} arrived. ${stoppedBy(rules) ? 'Your agent is stopped, so it can\'t pay with it until you change the rules.' : 'Your agent can pay now.'}`;
+  const itCame = (state, before) => { arrived = { vault: state.vault, n: state.balance - before }; say($('arrived'), 'ok', came(arrived.n, state.rules)); };
   const WAITING = 'Waiting for your money. It can take a few minutes, and you can leave this page: it arrives all the same.';
   async function watch(state) {
-    const { vault } = state, had = new Map(); let { balance } = state; // what was there already didn't arrive now
-    watched = vault; missed = null; strayed = false; say($('arrived'), 'soft', WAITING);
-    for (const o of await W.others(ask, state)) had.set(o.address, o.amount);
+    const { vault } = state, had = new Map(); let { balance } = state, kind = null; // what was there already didn't arrive now
+    watched = vault; missed = arrived = null; strayed = ''; say($('arrived'), 'soft', WAITING);
+    for (const o of await W.allOthers(ask, state)) if (o.amount !== null) had.set(o.address, o.amount);
     for (let i = 0; i < 180 && watched === vault; i++) {
       await pause(10_000);
       if (document.visibilityState === 'hidden' || busy) continue;
       const s = await W.readVault(ask, vault, { code: at.code }).catch(() => null);
       if (!s || watched !== vault) continue;
       if (s.balance < balance) balance = s.balance; // a payment or a withdrawal in between
-      if (s.balance > balance) { watched = null; say($('arrived'), 'ok', came(s.balance - balance, s.rules)); if (mine?.vault === vault) await show(s).catch(() => {}); continue; }
-      const other = await W.others(ask, s), wrong = other.map((o) => ({ ...o, amount: o.amount - (had.get(o.address) ?? 0n) })).filter((o) => o.amount > 0n);
+      if (s.balance > balance) { watched = null; itCame(s, balance); if (mine?.vault === vault) await show(s).catch(() => {}); continue; }
+      const other = (await W.allOthers(ask, s)).filter((o) => o.amount !== null); // what wasn't read now is neither here nor gone
+      const wrong = other.map((o) => ({ ...o, amount: o.amount - (had.get(o.address) ?? o.amount) })).filter((o) => o.amount > 0n);
       if (watched !== vault) continue;
-      had.clear(); for (const o of other) had.set(o.address, o.amount);
+      for (const o of other) had.set(o.address, o.amount);
       // The right dollars can still come, so it keeps looking.
-      if (wrong.length) { strayed = true; say($('arrived'), 'no', `${W.dollars(wrong[0].amount)} arrived, but in ${wrong[0].name}. Your agent can't pay with that. You can take it out below, under Take money out.`); if (mine?.vault === vault) await show(s).catch(() => {}); } else if (strayed && !other.length) { strayed = false; say($('arrived'), 'soft', WAITING); }
+      if (wrong.length) { kind = wrong[0].address; strayed = `${W.dollars(wrong[0].amount)} arrived, but in ${wrong[0].name}. Your agent can't pay with that. You can take it out below, under Take money out.`; say($('arrived'), 'no', strayed); if (mine?.vault === vault) await show(s).catch(() => {}); } else if (strayed && other.some((o) => o.address === kind && o.amount === 0n)) { strayed = ''; say($('arrived'), 'soft', WAITING); }
     }
-    if (watched === vault) { watched = null; missed = { vault, balance }; if (!strayed) say($('arrived'), 'soft', 'Nothing came in half an hour, and this page stopped looking. Press Look below to look again.'); }
+    if (watched === vault) { watched = null; missed = { vault, balance }; say($('arrived'), strayed ? 'no' : 'soft', `${strayed || 'Nothing came in half an hour.'} This page stopped looking now. Press Look below to look again.`); }
   }
   // The text for the agent: everything it needs but the key, which is in its file.
   const words = (file, { perPayment, perDay }) => `You can buy from paid APIs (x402) with a wallet of your own: a vault on X Layer.
@@ -397,8 +403,12 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
   // The vault is read again right before signing, for its next number and the time. If it isn't as shown, nothing is signed.
   // `is`: whether this very change is what happened, asked of the vault before and after it.
   async function change(call, text, is, { after, stops } = {}) {
-    const shown = mine, k = key, now = await W.readVault(ask, shown.vault, { code: at.code });
+    const shown = mine, k = key, read = () => W.readVault(ask, shown.vault, { code: at.code });
+    let now = await read();
+    // A node can be a block behind: then it gives an older number, and older money with it.
+    for (let i = 0; i < 5 && now && now.ownerNonce < shown.ownerNonce; i++) { await pause(1000); now = await read(); }
     if (!now) throw new Error('X Layer doesn\'t show this vault now. Nothing was signed.');
+    if (now.ownerNonce < shown.ownerNonce) throw new Error('X Layer\'s node is behind and shows an older state of this vault. Nothing was signed. Try again in a minute.');
     try { W.sameAsShown(shown, now); } catch (e) { await show(now); throw e; }
     // Its number moved: a change that seemed lost did arrive, maybe this very one. Doing it again could pay twice. Stopping twice does no harm.
     if (now.ownerNonce !== shown.ownerNonce && !stops) { await show(now); throw new Error('Something changed in this vault since you looked at it, maybe this very thing. Look at the money and the rules above first. Nothing was signed now: press the button again if you still want it.'); }
@@ -410,7 +420,11 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     if (!unsure && here()) after?.(); // before the vault is read again: then its fields follow what is on X Layer
     const seen = await settled(shown.vault, (s) => s.ownerNonce > now.ownerNonce);
     if (unsure && !seen) throw unsure.refused && seen === null ? Object.assign(new Error('X Layer refused one try, and this page can\'t read your vault now. Look at it before you try again.'), { hash: unsure.hash }) : unsure;
-    if (unsure && !(await is(now, seen).catch(() => false))) throw Object.assign(new Error('Another change of this vault came first, and this page can\'t find this one on X Layer. What you see above is how the vault is now. Look at it before you try again.'), { hash: unsure.hash });
+    if (unsure) {
+      let sure = null; for (let i = 0; i < 6 && sure === null; i++) { if (i) await pause(2000); sure = await is(now, seen).catch(() => null); }
+      if (sure === false) throw Object.assign(new Error('Another change of this vault came first, so this one did not happen. What you see above is how the vault is now.'), { hash: unsure.hash });
+      if (sure === null) throw Object.assign(new Error(`The vault changed, but this page can't see if it was by this withdrawal. Don't do it again before you compared the money above, and looked at what left ${shown.vault} on the explorer.`), { hash: unsure.hash });
+    }
     if (unsure && here()) { after?.(); await show(mine); }
     done(shown.vault, text, hash, seen);
   }

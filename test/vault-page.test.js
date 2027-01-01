@@ -45,7 +45,7 @@ test('the script uses what the bundle has, and so does the example for an agent'
 
 test('the key stays in the page: the script stores nothing and sends a server only signatures, for a change or to link an AFUEL wallet', () => {
   assert.doesNotMatch(js, /localStorage|sessionStorage|indexedDB|document\.cookie|sendBeacon|XMLHttpRequest|WebSocket/);
-  assert.deepEqual([...js.matchAll(/fetch\(([^)]*)\)/g)].map((m) => m[1]), ["'/api/v1/vault/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: tx.to, data: tx.data }", "'/api/v1/vault/send'", "'/api/v1/vault/list'", '`/api/v1/vault/afuel?vault=${vault}`', "'/api/v1/vault/afuel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ vault, wallet, at: time, unlink, ...(signature ? { wallet_signature: W.base58(signature"]);
+  assert.deepEqual([...js.matchAll(/fetch\(([^)]*)\)/g)].map((m) => m[1]), ["'/api/v1/vault/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: tx.to, data: tx.data }", "'/api/v1/vault/send', { signal: AbortSignal.timeout(10_000", "'/api/v1/vault/list'", '`/api/v1/vault/afuel?vault=${vault}`', "'/api/v1/vault/afuel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ vault, wallet, at: time, unlink, ...(signature ? { wallet_signature: W.base58(signature"]);
   assert.match(js, /wallet_signature: W\.base58\(signature\) \} : \{\}\), \.\.\.W\.ownerLinks\(k, text\) \}\) \}\);/); // what that is: a public key and a signature (contracts/agent-vault/tests/wallet.spec.mjs)
   assert.doesNotMatch(js, /innerHTML|insertAdjacentHTML|document\.write/);
 });

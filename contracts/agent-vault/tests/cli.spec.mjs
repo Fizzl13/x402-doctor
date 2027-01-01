@@ -8,27 +8,15 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { FIZZL_PAY, vaultPayer } from "../agent.mjs";
 import { main, openAgentFile } from "../cli.mjs";
-import * as V from "../vault.mjs";
 import { newOwner } from "../wallet.mjs";
-import { chain, listAnswer } from "./chain.mjs";
-import { AgentVaultFactory, MockToken, SHOP, SHOP2, T0, usd, world } from "./world.mjs";
+import { b64, KEY, scene as made, xlayer, base } from "./cli-scene.mjs";
+import { SHOP, usd } from "./world.mjs";
 
 const dir = mkdtempSync(`${tmpdir()}/vault-cli-`); after(() => rmSync(dir, { recursive: true }));
-const KEY = `0x${"b2".repeat(32)}`, b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64"), unb64 = (s) => JSON.parse(Buffer.from(s, "base64").toString());
-const xlayer = (over = {}) => ({ scheme: "exact", network: "eip155:196", asset: V.USDT.address, amount: "10000", payTo: SHOP, maxTimeoutSeconds: 60, extra: { name: "USD₮0", version: "1" }, ...over });
-const base = { scheme: "exact", network: "eip155:8453", asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", amount: "10000", payTo: SHOP2, maxTimeoutSeconds: 60 };
-async function scene({ rules = {}, accepts = [xlayer()], collects = true, otherList = false, answer = () => new Response(new Uint8Array([0, 255, 10])) } = {}) {
-  const w = await world({ rules }), code = (await w.call(AgentVaultFactory, w.factory, "code")).result, node = chain(w, () => T0), seen = [], file = `${dir}/${Math.random()}.json`;
-  writeFileSync(file, JSON.stringify({ what: "x", vault: w.vault, agent_key: KEY, code }));
-  const fetchImpl = async (url, init = {}) => {
-    if (String(url).endsWith("/vault/list")) { const a = listAnswer(w, code); return Response.json(otherList ? { ...a, on_chain: { ...a.on_chain, list: SHOP } } : a); }
-    const paid = new Headers(init.headers).get("payment-signature"), fizzl = String(url).startsWith(FIZZL_PAY); seen.push({ url: String(url), method: init.method ?? "GET", body: init.body, paid: Boolean(paid) });
-    if (!paid) return new Response("{}", { status: 402, headers: { "payment-required": b64({ x402Version: 2, accepts: fizzl ? [xlayer({ amount: "12000" })] : accepts }) } });
-    const p = unb64(paid).payload, a = p.authorization; if (collects) await node("eth_sendTransaction", [{ to: w.token, data: V.call(MockToken.abi, "transferWithAuthorization", [a.from, a.to, BigInt(a.value), BigInt(a.validAfter), BigInt(a.validBefore), a.nonce, p.signature]) }]);
-    return answer();
-  };
-  const run = async (...argv) => { const how = typeof argv.at(-1) === "object" ? argv.pop() : {}; const out = [], said = [], order = []; const exit = await main(argv, { ask: node, fetchImpl, out: (b) => { order.push("out"); out.push(Buffer.from(b)); }, say: (s) => { order.push("say"); said.push(s); }, pause: 0, ...how }); return { exit, order, out: Buffer.concat(out), said: said.join("\n") }; };
-  return { w, run, seen, file, node, fetchImpl };
+async function scene(how) {
+  const x = await made(`${dir}/${Math.random()}.json`, how), { node, fetchImpl } = x;
+  const run = async (...argv) => { const how = typeof argv.at(-1) === "object" ? argv.pop() : {}; const out = [], said = [], order = []; const exit = await main(argv, { ask: node, fetchImpl, out: (b) => { order.push("out"); out.push(Buffer.from(b)); }, say: (s) => { if (s.startsWith("Sending ")) { assert.equal(said.length, 0); return; } order.push("say"); said.push(s); }, pause: 0, ...how }); return { exit, order, out: Buffer.concat(out), said: said.join("\n") }; };
+  return { ...x, run };
 }
 const URL_ = "https://shop.example/data";
 
@@ -88,7 +76,7 @@ test("an answer that stops halfway: the same payment once more, and if need be t
 
 test("the answer comes before the wait for the money, and the wait has an end, whatever this clock says", async () => {
   const x = await scene({ collects: false }), r = await x.run(x.file, URL_); assert.equal(String(r.out), String(Buffer.from([0, 255, 10]))); assert.equal(r.exit, 3);
-  assert.match(r.said, /^Sent, and not known yet if it was paid, so don't buy it again: \$0\.01, payment 1 of 3 today\.\nThat is the seller's answer\. Waiting to know if it was paid, (6[0-5]) seconds at most\.\nStill not known if it was paid\.$/);
+  assert.match(r.said, /^Sent, and not known yet if it was paid: \$0\.01, payment 1 of 3 today\.\nThat is the seller's answer\. Waiting to know if it was paid, (6[0-5]) seconds at most\.\nStill not known if it was paid\.$/);
   assert.deepEqual(r.order, ["say", "out", "say", "say"]);
 });
 
@@ -126,4 +114,32 @@ test("half an answer isn't thrown away for \"you paid already\", nor the transac
 
 test("when this program itself fails after the payment, the end still says so", async () => {
   const x = await scene(); let n = 0; const exit = await main([x.file, URL_], { ask: x.node, fetchImpl: x.fetchImpl, pause: 0, out: () => { throw new Error("EPIPE"); }, say: () => { n++; } }); assert.equal(exit, 2); assert.ok(n >= 2);
+});
+
+// ---- what the third review found
+
+test("before the payment goes out it is said, and the end is 3 until more is known", async () => {
+  const x = await scene(); let ends = null, done; const said = [], silent = new Promise((r) => { done = r; });
+  const run = main([x.file, URL_], { ask: x.node, pause: 0, out: () => {}, say: (s) => said.push([s, ends()]), watch: (f) => { ends = f; }, fetchImpl: async (u, i) => { const a = await x.fetchImpl(u, i); if (new Headers(i?.headers).get("payment-signature")) await silent; return a; } });
+  for (let i = 0; i < 300 && !said.length; i++) await new Promise((r) => setTimeout(r, 10)); assert.deepEqual(said, [["Sending $0.01, payment 1 of 3 today. Don't buy it again before this says how it ended.", 3]]); await new Promise((r) => setTimeout(r, 50)); assert.equal(said.length, 1);
+  done(); assert.equal(await run, 0); assert.equal(ends(), 2); // paid: whatever goes wrong from here on, it isn't 1
+});
+
+test("the program itself, with its output closed halfway: it still doesn't end with \"nothing was paid\"", () => {
+  // The built file as it runs, in a process of its own: the shop and X Layer answer from memory, and the reader leaves after ten bytes.
+  const helper = `${dir}/closed.mjs`, at = (f) => JSON.stringify(new URL(f, import.meta.url).href), file = JSON.stringify(fileURLToPath(new URL("../../../public/vault-agent.mjs", import.meta.url)));
+  writeFileSync(helper, `import { scene } from ${at("./cli-scene.mjs")};
+const x = await scene(${JSON.stringify(`${dir}/closed.json`)}, { answer: () => new Response("x".repeat(2 ** 21)) });
+globalThis.fetch = async (url, init) => {
+  if (!/xlayer/.test(new URL(url).hostname)) return x.fetchImpl(url, init);
+  const { id, method, params } = JSON.parse(init.body);
+  try { return Response.json({ jsonrpc: "2.0", id, result: await x.node(method, params) }); } catch (e) { return Response.json({ jsonrpc: "2.0", id, error: { code: e.code ?? -32000, message: e.message, data: e.data } }); }
+};
+process.argv[1] = ${file}; process.argv[2] = x.file; process.argv[3] = "https://shop.example/data"; await import(${at("../../../public/vault-agent.mjs")});`);
+  const r = spawnSync("bash", ["-c", `set -o pipefail; "${process.execPath}" "${helper}" 2>"${dir}/closed.txt" | head -c 10 >/dev/null`], { env: { PATH: process.env.PATH }, encoding: "utf8" });
+  const said = readFileSync(`${dir}/closed.txt`, "utf8"); assert.match(said, /^Sending \$0\.01.*\nPaid: \$0\.01/); assert.equal(r.status, 2, said);
+});
+
+test("a body that is in use by somebody else can't make it fail after the payment", async () => {
+  const x = await scene({ answer: () => { const a = new Response("taken"); a.body.getReader(); return a; } }), r = await x.run(x.file, URL_); assert.equal(r.exit, 2); assert.match(r.said, /^Paid: .*\nThe answer stopped halfway: /);
 });

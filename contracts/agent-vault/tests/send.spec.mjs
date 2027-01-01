@@ -201,3 +201,11 @@ test("\"nonce too low\" of a node that passed it on: it is found, and not signed
 test("a withdrawal of nothing is not sent", async () => {
   const x = await scene(), vault = await funded(x), s = await x.read(vault); await refused(x.fizzl.send(W.ownerCall(s, owner, "withdraw", [W.zeroAddress, HOME, 0n], W.V.actions.withdraw(W.zeroAddress, HOME, 0n)), "me"), "nothing");
 });
+
+// ---- what the third review found
+
+test("the last of the OKB is for stopping agents", async () => {
+  const x = await scene(), vault = await funded(x), s = await x.read(vault); x.balance = 10n ** 14n; x.clock += 61_000; await refused(x.fizzl.send(x.make(2), "b"), "closed"); assert.deepEqual(await x.fizzl.status(), { open: false, why: "closed" });
+  await x.fizzl.send(W.setRulesCall(s, owner, { ...s.rules, perDay: 0 }), "c"); assert.equal((await x.read(vault)).rules.perDay, 0);
+  const y = await scene(), v = await funded(y), r = await y.read(v); y.balance = 10n ** 9n; y.clock += 61_000; await refused(y.fizzl.send(W.setRulesCall(r, owner, { ...r.rules, perDay: 0 }), "c"), "closed");
+});

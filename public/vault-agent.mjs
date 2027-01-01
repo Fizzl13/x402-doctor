@@ -7041,7 +7041,7 @@ var token = parseAbi([
   "function transferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce,bytes signature)",
   "function permit(address owner,address spender,uint256 value,uint256 deadline,bytes signature)"
 ]);
-var WITHDRAWN = keccak256(toHex("Withdrawn(address,address,uint256)"));
+var [WITHDRAWN, RULES, OWNER] = ["Withdrawn(address,address,uint256)", "RulesChanged((address,address,address,uint128,uint32,uint32))", "OwnerChanged(bytes32)"].map((e) => keccak256(toHex(e)));
 var { AgentVault, AgentVaultFactory } = ABIS;
 var ALL = [...AgentVault, ...AgentVaultFactory, ...ABIS.SellerList];
 function units(text) {
@@ -7277,6 +7277,8 @@ function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fizzl.eu",
       }
     }
     const { required, option } = asked;
+    first.body?.cancel().catch(() => {
+    });
     const mine = turn.catch(() => {
     }).then(() => make(option, most));
     turn = mine;
@@ -7285,20 +7287,26 @@ function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fizzl.eu",
     const header = b64.write({ x402Version: 2, ...required.resource ? { resource: required.resource } : {}, accepted: option, payload, ...extensions ? { extensions } : {} });
     return { first, payment: { n, block, signed: performance.now(), to: payload.authorization.to, value: BigInt(option.amount), authorization: payload.authorization, header, payload, option, request: { url, init } } };
   }
-  async function pay(url, init = {}, { max, through, afuel, direct } = {}) {
+  async function pay(url, init = {}, { max, through, afuel, direct, sending } = {}) {
     const { first, payment: payment2 } = await prepare(url, init, max, through, afuel, direct);
+    if (payment2) await sending?.(payment2);
     return payment2 ? send(payment2) : { response: first, error: null, payment: null };
   }
   pay.look = (url, init = {}, { max, through, direct } = {}) => prepare(url, init, max, through, void 0, direct);
   pay.again = (payment2) => send(payment2);
   async function whole({ response, error, payment: payment2 }) {
     if (!response) return { response, error, payment: payment2, cut: true };
-    const parts = [], reader = response.body?.getReader(), leave = (why) => {
+    const parts = [], leave = (why) => {
       left ??= new Error(why);
       reader.cancel().catch(() => {
       });
     };
-    let size2 = 0, left = null, cut = null;
+    let reader = null, size2 = 0, left = null, cut = null;
+    try {
+      reader = response.body?.getReader() ?? null;
+    } catch (e) {
+      cut = e;
+    }
     const clock = reader && setTimeout(() => leave(`the seller was not done after ${answerMs / 1e3} seconds`), answerMs);
     try {
       while (reader && !left) {
@@ -7364,7 +7372,7 @@ function openAgentFile(text) {
 }
 var clean2 = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").slice(0, 500);
 async function main(argv, { ask = rpc(), fetchImpl = (...a) => fetch(...a), out = (b) => process.stdout.write(b), say = (s) => process.stderr.write(`${s}
-`), ...how } = {}) {
+`), watch, ...how } = {}) {
   let o, file, url, more, last = null;
   try {
     ({ values: o, positionals: [file, url, ...more] } = parseArgs({ args: argv, allowPositionals: true, options: { max: { type: "string" }, method: { type: "string" }, body: { type: "string" }, out: { type: "string" }, "direct-only": { type: "boolean" }, afuel: { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean" } } }));
@@ -7379,6 +7387,7 @@ ${HELP}`);
     return o.help ? 0 : 1;
   }
   const ends = () => last?.paid ? 2 : last?.paid === null ? 3 : 1;
+  watch?.(ends);
   try {
     const { vault, key, code } = openAgentFile(readFileSync(file, "utf8")), state = await readVault(ask, vault, { code });
     if (!state) throw new Error(`There is no vault at ${vault} on X Layer.`);
@@ -7431,10 +7440,14 @@ And through Fizzl Pay, sellers on Base that passed the daily test for a week.
       const { response, error, payment: payment2 } = await pay.finish(url, init, {
         ...terms,
         ...o.afuel ? { afuel: true } : {},
-        // Said before the answer is read: whatever that does to this program, the money went out.
+        // Each said before the next thing that can take long or go wrong: whatever that does to this program, the money can have gone out.
+        sending: (p) => {
+          last = { ...p, paid: null };
+          say(`Sending ${what(p)}. Don't buy it again before this says how it ended.`);
+        },
         sent: (p) => {
           last = p;
-          tell(p, { ...known, null: "Sent, and not known yet if it was paid, so don't buy it again" });
+          tell(p, { ...known, null: "Sent, and not known yet if it was paid" });
         },
         waiting: async ({ response: r, seconds }) => {
           if (r) await give(r);
@@ -7473,7 +7486,20 @@ var started = (() => {
     return false;
   }
 })();
-if (started) process.exitCode = await main(process.argv.slice(2));
+if (started) {
+  let ends = () => 1;
+  process.stdout.on("error", () => process.exit(ends()));
+  process.stderr.on("error", () => {
+  });
+  process.on("uncaughtException", (e) => {
+    process.stderr.write(`${clean2(e?.message)}
+`);
+    process.exit(ends());
+  });
+  process.exitCode = await main(process.argv.slice(2), { watch: (f) => {
+    ends = f;
+  } });
+}
 export {
   FIZZL_PAY,
   NotPaid,

@@ -15,7 +15,8 @@ const token = parseAbi([
   "function transferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce,bytes signature)",
   "function permit(address owner,address spender,uint256 value,uint256 deadline,bytes signature)",
 ]);
-const WITHDRAWN = keccak256(toHex("Withdrawn(address,address,uint256)"));
+const [WITHDRAWN, RULES, OWNER] = ["Withdrawn(address,address,uint256)", "RulesChanged((address,address,address,uint128,uint32,uint32))", "OwnerChanged(bytes32)"].map((e) => keccak256(toHex(e)));
+const BY_OWNER = new Set([WITHDRAWN, RULES, OWNER]); // one of these for each step of the vault's number
 const { AgentVault, AgentVaultFactory } = ABIS, ALL = [...AgentVault, ...AgentVaultFactory, ...ABIS.SellerList];
 
 // ---- money: whole units of the smallest size, never through a float
@@ -138,14 +139,16 @@ export const withdrawCall = (state, owner, { to, amount, what = TOKEN.address })
   if (amount <= 0n) throw new Error("Withdraw more than nothing.");
   return ownerCall(state, owner, "withdraw", [what, to, amount], V.actions.withdraw(what, to, amount));
 };
-/** Did X Layer take exactly this withdrawal out of the vault, after `before` was read and up to `after`? False also when a node doesn't know it. */
+/** Did X Layer take exactly this withdrawal out of the vault, after `before` was read and up to `after`? true; false when everything the owner did
+ *  in between is found and this isn't it; null when a node doesn't know it all (yet). */
 export async function wasWithdrawn(ask, before, after, { to, amount, what = TOKEN.address }) {
-  const word = (a) => `0x${a.slice(2).toLowerCase().padStart(64, "0")}`, last = Number(BigInt(after.block));
+  const word = (a) => `0x${a.slice(2).toLowerCase().padStart(64, "0")}`, last = Number(BigInt(after.block)); let found = 0n;
   for (let b = Number(BigInt(before.block)) + 1; b <= last; b += 100) {
-    const logs = await ask("eth_getLogs", [{ address: before.vault, topics: [WITHDRAWN, word(what), word(to)], fromBlock: toHex(b), toBlock: toHex(Math.min(b + 99, last)) }]);
-    if (logs.some((l) => BigInt(l.data) === amount)) return true;
+    const logs = await ask("eth_getLogs", [{ address: before.vault, topics: [], fromBlock: toHex(b), toBlock: toHex(Math.min(b + 99, last)) }]);
+    if (logs.some((l) => l.topics[0] === WITHDRAWN && l.topics[1] === word(what) && l.topics[2] === word(to) && BigInt(l.data) === amount)) return true;
+    found += BigInt(logs.filter((l) => BY_OWNER.has(l.topics[0])).length);
   }
-  return false;
+  return found >= after.ownerNonce - before.ownerNonce ? false : null;
 }
 export function changeOwnerCall(state, owner, next) {
   const action = V.actions.changeOwner(next.hash), at = { chainId: V.X_LAYER, vault: state.vault, nonce: state.ownerNonce, deadline: state.now + minutes * 60, action };
@@ -156,7 +159,9 @@ export const fundCall = (vault, amount) => ({ to: TOKEN.address, data: encodeFun
 // ---- dollars of another kind: they can come in by mistake, the agent can't pay with them, and the owner can take them out
 
 export const OTHERS = [{ name: "the older USDT", address: getAddress("0x1e4a5963abfd975d8c9021ce480b42188849d41d") }, { name: "USDC", address: getAddress("0x74b7f16337b8972027f6196a17a631ac6de26d22") }]; // both with 6 decimals
-export const others = async (ask, state) => (await Promise.all(OTHERS.map(async (o) => ({ ...o, amount: await read(ask, token, o.address, "balanceOf", [state.vault], state.block).catch(() => 0n) })))).filter((o) => o.amount > 0n);
+/** Of each kind how much there is; null: not read. */
+export const allOthers = (ask, state) => Promise.all(OTHERS.map(async (o) => ({ ...o, amount: await read(ask, token, o.address, "balanceOf", [state.vault], state.block).catch(() => null) })));
+export const others = async (ask, state) => (await allOthers(ask, state)).filter((o) => o.amount > 0n);
 
 // ---- paying, as the agent
 

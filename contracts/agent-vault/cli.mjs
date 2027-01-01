@@ -32,11 +32,11 @@ export function openAgentFile(text) {
 }
 
 const clean = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").slice(0, 500); // words of a server, on one line
-export async function main(argv, { ask = rpc(), fetchImpl = (...a) => fetch(...a), out = (b) => process.stdout.write(b), say = (s) => process.stderr.write(`${s}\n`), ...how } = {}) {
+export async function main(argv, { ask = rpc(), fetchImpl = (...a) => fetch(...a), out = (b) => process.stdout.write(b), say = (s) => process.stderr.write(`${s}\n`), watch, ...how } = {}) {
   let o, file, url, more, last = null; // last: the payment that was sent
   try { ({ values: o, positionals: [file, url, ...more] } = parseArgs({ args: argv, allowPositionals: true, options: { max: { type: "string" }, method: { type: "string" }, body: { type: "string" }, out: { type: "string" }, "direct-only": { type: "boolean" }, afuel: { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean" } } })); } catch (e) { say(`${e.message}\n\n${HELP}`); return 1; }
   if (o.help || !file || more.length || (url !== undefined && !URL.canParse(url))) { say(HELP); return o.help ? 0 : 1; }
-  const ends = () => (last?.paid ? 2 : last?.paid === null ? 3 : 1);
+  const ends = () => (last?.paid ? 2 : last?.paid === null ? 3 : 1); watch?.(ends);
   try {
     const { vault, key, code } = openAgentFile(readFileSync(file, "utf8")), state = await readVault(ask, vault, { code });
     if (!state) throw new Error(`There is no vault at ${vault} on X Layer.`);
@@ -72,8 +72,9 @@ export async function main(argv, { ask = rpc(), fetchImpl = (...a) => fetch(...a
     try {
       const tell = (p, words) => say(`${words[p.paid]}: ${what(p)}.${p.transaction ? ` The seller gives this transaction: https://www.oklink.com/x-layer/tx/${p.transaction}` : ""}`), known = { true: "Paid", false: "Not paid, and it can't be any more" };
       const { response, error, payment } = await pay.finish(url, init, { ...terms, ...(o.afuel ? { afuel: true } : {}),
-        // Said before the answer is read: whatever that does to this program, the money went out.
-        sent: (p) => { last = p; tell(p, { ...known, null: "Sent, and not known yet if it was paid, so don't buy it again" }); },
+        // Each said before the next thing that can take long or go wrong: whatever that does to this program, the money can have gone out.
+        sending: (p) => { last = { ...p, paid: null }; say(`Sending ${what(p)}. Don't buy it again before this says how it ended.`); },
+        sent: (p) => { last = p; tell(p, { ...known, null: "Sent, and not known yet if it was paid" }); },
         waiting: async ({ response: r, seconds }) => { if (r) await give(r); say(`${r ? "That is the seller's answer. " : ""}Waiting to know if it was paid, ${seconds} seconds at most.`); } });
       if (payment && payment.paid !== last?.paid) tell(payment, known); else if (payment?.paid === null) say("Still not known if it was paid.");
       if (!payment) say("Nothing was paid: the seller asked no money.");
@@ -87,4 +88,10 @@ export async function main(argv, { ask = rpc(), fetchImpl = (...a) => fetch(...a
 }
 
 const started = (() => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
-if (started) process.exitCode = await main(process.argv.slice(2));
+if (started) {
+  // Whoever reads the answer can go away halfway ("| head"), and then writing fails later and elsewhere. The end still says what happened to the money.
+  let ends = () => 1;
+  process.stdout.on("error", () => process.exit(ends())); process.stderr.on("error", () => {});
+  process.on("uncaughtException", (e) => { process.stderr.write(`${clean(e?.message)}\n`); process.exit(ends()); });
+  process.exitCode = await main(process.argv.slice(2), { watch: (f) => { ends = f; } });
+}
