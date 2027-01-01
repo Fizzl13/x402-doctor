@@ -62,6 +62,7 @@ const { createAgentReviews } = require('./lib/agent-reviews');
 const { Readable } = require('node:stream');
 const { createTrustSubmissions, createRouteDiscovery } = require('./lib/trust-submissions');
 const { createOnchainPayments } = require('./lib/onchain-payments');
+const { OLD_PRINT } = require('./lib/payee-history');
 const { KEYS: EVM_KEYS, CHAINS: EVM_CHAINS } = require('./lib/onchain-payments-evm');
 const { createDemand } = require('./lib/jev-demand');
 const { createSpotResults } = require('./lib/spot-results');
@@ -1411,8 +1412,11 @@ function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./c
     if (!data.total) return res.status(404).json({ ...data, error: 'no scanned endpoints for this seller' });
     // Who paid this seller on-chain in the last 7 days, and whether that looks like broad demand or a few operators
     // (lib/jev-demand.js), from the payout fingerprints on its endpoints; at most 5 payout addresses per seller.
-    const prints = new Map();
+    // One address can be there twice, with its longer fingerprint and with the one from before January 2027: the longer.
+    const prints = new Map(), start = (network, fp) => `${network}|${fp.slice(0, OLD_PRINT)}`;
     for (const e of data.endpoints || []) for (const [network, fp] of Object.entries(e.payto || {})) prints.set(`${network}|${fp}`, [network, fp]);
+    const longer = new Set([...prints.values()].filter(([, fp]) => fp.length > OLD_PRINT).map(([network, fp]) => start(network, fp)));
+    for (const [key, [network, fp]] of prints) if (fp.length === OLD_PRINT && longer.has(start(network, fp))) prints.delete(key);
     const onchain = [];
     for (const [network, fp] of [...prints.values()].slice(0, 5)) {
       const w = typeof onchainPayments.byFingerprint === 'function' ? await onchainPayments.byFingerprint(network, fp, { waitMs: 1500 }).catch(() => null) : null;

@@ -36,6 +36,8 @@ test('a fingerprint of ten characters and the longer one of the same address are
   const [a, b] = ['a'.repeat(32), `${'a'.repeat(10)}${'b'.repeat(22)}`], c = 'c'.repeat(32), old = (x) => x.slice(0, 10), row = (x) => [['https://a.com/1', { [B]: x }]];
   const same = await main([folder({ [d(1)]: row(old(a)), [d(2)]: row(a), [d(3)]: row(a) })]);
   assert.deepEqual([same.same_address, same.moves], [1, 0]);
+  const back = await main([folder({ [d(1)]: row(a), [d(2)]: row(c), [d(3)]: row(a) })]);
+  assert.deepEqual([back.moves, back.moves_to_an_address_the_site_already_had], [2, 1]);
   const other = await main([folder({ [d(1)]: row(old(a)), [d(2)]: row(c), [d(3)]: row(a), [d(4)]: row(b) })]);
   assert.deepEqual([other.moves, other.moves_to_an_address_the_site_already_had], [3, 2], 'to c, back to a, and to one that only begins like a');
 });

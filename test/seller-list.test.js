@@ -233,6 +233,10 @@ test('a look-alike fingerprint does not take a known seller off the list', async
   const half = await build([entry(x, G), { ...old, url: 'https://old.example/a' }], { addresses: [x, y] });
   assert.deepEqual([reasonOf(half, x), half.sellers[0].endpoints, reasonOf(half, y)], ['on', 1, 'ambiguous_address']);
   assert.deepEqual(half.off.map((s) => s.pay_to), [y]);
+  // y's endpoints are gone the next day: it keeps its place for now, and is not in both parts of the list.
+  const first = await build([entry(x, G), entry(y, G)], { addresses: [x, y] });
+  const next = await buildSellerList({ entries: [entry(x, G), { ...old, url: 'https://old.example/a' }], days: [...DAYS.slice(1), dayNo(30)], payTos: { [x]: 1, [y]: 1 }, previous: first, screen: () => false });
+  assert.deepEqual([reasonOf(next, x), reasonOf(next, y), next.off], ['on', 'on', []]);
   // An MPP endpoint's fingerprint is never looked up here, so it makes nothing ambiguous.
   assert.deepEqual((await build([{ ...old, p: 'mpp' }], { addresses: [x, y] })).off, []);
 });
