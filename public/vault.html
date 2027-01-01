@@ -15,7 +15,7 @@
 <meta property="og:image" content="https://x402-doctor.fizzl.eu/og-vault.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="x402 Doctor by Fizzl">
+<meta property="og:image:alt" content="A post-quantum wallet for AI agents: a vault.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://x402-doctor.fizzl.eu/og-vault.jpg">
 <link rel="preload" href="/media/fonts/ibm-plex-sans-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -62,6 +62,7 @@
     <div><b id="sellers">…</b><span>sellers it may pay</span></div>
   </div>
   <p class="soft" id="read" role="status">Reading X Layer…</p>
+  <p class="vact" id="rereadrow" hidden><button type="button" class="quiet" id="reread">Ask X Layer again</button></p>
 
   <section class="row" id="quantum">
     <div class="side">
@@ -129,6 +130,7 @@
     <div class="side">
       <h2>Make your own</h2>
       <p class="note">You need a browser wallet, such as OKX Wallet or MetaMask, with a little OKB on X Layer for the network fee: well under a cent.</p>
+      <p class="note">No OKB or USD₮0 on X Layer yet? Withdraw it there from an exchange that supports X Layer, or move it from another chain with a bridge such as <a href="https://relay.link/" target="_blank" rel="noopener">Relay</a>. That is another company: look at what it asks before you sign.</p>
       <p class="note">The contracts have not been audited by an outside firm. Use small amounts.</p>
       <p class="note">Use a computer: the browser inside a wallet app on a phone often can't save the files.</p>
     </div>
@@ -270,10 +272,10 @@ bool ok = sellerList.listed(seller, 2 days, proof);</code>
       <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
       <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://wallet.fizzl.eu/count-off">Don't count my visits</a><a href="https://fizzl.eu/terms/">Terms</a></div>
     </div>
-    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© 2026 Fizzl</span></p>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© Fizzl</span></p>
   </footer>
 </div>
 <script src="/vendor/agent-vault.js?v=3" defer></script>
-<script src="/vault.js?v=3" defer></script>
+<script src="/vault.js?v=4" defer></script>
 <script src="/count.js?v=1" defer></script>
 </body></html>

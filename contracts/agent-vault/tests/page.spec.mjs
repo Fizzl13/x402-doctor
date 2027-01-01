@@ -27,7 +27,7 @@ class El {
   remove() {} scrollIntoView() {}
   click() { if (this.download) this.page.log.push({ saved: this.download, text: this.href.text }); }
 }
-async function open({ hash = "", hook = () => {}, server, refuse } = {}) {
+async function open({ hash = "", hook = () => {}, server, refuse, wallet: has = true } = {}) {
   const w = await world({ rules: { perPayment: usd(0.01), perDay: 3 } }), answer = chain(w);
   w.now = Math.floor(Date.now() / 1000);
   await w.publish({ sequence: 2, scanDay: Math.floor(w.now / V.DAY) });
@@ -44,7 +44,7 @@ async function open({ hash = "", hook = () => {}, server, refuse } = {}) {
     if (method === "eth_sendTransaction") { if (p.refuse) throw Object.assign(new Error("no"), { code: 4001 }); p.log.push({ sent: params[0] }); }
     return answer(method, params);
   } };
-  const box = vm.createContext({ TextEncoder, TextDecoder, crypto, AbortSignal, Response, console, location: { hash: hash && hash(w) }, history: { replaceState: (_a, _b, h) => { box.location.hash = h; } }, ethereum: wallet,
+  const box = vm.createContext({ TextEncoder, TextDecoder, crypto, AbortSignal, Response, console, location: { hash: hash && hash(w) }, history: { replaceState: (_a, _b, h) => { box.location.hash = h; } }, ethereum: has ? wallet : undefined,
     setTimeout: (f, ms) => setTimeout(f, ms / 1000), Blob: class { constructor([text]) { this.text = text; } }, URL: { createObjectURL: (b) => b, revokeObjectURL() {} }, addEventListener: (n, f) => { p[n] = f; },
     document: { getElementById: $, createElement: (t) => new El(t, p), body: new El("body", p), activeElement: null }, getSelection: () => ({ selectAllChildren() {} }),
     fetch: async (url, init) => {
@@ -178,6 +178,22 @@ test("the demo: seven robberies refused, one honest payment; when its payments a
   const other = await open({ hook: (m, a) => { if (m === "eth_call" && a.from) throw Object.assign(new Error("execution reverted: paused"), { code: 3 }); } }), first = other.$("tries").kids[0];
   await first.kids[1].onclick(); assert.equal(first.kids[2].textContent, "X Layer refuses it: paused. ");
   await p.press("pq"); assert.deepEqual(p.$("pqout").kids.map((li) => /^Valid/.test(li.kids[1].textContent)), [true, false, false]);
+});
+
+test("a node that was silent at the start can be asked again, and the demo is there after all", async () => {
+  let silentNow = true; const p = await open({ hook: () => { if (silentNow) silent(); } });
+  assert.equal(p.$("rereadrow").hidden, false); assert.equal(p.$("tries").childElementCount, 0); assert.equal(p.$("score").hidden, true);
+  await p.press("reread"); assert.equal(p.$("rereadrow").hidden, false); // still silent: it can be asked once more
+  silentNow = false; await p.press("reread");
+  assert.equal(p.$("rereadrow").hidden, true); assert.equal(p.$("tries").childElementCount, 8); assert.match(p.text("read"), /^Read from X Layer/);
+  assert.equal((await open()).$("rereadrow").hidden, true); // nothing to ask again when it answered at once
+});
+
+test("without a wallet in the browser no vault is promised: no address, and no key for an agent", async () => {
+  const p = await open({ wallet: false });
+  await newVault(p); assert.match(p.text("createout"), /no wallet in this browser/); assert.equal(p.text("createat"), "");
+  assert.equal(p.saved().length, 1); // the owner's key alone
+  const q = await open(); await newVault(q); assert.match(q.text("createat"), new RegExp(`second file, ${q.saved().at(-1).saved}\\. That one is for your agent`));
 });
 
 test("the demo says it pays nobody when its list is too old, and takes no AFUEL wallet: its agent's key is everybody's", async () => {
