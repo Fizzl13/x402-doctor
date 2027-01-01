@@ -28,9 +28,13 @@
   // ---- the wallet in the browser: it only pays the network fee
 
   // The hash once X Layer has it in a block. An error with a hash: it was sent, and may still happen.
-  async function send(tx, out, signed) {
+  function theWallet() {
     const wallet = window.okxwallet || window.ethereum;
     if (!wallet) throw new Error('There is no wallet in this browser. Open this page in a browser with OKX Wallet or MetaMask.');
+    return wallet;
+  }
+  async function send(tx, out, signed) {
+    const wallet = theWallet();
     say(out, 'soft', 'Your wallet asks for your permission…');
     const seen = signed ? ' It was signed with your key file already, and a node of X Layer has seen it: for 15 minutes somebody could still send it.' : '';
     const no = (e) => { throw e?.code === 4001 ? new Error(`You said no in your wallet, so it was not sent.${seen}`) : e; };
@@ -167,6 +171,7 @@
   // the same address: a slow answer can't lead to a second vault, and the agent's key is saved before there is a vault that needs it.
   $('create').onclick = act($('create'), $('createout'), async () => {
     if (!owner) throw new Error('Make your key first, and open its file.');
+    theWallet(); // without one there will be no vault: then no address is shown and no key for its agent is saved
     const own = $('agent').value.trim(), l = limits($('per'), $('day')), want = JSON.stringify([owner.hash, own, String(l.perPayment), l.perDay, at.list]);
     if (draft?.want !== want) {
       const agentKey = own ? null : W.generatePrivateKey(), rules = W.rulesOf({ agent: own || W.privateKeyToAccount(agentKey).address, list: at.list, ...l });
@@ -176,7 +181,7 @@
       if (draft.file) save(draft.file.name, draft.file.text);
     }
     const { tx, key: mineNow, rules, file } = draft, find = () => W.readVault(ask, tx.vault, { code: at.code }).catch(() => null);
-    say($('createat'), 'soft', 'Your vault gets this address: ', explorer('address', tx.vault), '. ', ...(file ? ['The agent\'s key is in the file that was just saved. ', again(file)] : []));
+    say($('createat'), 'soft', 'Your vault gets this address: ', explorer('address', tx.vault), '. ', ...(file ? [`I also saved a second file, ${file.name}. That one is for your agent: its key to pay with. `, again(file)] : []));
     let state = await find(), hash = null;
     if (!state) {
       try { hash = await send(tx, $('createout')); } catch (e) { if (!e.hash || e.refused) throw e; hash = e.hash; }
@@ -349,9 +354,15 @@
     let there; try { there = await load(); } catch (e) { hide(); throw e; }
     if (!there) { hide(); say($('read'), 'soft', 'The contracts are written and tested, but not on X Layer yet. The check below works already: that is X Layer itself.'); say($('createout'), 'soft', 'Not possible yet: the contracts are not on X Layer.'); return; }
     await fromLink();
-    if (list?.demo) return showDemo();
+    if (list?.demo) { $('rob').hidden = $('gorob').hidden = false; return showDemo(); }
     hide();
     say($('read'), 'soft', !list ? 'The seller list can\'t be read right now. Your vault can.' : list.on_chain.total ? `${list.on_chain.total} sellers on the list, tested ${list.on_chain.tested}.` : `The seller list is ${list.on_chain.sequence ? 'empty right now' : 'still empty'}: a vault can be made, but it can't pay anybody until there are sellers on it.`);
   }
-  start().catch((e) => say($('read'), 'no', message(e)));
+  // A node or the server that doesn't answer is often back a moment later: then all of it can be asked again, without a new page (and a key that was just made).
+  const begin = () => start().then(() => {
+    if (document.activeElement === $('reread')) $('gorob').focus(); // the button goes: whoever uses a keyboard stays here
+    $('rereadrow').hidden = true;
+  }, (e) => { say($('read'), 'no', message(e)); $('rereadrow').hidden = false; });
+  $('reread').onclick = act($('reread'), $('read'), () => { say($('read'), 'soft', 'Reading X Layer…'); return begin(); });
+  begin();
 })();
