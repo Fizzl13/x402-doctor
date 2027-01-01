@@ -9,6 +9,7 @@
   const CHAIN = '0xc4';
   let list = null; // /api/v1/vault/list: the sellers and the demo vault, when the server could read them
   let at = null; // where the contracts are: { list, factory, code }
+  let sender = false; // my server sends what an owner signed and pays the network fee (lib/vault-send.js)
 
   const ask = W.rpc(), pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const message = (e) => e?.shortMessage || e?.message || 'Something went wrong. Try again.';
@@ -25,7 +26,43 @@
     button.setAttribute('aria-disabled', 'false');
   };
 
-  // ---- the wallet in the browser: it only pays the network fee
+  // ---- sending: my server does it, or the wallet in this browser. Either one only pays the network fee
+
+  const byServer = () => sender && !$('own').checked;
+  function showSender(open) {
+    sender = open;
+    $('free').hidden = $('ownrow').hidden = $('ownrow2').hidden = !open; $('ownway').hidden = open;
+    $('how').textContent = byServer() ? 'You sign it here with your key, and my server sends it. It costs you nothing.' : 'Your wallet asks you to confirm one transaction.';
+  }
+  const SEEN = ' It was signed with your key file already, and who has seen it could still send it for 15 minutes.';
+  const landed = async (hash, out) => {
+    say(out, 'soft', 'Sent. Waiting for X Layer… ', explorer('tx', hash, 'See it'));
+    for (let i = 0; i < 60; i++) {
+      await pause(2000);
+      const receipt = await ask('eth_getTransactionReceipt', [hash]).catch(() => null);
+      if (receipt?.status === '0x1') return hash;
+      if (receipt) throw Object.assign(new Error('X Layer refused it. Nothing changed but the network fee.'), { hash, refused: true });
+    }
+    throw Object.assign(new Error('X Layer has not confirmed it yet, and it can still happen. Look at your vault before you try again.'), { hash });
+  };
+  // The call holds a public key and a signature, and nothing else of the key file. `unsure`: it may have been sent, only the vault can tell.
+  async function send(tx, out, signed, stops) {
+    // Stopping an agent can't wait: without a wallet here the server is asked for it, also when it sends nothing else any more.
+    if (!byServer() && !(stops && !$('own').checked && !window.okxwallet && !window.ethereum)) return sendMyself(tx, out, signed);
+    say(out, 'soft', 'Sending it to X Layer for you…');
+    const unsure = () => Object.assign(new Error('My server gave no clear answer. It may have been sent: look at your vault in a minute before you try again.'), { unsure: true });
+    let r, d;
+    try { r = await fetch('/api/v1/vault/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: tx.to, data: tx.data }), signal: AbortSignal.timeout(120_000) }); d = await r.json(); } catch { throw unsure(); }
+    if (!r.ok) {
+      if (!d.message && r.status !== 429 || d.error === 'internal') throw unsure();
+      // It stopped sending since this page was opened: the next press asks the wallet in this browser.
+      if (['off', 'closed', 'used_up', 'no_list', 'too_dear'].includes(d.error)) showSender(false);
+      throw new Error(`${d.message || 'Too many at once. Nothing was sent. Try again in a minute.'}${signed ? SEEN : ''}`);
+    }
+    if (d.already) return null;
+    if (!/^0x[0-9a-f]{64}$/i.test(d.transaction ?? '')) throw unsure();
+    return landed(d.transaction, out);
+  }
 
   // The hash once X Layer has it in a block. An error with a hash: it was sent, and may still happen.
   function theWallet() {
@@ -33,10 +70,10 @@
     if (!wallet) throw new Error('There is no wallet in this browser. Open this page in a browser with OKX Wallet or MetaMask.');
     return wallet;
   }
-  async function send(tx, out, signed) {
+  async function sendMyself(tx, out, signed) {
     const wallet = theWallet();
     say(out, 'soft', 'Your wallet asks for your permission…');
-    const seen = signed ? ' It was signed with your key file already, and a node of X Layer has seen it: for 15 minutes somebody could still send it.' : '';
+    const seen = signed ? SEEN : '';
     const no = (e) => { throw e?.code === 4001 ? new Error(`You said no in your wallet, so it was not sent.${seen}`) : e; };
     const [from] = await wallet.request({ method: 'eth_requestAccounts' }).catch((e) => { throw e?.code === 4001 ? new Error('You said no in your wallet. Nothing was sent.') : e; });
     if (await wallet.request({ method: 'eth_chainId' }) !== CHAIN) {
@@ -49,26 +86,20 @@
     const would = await W.simulate(ask, { from, to: tx.to, data: tx.data });
     if (!would.through) throw new Error(`X Layer would refuse this: ${would.said}. Nothing was sent.${seen}`);
     const hash = await wallet.request({ method: 'eth_sendTransaction', params: [{ from, to: tx.to, data: tx.data, chainId: CHAIN }] }).catch(no);
-    say(out, 'soft', 'Sent. Waiting for X Layer… ', explorer('tx', hash, 'See it'));
-    for (let i = 0; i < 60; i++) {
-      await pause(2000);
-      const receipt = await ask('eth_getTransactionReceipt', [hash]).catch(() => null);
-      if (receipt?.status === '0x1') return hash;
-      if (receipt) throw Object.assign(new Error('X Layer refused it. Nothing changed but the network fee.'), { hash, refused: true });
-    }
-    throw Object.assign(new Error('X Layer has not confirmed it yet, and it can still happen. Look at your wallet before you try again.'), { hash });
+    return landed(hash, out);
   }
 
   // ---- where the contracts are
 
   async function load() {
+    const sends = fetch('/api/v1/vault/send').then((a) => a.json()).then((a) => a.open === true).catch(() => false);
     let r, d;
     try { r = await fetch('/api/v1/vault/list'); d = await r.json(); } catch { throw new Error('This page could not reach the server. Try again in a moment.'); }
     if (d.error === 'not_deployed') return false;
     const c = r.ok ? { list: d.on_chain.list, factory: d.factory, code: d.vault_code } : { list: d.contracts?.list, factory: d.contracts?.factory, code: d.contracts?.vault_code };
     if (r.ok) list = d;
     if (!c.list || !c.factory || !c.code) throw new Error(d.message || 'This page could not reach the server. Try again in a moment.');
-    at = c; mayCreate();
+    at = c; showSender(await sends); mayCreate();
     return true;
   }
   async function contracts() {
@@ -139,7 +170,7 @@
     const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name;
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
   }
-  const agentFile = (vault, agentKey) => ({ name: `vault-agent-${vault.slice(2, 10)}.json`, text: JSON.stringify({ what: 'Fizzl agent vault: for the agent', network: 'X Layer', vault, agent_key: agentKey, code: at.code, list: 'https://x402-doctor.fizzl.eu/api/v1/vault/list' }, null, 2) + '\n' });
+  const agentFile = (vault, agentKey) => ({ name: `agent-key-${vault.slice(2, 10)}.json`, text: JSON.stringify({ what: 'Fizzl agent vault: for the agent', network: 'X Layer', vault, agent_key: agentKey, code: at.code, list: 'https://x402-doctor.fizzl.eu/api/v1/vault/list' }, null, 2) + '\n' });
   const again = (file) => { const b = el('button', 'Save the agent\'s file again', 'quiet'); b.type = 'button'; b.onclick = () => save(file.name, file.text); return b; };
   function limits(per, day) {
     const perPayment = W.units(per.value), perDay = /^\d{1,6}$/.test(day.value.trim()) ? Number(day.value) : NaN;
@@ -152,26 +183,43 @@
   const mayCreate = () => { $('create').disabled = !(owner && at); };
   $('newkey').onclick = () => {
     made = W.newOwner(); owner = null;
-    save(`vault-owner-key-${made.key.hash.slice(2, 10)}.json`, made.file);
+    save(`KEEP-THIS-vault-key-${made.key.hash.slice(2, 10)}.json`, made.file);
     $('newkey').textContent = 'Make another key'; $('newkey').classList.add('quiet');
-    $('again').hidden = false; $('check').value = '';
+    $('again').hidden = $('copykey').hidden = false; $('check').value = $('paste').value = '';
     say($('keyout'), 'soft', 'Saved as a download. Put it somewhere safe, then open it here.');
     mayCreate();
   };
-  $('check').onchange = async () => {
+  function kept(text) {
     try {
-      const key = W.openOwner(await $('check').files[0].text());
+      const key = W.openOwner(text);
       if (key.hash !== made.key.hash) throw new Error('That is another key file, not the one you just saved.');
       owner = key; say($('keyout'), 'ok', 'Good, that is your key.');
     } catch (e) { owner = null; say($('keyout'), 'no', message(e)); }
     mayCreate();
+  }
+  $('check').onchange = async () => { if ($('check').files[0]) kept(await $('check').files[0].text()); };
+  $('paste').oninput = () => { if ($('paste').value.trim()) kept($('paste').value); };
+  const copying = (button, text, where) => async () => {
+    const was = button.textContent;
+    try { await navigator.clipboard.writeText(text()); button.textContent = 'Copied'; } catch { if (where) { getSelection().selectAllChildren(where); button.textContent = 'Selected'; } else button.textContent = 'This browser can\'t copy'; }
+    await pause(2000); button.textContent = was;
   };
+  $('copykey').onclick = copying($('copykey'), () => made.file);
+  // What an agent may spend, in one press. The last one opens the fields.
+  const PICKS = { pick1: ['0.01', '20'], pick2: ['0.05', '20'], pick3: ['0.10', '50'], pick4: null };
+  for (const [id, values] of Object.entries(PICKS)) $(id).onclick = () => {
+    for (const other of Object.keys(PICKS)) $(other).setAttribute('aria-pressed', String(other === id));
+    $('custom').hidden = Boolean(values);
+    if (values) { [$('per').value, $('day').value] = values; $('agent').value = ''; }
+    showMost();
+  };
+  $('own').onchange = $('own2').onchange = (e) => { $('own').checked = $('own2').checked = e.target.checked; showSender(sender); };
   $('per').oninput = $('day').oninput = showMost;
   // The address follows from the key, the rules and a random number, so it is known beforehand. Trying again with the same rules is trying for
   // the same address: a slow answer can't lead to a second vault, and the agent's key is saved before there is a vault that needs it.
   $('create').onclick = act($('create'), $('createout'), async () => {
     if (!owner) throw new Error('Make your key first, and open its file.');
-    theWallet(); // without one there will be no vault: then no address is shown and no key for its agent is saved
+    if (!byServer()) theWallet(); // without one there will be no vault: then no address is shown and no key for its agent is saved
     const own = $('agent').value.trim(), l = limits($('per'), $('day')), want = JSON.stringify([owner.hash, own, String(l.perPayment), l.perDay, at.list]);
     if (draft?.want !== want) {
       const agentKey = own ? null : W.generatePrivateKey(), rules = W.rulesOf({ agent: own || W.privateKeyToAccount(agentKey).address, list: at.list, ...l });
@@ -184,17 +232,63 @@
     say($('createat'), 'soft', 'Your vault gets this address: ', explorer('address', tx.vault), '. ', ...(file ? [`I also saved a second file, ${file.name}. That one is for your agent: its key to pay with. `, again(file)] : []));
     let state = await find(), hash = null;
     if (!state) {
-      try { hash = await send(tx, $('createout')); } catch (e) { if (!e.hash || e.refused) throw e; hash = e.hash; }
+      try { hash = await send(tx, $('createout')); } catch (e) { if (!(e.hash || e.unsure) || e.refused) throw e; hash = e.hash ?? null; }
       for (let i = 0; i < 10 && !(state = await find()); i++) await pause(2000);
     }
     if (!state) throw Object.assign(new Error('X Layer doesn\'t show the vault yet. Look at the address above in a minute, and send no money before you see it. Pressing the button again tries for the same address, not for a second vault.'), { hash });
     // Its address follows from these rules, so another answer is a wrong answer.
     try { W.sameAsShown({ vault: tx.vault, ownerHash: mineNow.hash, rules }, state, state.now); } catch { throw Object.assign(new Error('X Layer\'s node says this vault has other rules than you set, and that can\'t be. Send no money to it, and look at the address above on the explorer.'), { hash }); }
-    draft = null; $('create').textContent = 'Make another vault';
-    say($('createout'), 'ok', 'Your vault is there. Add money below. ', ...(hash ? [explorer('tx', hash, 'The transaction')] : []));
+    draft = null; $('create').textContent = 'Make another vault'; $('create').classList.add('quiet');
+    say($('createat'), 'soft', 'Its address: ', explorer('address', tx.vault), file ? `. I saved a second file, ${file.name}: the one for your agent.` : '.');
+    handOver(file, rules); into(state);
+    say($('createout'), 'ok', 'Your vault is there. Two things left: money, and your agent. ', ...(hash ? [explorer('tx', hash, 'The transaction')] : []));
     $('at').value = tx.vault; history.replaceState(null, '', `#${tx.vault}`);
     await show(state, mineNow);
   }, true);
+
+  // Where the money goes, and whether it came: of the vault that was made or opened last.
+  function into(state) {
+    if ($('intoat').textContent === state.vault) return;
+    $('intoat').textContent = state.vault; $('qr').src = W.qr(state.vault); $('money').hidden = false; $('nomoney').hidden = true;
+    watch(state);
+  }
+  $('copyat').onclick = copying($('copyat'), () => $('intoat').textContent, $('intoat'));
+  let watched = null;
+  async function watch({ vault, balance }) {
+    watched = vault; say($('arrived'), 'soft', 'Waiting for your money. It can take a few minutes, and you can leave this page: it arrives all the same.');
+    for (let i = 0; i < 180 && watched === vault; i++) {
+      await pause(10_000);
+      if (document.visibilityState === 'hidden' || busy) continue;
+      const s = await W.readVault(ask, vault, { code: at.code }).catch(() => null);
+      if (!s || watched !== vault) continue;
+      const wrong = s.balance > balance ? [] : await W.others(ask, s);
+      if (s.balance > balance) { watched = null; say($('arrived'), 'ok', `${W.dollars(s.balance - balance)} arrived. Your agent can pay now.`); } else if (wrong.length) { watched = null; say($('arrived'), 'no', `${W.dollars(wrong[0].amount)} arrived, but in ${wrong[0].name}. Your agent can't pay with that. You can take it out below, under Take money out.`); }
+      if (!watched && mine?.vault === vault) await show(s).catch(() => {});
+    }
+    if (watched === vault) { watched = null; say($('arrived'), 'soft', 'Nothing came in half an hour. Press Look below to look again.'); }
+  }
+  // The text for the agent: everything it needs but the key, which is in its file.
+  const words = (file, { perPayment, perDay }) => `You can buy from paid APIs (x402) with a wallet of your own: a vault on X Layer.
+Its key is in the file ${file.name}. Keep that file secret, and never print it.
+
+Get the program once. It is one file and needs Node 20 or newer:
+curl -O https://x402-doctor.fizzl.eu/vault-agent.mjs
+
+What is in the vault, and which sellers you may pay:
+node vault-agent.mjs ${file.name}
+
+Buy from a paid API:
+node vault-agent.mjs ${file.name} "https://…" --max 0.01
+
+--max is the most that one call may cost, in dollars. --dry-run shows the price and pays nothing. --help shows the rest.
+The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a day (UTC), and only sellers that pass a daily test.`;
+  let handed = null;
+  function handOver(file, rules) {
+    handed = file; $('hand').hidden = !file; $('ownagent').hidden = Boolean(file); $('nohand').hidden = true;
+    if (file) { $('handfile').textContent = file.name; $('prompt').textContent = words(file, rules); }
+  }
+  $('copyprompt').onclick = copying($('copyprompt'), () => $('prompt').textContent, $('prompt'));
+  $('savehand').onclick = () => save(handed.name, handed.text);
 
   // ---- one's own
 
@@ -210,7 +304,7 @@
     const day = await W.today(ask, state).catch(() => null), r = state.rules, stopped = r.agent === W.zeroAddress || r.perDay === 0 || r.perPayment === 0n, demo = state.vault.toLowerCase() === list?.demo?.vault?.toLowerCase();
     if (mine?.vault !== state.vault) { key = null; spare = null; sure = ''; filled = {}; asked = ''; $('keyfile').value = ''; say($('keysays'), 'soft'); say($('actout'), 'soft'); }
     mine = state;
-    if (withKey) { key = withKey; say($('keysays'), 'ok', 'This is the owner\'s key.'); }
+    if (withKey) { key = withKey; $('paste2').value = ''; say($('keysays'), 'ok', 'This is the owner\'s key.'); }
     const used = !day ? '' : `, ${day.used}${day.looked < r.perDay ? ` of the first ${day.looked}` : ''} used today`;
     $('facts').replaceChildren(...[['vault', explorer('address', state.vault)], ['money', W.dollars(state.balance)], ...(state.okb > 0n ? [['OKB', 'some, by mistake? The contract can give it back']] : []),
       ['agent', stopped ? 'stopped: nobody can pay' : explorer('address', r.agent)], ['a payment', `at most ${W.dollars(r.perPayment)}`], ['a day', `${r.perDay} payments${used}`],
@@ -220,8 +314,16 @@
     fill({ per2: W.typed(r.perPayment), day2: String(r.perDay), agent2: r.agent });
     $('whose').textContent = demo ? 'This is the demo vault. Its agent\'s key is public, and only I can take money out. Don\'t add any.' : 'Whoever adds money, only the holder of this vault\'s key file can take it out. Is it yours? Open that file to go on. If it is not yours, send nothing to it.';
     if (key && asked !== state.vault) isLinked(asked = state.vault);
-    $('whose').hidden = Boolean(key); $('owneracts').hidden = !key;
+    $('whose').hidden = $('pasterow').hidden = Boolean(key); $('owneracts').hidden = !key;
+    if (key) { into(state); showStrays(state); }
     $('mine').hidden = false; say($('openout'), 'soft');
+  }
+  let strays = [];
+  async function showStrays(state) {
+    const found = await W.others(ask, state);
+    if (mine !== state) return;
+    strays = found; $('stray').hidden = !found.length;
+    $('straysays').textContent = `There is also ${found.map((o) => `${W.dollars(o.amount)} in ${o.name}`).join(' and ')} in this vault. Your agent can't pay with it. Fill in an address above to take it out.`;
   }
   async function look(address) {
     if (!W.isAddress(address)) throw new Error('That is not an address.');
@@ -240,32 +342,39 @@
     }
     return false;
   }
-  const done = (vault, text, hash, seen) => say($('actout'), 'ok', mine?.vault === vault ? `${text} ` : `The vault you had open before (${vault}): ${text} `, explorer('tx', hash, 'The transaction'), seen || mine?.vault !== vault ? '' : '. This page could not read the vault again: what is above can be old. Press Look in a minute.');
+  const done = (vault, text, hash, seen) => say($('actout'), 'ok', mine?.vault === vault ? `${text} ` : `The vault you had open before (${vault}): ${text} `, hash ? explorer('tx', hash, 'The transaction') : '', seen || mine?.vault !== vault ? '' : '. This page could not read the vault again: what is above can be old. Press Look in a minute.');
   const submit = (form, button, what) => { form.onsubmit = act(button, $('actout'), what, true); };
   const typed = () => $('at').value.trim();
   $('open').onsubmit = act($('look'), $('openout'), async () => { await look(typed()); history.replaceState(null, '', `#${mine.vault}`); });
-  $('keyfile').onchange = async () => {
+  async function mineIs(text) {
     try {
-      const k = W.openOwner(await $('keyfile').files[0].text());
+      const k = W.openOwner(text);
       if (k.hash !== mine.ownerHash) throw new Error('This key file is not of this vault\'s owner.');
       await show(mine, k);
-    } catch (e) { key = null; $('owneracts').hidden = true; $('whose').hidden = false; say($('keysays'), 'no', message(e)); }
-  };
+    } catch (e) { key = null; $('owneracts').hidden = true; $('whose').hidden = false; $('pasterow').hidden = false; say($('keysays'), 'no', message(e)); }
+  }
+  $('keyfile').onchange = async () => { if ($('keyfile').files[0]) await mineIs(await $('keyfile').files[0].text()); };
+  $('paste2').oninput = async () => { if ($('paste2').value.trim()) await mineIs($('paste2').value); };
   submit($('fund'), $('add'), async () => {
     const n = W.units($('fundby').value), { vault, balance } = mine;
     if (n === 0n) throw new Error('Add more than nothing.');
-    const hash = await send(W.fundCall(vault, n), $('actout'));
+    const hash = await sendMyself(W.fundCall(vault, n), $('actout'));
     $('fundby').value = '';
     done(vault, `${W.dollars(n)} added.`, hash, await settled(vault, (s) => s.balance !== balance));
   });
   // The vault is read again right before signing, for its next number and the time. If it isn't as shown, nothing is signed.
-  async function change(call, text, landed) {
+  async function change(call, text, after, stops) {
     const shown = mine, k = key, now = await W.readVault(ask, shown.vault, { code: at.code });
     if (!now) throw new Error('X Layer doesn\'t show this vault now. Nothing was signed.');
     try { W.sameAsShown(shown, now); } catch (e) { await show(now); throw e; }
-    const hash = await send(call(now, k), $('actout'), true);
-    if (mine?.vault === shown.vault) landed?.();
-    done(shown.vault, text, hash, await settled(shown.vault, (s) => s.ownerNonce > now.ownerNonce));
+    let hash = null, unsure = null;
+    try { hash = await send(call(now, k), $('actout'), true, stops); } catch (e) { if (!e.unsure) throw e; unsure = e; }
+    const here = () => mine?.vault === shown.vault;
+    if (!unsure && here()) after?.(); // before the vault is read again: then its fields follow what is on X Layer
+    const seen = await settled(shown.vault, (s) => s.ownerNonce > now.ownerNonce);
+    if (unsure && !seen) throw unsure;
+    if (unsure && here()) { after?.(); await show(mine); }
+    done(shown.vault, text, hash, seen);
   }
   $('newagent').onclick = act($('newagent'), $('actout'), async () => {
     const agentKey = W.generatePrivateKey();
@@ -276,9 +385,9 @@
   submit($('rules'), $('change'), async () => {
     const l = limits($('per2'), $('day2')), agent = $('agent2').value.trim();
     if (!W.isAddress(agent) || W.getAddress(agent) === W.zeroAddress) throw new Error('The agent\'s address is not an address.');
-    await change((now, k) => W.setRulesCall(now, k, { ...now.rules, ...l, agent: W.getAddress(agent) }), `The new rules hold from now on: at most ${W.dollars(l.perPayment)} a payment, ${l.perDay} payments a day, by the agent ${W.getAddress(agent)}.`, () => { filled = {}; });
+    await change((now, k) => W.setRulesCall(now, k, { ...now.rules, ...l, agent: W.getAddress(agent) }), `The new rules hold from now on: at most ${W.dollars(l.perPayment)} a payment, ${l.perDay} payments a day, by the agent ${W.getAddress(agent)}.`, () => { filled = {}; if (spare && JSON.parse(spare.text).agent_key && W.privateKeyToAccount(JSON.parse(spare.text).agent_key).address === W.getAddress(agent)) handOver(spare, l); });
   });
-  $('stop').onclick = act($('stop'), $('actout'), () => change((now, k) => W.setRulesCall(now, k, { ...now.rules, perDay: 0 }), 'Stopped. The agent can\'t pay any more. If its key was stolen, make a new key for it before you set a number of payments again.'), true);
+  $('stop').onclick = act($('stop'), $('actout'), () => change((now, k) => W.setRulesCall(now, k, { ...now.rules, perDay: 0 }), 'Stopped. The agent can\'t pay any more. If its key was stolen, make a new key for it before you set a number of payments again.', null, true), true);
   submit($('out'), $('take'), async () => {
     const to = $('outto').value.trim(), amount = W.units($('outby').value);
     if (!W.isAddress(to)) throw new Error('That is not an address to withdraw to.');
@@ -288,6 +397,15 @@
     sure = '';
     await change((now, k) => W.withdrawCall(now, k, { to: W.getAddress(to), amount }), `${W.dollars(amount)} went to ${to}.`);
   });
+
+  $('strayout').onclick = act($('strayout'), $('actout'), async () => {
+    const to = $('outto').value.trim(), [one] = strays;
+    if (!W.isAddress(to)) throw new Error('Fill in the address it should go to first, at Withdraw.');
+    const ask2 = `${mine.vault} ${to} ${one.address}`;
+    if (sure !== ask2) { sure = ask2; say($('actout'), '', `Send ${W.dollars(one.amount)} of ${one.name} on X Layer to ${to}? Press Take that out again to do it.`); return; }
+    sure = '';
+    await change((now, k) => W.withdrawCall(now, k, { to: W.getAddress(to), amount: one.amount, what: one.address }), `${W.dollars(one.amount)} of ${one.name} went to ${to}.`);
+  }, true);
 
   // ---- AFUEL: a wallet on Solana, linked to the vault for free checks at x402 Doctor
 
@@ -333,10 +451,7 @@
   $('link').onclick = act($('link'), $('actout'), linking(false));
   $('unlink').onclick = act($('unlink'), $('actout'), linking(true));
 
-  $('copy').onclick = async () => {
-    try { await navigator.clipboard.writeText($('secret').textContent); $('copy').textContent = 'Copied'; } catch { getSelection().selectAllChildren($('secret')); $('copy').textContent = 'Selected'; }
-    setTimeout(() => { $('copy').textContent = 'Copy key'; }, 2000);
-  };
+  $('copy').onclick = copying($('copy'), () => $('secret').textContent, $('secret'));
 
   // ---- start
 

@@ -28,6 +28,15 @@ the signature of a contract (EIP-1271): the code of `@x402/evm` 2.34.0 does, and
 payments of the day itself (the standard client picks a random number, which the vault refuses): see [An agent that buys](#an-agent-that-buys). The vault answers the
 token's question (EIP-1271) **at the moment the money moves**, so a seller that went off the list a minute ago is not paid.
 
+## Make one without a wallet
+
+On [x402-doctor.fizzl.eu/vault](https://x402-doctor.fizzl.eu/vault#make) you pick what your agent may spend, save your key, and press a button. You need no other wallet and no OKB: the page signs with your
+ML-DSA-65 key, and x402 Doctor sends it to X Layer and pays the network fee, a fraction of a cent ([`lib/vault-send.js`](../../lib/vault-send.js)). The contracts allow that, because the sender
+counts for nothing: the signature covers every word, so the server can send it or not, and can't change it. It sends new vaults, rules, withdrawals and a new owner, a dozen a day for one visitor, and
+nothing to an address on the US sanctions list. Without it, or when you rather do it yourself, your own wallet sends the same call.
+
+The money comes from anywhere that sends USD₮0 over X Layer, an exchange for instance, straight to the vault's address. Your agent gets one file with its key and one program, [next](#an-agent-that-buys).
+
 ## Rob one yourself
 
 [`0x1676bbb923003334085b84828c0418ac72aa461f`](https://www.oklink.com/x-layer/address/0x1676bbb923003334085b84828c0418ac72aa461f) is a vault of mine on X Layer
@@ -63,6 +72,17 @@ ok  $0.06, above the limit per payment: refused (TetherToken: invalid signature)
 ```
 
 ## An agent that buys
+
+One file, nothing to install (Node 20 or newer). `agent-key.json` is the file the page saved for the agent:
+
+```sh
+curl -O https://x402-doctor.fizzl.eu/vault-agent.mjs
+node vault-agent.mjs agent-key.json                            # what is in the vault, what is left of today, which sellers it may pay
+node vault-agent.mjs agent-key.json "https://…" --max 0.01     # buys: the answer on stdout, what was paid on stderr. --dry-run pays nothing
+```
+
+It is [`cli.mjs`](cli.mjs) and what it uses in one file (`npm run build`), and a module too: `import { vaultPayer, openAgentFile } from "./vault-agent.mjs"`. It pays a seller on Base through Fizzl Pay by itself;
+`--direct-only` turns that off. It refuses the owner's key file.
 
 [`agent.mjs`](agent.mjs) is `fetch` for an agent with a vault. The key it holds can pay listed sellers inside the rules, and nothing else.
 
@@ -143,7 +163,8 @@ key (`listKeyDigest` and `signDigest` in [`vault.mjs`](vault.mjs)), then the new
 | [`xlayer-pqc/`](xlayer-pqc) | X Layer's post-quantum SDK, unchanged: the ML-DSA-65 key, its signatures, and the question to the precompile |
 | [`vault.mjs`](vault.mjs) | keys, signatures, payments and proofs for a program or page |
 | [`agent.mjs`](agent.mjs) | `fetch` for an agent that pays out of a vault |
-| [`wallet.mjs`](wallet.mjs) | what the page [x402-doctor.fizzl.eu/vault](https://x402-doctor.fizzl.eu/vault) and an agent do with a vault: make one, read it, pay, change it. `npm run build` puts it in one file for the page |
+| [`cli.mjs`](cli.mjs) | the same as a program: served as [`/vault-agent.mjs`](https://x402-doctor.fizzl.eu/vault-agent.mjs), one file |
+| [`wallet.mjs`](wallet.mjs) | what the page [x402-doctor.fizzl.eu/vault](https://x402-doctor.fizzl.eu/vault) and an agent do with a vault: make one, read it, pay, change it. `npm run build` puts it in one file for the page, with a QR code ([`page.mjs`](page.mjs)) |
 | [`tests/page-server.mjs`](tests/page-server.mjs) | that page on your own machine, with X Layer replaced by an EVM in memory |
 | [`out/contracts.json`](out/contracts.json) | ABI and bytecode; `node build.mjs --check` rebuilds and compares |
 | [`THREAT-MODEL.md`](THREAT-MODEL.md) | who can attack it, what stops them, and what is left |

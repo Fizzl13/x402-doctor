@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="/media/fonts/plex.css?v=1">
 <meta name="theme-color" content="#020708">
 <link rel="stylesheet" href="/pages.css?v=4">
-<link rel="stylesheet" href="/vault.css?v=4">
+<link rel="stylesheet" href="/vault.css?v=5">
 </head>
 <body>
 <div class="wrap">
@@ -45,7 +45,7 @@
     <div>
       <h1>A post-quantum wallet for AI agents</h1>
       <p class="sub">Your money and your rules are under an <span class="nb">ML-DSA-65</span> key, the signature standard made to withstand quantum computers. X Layer checks it itself. Your agent pays with an ordinary key, and the vault only pays tested sellers. Whoever steals or breaks that key can pay nobody else, and no more than your limits.</p>
-      <p class="go"><a class="btn" href="#quantum">Check it on X Layer</a> <a class="btn quiet" href="#rob" id="gorob">Try to rob one</a> <a class="btn quiet" href="#make">Make your own</a></p>
+      <p class="go"><a class="btn" href="#make">Make your own</a> <a class="btn quiet" href="#quantum">Check it on X Layer</a> <a class="btn quiet" href="#rob" id="gorob">Try to rob one</a></p>
     </div>
     <svg class="pic safe" viewBox="0 0 400 400" role="img" aria-label="A vault. The agent's key opens a small slot for payments, the owner's key opens the door.">
       <rect x="62" y="52" width="276" height="276" rx="44" fill="#0a1c1b" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/>
@@ -129,30 +129,64 @@
   <section class="row" id="make">
     <div class="side">
       <h2>Make your own</h2>
-      <p class="note">You need a browser wallet, such as OKX Wallet or MetaMask, with a little OKB on X Layer for the network fee: well under a cent.</p>
-      <p class="note">No OKB or USD₮0 on X Layer yet? Withdraw it there from an exchange that supports X Layer, or move it from another chain with a bridge. Those are other companies: look at what they ask before you sign.</p>
+      <div id="free" hidden>
+        <p class="note">You need no wallet and no OKB. You sign in this page, and my server sends it to X Layer and pays the network fee.</p>
+        <p class="note">It works on a phone too. Did you open this inside another app, such as X? Then open it in Safari or Chrome first: those can save the files.</p>
+      </div>
+      <div id="ownway">
+        <p class="note">You need a browser wallet, such as OKX Wallet or MetaMask, with a little OKB on X Layer for the network fee: well under a cent.</p>
+        <p class="note">Use a computer: the browser inside a wallet app on a phone often can't save the files.</p>
+      </div>
+      <p class="note">Only you get the key that takes the money out. I never have it, so I can't bring it back either.</p>
       <p class="note">The contracts have not been audited by an outside firm. Use small amounts.</p>
-      <p class="note">Use a computer: the browser inside a wallet app on a phone often can't save the files.</p>
     </div>
     <div class="main">
       <ol class="steps">
-        <li><b>Your post-quantum key.</b> It is an <span class="nb">ML-DSA-65</span> key, made in this page and sent nowhere. Save the file: whoever has it can take the money out, and without it nobody can.
-          <p class="vact"><button type="button" id="newkey">Make my key and save it</button></p>
-          <p class="vact" id="again" hidden><label for="check">Now open the file you saved, so we both know it is there</label><input type="file" id="check" accept=".json,application/json"></p>
-          <p class="soft" id="keyout" role="status"></p></li>
-        <li><b>The rules.</b> What your agent may do. You can change them later with your key, the agent too.
-          <div class="fields">
-            <label>At most per payment, in dollars<input id="per" inputmode="decimal" value="0.05" autocomplete="off"></label>
-            <label>Payments a day<input id="day" inputmode="numeric" value="20" autocomplete="off"></label>
+        <li><b>How much may your agent spend?</b> You can change it later with your key.
+          <div class="picks" role="group" aria-label="How much your agent may spend">
+            <button type="button" class="quiet" id="pick1" aria-pressed="false"><b>$0.20 a day</b><span>20 payments of at most $0.01</span></button>
+            <button type="button" class="quiet" id="pick2" aria-pressed="true"><b>$1 a day</b><span>20 payments of at most $0.05</span></button>
+            <button type="button" class="quiet" id="pick3" aria-pressed="false"><b>$5 a day</b><span>50 payments of at most $0.10</span></button>
+            <button type="button" class="quiet" id="pick4" aria-pressed="false"><b>Something else</b><span>Or an agent that has a key already</span></button>
           </div>
-          <p class="soft" id="most"></p>
-          <label for="agent">Your agent's address, if it has a key already</label>
-          <input id="agent" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Leave empty and I make a key for it">
-          <p class="soft">It only pays sellers on the <a href="https://github.com/Fizzl13/x402-doctor/tree/master/contracts/agent-vault#the-seller-list-every-day" target="_blank" rel="noopener">live list</a>: they passed the daily x402 test, and drop off when they stop passing. <a href="/trust/city?network=x-layer" target="_blank" rel="noopener">Walk past their shops in Trust City</a>: a mint seal means a shop is on the list.</p></li>
-        <li><b>Put it on X Layer.</b> Your wallet asks you to confirm one transaction.
-          <p class="vact"><button type="button" id="create" disabled>Make the vault</button></p>
+          <div id="custom" hidden>
+            <div class="fields">
+              <label>At most per payment, in dollars<input id="per" inputmode="decimal" value="0.05" autocomplete="off"></label>
+              <label>Payments a day<input id="day" inputmode="numeric" value="20" autocomplete="off"></label>
+            </div>
+            <label for="agent">Your agent's address, if it has a key already</label>
+            <input id="agent" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Leave empty and I make a key for it">
+            <p class="soft" id="most"></p>
+          </div>
+          <p class="soft">It only pays sellers on the <a href="https://github.com/Fizzl13/x402-doctor/tree/master/contracts/agent-vault#the-seller-list-every-day" target="_blank" rel="noopener">live list</a>: they passed the daily x402 test, and drop off when they stop passing. <a href="/trust/city?network=x-layer" target="_blank" rel="noopener">See their shops in Trust City</a>.</p></li>
+        <li><b>Your own key.</b> It is a post-quantum key (<span class="nb">ML-DSA-65</span>), made in this page and sent nowhere. Whoever has it can take the money out, and without it nobody can. So keep the file, or put the text in your password manager.
+          <p class="vact go"><button type="button" id="newkey">Make my key and save it</button><button type="button" class="quiet" id="copykey" hidden>Copy it as text</button></p>
+          <div id="again" hidden>
+            <p class="vact"><label for="check">Now open the file you saved, so we both know it is there</label><input type="file" id="check" accept=".json,application/json"></p>
+            <p class="vact"><label for="paste">Or paste the text, if you kept that</label><input type="password" id="paste" autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+          </div>
+          <p class="soft" id="keyout" role="status"></p></li>
+        <li><b>Make the vault.</b> <span id="how">Your wallet asks you to confirm one transaction.</span>
+          <p class="vact"><button type="button" id="create" disabled>Make my vault</button></p>
+          <p class="soft" id="ownrow" hidden><label class="tick"><input type="checkbox" id="own"> Send it with my own wallet instead</label></p>
           <p class="soft" id="createat"></p>
           <p class="soft" id="createout" role="status"></p></li>
+        <li id="moneystep"><b>Put money in.</b> <span id="nomoney">As soon as the vault is there, its address is here.</span>
+          <div id="money" hidden>
+            <div class="into"><img id="qr" width="168" height="168" alt="The vault's address as a QR code">
+              <div><p>Send <b>USDT</b> over the network <b>X Layer</b> to this address. Start with a dollar.</p>
+              <code class="mono" id="intoat"></code><p class="vact"><button type="button" class="quiet" id="copyat">Copy the address</button></p></div></div>
+            <p class="soft">From an exchange that offers X Layer, such as OKX: choose Withdraw, then USDT, then the network X Layer, and paste the address. The exchange has its own minimum and fee. Over another network the money doesn't arrive here.</p>
+            <p id="arrived" role="status"></p>
+          </div></li>
+        <li id="agentstep"><b>Give it to your agent.</b> <span id="nohand">You get a text for it here, with everything it needs.</span>
+          <div id="hand" hidden>
+            <p>Give your agent, for example Claude Code, the file <span class="mono" id="handfile"></span> and this text:</p>
+            <code class="snippet" id="prompt"></code>
+            <p class="vact go"><button type="button" id="copyprompt">Copy the text</button><button type="button" class="quiet" id="savehand">Save the agent's file again</button></p>
+            <p class="soft">Never give it your own key file. The agent's file can only pay, up to your limits.</p>
+          </div>
+          <p class="soft" id="ownagent" hidden>Your agent pays with the key it has. How: <a href="#agentcode">For your agent</a>.</p></li>
       </ol>
     </div>
   </section>
@@ -160,7 +194,7 @@
   <section class="row" id="manage">
     <div class="side">
       <h2>Open your vault</h2>
-      <p class="note">Anyone may look. For changes you need the key file, and a wallet that pays the network fee.</p>
+      <p class="note">Anyone may look. For changes you need your key file.</p>
     </div>
     <div class="main">
       <form id="open"><input id="at" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="The vault's address" aria-label="The vault's address"><button type="submit" class="quiet" id="look">Look</button></form>
@@ -169,10 +203,12 @@
         <dl class="mono" id="facts"></dl>
         <p class="soft" id="whose"></p>
         <p class="vact"><label for="keyfile">Your key file</label><input type="file" id="keyfile" accept=".json,application/json"></p>
+        <p class="vact" id="pasterow"><label for="paste2">Or paste its text</label><input type="password" id="paste2" autocomplete="off" autocapitalize="off" spellcheck="false"></p>
         <p class="soft" id="keysays" role="status"></p>
         <div id="owneracts" hidden>
+          <p class="soft" id="ownrow2" hidden><label class="tick"><input type="checkbox" id="own2"> Send changes with my own wallet instead</label></p>
           <h3>Add money</h3>
-          <p class="soft">Send USD₮0 on X Layer to the vault's address, or from the wallet in this browser:</p>
+          <p class="soft">Send USDT over the network X Layer to the vault's address: <a href="#moneystep">the address and a QR code</a>. Or from the wallet in this browser:</p>
           <form id="fund"><input id="fundby" inputmode="decimal" placeholder="Dollars, for example 1.00" aria-label="Dollars to add" autocomplete="off"><button type="submit" class="quiet" id="add">Add</button></form>
           <h3>The rules</h3>
           <form id="rules" class="fields"><label>At most per payment, in dollars<input id="per2" inputmode="decimal" autocomplete="off"></label><label>Payments a day<input id="day2" inputmode="numeric" autocomplete="off"></label>
@@ -180,6 +216,7 @@
             <p class="wide go"><button type="submit" id="change">Change the rules</button><button type="button" class="quiet" id="newagent">Make a new key for the agent</button><button type="button" class="quiet" id="stop">Stop the agent now</button></p></form>
           <h3>Take money out</h3>
           <form id="out"><input id="outto" class="mono" placeholder="To: an address" aria-label="Address to withdraw to" autocomplete="off" autocapitalize="off" spellcheck="false"><input id="outby" inputmode="decimal" placeholder="Dollars" aria-label="Dollars to withdraw" autocomplete="off"><button type="submit" class="quiet" id="take">Withdraw</button></form>
+          <div id="stray" hidden><p class="soft" id="straysays"></p><p class="vact"><button type="button" class="quiet" id="strayout">Take that out</button></p></div>
           <h3>Free checks with AFUEL</h3>
           <p class="soft" id="afuelsays"></p>
           <p class="go"><button type="button" class="quiet" id="link">Link my AFUEL wallet</button><button type="button" class="quiet" id="unlink" hidden>End the link</button></p>
@@ -203,20 +240,22 @@
       <p class="soft">Only the vault's side is post-quantum: AFUEL and the wallet that holds it use Solana's ordinary signatures. All holders together have at most 2,000 free checks a day, for checks of up to $0.01. To link, open your vault above with its key file. x402 Doctor then remembers which wallet belongs to which vault, for 400 days at most, and tells nobody.</p>
     </div>
   </section>
-  <section class="row">
+  <section class="row" id="agentcode">
     <div class="side">
       <h2>For your agent</h2>
+      <p class="note">One file, nothing to install. It needs Node 20 or newer.</p>
     </div>
     <div class="main">
-      <p>The agent pays x402 sellers on the list that take USD₮0 on X Layer. The seller needs nothing new. Its payment processor must accept the signature of a contract (EIP-1271). Some don't, and refuse.</p>
-      <code class="snippet" id="snippet">import * as W from "./contracts/agent-vault/wallet.mjs";
+      <code class="snippet">curl -O https://x402-doctor.fizzl.eu/vault-agent.mjs
+node vault-agent.mjs agent-key.json
+node vault-agent.mjs agent-key.json "https://…" --max 0.01</code>
+      <p>The first time it shows what is in the vault and which sellers it may pay. With an address behind it, it buys there. A seller that only takes USDC on Base is paid through Fizzl Pay, for 2% more and at least $0.002. In your own code:</p>
+      <code class="snippet" id="snippet">import { readFileSync } from "node:fs";
+import { openAgentFile, vaultPayer } from "./vault-agent.mjs";
 
-const state = await W.readVault(W.rpc(), VAULT, { code });
-const { next } = await W.today(W.rpc(), state);
-if (next === null) throw new Error("used up until midnight UTC");
-const { payload } = await W.payment(state, W.privateKeyToAccount(AGENT_KEY),
-  { to: option.payTo, value: BigInt(option.amount), n: next, proof });</code>
-      <p class="soft"><code>code</code>, the sellers and their proofs: <a href="/api/v1/vault/list">/api/v1/vault/list</a>, free. The contracts, tests and threat model: <a href="https://github.com/Fizzl13/x402-doctor/tree/master/contracts/agent-vault">contracts/agent-vault</a>.</p>
+const pay = vaultPayer(openAgentFile(readFileSync("agent-key.json", "utf8")));
+const { response, payment } = await pay("https://…", {}, { max: "0.01" });</code>
+      <p class="soft">Does your agent have a key of its own? Then <code>vaultPayer({ vault, key, code })</code>; <code>code</code>, the sellers and their proofs are in <a href="/api/v1/vault/list">/api/v1/vault/list</a>, free. A seller's payment processor must accept the signature of a contract (EIP-1271). Some don't, and refuse. The contracts, the program, tests and threat model: <a href="https://github.com/Fizzl13/x402-doctor/tree/master/contracts/agent-vault">contracts/agent-vault</a>.</p>
     </div>
   </section>
 
@@ -242,7 +281,7 @@ bool ok = sellerList.listed(seller, 2 days, proof);</code>
         <li><b>You:</b> set the rules, take money out, replace the agent. With an <span class="nb">ML-DSA-65</span> key (NIST FIPS 204), which X Layer checks since 23 December 2026.</li>
         <li><b>Your agent:</b> pay listed sellers, up to your limit per payment and your number of payments a day.</li>
         <li><b>x402 Doctor:</b> decide who is on the list, with a post-quantum key of its own. It can't set amounts and can't take money out.</li>
-        <li><b>Whoever sends a transaction:</b> nothing. The signatures decide.</li>
+        <li><b>Whoever sends a transaction, my server too:</b> send it or not. The signatures decide what happens, and nobody can change what you signed.</li>
       </ul>
     </div>
   </section>
@@ -260,7 +299,7 @@ bool ok = sellerList.listed(seller, 2 days, proof);</code>
         <li>A quantum computer that broke the keys of X Layer itself, or of the maker of USD₮0, would get around any contract. This vault protects your side of it.</li>
         <li>USD₮0 has a maker who can change the token or block an address. A vault can't help that.</li>
       </ul>
-      <p class="soft">Your browser reads X Layer through rpc.xlayer.tech, or xlayerrpc.okx.com when that one doesn't answer. Keys never leave this page, except in the files you save. Made by <a href="https://fizzl.eu">Fizzl</a>. The same idea on Solana devnet: <a href="/rob">Rob my agent</a>.</p>
+      <p class="soft">Your browser reads X Layer through rpc.xlayer.tech, or xlayerrpc.okx.com when that one doesn't answer. Keys never leave this page, except in the files you save and the text you copy. What you sign goes to my server, or to your own wallet, and from there to X Layer. My server notes which vault it was and what kind of change, and sends no money to an address on the US sanctions list. Made by <a href="https://fizzl.eu">Fizzl</a>. The same idea on Solana devnet: <a href="/rob">Rob my agent</a>.</p>
     </div>
   </section>
   </main>
@@ -275,7 +314,7 @@ bool ok = sellerList.listed(seller, 2 days, proof);</code>
     <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© Fizzl</span></p>
   </footer>
 </div>
-<script src="/vendor/agent-vault.js?v=3" defer></script>
-<script src="/vault.js?v=4" defer></script>
+<script src="/vendor/agent-vault.js?v=4" defer></script>
+<script src="/vault.js?v=5" defer></script>
 <script src="/count.js?v=1" defer></script>
 </body></html>

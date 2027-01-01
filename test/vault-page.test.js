@@ -38,13 +38,14 @@ test('a link within the page has somewhere to go, and the wallet button leads to
 test('the script uses what the bundle has, and so does the example for an agent', () => {
   const box = vm.createContext({ TextEncoder, TextDecoder, crypto: globalThis.crypto, URL, setTimeout, clearTimeout, fetch, console });
   vm.runInContext(`${read('vendor/agent-vault.js')}\n;globalThis.names = Object.keys(AgentVault);`, box);
-  const snippet = html.match(/id="snippet">([\s\S]*?)<\/code>/)[1];
-  for (const text of [js, snippet]) for (const [, name] of text.matchAll(/\bW\.(\w+)/g)) assert.ok(box.names.includes(name), name);
+  for (const [, name] of js.matchAll(/\bW\.(\w+)/g)) assert.ok(box.names.includes(name), name);
+  const snippet = html.match(/id="snippet">([\s\S]*?)<\/code>/)[1], names = snippet.match(/import \{ (\w+), (\w+) \} from "\.\/vault-agent\.mjs"/).slice(1), served = read('vault-agent.mjs').match(/\nexport \{([\s\S]*?)\};/)[1];
+  for (const name of names) assert.match(served, new RegExp(`\\b${name}\\b`));
 });
 
-test('the key stays in the page: the script stores nothing and sends a server only signatures, to link an AFUEL wallet', () => {
+test('the key stays in the page: the script stores nothing and sends a server only signatures, for a change or to link an AFUEL wallet', () => {
   assert.doesNotMatch(js, /localStorage|sessionStorage|indexedDB|document\.cookie|sendBeacon|XMLHttpRequest|WebSocket/);
-  assert.deepEqual([...js.matchAll(/fetch\(([^)]*)\)/g)].map((m) => m[1]), ["'/api/v1/vault/list'", '`/api/v1/vault/afuel?vault=${vault}`', "'/api/v1/vault/afuel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ vault, wallet, at: time, unlink, ...(signature ? { wallet_signature: W.base58(signature"]);
+  assert.deepEqual([...js.matchAll(/fetch\(([^)]*)\)/g)].map((m) => m[1]), ["'/api/v1/vault/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: tx.to, data: tx.data }", "'/api/v1/vault/send'", "'/api/v1/vault/list'", '`/api/v1/vault/afuel?vault=${vault}`', "'/api/v1/vault/afuel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ vault, wallet, at: time, unlink, ...(signature ? { wallet_signature: W.base58(signature"]);
   assert.match(js, /wallet_signature: W\.base58\(signature\) \} : \{\}\), \.\.\.W\.ownerLinks\(k, text\) \}\) \}\);/); // what that is: a public key and a signature (contracts/agent-vault/tests/wallet.spec.mjs)
   assert.doesNotMatch(js, /innerHTML|insertAdjacentHTML|document\.write/);
 });

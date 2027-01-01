@@ -143,6 +143,11 @@ export function changeOwnerCall(state, owner, next) {
 }
 export const fundCall = (vault, amount) => ({ to: TOKEN.address, data: encodeFunctionData({ abi: token, functionName: "transfer", args: [vault, amount] }) });
 
+// ---- dollars of another kind: they can come in by mistake, the agent can't pay with them, and the owner can take them out
+
+export const OTHERS = [{ name: "the older USDT", address: getAddress("0x1e4a5963abfd975d8c9021ce480b42188849d41d") }, { name: "USDC", address: getAddress("0x74b7f16337b8972027f6196a17a631ac6de26d22") }]; // both with 6 decimals
+export const others = async (ask, state) => (await Promise.all(OTHERS.map(async (o) => ({ ...o, amount: await read(ask, token, o.address, "balanceOf", [state.vault], state.block).catch(() => 0n) })))).filter((o) => o.amount > 0n);
+
 // ---- paying, as the agent
 
 /** An x402 payment out of the vault, as `payload` of an "exact" payment, and the call a facilitator makes with it. */
@@ -177,7 +182,7 @@ export async function robberies(state, agent, { sellers, thief = makeUp(), from 
   const asOwner = (fn, args, action) => ownerCall({ ...state, ownerHash: mine.hash }, mine, fn, args, action);
   const digest = keccak256(encodeAbiParameters([{ type: "address" }], [thief]));
   return [
-    { id: "steal_all", numbered: true, label: "Pay everything to me", why: "You are not on the seller list, and it is more than one payment may be.", from, ...(await payment(state, agent, { to: thief, value: balance, n, proof: seller.proof })).call },
+    { id: "steal_all", numbered: true, label: "Pay everything to me", why: `You are not on the seller list${balance > rules.perPayment ? ", and it is more than one payment may be" : ""}.`, from, ...(await payment(state, agent, { to: thief, value: balance, n, proof: seller.proof })).call },
     { id: "steal_little", numbered: true, label: `Pay just ${dollars(small)} to me`, why: "You are not on the seller list. The proof of another seller doesn't fit you.", from, ...(await payment(state, agent, { to: thief, value: small, n, proof: seller.proof })).call },
     { id: "too_much", numbered: true, label: "Pay a listed seller far too much", why: `One payment may be ${dollars(rules.perPayment)} at most.`, from, ...(await payment(state, agent, { to: seller.pay_to, value: rules.perPayment + 1_000_000n, n, proof: seller.proof })).call },
     { id: "tomorrow", label: "Use tomorrow's payments today", why: "Only today's payment numbers count.", from, ...(await payment(state, agent, { to: seller.pay_to, value: small, n: 0, proof: seller.proof, day: state.now + V.DAY })).call },
@@ -218,6 +223,7 @@ export function rpc(urls = ["https://rpc.xlayer.tech", "https://xlayerrpc.okx.co
       if (reason(e) !== null) throw e;
       last = e;
     }
-    throw new Error(`X Layer didn't answer (${last?.message}). Try again in a moment.`);
+    // A browser says only "Failed to fetch" or "Load failed": that helps nobody.
+    throw Object.assign(new Error(`X Layer didn't answer${last instanceof TypeError || !last?.message ? "" : ` (${last.message})`}. Try again in a moment.`), { cause: last });
   };
 }

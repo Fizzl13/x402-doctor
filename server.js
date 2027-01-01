@@ -22,6 +22,7 @@ const { createSellerProof, ListError } = require('./lib/seller-proof');
 const { createSellerListPq, redisListSignatures, memoryListSignatures } = require('./lib/seller-list-pq');
 const { createVaultList, VaultListError } = require('./lib/vault-list');
 const { createVaultAfuel, LinkError } = require('./lib/vault-afuel');
+const { createVaultSend, SendError } = require('./lib/vault-send');
 const { createNearFacilitator, nearConfig } = require('./lib/near-facilitator');
 const { facilitatorOf, summarizeFacilitator } = require('./lib/facilitator-usage');
 const PAYEE_DELEGATIONS = require('./lib/payee-delegations.json');
@@ -229,6 +230,8 @@ function describeDoctorCall(req, _res, body) {
   // Who reads the MCP server card (directories such as Smithery).
   if (req.method === 'GET' && req.path === '/.well-known/mcp/server-card.json') return { route: 'mcp server card', via: 'discovery', input: {}, result: { status: _res.statusCode } };
   const b = body || {};
+  // A vault's owner had something sent: which kind and which vault, never the amount or where it goes.
+  if (req.method === 'POST' && req.path === '/api/v1/vault/send') return { route: 'vault send', via: 'api', input: { vault: b.vault, sent: b.sent }, result: { status: _res.statusCode, error: b.error, tx: b.transaction || undefined } };
   if (req.method === 'POST' && req.path === '/api/v1/concordium/destinations') {
     return { route: 'concordium destinations', via: 'api', input: { sellers: Array.isArray(req.body && req.body.urls) ? req.body.urls.length : 0 }, result: { status: _res.statusCode, destinations: Array.isArray(b.destinations) ? b.destinations.length : 0, refused: Array.isArray(b.refused) ? b.refused.length : 0 } };
   }
@@ -360,7 +363,7 @@ function trustProxyHops(env) {
   return Number.isInteger(n) && n >= 0 && n <= 10 && String(env.TRUST_PROXY_HOPS).trim() !== '' ? n : 3;
 }
 
-function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./contracts/agent-vault/deployments.json').xlayer?.code }), allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere({ listed: (url) => trustIndex.lookup(url, { waitMs: 2000 }).then((r) => Boolean(r && !r.listed_as)) }), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, gameScores = null, sellerProof = null, listSignatures, vaultList = null, vaultAfuel = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
+function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./contracts/agent-vault/deployments.json').xlayer?.code }), allowPrivate = false, rateLimit: limits = RATE_LIMIT, env = process.env, bazaarIndex, cdpValidate = env.CDP_VALIDATE === 'off' ? null : createCdpValidator(), trustIndex = createTrustReader(), spotResults = createSpotResults(), deliveryElsewhere = createDeliveryElsewhere({ listed: (url) => trustIndex.lookup(url, { waitMs: 2000 }).then((r) => Boolean(r && !r.listed_as)) }), onchainPayments = createOnchainPayments({ demand: createDemand({ apiKey: env.TYPESAFE_API_KEY }) }), media = createMediaCache(), usageLog = createUsageLog({ service: 'doctor', env }), usageReader = createUsageReader({ env }), publicStats = createPublicStats({ usageReader }), settlementFetch = globalThis.fetch, status = null, facilitatorStatus = null, outreachHook: outreachHookOverride = null, describe = createDescribe({ apiKey: env.TYPESAFE_API_KEY }), poison = createPoisonCheck({ apiKey: env.TYPESAFE_API_KEY }), creditStore, agentKinds = createAgentKinds({ apiKey: env.TYPESAFE_API_KEY }), downloads = createDownloads(), priceCheck = createPriceCheck({ apiKey: env.TYPESAFE_API_KEY, trustIndex }), deliveryStore, deliveryResults, trustSubmissions: trustSubmissionsOverride = null, pass: passOverride = null, vaultStore, passSale, refusalLog: refusalLogOverride = null, refusalReader = createUsageReader({ env }), facilitator: facilitatorOverride = null, trustProof = createTrustProof(), anchorPq = createAnchorCosignatures({ token: env.ANCHOR_DISPATCH_TOKEN?.trim(), trustedKeyIds: env.ANCHOR_PQ_KEY_ID?.trim() ? [env.ANCHOR_PQ_KEY_ID.trim().toLowerCase()] : null }), refunds: refundsOverride = null, agentReviews = null, executive = createExecutiveSigner({ env }), metaplexPayments = createMetaplexPayments({ env }), reputation: reputationOverride = null, limitsReader = null, robAgent = null, gameScores = null, sellerProof = null, listSignatures, vaultList = null, vaultAfuel = null, vaultSend = null, cardStore = createCardStore({ env }), cardFetch = globalThis.fetch, payerCluster = null, webCluster: webClusterOverride = null } = {}) {
   // Which x402 facilitators answer now (lib/facilitators.js): the /facilitators page, its API and a free MCP tool.
   const facilitatorBoard = facilitatorStatus || createFacilitatorStatus();
   const app = express();
@@ -598,7 +601,7 @@ function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./c
   // The facilitator (lib/facilitator-service.js) takes x402 v2 bodies with a signed transaction or delegate: 64 kB.
   app.post(['/facilitator/verify', '/facilitator/settle'], express.json({ limit: '64kb' }));
   // These routes promise more than 4 kB, so they read their own body, after their rate limit (test/body-limits.test.js).
-  app.post(['/api/diagnose', '/api/settlement', '/api/trust/batch', '/api/v1/executive/sign', '/api/v1/concordium/seller', '/api/v1/concordium/destinations', '/api/v1/concordium/badge', '/api/v1/game/scores', '/api/v1/vault/afuel'], (req, _res, next) => { req.readsOwnBody = true; next(); });
+  app.post(['/api/diagnose', '/api/settlement', '/api/trust/batch', '/api/v1/executive/sign', '/api/v1/concordium/seller', '/api/v1/concordium/destinations', '/api/v1/concordium/badge', '/api/v1/game/scores', '/api/v1/vault/afuel', '/api/v1/vault/send'], (req, _res, next) => { req.readsOwnBody = true; next(); });
   const smallJson = express.json({ limit: '4kb' });
   app.use((req, res, next) => (req.readsOwnBody ? next() : smallJson(req, res, next)));
   app.use(usageLog.middleware((req, res, body) => {
@@ -831,6 +834,17 @@ function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./c
   };
   app.get('/api/v1/vault/afuel', vaultLimit, afuelLink((req) => afuelLinks.status(req.query.vault)));
   app.post('/api/v1/vault/afuel', rateLimit({ windowMs: limits.windowMs, max: limits.max, what: 'links' }), express.json({ limit: '32kb' }), afuelLink((req) => afuelLinks.link(req.body)));
+  // What a vault's owner signed, sent to X Layer on Fizzl's network fee (lib/vault-send.js). GET: whether it does that now. Off without VAULT_SEND_KEY.
+  const vaultSender = vaultSend || createVaultSend({ env, sanctions: paidApi.sanctions });
+  app.get('/api/v1/vault/send', vaultLimit, async (_req, res) => res.set('cache-control', 'no-store').json(await vaultSender.status()));
+  app.post('/api/v1/vault/send', rateLimit({ windowMs: limits.windowMs, max: limits.max, what: 'transactions' }), express.json({ limit: '32kb' }), async (req, res) => {
+    res.set('cache-control', 'no-store');
+    try { res.json(await vaultSender.send(req.body ?? {}, visitorKeyOf(req.ip))); } catch (err) {
+      const known = err instanceof SendError;
+      if (!known) console.error(`[vault-send] ${err.message}`);
+      res.status(known ? err.status : 500).json({ error: known ? err.code : 'internal', message: known ? err.message : 'Something went wrong here. Look at your vault before you try again.' });
+    }
+  });
   // "Rob my agent" (lib/rob-agent.js, public/rob.html): a devnet agent whose key is published on purpose. Free. GET:
   // what the chain says now. POST { attempt, address }: one of a fixed set of thefts, sent to devnet when
   // ROB_SPONSOR_KEY (devnet SOL only) is set, else simulated. ROB_RPC_URL picks the devnet node.

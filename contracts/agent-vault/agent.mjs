@@ -149,6 +149,18 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
   pay.look = (url, init = {}, { max, through, direct } = {}) => prepare(url, init, max, through, undefined, direct);
   /** The same payment once more, for when no answer came. It can't cost twice. A seller without payment ids can refuse it as already paid. */
   pay.again = (payment) => send(payment);
+  /** pay, and if no answer came the same payment once more, and then until it is known whether the money moved (five minutes at most). */
+  pay.finish = async (url, init = {}, terms = {}) => {
+    let { response, error, payment } = await pay(url, init, terms);
+    if (payment && !response) ({ response, error, payment } = await send(payment)); // it can't be charged twice
+    // Not known yet: until it has run out, the next purchase could take the same number.
+    if (payment?.paid === null) {
+      const left = Number(payment.authorization.validBefore) - Math.floor(Date.now() / 1000) + 5;
+      if (left > 0) await new Promise((r) => setTimeout(r, left * (pause / 2)));
+      payment = { ...payment, paid: await landed(payment) };
+    }
+    return { response, error, payment };
+  };
   /** Did this payment move the money? true, false (and it can't any more) or null (not known yet). */
   pay.landed = landed;
   pay.address = agent.address;

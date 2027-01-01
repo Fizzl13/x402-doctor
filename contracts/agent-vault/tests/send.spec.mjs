@@ -1,0 +1,131 @@
+// lib/vault-send.js of x402 Doctor against the contracts in the EVM in memory: what it sends for an owner, and everything it must refuse.
+// It needs the packages of the repository's root (npm ci there). No network, no real key.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { zeroAddress } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import * as V from "../vault.mjs";
+import * as W from "../wallet.mjs";
+import { chain } from "./chain.mjs";
+import { AgentVault, AgentVaultFactory, CROOK, HOME, MockToken, agent, other, owner, usd, world } from "./world.mjs";
+
+const { createVaultSend, SendError, A_VISITOR, A_DAY, GAS_CAP } = createRequire(import.meta.url)("../../../lib/vault-send.js");
+const salt = (n) => `0x${n.toString(16).padStart(64, "0")}`;
+async function scene({ sanctions, key = generatePrivateKey(), hook = () => {} } = {}) {
+  const w = await world(), code = (await w.call(AgentVaultFactory, w.factory, "code")).result, node = chain(w), sent = [], x = { w, code, hook, balance: 10n ** 16n, sent, lost: null };
+  w.now = Math.floor(Date.now() / 1000);
+  const fetchImpl = async (url, init) => {
+    const { id, method, params } = JSON.parse(init.body);
+    try {
+      const said = await x.hook(method, params, url); if (said !== undefined) return Response.json({ id, result: said });
+      if (method === "eth_getBalance") return Response.json({ id, result: `0x${x.balance.toString(16)}` });
+      const result = await node(method, params); if (method === "eth_sendRawTransaction") sent.push(result);
+      return Response.json({ id, result });
+    } catch (e) { if (e.silent) throw e; return Response.json({ id, error: { code: e.code ?? -32000, message: e.message, data: e.data } }); }
+  };
+  x.clock = Date.now();
+  x.fizzl = createVaultSend({ env: { VAULT_SEND_KEY: key }, fetchImpl, sanctions, contracts: { factory: w.factory, list: w.list, code }, pauseMs: 1, now: () => x.clock });
+  x.rules = (o = {}) => W.rulesOf({ agent: agent.address, list: w.list, perPayment: usd(0.05), perDay: 20, ...o });
+  x.make = (n = 1, o = {}, by = owner) => W.createCall({ factory: w.factory, code, owner: by, rules: x.rules(o), salt: salt(n) });
+  x.read = (v) => W.readVault(node, v, { code });
+  return x;
+}
+const refused = async (p, code) => assert.rejects(p, (e) => { assert.ok(e instanceof SendError, e.stack); assert.equal(e.code, code, e.message); return true; });
+const list = (...bad) => ({ enabled: true, ready: async () => ({}), check: (a) => ({ listed: bad.some((b) => b.toLowerCase() === a.toLowerCase()), entries: [] }) });
+
+test("an owner without a wallet: a vault, new rules, a withdrawal and a new owner, all sent by the server", async () => {
+  const x = await scene({ sanctions: list() }), { vault, to, data } = x.make();
+  assert.deepEqual((await x.fizzl.status()).open, true);
+  const r = await x.fizzl.send({ to, data }, "me"); assert.equal(r.vault.toLowerCase(), vault.toLowerCase()); assert.match(r.transaction, /^0x[0-9a-f]{64}$/);
+  let s = await x.read(vault); assert.deepEqual([s.rules.perDay, s.ownerHash], [20, owner.hash]);
+  assert.deepEqual([(await x.fizzl.send({ to, data }, "me")).already, x.sent.length], [true, 1], "the same vault once more costs nothing");
+  await x.w.call(MockToken, x.w.token, "mint", [vault, usd(5)]);
+  await x.fizzl.send(W.setRulesCall(s, owner, { ...s.rules, perDay: 0 })); s = await x.read(vault); assert.equal(s.rules.perDay, 0);
+  await x.fizzl.send(W.withdrawCall(s, owner, { to: HOME, amount: usd(2) })); s = await x.read(vault); assert.deepEqual([s.balance, await x.w.balance(HOME)], [usd(3), usd(2)]);
+  await x.fizzl.send(W.changeOwnerCall(s, owner, other)); assert.equal((await x.read(vault)).ownerHash, other.hash);
+  assert.equal(x.sent.length, 4);
+});
+
+test("nothing but what an owner signed, for our own contracts, and nothing X Layer would refuse", async () => {
+  const x = await scene(), { vault, to, data } = x.make(); await x.fizzl.send({ to, data }); const s = await x.read(vault), n = x.sent.length;
+  const stop = W.setRulesCall(s, owner, { ...s.rules, perDay: 0 });
+  for (const bad of [undefined, {}, { to }, { to, data: "0x" }, { to, data: `${data}00` }, { to, data: data.slice(0, -2) }, { to: vault, data }, { to, data: stop.data }, { to: "0x12", data }, { to, data: `0x${"00".repeat(20000)}` },
+    { to: vault, data: V.call(AgentVault.abi, "setup", [s.ownerHash, s.rules]) }, { to: x.w.token, data: V.call(MockToken.abi, "transfer", [CROOK, 1n]) }]) await refused(x.fizzl.send(bad), "bad_call");
+  await refused(x.fizzl.send({ to: CROOK, data: stop.data }), "not_a_vault"); await refused(x.fizzl.send({ to: x.w.token, data: stop.data }), "not_a_vault");
+  // Another list, another token: a vault of somebody else's making.
+  const odd = { ...x.rules(), list: CROOK }, sign = (rules) => ({ to, data: V.call(AgentVaultFactory.abi, "create", [rules, salt(9), owner.publicKey, owner.sign(V.createMessage({ chainId: V.X_LAYER, factory: to, ownerHash: owner.hash, rules, salt: salt(9) }))]) });
+  await refused(x.fizzl.send(sign(odd)), "other_rules"); await refused(x.fizzl.send(sign({ ...x.rules(), token: x.w.token2 })), "other_rules");
+  await refused(x.fizzl.send(W.withdrawCall(s, owner, { to: HOME, amount: 1n, what: x.w.token2 })), "other_token");
+  // Signed by somebody else, for too much, too late, or changed on the way.
+  await refused(x.fizzl.send(W.setRulesCall({ ...s, ownerHash: other.hash }, other, { ...s.rules, perDay: 9 })), "refused");
+  await refused(x.fizzl.send(W.withdrawCall(s, owner, { to: HOME, amount: usd(1) })), "refused");
+  await refused(x.fizzl.send(W.setRulesCall({ ...s, now: s.now - 3600 }, owner, { ...s.rules, perDay: 9 })), "refused");
+  await x.w.call(MockToken, x.w.token, "mint", [vault, usd(5)]);
+  const out = W.withdrawCall(s, owner, { to: HOME, amount: usd(1) }), turned = out.data.toLowerCase().replace(HOME.slice(2).toLowerCase(), CROOK.slice(2).toLowerCase());
+  assert.notEqual(turned, out.data); await refused(x.fizzl.send({ to: vault, data: turned }), "refused");
+  assert.equal(x.sent.length, n, "none of these cost anything"); assert.equal(await x.w.balance(CROOK), 0n);
+});
+
+test("no money to an address on the sanctions list, and without a list to nobody", async () => {
+  const x = await scene({ sanctions: list(CROOK) }), { vault, to, data } = x.make(); await x.fizzl.send({ to, data }); await x.w.call(MockToken, x.w.token, "mint", [vault, usd(5)]);
+  const s = await x.read(vault); await refused(x.fizzl.send(W.withdrawCall(s, owner, { to: CROOK, amount: usd(1) })), "sanctioned");
+  await refused(x.fizzl.send(x.make(2, { agent: CROOK })), "sanctioned"); await refused(x.fizzl.send(W.setRulesCall(s, owner, { ...s.rules, agent: CROOK })), "sanctioned");
+  await x.fizzl.send(W.withdrawCall(s, owner, { to: HOME, amount: usd(1) })); assert.equal(await x.w.balance(HOME), usd(1));
+  const y = await scene({ sanctions: { enabled: true, ready: async () => null, check: () => null } }); await refused(y.fizzl.send(y.make()), "no_list");
+  // Stopping an agent names nobody: that goes on without a list.
+  const z = await scene({ sanctions: { enabled: true, ready: async () => null, check: () => null } }), made = z.make(); await z.w.call(AgentVaultFactory, z.w.factory, "create", [z.rules(), salt(1), owner.publicKey, owner.sign(V.createMessage({ chainId: V.X_LAYER, factory: z.w.factory, ownerHash: owner.hash, rules: z.rules(), salt: salt(1) }))]);
+  let t = await z.read(made.vault); await refused(z.fizzl.send(W.setRulesCall(t, owner, { ...t.rules, perDay: 3 })), "no_list");
+  await z.fizzl.send(W.setRulesCall(t, owner, { ...t.rules, perDay: 0 })); t = await z.read(made.vault); assert.equal(t.rules.perDay, 0);
+  await z.fizzl.send(W.setRulesCall(t, owner, { ...t.rules, agent: zeroAddress })); assert.equal((await z.read(made.vault)).rules.agent, zeroAddress);
+});
+
+test("it stops at a number a visitor and a day, when the account runs low, when gas is dear, and without a key", async () => {
+  const x = await scene(); let first;
+  for (let n = 0; n < A_VISITOR; n++) { const r = await x.fizzl.send(x.make(n + 1), "one"); first ??= r.vault; }
+  await refused(x.fizzl.send(x.make(99), "one"), "used_up"); assert.equal(x.sent.length, A_VISITOR);
+  await x.fizzl.send(x.make(100), "two"); // somebody else still can
+  const s = await x.read(first); await refused(x.fizzl.send(W.setRulesCall(s, owner, { ...s.rules, perDay: 9 }), "one"), "used_up");
+  await x.fizzl.send(W.setRulesCall(s, owner, { ...s.rules, perDay: 0 }), "one"); assert.equal((await x.read(first)).rules.perDay, 0, "an agent can still be stopped");
+  x.clock += 86_400_000; await x.fizzl.send(x.make(101), "one"); // a new day
+  x.hook = (m) => (m === "eth_gasPrice" ? "0x3b9aca00" : undefined); await refused(x.fizzl.send(x.make(102), "two"), "too_dear");
+  x.hook = (m) => (m === "eth_estimateGas" ? `0x${GAS_CAP.toString(16)}` : undefined); await refused(x.fizzl.send(x.make(102), "two"), "too_dear");
+  x.hook = () => {}; x.balance = 1000n; x.clock += 61_000; await refused(x.fizzl.send(x.make(102), "two"), "closed"); assert.deepEqual(await x.fizzl.status(), { open: false, why: "closed" });
+  const sent = x.sent.length; for (const key of ["", "  ", "nonsense", `0x${"0".repeat(64)}`]) { const y = await scene({ key }); assert.deepEqual(await y.fizzl.status(), { open: false, why: "off" }); await refused(y.fizzl.send(y.make()), "off"); }
+  assert.equal(x.sent.length, sent); assert.ok(A_DAY >= 100);
+});
+
+test("many at once go one after the other, each with its own number; too many are turned away", async () => {
+  const x = await scene(), all = await Promise.allSettled(Array.from({ length: 9 }, (_, i) => x.fizzl.send(x.make(i + 1), `v${i}`)));
+  const ok = all.filter((r) => r.status === "fulfilled"); assert.equal(ok.length, 6); assert.equal(new Set(ok.map((r) => r.value.transaction)).size, 6);
+  for (const r of all.slice(6)) assert.equal(r.reason.code, "busy"); for (const r of ok) assert.ok(await x.read(r.value.vault));
+});
+
+test("the next one goes out only when the last one is in a block", async () => {
+  const x = await scene(), seen = []; let early = 5;
+  x.hook = (m) => { if (m === "eth_sendRawTransaction") seen.push("send"); if (m === "eth_getTransactionReceipt") { seen.push("look"); if (early-- > 0) return null; } };
+  const both = await Promise.all([x.fizzl.send(x.make(1)), x.fizzl.send(x.make(2))]); assert.equal(new Set(both.map((r) => r.transaction)).size, 2);
+  assert.deepEqual(seen.slice(0, 8), ["send", ...Array(6).fill("look"), "send"]);
+});
+
+test("a node that loses its answer, is a block behind or is silent: sent once, or not at all", async () => {
+  const silent = () => { throw Object.assign(new Error("no network"), { silent: true }); };
+  // The first node takes it and says nothing; the second knows it already.
+  const x = await scene(); let took = 0; const url0 = (u) => u.includes("rpc.xlayer.tech");
+  x.hook = async (m, p, u) => { if (m === "eth_sendRawTransaction" && took === 0 && url0(u)) { took = 1; x.hook = async (m2) => { if (m2 === "eth_sendRawTransaction" && took === 1) { took = 2; throw new Error("already known"); } }; silent(); } };
+  const a = await x.fizzl.send(x.make()); assert.match(a.transaction, /^0x/);
+  // Behind: the number of the last one once more, then the right one.
+  const y = await scene(); await y.fizzl.send(y.make(1)); let asked = 0; y.hook = (m) => (m === "eth_getTransactionCount" && asked++ === 0 ? "0x0" : undefined);
+  const b = await y.fizzl.send(y.make(2)); assert.ok(await y.read(b.vault)); assert.equal(asked, 2);
+  y.hook = (m) => (m === "eth_getTransactionCount" ? "0x0" : undefined); await refused(y.fizzl.send(y.make(3)), "busy");
+  y.hook = () => silent(); await refused(y.fizzl.send(y.make(4)), "chain_unreachable"); assert.deepEqual(await (await scene()).fizzl.status().then((s) => s.open), true);
+  const z = await scene(); z.hook = () => silent(); assert.deepEqual(await z.fizzl.status(), { open: false, why: "chain_unreachable" });
+  // The turn goes on after a failure.
+  y.hook = () => {}; assert.ok(await y.read((await y.fizzl.send(y.make(5))).vault));
+});
+
+test("the account that pays has a key of this server and appears in no answer but the chain's", async () => {
+  const key = generatePrivateKey(), x = await scene({ key }); const r = await x.fizzl.send(x.make());
+  assert.equal(x.fizzl.address, privateKeyToAccount(key).address);
+  assert.ok(!JSON.stringify([r, await x.fizzl.status()]).includes(key.slice(2, 20)));
+});
