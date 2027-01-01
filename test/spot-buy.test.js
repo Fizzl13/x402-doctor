@@ -11,7 +11,7 @@ const { createSafeFetch } = require('../lib/safe-fetch');
 const { createSanctions } = require('../lib/sanctions');
 const { recordPayments } = require('../lib/spot-wallet');
 const { RETRY } = require('../lib/delivery-runner');
-const { selectCandidates, selectRetests, summarizeRetests, drawBlind, parseBlind, blindCandidate, runSpotBuy, classify, summarize, reasonOf, cacheRisk, exampleRequest, isoWeek, ownTarget, INDEX_PAYMENT, indexCapFor, staleRoutes, FORGE, forgeTargets, LIMITS, USER_AGENT } = require('../lib/spot-buy');
+const { selectCandidates, selectRetests, summarizeRetests, drawBlind, parseBlind, blindCandidate, runSpotBuy, classify, summarize, reasonOf, cacheRisk, exampleRequest, isoWeek, ownTarget, INDEX_PAYMENT, indexCapFor, staleRoutes, FORGE, forgeTargets, DOCTOR_TOOLS, viaDoctor, LIMITS, USER_AGENT } = require('../lib/spot-buy');
 
 const BASE = 'eip155:8453';
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
@@ -488,6 +488,25 @@ test('Forge tools from its catalog: Base at most $0.01, forge.fizzl.eu only, the
     list: 'no usable example input', sold: 'sale sold', unsaid: 'sale missing',
   });
   assert.deepEqual(forgeTargets(null), { targets: [], skipped: [] });
+
+  // --via-doctor: the same tools at x402 Doctor's /api/v1/tool/<slug>, same method, input and cap, only the slugs
+  // Doctor's own list has.
+  const doctorList = { tools: [{ slug: 'flat' }, { slug: 'nested' }, { slug: 'none' }, { slug: '../x' }, { slug: 7 }] };
+  const moved = viaDoctor(targets, doctorList);
+  assert.deepEqual(moved.targets.map((t) => t.slug), ['flat', 'nested', 'none']);
+  const [dFlat, dNested, dNone] = moved.targets;
+  assert.equal(dFlat.url, 'https://x402-doctor.fizzl.eu/api/v1/tool/flat');
+  assert.equal(dFlat.host, DOCTOR_TOOLS.host);
+  assert.deepEqual(dFlat.request, { url: 'https://x402-doctor.fizzl.eu/api/v1/tool/flat?country=DE&depth=5&strict=true&name=Max+Mustermann', method: 'GET', headers: {} });
+  assert.deepEqual(dNested.request, { url: 'https://x402-doctor.fizzl.eu/api/v1/tool/nested', method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"items":[{"sku":"a"}],"opts":{"x":1}}' });
+  assert.equal(dNone.request.url, 'https://x402-doctor.fizzl.eu/api/v1/tool/none');
+  assert.equal(indexCapFor(dFlat), 0.001, 'the cap is still the Forge price');
+  assert.equal(indexCapFor(dNested), 0.002);
+  assert.ok(ownTarget(dFlat.url) && ownTarget(dFlat.request.url), 'an own route, so runSpotBuy pays it');
+  assert.equal(flat.url, 'https://forge.fizzl.eu/p/flat', 'the Forge targets are left as they were');
+  assert.deepEqual(Object.fromEntries(moved.skipped.map((s) => [s.slug, s.why])), { nulls: "not in Doctor's list", edge: "not in Doctor's list" });
+  assert.deepEqual(viaDoctor(targets, null).targets, [], 'no list, nothing to pay');
+  assert.deepEqual(viaDoctor(null, doctorList), { targets: [], skipped: [] });
 
   // Listed and stale: a listed tool paid within --days is left alone; unlisted and stale ones are due, oldest first.
   const now = Date.parse('2026-11-18T00:00:00Z');

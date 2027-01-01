@@ -25,7 +25,7 @@ const { createSafeFetch } = require('../lib/safe-fetch');
 const { createSanctions } = require('../lib/sanctions');
 const { checkSettlement } = require('../lib/settlement');
 const { createSpotWallet } = require('../lib/spot-wallet');
-const { runSpotBuy, ownTarget, INDEX_PAYMENT, indexCapFor, staleRoutes, FORGE, forgeTargets, BASE } = require('../lib/spot-buy');
+const { runSpotBuy, ownTarget, INDEX_PAYMENT, indexCapFor, staleRoutes, FORGE, forgeTargets, DOCTOR_TOOLS, viaDoctor, BASE } = require('../lib/spot-buy');
 const { loadCatalogItems } = require('../lib/trust-scan');
 const { NETWORKS } = require('../lib/networks');
 const { parseBuilderCodeSuffixFromCalldata } = require('@x402/extensions/builder-code');
@@ -94,9 +94,18 @@ async function main() {
     if (!(Number.isInteger(max) && max >= 1)) throw new Error('--max must be a whole number, 1 or more');
     const res = await fetch(FORGE.catalog, { signal: AbortSignal.timeout(30000) });
     if (!res.ok) throw new Error(`Forge catalog HTTP ${res.status}`);
-    const { targets: tools, skipped } = forgeTargets(await res.json());
+    let { targets: tools, skipped } = forgeTargets(await res.json());
+    // --via-doctor: the same tools as x402 Doctor sells them (/api/v1/tool/<slug>), so the Bazaar lists those too.
+    const doctor = process.argv.includes('--via-doctor');
+    if (doctor) {
+      const dres = await fetch(DOCTOR_TOOLS.list, { signal: AbortSignal.timeout(30000) });
+      if (!dres.ok) throw new Error(`Doctor tool list HTTP ${dres.status}`);
+      const moved = viaDoctor(tools, await dres.json());
+      tools = moved.targets;
+      skipped = [...skipped, ...moved.skipped];
+    }
     for (const s of skipped) console.log(`skip  ${s.url ?? s.slug} (${s.why})`);
-    const listed = await listedOnHost(FORGE.host);
+    const listed = await listedOnHost(doctor ? DOCTOR_TOOLS.host : FORGE.host);
     // --all (Frits, 18 Nov 2026): pay every Forge tool for sale once, listed or not, so the Bazaar takes a new
     // description now instead of at the next stale re-index (it reads the text at each settled payment).
     const all = process.argv.includes('--all');
@@ -105,7 +114,7 @@ async function main() {
       const d = due.find((x) => x.url === t.url);
       console.log(`${d ? 'DUE ' : 'ok  '} ${t.url}${d ? ` (${all ? 'all' : d.listed ? `last settled ${d.last_settled}, ${d.age_days} days ago` : 'not listed'})` : ''}`);
     }
-    console.log(`${tools.length} Forge tool(s) on Base at most $${FORGE.maxUsd}, ${listed.length} listed in the Bazaar, ${due.length} due${due.length > max ? `, the first ${max} paid in this run` : ''}`);
+    console.log(`${tools.length} Forge tool(s)${doctor ? ' via Doctor' : ''} on Base at most $${FORGE.maxUsd}, ${listed.length} listed in the Bazaar, ${due.length} due${due.length > max ? `, the first ${max} paid in this run` : ''}`);
     targets = due.slice(0, max);
   } else {
     const target = ownTarget(arg('url') || '');
