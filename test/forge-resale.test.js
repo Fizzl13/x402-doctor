@@ -30,13 +30,18 @@ const IBAN = {
 
 // Forge as safeFetch sees it: its resale list and its resale route.
 function forgeFetch() {
-  const state = { tools: [IBAN, { ...IBAN, slug: "dear-tool", price: "$0.06" }, { ...IBAN, slug: "free-tool", price: "$0" }], list: 200, run: 200, runs: [], lists: 0, details: 0, throws: false, truncated: false, detailPrice: null };
+  const state = { tools: [IBAN, { ...IBAN, slug: "dear-tool", price: "$0.06" }, { ...IBAN, slug: "free-tool", price: "$0" }], list: 200, run: 200, runs: [], lists: 0, abouts: 0, catalog: null, details: 0, throws: false, truncated: false, detailPrice: null };
   const slim = (t) => ({ slug: t.slug, name: t.name, price: t.price, description: t.description.slice(0, 90), input: Object.keys(t.input_schema.properties) });
   const answer = (status, body) => ({ status, text: typeof body === "string" ? body : JSON.stringify(body), headers: new Headers(), redirects: [], url: "", truncated: false });
   const safeFetch = async (url, opts = {}) => {
     if (url === `${FORGE}/forge/resale/catalog.json`) {
       state.lists++;
       return state.list === 200 ? { ...answer(200, { tools: state.tools.map(slim) }), truncated: state.truncated } : answer(state.list, "down");
+    }
+    if (url === `${FORGE}/catalog.json`) {
+      state.abouts++;
+      if (state.catalog === "hangs") return new Promise(() => {});
+      return state.catalog ? { ...answer(200, state.catalog), truncated: state.truncated } : answer(500, "down");
     }
     const detail = /^https:\/\/forge\.test\/forge\/resale\/catalog\/([a-z0-9-]+)\.json$/.exec(url);
     if (detail) {
@@ -278,7 +283,7 @@ test("/tools: the page, its links, and the networks in the list", async (t) => {
   assert.match(res.headers.get("content-type"), /text\/html/);
   const html = await res.text();
   assert.match(html, /property="og:title"/);
-  for (const s of ['<script src="/tools.js?v=1" defer></script>', 'href="https://forge.fizzl.eu/"', 'href="/api/v1/tools"', 'id="list"', 'id="q"', 'id="count"', 'id="nets"']) assert.ok(html.includes(s), s);
+  for (const s of ['<script src="/tools.js?v=2" defer></script>', 'href="https://forge.fizzl.eu/"', 'href="/api/v1/tools"', 'id="list"', 'id="q"', 'id="count"', 'id="nets"']) assert.ok(html.includes(s), s);
   const js = await (await fetch(`${base}/tools.js`)).text();
   assert.match(js, /fetch\('\/api\/v1\/tools'\)/);
   assert.match(js, /can't be loaded/);
@@ -294,6 +299,60 @@ test("/tools: the page, its links, and the networks in the list", async (t) => {
     assert.deepEqual(list.pay_with.find((n) => n.name === "X Layer").coins, "USD₮0");
     assert.equal(list.pay_with[0].coins, "USDC");
   } finally { s.close(); }
+});
+
+test("the list says what a tool answers and its group, from Forge's public catalog; selling never waits for it", async () => {
+  const forge = forgeFetch();
+  forge.state.tools.push({ ...IBAN, slug: "vat-nl", name: "VAT (NL)" });
+  const long = `Checks an IBAN. ${"Every country in the register. ".repeat(40)}`;
+  forge.state.catalog = { products: [{ slug: "iban-nl", name: "IBAN check (NL), the whole name", question: "Is this IBAN valid?", category: "finance", description: long, price: "$9", input_schema: {} }, { slug: "vat-nl", question: 7, category: "<b>", description: null }, null, { slug: "not-for-sale", question: "Q?" }] };
+  const s = await service({ forge });
+  try {
+    const [iban, vat, more] = (await (await fetch(`${s.base}/api/v1/tools`)).json()).tools;
+    assert.equal(iban.name, "IBAN check (NL), the whole name");
+    assert.deepEqual([iban.question, iban.category, iban.price], ["Is this IBAN valid?", "finance", "$0.002"], "the price stays the sale list's");
+    assert.ok(iban.description.length <= 180 && /(register|country|the|in|Every)…$/.test(iban.description), `ends on a whole word: ${iban.description}`);
+    assert.equal(more, undefined, "only what is for sale");
+    assert.deepEqual([vat.slug, "question" in vat, "category" in vat, vat.description], ["vat-nl", false, false, "Validate a Dutch IBAN."], "nonsense in the catalog is left out");
+    await fetch(`${s.base}/api/v1/tools`);
+    assert.equal(forge.state.abouts, 1, "kept");
+    await fetch(s.tool);
+    assert.equal(forge.state.abouts, 1, "a tool's 402 doesn't read it");
+  } finally { s.close(); }
+  const down = await service();
+  try {
+    const list = await (await fetch(`${down.base}/api/v1/tools`)).json();
+    assert.deepEqual(list.tools.map((x) => [x.slug, x.description, "question" in x]), [["iban-nl", "Validate a Dutch IBAN.", false]], "without the catalog the list is there all the same");
+  } finally { down.close(); }
+});
+
+test("Forge's public catalog: read again after 6 hours or for a new tool, at most once a minute when it fails, and waited for only when there is none", async () => {
+  const forge = forgeFetch(), log = { warn() {} };
+  let now = 1e9;
+  const c = createForgeCatalog({ safeFetch: forge.safeFetch, forgeUrl: FORGE, log, now: () => now, aboutWaitMs: 30 });
+  const min = 60_000, later = async (ms) => { now += ms; await c.all(); const m = await c.about(); await new Promise((ok) => setImmediate(ok)); return m; };
+  assert.equal((await later(0)).size, 0);
+  await later(1000);
+  assert.equal(forge.state.abouts, 1, "not asked again right after a failure");
+  forge.state.catalog = { products: [{ slug: "iban-nl", question: "Old?" }] };
+  assert.equal((await later(min)).get("iban-nl").question, "Old?");
+  await later(5 * 60 * min);
+  assert.equal(forge.state.abouts, 2, "kept for 6 hours");
+  forge.state.catalog = { products: [{ slug: "iban-nl", question: "New?" }] };
+  assert.equal((await later(61 * min)).get("iban-nl").question, "Old?", "what is kept answers while it is read again");
+  assert.equal((await later(0)).get("iban-nl").question, "New?");
+  forge.state.tools.push({ ...IBAN, slug: "new-tool" });
+  await later(11 * min); await later(0); await later(0);
+  assert.equal(forge.state.abouts, 4, "a listed tool that isn't in it");
+  await later(5 * min);
+  assert.equal(forge.state.abouts, 4, "at most every 10 minutes");
+  forge.state.catalog = null;
+  await later(11 * min);
+  assert.equal((await later(0)).get("iban-nl").question, "New?", "a failed read keeps the old one");
+  forge.state.catalog = "hangs";
+  const slow = createForgeCatalog({ safeFetch: forge.safeFetch, forgeUrl: FORGE, log, aboutWaitMs: 30 });
+  await slow.all();
+  assert.equal((await slow.about()).size, 0, "a Forge that doesn't answer holds the list up for a moment only");
 });
 
 test("a tool without a file at Forge is asked for again after a minute, not at every request; a refresh evicts nothing; no description, no double space", async () => {

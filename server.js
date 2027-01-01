@@ -1824,7 +1824,7 @@ function openApi(origin, payment) {
     };
     const forgeDescription = "An x402 Forge tool (forge.fizzl.eu): small offline tools for agents (IBAN, VAT and phone checks, dates, amounts, and more). The tool runs at Forge; x402 Doctor sells it at Forge's own price, on Doctor's networks, with Doctor's signed receipt. Only an answer that succeeded is charged.";
     spec.paths[`${payment.forge.list}`] = {
-      get: { operationId: 'listForgeTools', summary: 'x402 Forge tools sold by x402 Doctor (free)', tags: ['x402'], responses: { 200: { description: 'Every tool: slug, name, description, price, url, input and output schema' }, 503: { description: "x402 Forge's tool list can't be read now" } } },
+      get: { operationId: 'listForgeTools', summary: 'x402 Forge tools sold by x402 Doctor (free)', tags: ['x402'], responses: { 200: { description: 'Every tool: slug, name, the question it answers, category, description, price, input names and url (the schemas are in its 402)' }, 503: { description: "x402 Forge's tool list can't be read now" } } },
     };
     spec.paths['/api/v1/tool/{slug}'] = {
       get: { operationId: 'runForgeTool', summary: 'Run an x402 Forge tool, paid to x402 Doctor', description: `${forgeDescription} Parameters as query parameters.`, tags: ['x402', 'tools'], 'x-payment-info': forgeInfo, parameters: [slugParam], responses: forgeResponses },

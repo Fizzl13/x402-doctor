@@ -194,6 +194,10 @@ details[open] > summary { margin-bottom: 6px; }
 .grp > summary .n { color: var(--soft); }
 .grp[open] > summary { margin: 0; border-bottom: 1px solid var(--line); }
 .grp > .ep { padding-left: 18px; } .grp > .ep:last-child { border-bottom: 0; }
+.note + form { margin-top: 18px; }
+.goods { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 0 48px; padding: 4px 0 14px; }
+.goods > div { padding: 14px 0; min-width: 0; overflow-wrap: anywhere; } .goods .top { display: flex; justify-content: space-between; gap: 2px 16px; } .goods .top .mono { flex: none; color: var(--soft); }
+.goods p { margin: 2px 0 4px; color: var(--soft); font-size: 16px; line-height: 1.5; } .goods .mono { font-size: 14.5px; }
 .causes { background: rgba(255,114,97,.08); border: 1px solid rgba(255,114,97,.28); border-radius: 16px; padding: 14px 18px; margin: 26px 0 0; font-size: 16px; line-height: 1.55; }
 .causes button { font: inherit; font-weight: 500; min-height: 0; color: var(--mint); background: none; padding: 0; text-decoration: underline; text-underline-offset: .18em; }
 #more { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 20px; }
