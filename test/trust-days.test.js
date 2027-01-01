@@ -87,6 +87,7 @@ test('every anchored day without a file gets one: its records, exactly the leave
   const { release } = w.stored.get('trust-records-2026-12');
   assert.deepEqual([release.name, release.prerelease, release.make_latest], ['Trust Index records, December 2026', true, 'false']);
   assert.match(release.body, /does not say that each test was right/);
+  assert.match(release.body, /CC BY 4\.0.*payapi\.market.*`dn` is from nohumans\.directory/, 'whose data it is');
 
   // Again: nothing to do, and the push history isn't even read.
   w.calls.length = 0;
