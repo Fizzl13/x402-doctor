@@ -1824,7 +1824,7 @@ function openApi(origin, payment) {
     };
     spec.paths['/api/v1/tool/{slug}'] = {
       get: { operationId: 'runForgeTool', summary: 'Run an x402 Forge tool, paid to x402 Doctor', description: `${forgeDescription} Parameters as query parameters.`, tags: ['x402', 'tools'], 'x-payment-info': forgeInfo, parameters: [slugParam], responses: forgeResponses },
-      post: { operationId: 'runForgeToolWithBody', summary: 'Run an x402 Forge tool with a JSON body, paid to x402 Doctor', description: `${forgeDescription} Parameters as one JSON object (at most 256 kB).`, tags: ['x402', 'tools'], 'x-payment-info': forgeInfo, parameters: [slugParam], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } }, responses: forgeResponses },
+      post: { operationId: 'runForgeToolWithBody', summary: 'Run an x402 Forge tool with a JSON body, paid to x402 Doctor', description: `${forgeDescription} Parameters as one JSON object (at most 64 KB).`, tags: ['x402', 'tools'], 'x-payment-info': forgeInfo, parameters: [slugParam], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } }, responses: forgeResponses },
     };
   }
   if (payment.delivery) {

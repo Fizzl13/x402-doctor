@@ -295,3 +295,29 @@ test("/tools: the page, its links, and the networks in the list", async (t) => {
     assert.equal(list.pay_with[0].coins, "USDC");
   } finally { s.close(); }
 });
+
+test("a tool without a file at Forge is asked for again after a minute, not at every request; a refresh evicts nothing; no description, no double space", async () => {
+  let t = 1_000_000;
+  const f = forgeFetch();
+  f.state.tools = [IBAN, { ...IBAN, slug: "gone-tool" }];
+  const realFetch = f.safeFetch;
+  const safeFetch = async (url, opts) => (url.endsWith("/gone-tool.json") ? (f.state.details++, { status: 404, text: "{}", headers: new Headers(), truncated: false }) : realFetch(url, opts));
+  const catalog = createForgeCatalog({ safeFetch, forgeUrl: FORGE, now: () => t, log: { warn() {} } });
+  assert.equal(await catalog.tool("gone-tool"), null);
+  assert.equal(await catalog.tool("gone-tool"), null);
+  assert.equal(f.state.details, 1);
+  t += 61_000;
+  assert.equal(await catalog.tool("gone-tool"), null);
+  assert.equal(f.state.details, 2);
+  assert.ok(await catalog.tool("iban-nl"));
+  t += 11 * 60_000; // past the list's and the schemas' 10 minutes: both are read again, the kept one replaced in place
+  await catalog.all();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(await catalog.tool("iban-nl"));
+  assert.equal(catalog.status().schemas_kept, 2);
+
+  const d = toolDescription({ name: "Plain", description: "" });
+  assert.ok(!d.includes("  "), d);
+  assert.match(d, /^Plain\. An x402 Forge tool/);
+  assert.ok(!toolDescription({ name: "Spaced", description: "  two  words  " }).includes("  "));
+});
