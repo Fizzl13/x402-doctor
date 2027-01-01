@@ -1,0 +1,44 @@
+name: Trust Index day files
+
+# Keeps the Trust Index records of every anchored day as a public file (lib/trust-days.js): one file per day on a
+# release per month, tag trust-records-YYYY-MM. Anyone can recount a day with scripts/recount.mjs.
+#
+# A file is published only when its records give the root that is on Concordium for that day, and is never replaced. It
+# fills in every anchored day without a file, so a run GitHub drops is made up by the next one. The anchor follows the
+# scan by a few minutes, in another repository, so this runs by the clock: four times a day, and does nothing when
+# there is nothing new. It reads public data and holds no key but this job's own GitHub token.
+on:
+  schedule:
+    - cron: "26 6,10,15,20 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and check the files, publish nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # the releases
+
+concurrency:
+  group: trust-days
+  cancel-in-progress: false
+
+jobs:
+  files:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45 # the first run fills in some fifty days
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: node scripts/trust-days.js $DRY_RUN
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
