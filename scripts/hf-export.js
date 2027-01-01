@@ -188,7 +188,7 @@ node recount.mjs 2026-12-31 trust-records-2026-12-31.ndjson.gz
 
 It rebuilds the fingerprint from the file, reads the one on chain, and says SAME or DIFFERENT. SAME means that no record was changed, added or removed since that day. It does not say that each test was right.
 
-Each line is \`[endpoint, record]\`: \`h\` the history as in \`history\` above, \`v\` the verdict, \`c\` the codes, \`p\` the price in USD, \`n\` the networks, \`m\` the method, \`pt\` a fingerprint of the payout address per network, \`dp\` the last purchase [PayAPI Market](https://payapi.market) made there. The days from 11 November to 30 December 2026 are [on GitHub](https://github.com/Fizzl13/x402-doctor/releases), where \`node recount.mjs 2026-11-11\` fetches them by itself.
+Each line is \`[endpoint, record]\`: \`h\` the history as in \`history\` above, \`v\` the verdict, \`c\` the codes, \`p\` the price in USD, \`n\` the networks, \`m\` the method, \`pt\` a fingerprint of the payout address per network (the first 32 characters of its SHA-256; 10 in older records), \`dp\` the last purchase [PayAPI Market](https://payapi.market) made there. The days from 11 November to 30 December 2026 are [on GitHub](https://github.com/Fizzl13/x402-doctor/releases), where \`node recount.mjs 2026-11-11\` fetches them by itself.
 
 ` : ''}
 ## How it is collected

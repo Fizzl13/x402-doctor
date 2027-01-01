@@ -10,7 +10,8 @@ const { buildSellerList, proofFor, standing, step, tokenAccountOf, rootOf, proof
 
 const dec = getAddressDecoder();
 const addr = (n) => dec.decode(crypto.createHash('sha256').update(`seller ${n}`).digest());
-const fp = (a) => crypto.createHash('sha256').update(a).digest('hex').slice(0, 10);
+const fp = (a) => crypto.createHash('sha256').update(a).digest('hex').slice(0, 32);
+const short = (a) => fp(a).slice(0, 10); // as the index kept it before January 2027
 const dayNo = (i) => new Date(Date.UTC(2026, 10, 23 + i)).toISOString().slice(0, 10);
 const DAYS = Array.from({ length: 30 }, (_, i) => dayNo(i));
 const BASE = 'eip155:8453';
@@ -212,16 +213,32 @@ test('a seller that is down for weeks comes back at once; an address nobody name
 
 test('a look-alike fingerprint does not take a known seller off the list', async () => {
   const { map, ambiguous } = byFingerprint({ [addr(1)]: 'x', [addr(2)]: 'x' }, { [addr(1)]: { first: DAYS[0] } });
-  assert.equal(map.size, 2);
+  assert.deepEqual([1, 2].flatMap((n) => [map.get(fp(addr(n))), map.get(short(addr(n)))]), [1, 1, 2, 2].map(addr));
   assert.deepEqual(ambiguous, []);
   // Two real addresses with one 40-bit fingerprint, found by trying (about 1.5 million keys).
   const [x, y] = TWINS;
-  assert.equal(fp(x), fp(y));
-  assert.equal(byFingerprint({ [x]: 1, [y]: 1 }, { [y]: { first: DAYS[0] } }).map.get(fp(x)), y, 'the known one keeps it');
-  assert.equal(byFingerprint({ [x]: 1, [y]: 1 }).map.get(fp(x)), null, 'both new: neither');
-  const list = await build([entry(x, G)], { addresses: [x, y] });
+  assert.equal(short(x), short(y));
+  assert.notEqual(fp(x), fp(y));
+  assert.equal(byFingerprint({ [x]: 1, [y]: 1 }, { [y]: { first: DAYS[0] } }).map.get(short(x)), y, 'the known one keeps it');
+  assert.equal(byFingerprint({ [x]: 1, [y]: 1 }).map.get(short(x)), null, 'both new: neither');
+  const old = entry(x, G);
+  old.pt.a[SOLANA] = short(x);
+  const list = await build([old], { addresses: [x, y] });
   assert.equal(reasonOf(list, x), 'ambiguous_address');
   assert.equal(list.total, 0);
+  // With today's fingerprint each has its own: both can be on the list, and neither takes the other's endpoints.
+  const both = await build([entry(x, G), entry(y, 'ggg')], { addresses: [x, y] });
+  assert.deepEqual([reasonOf(both, x), reasonOf(both, y), both.off.length], ['on', 'too_new', 1]);
+  // One endpoint still has the short one of x: it counts for neither, and x keeps the row its other endpoint gives it.
+  const half = await build([entry(x, G), { ...old, url: 'https://old.example/a' }], { addresses: [x, y] });
+  assert.deepEqual([reasonOf(half, x), half.sellers[0].endpoints, reasonOf(half, y)], ['on', 1, 'ambiguous_address']);
+  assert.deepEqual(half.off.map((s) => s.pay_to), [y]);
+  // y's endpoints are gone the next day: it keeps its place for now, and is not in both parts of the list.
+  const first = await build([entry(x, G), entry(y, G)], { addresses: [x, y] });
+  const next = await buildSellerList({ entries: [entry(x, G), { ...old, url: 'https://old.example/a' }], days: [...DAYS.slice(1), dayNo(30)], payTos: { [x]: 1, [y]: 1 }, previous: first, screen: () => false });
+  assert.deepEqual([reasonOf(next, x), reasonOf(next, y), next.off], ['on', 'on', []]);
+  // An MPP endpoint's fingerprint is never looked up here, so it makes nothing ambiguous.
+  assert.deepEqual((await build([{ ...old, p: 'mpp' }], { addresses: [x, y] })).off, []);
 });
 
 test('building a day twice gives the same list, a skipped day counts for nothing, and an older index is refused', async () => {

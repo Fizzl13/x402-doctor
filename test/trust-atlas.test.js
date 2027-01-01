@@ -203,6 +203,16 @@ test('GET /api/trust/seller: on-chain payments and the demand label from the end
   assert.equal(body.onchain_payments[0].pay_to, undefined, 'no payout address in the card');
   assert.deepEqual(body.onchain_payments[0].demand.judged, { operators: 0.72, label: 'few_operators' });
   assert.deepEqual(body.onchain_payments[0].returning, { payers: 40, of: 5600, min_days: 3 });
+  // An address with its fingerprint of today on one endpoint and the shorter one of before on another counts once, in
+  // either order; the same ten characters on another network, or another address, are their own.
+  const long = `abcdef0123${'4'.repeat(22)}`, other = 'fedcba9876', endpoint = (payto) => ({ url: 'https://api.seller.ai/x', verdict: 'go', networks: [], payto });
+  const mixed = [endpoint({ 'eip155:8453': 'abcdef0123' }), endpoint({ 'eip155:8453': long, 'eip155:137': 'abcdef0123' }), endpoint({ 'eip155:8453': 'abcdef0123', 'eip155:10': other })];
+  for (const endpoints of [mixed, [...mixed].reverse()]) {
+    asked.length = 0;
+    trustIndex.sellerEndpoints = async () => ({ site: 'seller.ai', updated: '2026-11-02', total: 3, truncated: false, endpoints });
+    await (await fetch(`http://127.0.0.1:${server.address().port}/api/trust/seller?host=seller.ai`)).json();
+    assert.deepEqual(asked.map(String).sort(), [`eip155:10,${other}`, 'eip155:137,abcdef0123', `eip155:8453,${long}`]);
+  }
 });
 
 test('bazaar site: whether the Bazaar lists any route of a seller site, by the seller-site rule; GET /api/bazaar/site', async () => {

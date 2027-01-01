@@ -215,6 +215,13 @@ test('compacter: shares repeated values without changing the data, and shared li
   assert.ok(Object.isFrozen(a.last.codes));
   assert.throws(() => { 'use strict'; a.last.codes.push('x'); }, TypeError);
   assert.deepEqual(b.last.codes, ['no_402']);
+  // The payout fingerprints too; the day beside them stays each endpoint's own.
+  const paid = (key, s, print) => compact(key, { url: key, pt: { a: { 'eip155:8453': print }, s } }), [p, q, r] = [paid('k1', '2026-11-01', 'aa'), paid('k2', '2026-11-02', 'aa'), paid('k3', '2026-11-02', 'bb')];
+  assert.equal(p.pt.a, q.pt.a);
+  assert.deepEqual([p.pt, q.pt, r.pt], [{ a: { 'eip155:8453': 'aa' }, s: '2026-11-01' }, { a: { 'eip155:8453': 'aa' }, s: '2026-11-02' }, { a: { 'eip155:8453': 'bb' }, s: '2026-11-02' }]);
+  assert.ok(Object.isFrozen(p.pt.a));
+  // A seller names its own networks: one that reads like the fingerprints of another is still a list.
+  assert.deepEqual(compact('k4', { last: { networks: ['{"eip155:8453":"aa"}'] } }).last.networks, ['{"eip155:8453":"aa"}']);
   const odd = compact('k', { url: 'other', last: { codes: [1, 2] } });
   assert.equal(odd.url, 'other', 'a url that differs from the key is kept');
   assert.deepEqual(odd.last.codes, [1, 2], 'non-string lists are left alone');
