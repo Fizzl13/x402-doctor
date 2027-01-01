@@ -432,6 +432,18 @@ test('vet402: two deliveries on one day, the later one wins in either order', ()
   }
 });
 
+test('vet402: the 90 day list is the default, and its field names are read', async () => {
+  const src = SOURCES.find((s) => s.name === 'vet402');
+  assert.equal(src.url, 'https://vet402.com/api/v1/delivery/sellers.json?window_days=90&network=eip155:42220');
+  const payTo = '0xAabbCcDdEeFf00112233445566778899aabbCcDd';
+  const row = { url: 'https://old.example/r', method: 'GET', network: 'eip155:42220', listed: true, last_delivered_network: 'eip155:42220', last_delivered_at: '2026-11-27T02:44:47.321Z', last_delivered_pay_to: payTo, last_delivered_tx: '0x' + 'b'.repeat(64), record_url: 'https://vet402.com/observatory/e/old' };
+  const rows = [row, { ...row, url: 'https://old.example/base', last_delivered_network: 'eip155:8453' }];
+  const delivery = createDeliveryElsewhere({ sources: [src], fetchImpl: async () => Response.json({ window_days: 90, rows }) });
+  const got = await delivery.forUrl('https://old.example/r', { waitMs: 1000 });
+  assert.deepEqual([got.source, got.paid_on, got.pay_to, got.tx, got.listing], ['vet402', '2026-11-27', payTo, `https://celoscan.io/tx/0x${'b'.repeat(64)}`, 'https://vet402.com/observatory/e/old']);
+  assert.equal(await delivery.forUrl('https://old.example/base'), null, 'paid on Base: dropped');
+});
+
 test('an address that is not listed takes no place from one that is', async () => {
   let go;
   const gate = new Promise((r) => { go = r; });
