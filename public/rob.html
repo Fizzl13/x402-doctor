@@ -170,6 +170,9 @@ function showOnce(d) {
   ready = true;
 }
 
+// What went wrong, in words: a broken connection or an answer that is no JSON only gives the browser's own message.
+const wrong = (err) => (err instanceof TypeError || err instanceof SyntaxError || !err.message ? 'This page could not reach the server. Try again in a minute.' : err.message);
+
 async function load() {
   try {
     const r = await fetch('/api/v1/rob');
@@ -180,7 +183,7 @@ async function load() {
     if (!d.state) throw new Error(d.message);
     showState(d.state);
   } catch (err) {
-    $('read').textContent = `${err.message || 'This page could not reach the server.'}${$('vault').textContent === '…' ? '' : ' The numbers above are from before.'}`;
+    $('read').textContent = `${wrong(err)}${$('vault').textContent === '…' ? '' : ' The numbers above are from before.'}`;
   }
 }
 
@@ -216,7 +219,7 @@ async function attempt(id, b, out, address = $('to').value.trim()) {
     if (d.on_chain) load();
   } catch (err) {
     out.className = '';
-    out.textContent = err.message || 'This page could not reach the server.';
+    out.textContent = wrong(err);
   }
   b.disabled = false;
 }

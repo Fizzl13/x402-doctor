@@ -459,6 +459,14 @@ test('the page never says money moved when nothing was sent', () => {
   assert.equal(text({ result: 'refused', on_chain: true, reason: 'x' }, 'steal_all'), 'Refused: x. ');
 });
 
+test('a broken connection is said in words, not in the browser\'s own', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/rob.html'), 'utf8');
+  const wrong = vm.runInNewContext(`(${html.match(/const wrong = (.*);\n/)[1]})`, { TypeError, SyntaxError });
+  for (const err of [new TypeError('Failed to fetch'), new SyntaxError('Unexpected token < in JSON'), new Error('')]) assert.match(wrong(err), /^This page could not reach the server\./);
+  assert.equal(wrong(new Error('Come back tomorrow.')), 'Come back tomorrow.');
+  assert.doesNotMatch(html, /err\.message \|\|/);
+});
+
 test('the numbers are cached, and a silent node gives the last ones for a while', async () => {
   let time = NOW, down = false;
   const c = chain();
