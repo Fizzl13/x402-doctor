@@ -53,8 +53,8 @@ test('go / caution / no_go per day from the histories', () => {
 test('the dataset card states today\'s counts and both configs', () => {
   const md = card({ date: '2026-10-18', rows: endpointRows(index, categories), daily: dailyRows(index), sanctions: index.sanctions });
   assert.match(md, /^---\nlicense: cc-by-4\.0\n/);
-  assert.match(md, /config_name: endpoints\n  data_files: data\/endpoints\.jsonl/);
-  assert.match(md, /config_name: daily\n  data_files: data\/daily\.csv/);
+  assert.match(md, /config_name: endpoints\n  data_files: data\/endpoints\.jsonl\n  default: true\n/);
+  assert.match(md, /config_name: daily\n  data_files: data\/daily\.jsonl/);
   assert.match(md, /Scan of \*\*2026-10-18\*\*: 2 endpoints, 1 \(50%\) payable as listed\. Daily history since 2026-10-16\./);
   assert.match(md, /OFAC SDN list, published 2026-10-15/);
 });
@@ -68,7 +68,28 @@ test('the script writes the three files', () => {
   const lines = fs.readFileSync(path.join(out, 'data', 'endpoints.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(lines.length, 2);
   assert.equal(fs.readFileSync(path.join(out, 'data', 'daily.csv'), 'utf8'), 'date,go,caution,no_go,checked\n2026-10-16,2,0,0,2\n2026-10-17,3,0,0,3\n2026-10-18,0,1,1,2\n');
+  assert.equal(fs.readFileSync(path.join(out, 'data', 'daily.jsonl'), 'utf8'), '{"date":"2026-10-16","go":2,"caution":0,"no_go":0,"checked":2}\n{"date":"2026-10-17","go":3,"caution":0,"no_go":0,"checked":3}\n{"date":"2026-10-18","go":0,"caution":1,"no_go":1,"checked":2}\n');
   assert.match(fs.readFileSync(path.join(out, 'README.md'), 'utf8'), /load_dataset\("someone\/x402-trust-index", "endpoints"/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// Hugging Face reads all tables of a dataset with one reader (1 Jan 2027: the two CSV tables showed an error, and one of
+// them was the first thing on the page).
+test('every table the card names is a file of JSON lines that is there, and the CSV files hold the same rows', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-tables-'));
+  const write = (name, value) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), JSON.stringify(value)); return path.join(dir, name); };
+  const out = path.join(dir, 'hf');
+  write('spot/2026-10-18.json', { date: '2026-10-18', summary: { live: true }, results: [{ url: 'https://a.example/price', host: 'a.example', step: 'paid', result: 'delivered', price_usd: 0.01, charged_usd: 0.01, status: 200, ms: 4400 }] });
+  const payments = write('payments.json', { version: 1, days: { '2026-10-18': { covered: 43200 } }, pay_tos: { '0x11': { since: '2026-10-18', d: { '2026-10-18': [3, 30000, ['aa', 'bb']] } }, '0x22': { since: '2026-10-18', d: { '2026-10-18': [1, 2500000, ['cc']] } } } });
+  execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'hf-export.js'), '--index', write('index.json', index), '--categories', write('categories.json', { categories }), '--spot', path.join(dir, 'spot'), '--payments', payments, '--out', out]);
+  const named = [...fs.readFileSync(path.join(out, 'README.md'), 'utf8').split('\n---\n')[0].matchAll(/data_files: (\S+)/g)].map((m) => m[1]);
+  assert.deepEqual(named, ['data/endpoints.jsonl', 'data/daily.jsonl', 'data/spot_buys.jsonl', 'data/onchain_payments.jsonl']);
+  const rowsOf = (file) => fs.readFileSync(path.join(out, file), 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l));
+  for (const file of named) assert.ok(rowsOf(file).length > 0, file);
+  for (const name of ['daily', 'onchain_payments']) {
+    const [head, ...lines] = fs.readFileSync(path.join(out, 'data', `${name}.csv`), 'utf8').trimEnd().split('\n');
+    assert.deepEqual(rowsOf(`data/${name}.jsonl`).map((r) => [Object.keys(r).join(','), Object.values(r).join(',')]), lines.map((l) => [head, l]), name);
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -105,7 +126,7 @@ test('spot-buy purchases and on-chain payments become their own files and config
   const rows = endpointRows(index, categories);
   const md = card({ date: '2026-10-18', rows, daily: dailyRows(index), sanctions: index.sanctions, spot, payments: paymentRows(state) });
   assert.match(md, /config_name: spot_buys\n  data_files: data\/spot_buys\.jsonl/);
-  assert.match(md, /config_name: onchain_payments\n  data_files: data\/onchain_payments\.csv/);
+  assert.match(md, /config_name: onchain_payments\n  data_files: data\/onchain_payments\.jsonl/);
   assert.match(md, /4 purchases so far/);
   const plain = card({ date: '2026-10-18', rows, daily: dailyRows(index), sanctions: index.sanctions });
   assert.doesNotMatch(plain, /spot_buys|onchain_payments/);
