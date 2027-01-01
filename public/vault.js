@@ -354,12 +354,15 @@
     let there; try { there = await load(); } catch (e) { hide(); throw e; }
     if (!there) { hide(); say($('read'), 'soft', 'The contracts are written and tested, but not on X Layer yet. The check below works already: that is X Layer itself.'); say($('createout'), 'soft', 'Not possible yet: the contracts are not on X Layer.'); return; }
     await fromLink();
-    if (list?.demo) return showDemo();
+    if (list?.demo) { $('rob').hidden = $('gorob').hidden = false; return showDemo(); }
     hide();
     say($('read'), 'soft', !list ? 'The seller list can\'t be read right now. Your vault can.' : list.on_chain.total ? `${list.on_chain.total} sellers on the list, tested ${list.on_chain.tested}.` : `The seller list is ${list.on_chain.sequence ? 'empty right now' : 'still empty'}: a vault can be made, but it can't pay anybody until there are sellers on it.`);
   }
-  // A node that doesn't answer is often back a moment later: then the demo can be asked for again, without a new page (and a key that was just made).
-  const begin = (what) => what().then(() => { $('rereadrow').hidden = true; }, (e) => { say($('read'), 'no', message(e)); $('rereadrow').hidden = !list?.demo; });
-  $('reread').onclick = act($('reread'), $('read'), () => { say($('read'), 'soft', 'Reading X Layer…'); return begin(showDemo); });
-  begin(start);
+  // A node or the server that doesn't answer is often back a moment later: then all of it can be asked again, without a new page (and a key that was just made).
+  const begin = () => start().then(() => {
+    if (document.activeElement === $('reread')) $('gorob').focus(); // the button goes: whoever uses a keyboard stays here
+    $('rereadrow').hidden = true;
+  }, (e) => { say($('read'), 'no', message(e)); $('rereadrow').hidden = false; });
+  $('reread').onclick = act($('reread'), $('read'), () => { say($('read'), 'soft', 'Reading X Layer…'); return begin(); });
+  begin();
 })();

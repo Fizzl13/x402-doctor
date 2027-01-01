@@ -187,6 +187,13 @@ test("a node that was silent at the start can be asked again, and the demo is th
   silentNow = false; await p.press("reread");
   assert.equal(p.$("rereadrow").hidden, true); assert.equal(p.$("tries").childElementCount, 8); assert.match(p.text("read"), /^Read from X Layer/);
   assert.equal((await open()).$("rereadrow").hidden, true); // nothing to ask again when it answered at once
+  // A vault that was opened by a link comes along.
+  silentNow = true; const q = await open({ hook: () => { if (silentNow) silent(); }, hash: (w) => `#${w.vault}` }); assert.equal(q.$("mine").hidden, true);
+  silentNow = false; await q.press("reread"); assert.equal(q.$("mine").hidden, false); assert.equal(q.$("tries").childElementCount, 8);
+  // And so does a server that gave no answer: the robberies were away, and come back.
+  let down = true; const r = await open({ server: (w, code, json) => { if (down) throw new Error("no server"); return json(listAnswer(w, code)); } });
+  assert.match(r.text("read"), /could not reach the server/); assert.deepEqual([r.$("rereadrow").hidden, r.$("rob").hidden], [false, true]);
+  down = false; await r.press("reread"); assert.deepEqual([r.$("rereadrow").hidden, r.$("rob").hidden, r.$("tries").childElementCount], [true, false, 8]);
 });
 
 test("without a wallet in the browser no vault is promised: no address, and no key for an agent", async () => {
