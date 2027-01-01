@@ -15,6 +15,7 @@ const token = parseAbi([
   "function transferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce,bytes signature)",
   "function permit(address owner,address spender,uint256 value,uint256 deadline,bytes signature)",
 ]);
+const WITHDRAWN = keccak256(toHex("Withdrawn(address,address,uint256)"));
 const { AgentVault, AgentVaultFactory } = ABIS, ALL = [...AgentVault, ...AgentVaultFactory, ...ABIS.SellerList];
 
 // ---- money: whole units of the smallest size, never through a float
@@ -137,6 +138,15 @@ export const withdrawCall = (state, owner, { to, amount, what = TOKEN.address })
   if (amount <= 0n) throw new Error("Withdraw more than nothing.");
   return ownerCall(state, owner, "withdraw", [what, to, amount], V.actions.withdraw(what, to, amount));
 };
+/** Did X Layer take exactly this withdrawal out of the vault, after `before` was read and up to `after`? False also when a node doesn't know it. */
+export async function wasWithdrawn(ask, before, after, { to, amount, what = TOKEN.address }) {
+  const word = (a) => `0x${a.slice(2).toLowerCase().padStart(64, "0")}`, last = Number(BigInt(after.block));
+  for (let b = Number(BigInt(before.block)) + 1; b <= last; b += 100) {
+    const logs = await ask("eth_getLogs", [{ address: before.vault, topics: [WITHDRAWN, word(what), word(to)], fromBlock: toHex(b), toBlock: toHex(Math.min(b + 99, last)) }]);
+    if (logs.some((l) => BigInt(l.data) === amount)) return true;
+  }
+  return false;
+}
 export function changeOwnerCall(state, owner, next) {
   const action = V.actions.changeOwner(next.hash), at = { chainId: V.X_LAYER, vault: state.vault, nonce: state.ownerNonce, deadline: state.now + minutes * 60, action };
   return ownerCall(state, owner, "changeOwner", [next.publicKey, next.sign(V.ownerMessage(at))], action);

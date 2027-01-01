@@ -48,7 +48,8 @@
   // The call holds a public key and a signature, and nothing else of the key file. `unsure`: it may have been sent, only the vault can tell.
   async function send(tx, out, signed, stops) {
     // Stopping an agent can't wait: without a wallet here the server is asked for it, also when it sends nothing else any more.
-    if (!byServer() && !(stops && !$('own').checked && !window.okxwallet && !window.ethereum)) return sendMyself(tx, out, signed);
+    await askAgain();
+    if (!byServer() && !(stops && !$('own').checked && !wallet())) return sendMyself(tx, out, signed);
     say(out, 'soft', 'Sending it to X Layer for you…');
     const unsure = () => Object.assign(new Error('My server gave no clear answer. It may have been sent: look at your vault in a minute before you try again.'), { unsure: true });
     let r, d;
@@ -64,11 +65,17 @@
     return landed(d.transaction, out);
   }
 
+  // Whoever has no wallet has nobody but my server. It can be back a minute after it said no.
+  const wallet = () => window.okxwallet || window.ethereum;
+  const itSends = () => fetch('/api/v1/vault/send').then((a) => a.json()).then((a) => a.open === true).catch(() => false);
+  async function askAgain() {
+    if (byServer() || $('own').checked || wallet()) return;
+    if (await itSends()) showSender(true);
+  }
   // The hash once X Layer has it in a block. An error with a hash: it was sent, and may still happen.
   function theWallet() {
-    const wallet = window.okxwallet || window.ethereum;
-    if (!wallet) throw new Error('There is no wallet in this browser. Open this page in a browser with OKX Wallet or MetaMask.');
-    return wallet;
+    if (!wallet()) throw new Error('There is no wallet in this browser. Open this page in a browser with OKX Wallet or MetaMask.');
+    return wallet();
   }
   async function sendMyself(tx, out, signed) {
     const wallet = theWallet();
@@ -92,7 +99,7 @@
   // ---- where the contracts are
 
   async function load() {
-    const sends = fetch('/api/v1/vault/send').then((a) => a.json()).then((a) => a.open === true).catch(() => false);
+    const sends = itSends();
     let r, d;
     try { r = await fetch('/api/v1/vault/list'); d = await r.json(); } catch { throw new Error('This page could not reach the server. Try again in a moment.'); }
     if (d.error === 'not_deployed') return false;
@@ -222,6 +229,7 @@
   // the same address: a slow answer can't lead to a second vault, and the agent's key is saved before there is a vault that needs it.
   $('create').onclick = act($('create'), $('createout'), async () => {
     if (!owner) throw new Error('Make your key first, and open its file.');
+    await askAgain();
     if (!byServer()) theWallet(); // without one there will be no vault: then no address is shown and no key for its agent is saved
     const own = $('agent').value.trim(), l = limits($('per'), $('day')), want = JSON.stringify([owner.hash, own, String(l.perPayment), l.perDay, at.list]);
     if (draft?.want !== want) {
@@ -232,7 +240,7 @@
       if (draft.file) save(draft.file.name, draft.file.text);
     }
     const { tx, key: mineNow, rules, file } = draft, find = () => W.readVault(ask, tx.vault, { code: at.code }).catch(() => null);
-    say($('createat'), 'soft', 'Your vault gets this address: ', explorer('address', tx.vault), '. ', ...(file ? [`I also saved a second file, ${file.name}. That one is for your agent: its key to pay with. `, again(file)] : []));
+    say($('createat'), 'soft', 'Your vault gets this address: ', explorer('address', tx.vault), '. It is not there yet: send no money to it before this page says so. ', ...(file ? [`I also saved a second file, ${file.name}. That one is for your agent: its key to pay with. `, again(file)] : []));
     let state = await find(), hash = null, failed = null;
     if (!state) {
       try { hash = await send(tx, $('createout')); } catch (e) { if (!(e.hash || e.unsure)) throw e; failed = e; hash = e.refused ? null : e.hash ?? null; }
@@ -252,15 +260,24 @@
 
   // Where the money goes, and whether it came: of the vault that was made or opened last.
   function into(state) {
-    if ($('intoat').textContent === state.vault) return;
+    if ($('intoat').textContent === state.vault) {
+      if (missed?.vault !== state.vault) return;
+      const { balance } = missed; missed = null;
+      if (state.balance > balance) say($('arrived'), 'ok', came(state.balance - balance, state.rules)); else watch(state);
+      return;
+    }
     $('intoat').textContent = state.vault; $('qr').src = W.qr(state.vault); $('money').hidden = false; $('nomoney').hidden = true;
     watch(state);
   }
   $('copyat').onclick = copying($('copyat'), () => $('intoat').textContent, $('intoat'));
-  let watched = null;
+  // watched: the vault this page looks at. missed: the one it stopped looking at, and what was in it then. strayed: it says that other dollars came.
+  let watched = null, missed = null, strayed = false;
+  const stoppedBy = (r) => r.agent === W.zeroAddress || r.perDay === 0 || r.perPayment === 0n;
+  const came = (n, rules) => `${W.dollars(n)} arrived. ${stoppedBy(rules) ? 'Your agent is stopped, so it can\'t pay with it until you change the rules.' : 'Your agent can pay now.'}`;
+  const WAITING = 'Waiting for your money. It can take a few minutes, and you can leave this page: it arrives all the same.';
   async function watch(state) {
     const { vault } = state, had = new Map(); let { balance } = state; // what was there already didn't arrive now
-    watched = vault; say($('arrived'), 'soft', 'Waiting for your money. It can take a few minutes, and you can leave this page: it arrives all the same.');
+    watched = vault; missed = null; strayed = false; say($('arrived'), 'soft', WAITING);
     for (const o of await W.others(ask, state)) had.set(o.address, o.amount);
     for (let i = 0; i < 180 && watched === vault; i++) {
       await pause(10_000);
@@ -268,12 +285,14 @@
       const s = await W.readVault(ask, vault, { code: at.code }).catch(() => null);
       if (!s || watched !== vault) continue;
       if (s.balance < balance) balance = s.balance; // a payment or a withdrawal in between
-      const wrong = s.balance > balance ? [] : (await W.others(ask, s)).map((o) => ({ ...o, amount: o.amount - (had.get(o.address) ?? 0n) })).filter((o) => o.amount > 0n);
+      if (s.balance > balance) { watched = null; say($('arrived'), 'ok', came(s.balance - balance, s.rules)); if (mine?.vault === vault) await show(s).catch(() => {}); continue; }
+      const other = await W.others(ask, s), wrong = other.map((o) => ({ ...o, amount: o.amount - (had.get(o.address) ?? 0n) })).filter((o) => o.amount > 0n);
       if (watched !== vault) continue;
-      if (s.balance > balance) { watched = null; say($('arrived'), 'ok', `${W.dollars(s.balance - balance)} arrived. Your agent can pay now.`); } else if (wrong.length) { watched = null; say($('arrived'), 'no', `${W.dollars(wrong[0].amount)} arrived, but in ${wrong[0].name}. Your agent can't pay with that. You can take it out below, under Take money out.`); }
-      if (!watched && mine?.vault === vault) await show(s).catch(() => {});
+      had.clear(); for (const o of other) had.set(o.address, o.amount);
+      // The right dollars can still come, so it keeps looking.
+      if (wrong.length) { strayed = true; say($('arrived'), 'no', `${W.dollars(wrong[0].amount)} arrived, but in ${wrong[0].name}. Your agent can't pay with that. You can take it out below, under Take money out.`); if (mine?.vault === vault) await show(s).catch(() => {}); } else if (strayed && !other.length) { strayed = false; say($('arrived'), 'soft', WAITING); }
     }
-    if (watched === vault) { watched = null; say($('arrived'), 'soft', 'Nothing came in half an hour. Press Look below to look again.'); }
+    if (watched === vault) { watched = null; missed = { vault, balance }; if (!strayed) say($('arrived'), 'soft', 'Nothing came in half an hour, and this page stopped looking. Press Look below to look again.'); }
   }
   // The text for the agent: everything it needs but the key, which is in its file.
   const words = (file, { perPayment, perDay }) => `You can buy from paid APIs (x402) with a wallet of your own: a vault on X Layer.
@@ -289,6 +308,7 @@ Buy from a paid API:
 node vault-agent.mjs ${file.name} "https://…" --max 0.01
 
 --max is the most that one call may cost, in dollars. --dry-run shows the price and pays nothing. --help shows the rest.
+It ends with 0 when it worked, and with 1 when nothing was paid. 2 means paid but no good answer, and 3 that it is not known if it was paid: then don't simply buy it again.
 The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a day (UTC), and only sellers that pass a daily test.${perPayment === 0n || perDay === 0 ? ' Its owner stopped it for now: it pays nobody.' : ''}`;
   // The agents' files this page made, by vault and agent. Only that one fits which is the agent of the vault that is open.
   const files = new Map(); let handed = null;
@@ -310,7 +330,7 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     }
   }
   async function show(state, withKey) {
-    const day = await W.today(ask, state).catch(() => null), r = state.rules, stopped = r.agent === W.zeroAddress || r.perDay === 0 || r.perPayment === 0n, demo = state.vault.toLowerCase() === list?.demo?.vault?.toLowerCase();
+    const day = await W.today(ask, state).catch(() => null), r = state.rules, stopped = stoppedBy(r), demo = state.vault.toLowerCase() === list?.demo?.vault?.toLowerCase();
     if (mine?.vault !== state.vault) { key = null; spare = null; sure = ''; filled = {}; asked = ''; $('keyfile').value = ''; say($('keysays'), 'soft'); say($('actout'), 'soft'); }
     mine = state;
     if (withKey) { key = withKey; $('paste2').value = ''; say($('keysays'), 'ok', 'This is the owner\'s key.'); }
@@ -343,12 +363,12 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     asked = ''; await show(state);
   }
   // After a transaction: the vault as it is now. A node can be a block behind, or not answer: that takes nothing away from what happened.
-  // true: changed. false: read, and not changed. null: not read.
+  // The vault as it is after the change. false: read, and not changed. null: not read.
   async function settled(vault, changed) {
     let read = null;
     for (let i = 0; i < 8; i++) {
       const s = await W.readVault(ask, vault, { code: at.code }).catch(() => null);
-      if (s && changed(s)) { if (mine?.vault === vault) await show(s); return true; }
+      if (s && changed(s)) { if (mine?.vault === vault) await show(s); return s; }
       if (s) read = false;
       await pause(2000);
     }
@@ -375,21 +395,26 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     done(vault, `${W.dollars(n)} added.`, hash, await settled(vault, (s) => s.balance !== balance));
   });
   // The vault is read again right before signing, for its next number and the time. If it isn't as shown, nothing is signed.
-  async function change(call, text, after, stops) {
+  // `is`: whether this very change is what happened, asked of the vault before and after it.
+  async function change(call, text, is, { after, stops } = {}) {
     const shown = mine, k = key, now = await W.readVault(ask, shown.vault, { code: at.code });
     if (!now) throw new Error('X Layer doesn\'t show this vault now. Nothing was signed.');
     try { W.sameAsShown(shown, now); } catch (e) { await show(now); throw e; }
-    // The vault's own number says whether it happened. One transaction doesn't: an answer that got lost can have been sent twice, and then the
-    // second one fails because the first one did it.
+    // Its number moved: a change that seemed lost did arrive, maybe this very one. Doing it again could pay twice. Stopping twice does no harm.
+    if (now.ownerNonce !== shown.ownerNonce && !stops) { await show(now); throw new Error('Something changed in this vault since you looked at it, maybe this very thing. Look at the money and the rules above first. Nothing was signed now: press the button again if you still want it.'); }
+    // The vault says whether it happened. One transaction doesn't: an answer that got lost can have been sent twice, and then the second one
+    // fails because the first one did it. And its number doesn't say which change it was.
     let hash = null, unsure = null;
     try { hash = await send(call(now, k), $('actout'), true, stops); } catch (e) { if (!(e.unsure || e.hash)) throw e; unsure = e; }
     const here = () => mine?.vault === shown.vault;
     if (!unsure && here()) after?.(); // before the vault is read again: then its fields follow what is on X Layer
     const seen = await settled(shown.vault, (s) => s.ownerNonce > now.ownerNonce);
     if (unsure && !seen) throw unsure.refused && seen === null ? Object.assign(new Error('X Layer refused one try, and this page can\'t read your vault now. Look at it before you try again.'), { hash: unsure.hash }) : unsure;
+    if (unsure && !(await is(now, seen).catch(() => false))) throw Object.assign(new Error('Another change of this vault came first, and this page can\'t find this one on X Layer. What you see above is how the vault is now. Look at it before you try again.'), { hash: unsure.hash });
     if (unsure && here()) { after?.(); await show(mine); }
     done(shown.vault, text, hash, seen);
   }
+  const takeOut = (what, text) => change((now, k) => W.withdrawCall(now, k, what), text, (was, is) => W.wasWithdrawn(ask, was, is, what));
   $('newagent').onclick = act($('newagent'), $('actout'), async () => {
     const agentKey = W.generatePrivateKey(), { address } = W.privateKeyToAccount(agentKey);
     spare = agentFile(mine.vault, agentKey, `-${address.slice(2, 6)}`); save(spare.name, spare.text);
@@ -399,9 +424,9 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
   submit($('rules'), $('change'), async () => {
     const l = limits($('per2'), $('day2')), agent = $('agent2').value.trim();
     if (!W.isAddress(agent) || W.getAddress(agent) === W.zeroAddress) throw new Error('The agent\'s address is not an address.');
-    await change((now, k) => W.setRulesCall(now, k, { ...now.rules, ...l, agent: W.getAddress(agent) }), `The new rules hold from now on: at most ${W.dollars(l.perPayment)} a payment, ${l.perDay} payments a day, by the agent ${W.getAddress(agent)}.`, () => { filled = {}; });
+    await change((now, k) => W.setRulesCall(now, k, { ...now.rules, ...l, agent: W.getAddress(agent) }), `The new rules hold from now on: at most ${W.dollars(l.perPayment)} a payment, ${l.perDay} payments a day, by the agent ${W.getAddress(agent)}.`, async (_was, { rules: r }) => r.agent === W.getAddress(agent) && r.perDay === l.perDay && r.perPayment === l.perPayment, { after: () => { filled = {}; } });
   });
-  $('stop').onclick = act($('stop'), $('actout'), () => change((now, k) => W.setRulesCall(now, k, { ...now.rules, perDay: 0 }), 'Stopped. The agent can\'t pay any more. If its key was stolen, make a new key for it before you set a number of payments again.', null, true), true);
+  $('stop').onclick = act($('stop'), $('actout'), () => change((now, k) => W.setRulesCall(now, k, { ...now.rules, perDay: 0 }), 'Stopped. The agent can\'t pay any more. If its key was stolen, make a new key for it before you set a number of payments again.', async (_was, { rules: r }) => stoppedBy(r), { stops: true }), true);
   submit($('out'), $('take'), async () => {
     const to = $('outto').value.trim(), amount = W.units($('outby').value);
     if (!W.isAddress(to)) throw new Error('That is not an address to withdraw to.');
@@ -409,7 +434,7 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     W.withdrawCall(mine, key, { to, amount }); // says what is wrong with it before the question
     if (sure !== `${mine.vault} ${to} ${amount}`) { sure = `${mine.vault} ${to} ${amount}`; say($('actout'), '', `Send ${W.dollars(amount)} on X Layer to ${to}? Press Withdraw again to do it.`); return; }
     sure = '';
-    await change((now, k) => W.withdrawCall(now, k, { to: W.getAddress(to), amount }), `${W.dollars(amount)} went to ${to}.`);
+    await takeOut({ to: W.getAddress(to), amount }, `${W.dollars(amount)} went to ${to}.`);
   });
 
   $('strayout').onclick = act($('strayout'), $('actout'), async () => {
@@ -418,7 +443,7 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     const ask2 = `${mine.vault} ${to} ${one.address}`;
     if (sure !== ask2) { sure = ask2; say($('actout'), '', `Send ${W.dollars(one.amount)} of ${one.name} on X Layer to ${to}? Press Take that out again to do it.`); return; }
     sure = '';
-    await change((now, k) => W.withdrawCall(now, k, { to: W.getAddress(to), amount: one.amount, what: one.address }), `${W.dollars(one.amount)} of ${one.name} went to ${to}.`);
+    await takeOut({ to: W.getAddress(to), amount: one.amount, what: one.address }, `${W.dollars(one.amount)} of ${one.name} went to ${to}.`);
   }, true);
 
   // ---- AFUEL: a wallet on Solana, linked to the vault for free checks at x402 Doctor

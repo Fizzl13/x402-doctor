@@ -183,3 +183,21 @@ test("one that never gets into a block holds the others up for a while, not for 
   const y = await scene({ landsMs: 400, patienceMs: 100 }); y.hook = x.hook; const [, late] = await Promise.allSettled([y.fizzl.send(y.make(1), "a"), y.fizzl.send(y.make(2), "b")]);
   assert.equal(late.reason?.code, "busy"); assert.equal(y.sent.length, 1);
 });
+
+// ---- what the second review found
+
+test("everybody's number has nothing to do with stopping an agent", async () => {
+  const x = await scene({ aDay: 3 }), stopAt = async (i) => { const { vault, to, data } = x.make(i); await x.fizzl.send({ to, data }, `m${i}`); const s = await x.read(vault); return W.setRulesCall(s, owner, { ...s.rules, perDay: 0 }); };
+  const calls = [await stopAt(1), await stopAt(2), await stopAt(3)]; await refused(x.fizzl.send(x.make(4), "late"), "used_up"); for (const [i, c] of calls.entries()) await x.fizzl.send(c, `s${i}`); assert.equal(x.sent.length, 6);
+  // And the other way round: stopping takes nothing from who makes a vault.
+  const y = await scene({ aDay: 2 }), { vault, to, data } = y.make(1); await y.fizzl.send({ to, data }, "a"); const s = await y.read(vault); await y.fizzl.send(W.setRulesCall(s, owner, { ...s.rules, perDay: 0 }), "a"); await y.fizzl.send(y.make(2), "b");
+});
+
+test("\"nonce too low\" of a node that passed it on: it is found, and not signed again", async () => {
+  const x = await scene(), offered = new Set(); x.hook = async (m, p, u) => { if (m === "eth_sendRawTransaction") { offered.add(p[0]); if (first(u)) await x.node(m, p); throw new Error("nonce too low"); } };
+  const r = await x.fizzl.send(x.make(1), "a"); assert.equal(offered.size, 1); assert.equal((await x.node("eth_getTransactionReceipt", [r.transaction])).status, "0x1");
+});
+
+test("a withdrawal of nothing is not sent", async () => {
+  const x = await scene(), vault = await funded(x), s = await x.read(vault); await refused(x.fizzl.send(W.ownerCall(s, owner, "withdraw", [W.zeroAddress, HOME, 0n], W.V.actions.withdraw(W.zeroAddress, HOME, 0n)), "me"), "nothing");
+});

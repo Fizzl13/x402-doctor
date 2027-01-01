@@ -46,7 +46,7 @@ export async function askedBy(response) {
 }
 
 /** pay(url, init, { max }) -> { response, payment }; payment is null when the seller asked no money. `ask` is one JSON-RPC call to X Layer. */
-export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fizzl.eu", ask = rpc(), fetchImpl = (...a) => fetch(...a), pause = 2000 }) {
+export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fizzl.eu", ask = rpc(), fetchImpl = (...a) => fetch(...a), pause = 2000, answerMs = 120_000, answerBytes = 32 * 2 ** 20 }) {
   const agent = privateKeyToAccount(key), given = new Map(); // day -> the numbers this program signed: also those that aren't on chain yet
   let turn = Promise.resolve();
 
@@ -111,7 +111,8 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
     let response = null, error = null;
     try { response = await fetchImpl(url, { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), "payment-signature": payment.header }, redirect: "manual" }); } catch (e) { error = e; }
     let receipt = null; try { const h = response?.headers.get("payment-response"); receipt = h ? b64.read(h) : null; } catch { /* unreadable */ }
-    return { response, error, payment: { ...payment, paid: await landed(payment), transaction: /^0x[0-9a-fA-F]{64}$/.test(receipt?.transaction ?? "") ? receipt.transaction : null } };
+    // What was known already stays known: whether it was paid, and the transaction the seller gave.
+    return { response, error, payment: { ...payment, paid: payment.paid ?? await landed(payment), transaction: /^0x[0-9a-fA-F]{64}$/.test(receipt?.transaction ?? "") ? receipt.transaction : payment.transaction ?? null } };
   }
 
   // Everything up to sending: { first, payment }, without a payment when the seller asked no money.
@@ -149,20 +150,31 @@ export function vaultPayer({ vault, key, code, doctor = "https://x402-doctor.fiz
   pay.look = (url, init = {}, { max, through, direct } = {}) => prepare(url, init, max, through, undefined, direct);
   /** The same payment once more, for when no answer came. It can't cost twice. A seller without payment ids can refuse it as already paid. */
   pay.again = (payment) => send(payment);
-  // The whole answer, or as much of it as came and why it stopped.
+  // The whole answer, or as much of it as came and why it stopped. `cut`: asking once more can help. A seller that never stops talking is left.
   async function whole({ response, error, payment }) {
     if (!response) return { response, error, payment, cut: true };
-    const parts = []; let cut = null;
-    try { for await (const part of response.body ?? []) parts.push(part); } catch (e) { cut = e; }
-    const body = await new Blob(parts).arrayBuffer(), { status, statusText, headers } = response;
-    return { response: new Response(body.byteLength ? body : null, { status, statusText, headers }), error: cut, payment, cut: Boolean(cut) };
+    const parts = [], reader = response.body?.getReader(), leave = (why) => { left ??= new Error(why); reader.cancel().catch(() => {}); };
+    let size = 0, left = null, cut = null;
+    const clock = reader && setTimeout(() => leave(`the seller was not done after ${answerMs / 1000} seconds`), answerMs);
+    try { while (reader && !left) { const { done, value } = await reader.read(); if (done) break; parts.push(value); if ((size += value.byteLength) > answerBytes) leave(`the answer is longer than ${answerBytes / 2 ** 20} MB`); } } catch (e) { cut = e; }
+    clearTimeout(clock);
+    // A Response of our own takes fewer statuses than a server can send, and no reason in words: after a payment nothing here may fail.
+    const { status } = response, plain = status >= 200 && status <= 599, none = [204, 205, 304].includes(status), body = new Blob(parts);
+    const answer = new Response(size && !none ? body : null, { status: plain ? status : 502, headers: new Headers([...response.headers]) });
+    if (!plain) Object.defineProperty(answer, "status", { value: status });
+    return { response: answer, error: left ?? cut, payment, cut: Boolean(cut) && !left };
   }
   /** pay, with the whole answer. When it didn't come, or not all of it, the same payment once more; and then it waits until it is known whether the
-   *  money moved, for as long as the payment can still be used (five minutes at most). `waiting({ response, error, payment, seconds })` gets what
-   *  there is before that wait. */
+   *  money moved, for as long as the payment can still be used (five minutes at most). `sent(payment)` is told that it was sent before the answer is
+   *  read, and `waiting({ response, error, payment, seconds })` gets what there is before that wait. */
   pay.finish = async (url, init = {}, terms = {}) => {
-    let got = await whole(await pay(url, init, terms));
-    if (got.payment && got.cut) { const more = await whole(await send(got.payment)); got = more.response || !got.response ? more : { ...got, payment: more.payment }; } // it can't be charged twice
+    const first = await pay(url, init, terms); if (first.payment) await terms.sent?.(first.payment);
+    let got = await whole(first);
+    if (got.payment && got.cut) { // it can't be charged twice
+      const more = await whole(await send(got.payment));
+      // Half of what was paid for is worth more than "you paid already".
+      got = !got.response || (more.response && !more.error && (more.response.ok || !got.response.ok)) ? more : { ...got, payment: more.payment };
+    }
     let { response, error, payment } = got;
     // Not known yet: until it has run out, the next purchase could take the same number.
     if (payment?.paid === null) {

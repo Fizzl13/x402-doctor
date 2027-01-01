@@ -2,10 +2,11 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createServer } from "node:net";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { FIZZL_PAY } from "../agent.mjs";
+import { FIZZL_PAY, vaultPayer } from "../agent.mjs";
 import { main, openAgentFile } from "../cli.mjs";
 import * as V from "../vault.mjs";
 import { newOwner } from "../wallet.mjs";
@@ -26,8 +27,8 @@ async function scene({ rules = {}, accepts = [xlayer()], collects = true, otherL
     const p = unb64(paid).payload, a = p.authorization; if (collects) await node("eth_sendTransaction", [{ to: w.token, data: V.call(MockToken.abi, "transferWithAuthorization", [a.from, a.to, BigInt(a.value), BigInt(a.validAfter), BigInt(a.validBefore), a.nonce, p.signature]) }]);
     return answer();
   };
-  const run = async (...argv) => { const out = [], said = [], order = []; const exit = await main(argv, { ask: node, fetchImpl, out: (b) => { order.push("out"); out.push(Buffer.from(b)); }, say: (s) => { order.push("say"); said.push(s); }, pause: 0 }); return { exit, order, out: Buffer.concat(out), said: said.join("\n") }; };
-  return { w, run, seen, file };
+  const run = async (...argv) => { const how = typeof argv.at(-1) === "object" ? argv.pop() : {}; const out = [], said = [], order = []; const exit = await main(argv, { ask: node, fetchImpl, out: (b) => { order.push("out"); out.push(Buffer.from(b)); }, say: (s) => { order.push("say"); said.push(s); }, pause: 0, ...how }); return { exit, order, out: Buffer.concat(out), said: said.join("\n") }; };
+  return { w, run, seen, file, node, fetchImpl };
 }
 const URL_ = "https://shop.example/data";
 
@@ -55,9 +56,9 @@ test("a seller on Base goes through Fizzl Pay, unless --direct-only", async () =
   const y = await scene({ accepts: [base] }), no = await y.run(y.file, URL_, "--direct-only"); assert.equal(no.exit, 1); assert.match(no.said, /no_option/); assert.equal(y.seen.filter((s) => s.paid || s.url.startsWith(FIZZL_PAY)).length, 0);
 });
 
-test("a seller that answers badly after the payment: said, with 1", async () => {
-  const x = await scene({ answer: () => new Response("broken\n::error::x", { status: 500 }) }), r = await x.run(x.file, URL_); assert.equal(r.exit, 1); assert.match(r.said, /^Paid: .*\nHTTP 500$/);
-  const y = await scene({ answer: () => { throw new Error("socket\nhang up"); } }), lost = await y.run(y.file, URL_); assert.equal(lost.exit, 1); assert.match(lost.said, /^Paid: .*\nNo answer: socket hang up$/); assert.equal(await y.w.balance(SHOP), usd(0.01));
+test("a seller that answers badly after the payment: said, with 2", async () => {
+  const x = await scene({ answer: () => new Response("broken\n::error::x", { status: 500 }) }), r = await x.run(x.file, URL_); assert.equal(r.exit, 2); assert.match(r.said, /^Paid: .*\nHTTP 500$/);
+  const y = await scene({ answer: () => { throw new Error("socket\nhang up"); } }), lost = await y.run(y.file, URL_); assert.equal(lost.exit, 2); assert.match(lost.said, /^Paid: .*\nNo answer: socket hang up$/); assert.equal(await y.w.balance(SHOP), usd(0.01));
 });
 
 test("the owner's file is refused by name, and a key never appears in what it says", async () => {
@@ -82,15 +83,47 @@ const cutShort = (text) => new Response(new ReadableStream({ start(c) { c.enqueu
 test("an answer that stops halfway: the same payment once more, and if need be the half that came", async () => {
   let n = 0; const x = await scene({ answer: () => (n++ ? new Response("whole") : cutShort("wh")) }); let r = await x.run(x.file, URL_).catch((e) => e);
   assert.equal(r.exit, 0); assert.equal(String(r.out), "whole"); assert.equal(await x.w.balance(SHOP), usd(0.01), "paid once");
-  const y = await scene({ answer: () => cutShort("half") }); r = await y.run(y.file, URL_); assert.equal(r.exit, 1); assert.equal(String(r.out), "half"); assert.match(r.said, /^Paid: .*\nThe answer stopped halfway: terminated$/); assert.equal(await y.w.balance(SHOP), usd(0.01));
+  const y = await scene({ answer: () => cutShort("half") }); r = await y.run(y.file, URL_); assert.equal(r.exit, 2); assert.equal(String(r.out), "half"); assert.match(r.said, /^Paid: .*\nThe answer stopped halfway: terminated$/); assert.equal(await y.w.balance(SHOP), usd(0.01));
 });
 
 test("the answer comes before the wait for the money, and the wait has an end, whatever this clock says", async () => {
-  const x = await scene({ collects: false }), r = await x.run(x.file, URL_); assert.equal(String(r.out), String(Buffer.from([0, 255, 10]))); assert.equal(r.exit, 1);
-  assert.match(r.said, /^That is the seller's answer\. It is not known yet if \$0\.01 was paid\. Waiting for that, (6[0-5]) seconds at most\. .*\nNot known if it was paid: /);
-  assert.equal(r.order.indexOf("out") < r.order.indexOf("say"), true);
+  const x = await scene({ collects: false }), r = await x.run(x.file, URL_); assert.equal(String(r.out), String(Buffer.from([0, 255, 10]))); assert.equal(r.exit, 3);
+  assert.match(r.said, /^Sent, and not known yet if it was paid, so don't buy it again: \$0\.01, payment 1 of 3 today\.\nThat is the seller's answer\. Waiting to know if it was paid, (6[0-5]) seconds at most\.\nStill not known if it was paid\.$/);
+  assert.deepEqual(r.order, ["say", "out", "say", "say"]);
 });
 
 test("a vault that follows another list: it doesn't show the sellers of this one", async () => {
   const x = await scene({ otherList: true }); assert.match(String((await x.run(x.file)).out), /follows another seller list/);
+});
+
+// ---- what the second review found
+
+// A shop that writes its own bytes, asked with the real fetch.
+async function raw(write) { const s = createServer((c) => { c.on("error", () => {}); c.once("data", () => write(c)); }); await new Promise((r) => s.listen(0, "127.0.0.1", r)); after(() => s.close()); return () => fetch(`http://127.0.0.1:${s.address().port}/`); }
+const line = (status) => raw((c) => c.end(`HTTP/1.1 ${status}\r\nconnection: close\r\ncontent-length: 4\r\n\r\nbody`, "latin1"));
+
+test("whatever status line a seller sends after the payment, it is said that it was paid", async () => {
+  for (const [status, exit, said] of [["200 caf\u00e9", 0, /^Paid: [^\n]*$/], ["600 Odd", 2, /^Paid: .*\nHTTP 600$/], ["999 No", 2, /^Paid: .*\nHTTP 999$/]]) {
+    const x = await scene({ answer: await line(status) }), r = await x.run(x.file, URL_); assert.equal(r.exit, exit, status); assert.match(r.said, said); assert.equal(String(r.out), "body"); assert.equal(await x.w.balance(SHOP), usd(0.01));
+  }
+  const x = await scene({ collects: false, answer: await line("999 No") }), r = await x.run(x.file, URL_); assert.equal(r.exit, 3); assert.match(r.said, /^Sent, and not known yet/);
+});
+
+test("a seller that never stops is left, and that it was paid was said before", async () => {
+  const slow = await raw((c) => { c.write("HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n"); const i = setInterval(() => c.write("x"), 10); c.on("close", () => clearInterval(i)); });
+  let x = await scene({ answer: slow }), r = await x.run(x.file, URL_, { answerMs: 200 }); assert.equal(r.exit, 2); assert.match(r.said, /^Paid: .*\nThe answer stopped halfway: the seller was not done after 0\.2 seconds$/); assert.match(String(r.out), /^x+$/); assert.equal(x.seen.filter((s) => s.paid).length, 1);
+  const flood = await raw((c) => { c.write("HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n"); const more = () => { while (!c.destroyed && c.write("y".repeat(65536))); }; c.on("drain", more); more(); });
+  x = await scene({ answer: flood }); r = await x.run(x.file, URL_, { answerBytes: 2 ** 20 }); assert.equal(r.exit, 2); assert.match(r.said, /the answer is longer than 1 MB$/); assert.ok(r.out.length < 2 ** 21); assert.equal(r.order[0], "say");
+});
+
+test("half an answer isn't thrown away for \"you paid already\", nor the transaction", async () => {
+  const tx = `0x${"cd".repeat(32)}`, first = () => { const a = cutShort("half"); a.headers.set("payment-response", b64({ transaction: tx })); return a; };
+  let n = 0; const x = await scene({ answer: () => (n++ ? new Response("already", { status: 402 }) : first()) }), r = await x.run(x.file, URL_); assert.equal(n, 2); assert.equal(String(r.out), "half"); assert.equal(r.exit, 2); assert.ok(r.said.includes(tx));
+  // Not known if it was paid while the first half came, known with the second try: the transaction of the first is still there.
+  let k = 0; const z = await scene({ collects: false, answer: () => (k++ ? new Response("already", { status: 402 }) : first()) }); const got = await vaultPayer({ vault: z.w.vault, key: KEY, code: openAgentFile(readFileSync(z.file, "utf8")).code, ask: z.node, fetchImpl: z.fetchImpl, pause: 0 }).finish(URL_, {}, { max: "0.01" }); assert.equal(got.payment.transaction, tx);
+  let m = 0; const y = await scene({ answer: () => (m++ ? new Response("whole") : new Response(cutShort("no").body, { status: 500 })) }), s = await y.run(y.file, URL_); assert.deepEqual([String(s.out), s.exit], ["whole", 0]);
+});
+
+test("when this program itself fails after the payment, the end still says so", async () => {
+  const x = await scene(); let n = 0; const exit = await main([x.file, URL_], { ask: x.node, fetchImpl: x.fetchImpl, pause: 0, out: () => { throw new Error("EPIPE"); }, say: () => { n++; } }); assert.equal(exit, 2); assert.ok(n >= 2);
 });
