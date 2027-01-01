@@ -262,6 +262,15 @@ function describeDoctorCall(req, _res, body) {
   if (req.method === 'GET' && req.path === DEEP_ROUTE) {
     return { route: 'preflight deep', via: 'api', input: { url: req.query.url, max_usd: req.query.max_usd, network: req.query.network, client: req.query.client }, result: { verdict: b.verdict, why: whyOf(b), error: b.error } };
   }
+  // An x402 Forge tool sold here (lib/forge-resale.js): which tool and the size of its input, never the input itself
+  // (Forge tools take IBANs, BSNs, addresses and texts).
+  const forgeTool = (req.method === 'GET' || req.method === 'POST') && /^\/api\/v1\/tool\/([a-z0-9][a-z0-9-]{0,80})$/.exec(req.path);
+  if (forgeTool) {
+    const input = req.method === 'GET' ? req.query : req.body;
+    let bytes = 0;
+    try { bytes = input === undefined ? 0 : Buffer.byteLength(JSON.stringify(input)); } catch { bytes = null; }
+    return { route: 'forge tool', via: 'api', input: { slug: forgeTool[1], method: req.method, bytes }, result: { status: _res.statusCode, ok: typeof b.ok === 'boolean' ? b.ok : undefined, error: typeof b.error === 'string' ? b.error.slice(0, 40) : undefined } };
+  }
   if (req.method === 'POST' && req.path === '/api/payer-check') {
     return { route: 'payer check', via: 'web', input: { address: req.body && typeof req.body.address === 'string' ? req.body.address.slice(0, 42) : null }, result: { status: _res.statusCode, verdict: b.verdict, reasons: Array.isArray(b.reasons) ? b.reasons.join(', ') || 'none' : undefined, error: b.error } };
   }
@@ -602,7 +611,7 @@ function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./c
   // The facilitator (lib/facilitator-service.js) takes x402 v2 bodies with a signed transaction or delegate: 64 kB.
   app.post(['/facilitator/verify', '/facilitator/settle'], express.json({ limit: '64kb' }));
   // These routes promise more than 4 kB, so they read their own body, after their rate limit (test/body-limits.test.js).
-  app.post(['/api/diagnose', '/api/settlement', '/api/trust/batch', '/api/v1/executive/sign', '/api/v1/concordium/seller', '/api/v1/concordium/destinations', '/api/v1/concordium/badge', '/api/v1/game/scores', '/api/v1/vault/afuel', '/api/v1/vault/send'], (req, _res, next) => { req.readsOwnBody = true; next(); });
+  app.post(['/api/diagnose', '/api/settlement', '/api/trust/batch', '/api/v1/executive/sign', '/api/v1/concordium/seller', '/api/v1/concordium/destinations', '/api/v1/concordium/badge', '/api/v1/game/scores', '/api/v1/vault/afuel', '/api/v1/vault/send', '/api/v1/tool/:slug'], (req, _res, next) => { req.readsOwnBody = true; next(); });
   const smallJson = express.json({ limit: '4kb' });
   app.use((req, res, next) => (req.readsOwnBody ? next() : smallJson(req, res, next)));
   app.use(usageLog.middleware((req, res, body) => {
@@ -1218,6 +1227,8 @@ function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./c
   const statusBoard = status || createStatus({ trustIndex });
   app.get('/status', page('status.html', '/status'));
   app.get('/sellers', page('sellers.html', '/sellers'));
+  // x402 Forge's tools sold here (lib/forge-resale.js), for people: the page reads GET /api/v1/tools.
+  app.get('/tools', page('tools.html', '/tools'));
   // The repair recipes as public pages, made from lib/recipes.js (lib/recipe-book.js, lib/recipe-pages/).
   const recipePages = require('./lib/recipe-pages');
   const recipePage = (res, file, pagePath, fill) => res.type('html').send(pageMeta.render(path.join(__dirname, 'lib', 'recipe-pages', file), { path: pagePath, fill }));
@@ -1796,6 +1807,28 @@ function openApi(origin, payment) {
           503: { description: 'Not charged: Base RPC unreachable or too slow (error chain_unavailable), or too many lookups waiting (error busy)' },
         },
       },
+    };
+  }
+  if (payment.forge) {
+    // x402 Forge's tools sold here (lib/forge-resale.js): one route for all, the price and schemas per tool in /api/v1/tools.
+    const forgeInfo = { protocols: ['x402'], price: { mode: 'dynamic', currency: 'USD', min: '0.000001', max: '0.05' }, networks: payment.forge.networks, asset: 'USDC' };
+    const slugParam = { name: 'slug', in: 'path', required: true, example: 'iban-nl', schema: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,80}$' }, description: 'The x402 Forge tool, as GET /api/v1/tools lists it' };
+    const forgeResponses = {
+      200: { description: "The tool's answer, as x402 Forge gives it, with x402 Doctor's signed receipt", content: { 'application/json': { schema: withReceipt({ type: 'object', properties: { ok: { type: 'boolean' }, result: {}, warnings: { type: 'array', items: { type: 'string' } } } }) } } },
+      400: { description: 'Not charged: the input does not fit the tool' },
+      402: { description: "Payment required: the tool's own price (at most $0.05) on every network x402 Doctor takes, with the tool's Bazaar input and output schema" },
+      404: { description: 'No such tool for sale (before payment)' },
+      422: { description: 'Not charged: the tool could not answer this input' },
+      502: { description: 'Not charged: x402 Forge did not run the tool' },
+      503: { description: "Not charged: x402 Forge's tool list can't be read now (before payment)" },
+    };
+    const forgeDescription = "An x402 Forge tool (forge.fizzl.eu): small offline tools for agents (IBAN, VAT and phone checks, dates, amounts, and more). The tool runs at Forge; x402 Doctor sells it at Forge's own price, on Doctor's networks, with Doctor's signed receipt. Only an answer that succeeded is charged.";
+    spec.paths[`${payment.forge.list}`] = {
+      get: { operationId: 'listForgeTools', summary: 'x402 Forge tools sold by x402 Doctor (free)', tags: ['x402'], responses: { 200: { description: 'Every tool: slug, name, description, price, url, input and output schema' }, 503: { description: "x402 Forge's tool list can't be read now" } } },
+    };
+    spec.paths['/api/v1/tool/{slug}'] = {
+      get: { operationId: 'runForgeTool', summary: 'Run an x402 Forge tool, paid to x402 Doctor', description: `${forgeDescription} Parameters as query parameters.`, tags: ['x402', 'tools'], 'x-payment-info': forgeInfo, parameters: [slugParam], responses: forgeResponses },
+      post: { operationId: 'runForgeToolWithBody', summary: 'Run an x402 Forge tool with a JSON body, paid to x402 Doctor', description: `${forgeDescription} Parameters as one JSON object (at most 64 KB).`, tags: ['x402', 'tools'], 'x-payment-info': forgeInfo, parameters: [slugParam], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } }, responses: forgeResponses },
     };
   }
   if (payment.delivery) {

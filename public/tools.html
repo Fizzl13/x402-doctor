@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Tools to buy: x402 Forge's tools, paid at x402 Doctor</title>
+<link rel="canonical" href="https://x402-doctor.fizzl.eu/tools">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22%3E%3Crect width=%22128%22 height=%22128%22 rx=%2228%22 fill=%22%23020708%22/%3E%3Cpath d=%22M78 30 A22 22 0 0 0 52 52 V104%22 fill=%22none%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M36 68 H72%22 stroke=%22%23f4f8f7%22 stroke-width=%2216%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22%2361f5c3%22%3E%3Ccircle cx=%2292%22 cy=%2272%22 r=%228%22/%3E%3Ccircle cx=%22100%22 cy=%2252%22 r=%225%22/%3E%3Ccircle cx=%22104%22 cy=%2238%22 r=%223%22/%3E%3C/g%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="x402 Forge's tools, bought from x402 Doctor: pay per call with USDC on Base, Solana and Doctor's other networks, with Doctor's signed receipt.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="fizzl">
+<meta property="og:url" content="https://x402-doctor.fizzl.eu/tools">
+<meta property="og:title" content="Tools to buy from x402 Forge, paid at x402 Doctor">
+<meta property="og:description" content="x402 Forge's tools, bought from x402 Doctor: pay per call with USDC on Base, Solana and Doctor's other networks, with Doctor's signed receipt.">
+<meta property="og:image" content="https://x402-doctor.fizzl.eu/media/og/tools.jpg?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Tools to buy from x402 Forge: a list of small tools with their prices.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Tools to buy from x402 Forge, paid at x402 Doctor">
+<meta name="twitter:description" content="x402 Forge's tools, bought from x402 Doctor: pay per call with USDC on Base, Solana and Doctor's other networks, with Doctor's signed receipt.">
+<meta name="twitter:image" content="https://x402-doctor.fizzl.eu/media/og/tools.jpg?v=1">
+<link rel="preload" href="/media/fonts/ibm-plex-sans-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/media/fonts/plex.css?v=1">
+<meta name="theme-color" content="#020708">
+<link rel="stylesheet" href="/pages.css?v=4">
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><rect x="1.5" y="1.5" width="125" height="125" rx="29" fill="#020708" stroke="#61f5c3" stroke-opacity=".4" stroke-width="3"/><path d="M78 30 A22 22 0 0 0 52 52 V104" fill="none" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><path d="M36 68 H72" stroke="#f4f8f7" stroke-width="16" stroke-linecap="round"/><g fill="#61f5c3"><circle cx="92" cy="72" r="8"/><circle cx="100" cy="52" r="5"/><circle cx="104" cy="38" r="3"/></g></svg><span><b>x402 Doctor</b><small>by fizzl</small></span></a>
+    <nav class="nav" aria-label="Main">
+      <a href="/trust">Trust Index</a>
+      <a href="/trust/city">Trust City</a>
+      <a href="/recipes">Repair recipes</a>
+      <a href="/payer-check">Payer check</a>
+      <a href="/sellers">For sellers</a>
+      <a href="/status">Status</a>
+      <a href="https://forge.fizzl.eu/" title="x402 Forge: ready-made x402 tools for AI agents, or one built to order">Forge</a>
+    </nav>
+    <a class="nav-cta" href="https://wallet.fizzl.eu/" title="Fizzl Agent Wallet: spending limits and approvals for your agents">Agent Wallet</a>
+  </header>
+
+  <main>
+  <div class="hero plain">
+    <div>
+      <h1>Tools to buy</h1>
+      <p class="sub">Tools built by <a href="https://forge.fizzl.eu/">x402 Forge</a>, payable here on every network x402 Doctor takes<span id="nets"></span>. Forge runs them; Doctor takes the payment and signs the receipt. A run that fails is not charged.</p>
+      <form id="ask" role="search"><input id="q" type="search" aria-label="Search the tools" placeholder="Search by name or what it does" autocomplete="off" spellcheck="false" maxlength="80"></form>
+      <p class="note" id="count" aria-live="polite">Loading the tools…</p>
+    </div>
+  </div>
+  <div id="list"></div>
+
+  <section class="row">
+    <div class="side">
+      <h2>How an agent buys one</h2>
+    </div>
+    <div class="main">
+      <p>Call the tool's URL with its input as query parameters (GET) or as a JSON body (POST). Without a payment it answers 402 with the price on every network, and the tool's input and output schema. Pay one of them with any x402 client, and the answer comes with x402 Doctor's signed receipt.</p>
+      <p>The same list as JSON, free: <a class="mono" href="/api/v1/tools">/api/v1/tools</a>. Each tool's full description, schemas and examples are on <a href="https://forge.fizzl.eu/">forge.fizzl.eu</a>, where you can also pay Forge directly.</p>
+    </div>
+  </section>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <div><b>Check</b><a href="/">Check an endpoint</a><a href="/recipes">Repair recipes</a><a href="/trust">Trust Index</a><a href="/trust/city">Trust City</a><a href="/payer-check">Payer check</a><a href="/settlement">Payment proof</a><a href="/quantum-check">Quantum check</a><a href="/tools">Tools to buy</a></div>
+      <div><b>For agents</b><a href="/openapi.json">OpenAPI</a><a href="/llms.txt">llms.txt</a><a href="/skill.md">skill.md</a><a href="https://github.com/Fizzl13/x402-doctor">GitHub</a><a href="/facilitator">Facilitator</a><a href="/vault">Agent Vault</a><a href="/status">Status</a></div>
+      <div><b>Listed on</b><a href="https://glama.ai/mcp/connectors/io.github.Fizzl13/x402-doctor">Glama</a><a href="https://agentic.market/services/x402-doctor-fizzl-eu">Agentic Market</a><a href="https://agent-tools.cloud/services/x402-doctor-fizzl-eu-sub975">Agent Tools</a><a href="https://mcpservers.org/servers/x402-doctor-fizzl-eu">MCP Servers</a></div>
+      <div><b>Fizzl</b><a href="https://fizzl.eu">All tools</a><a href="https://forge.fizzl.eu/">x402 Forge</a><a href="https://fizzl.eu/privacy/">Privacy</a><a href="https://fizzl.eu/terms/">Terms</a></div>
+    </div>
+    <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© Fizzl</span></p>
+  </footer>
+</div>
+<script src="/tools.js?v=1" defer></script>
+</body></html>

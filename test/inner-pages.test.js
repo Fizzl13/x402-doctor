@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
 const PAGES = ['trust', 'algorand', 'xrpl', 'stellar', 'xlayer', 'sellers', 'settlement', 'status', 'facilitators', 'limits', 'reputation', 'rob',
-  'agent-wallet', 'concordium-agent', 'concordium-payto', 'concordium-proof', 'concordium-kit', 'quantum-check'];
+  'agent-wallet', 'concordium-agent', 'concordium-payto', 'concordium-proof', 'concordium-kit', 'quantum-check', 'tools'];
 // The page without its own script (the last one in the body).
 const markup = (html) => html.slice(0, html.search(/<script(?: type="module")?>(?![\s\S]*<script)/));
 const between = (html, a, b) => html.slice(html.indexOf(a), html.indexOf(b, html.indexOf(a)) + b.length);
