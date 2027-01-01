@@ -12,7 +12,7 @@ const { generatePrivateKey, privateKeyToAccount } = require("viem/accounts");
 const { x402Client, wrapFetchWithPayment } = require("@x402/fetch");
 const { ExactEvmScheme } = require("@x402/evm/exact/client");
 const { createPaidApi } = require("../lib/paid-api");
-const { createForgeCatalog, resaleMessage, priceOf, toolSlugOf, MAX_USD } = require("../lib/forge-resale");
+const { createForgeCatalog, resaleMessage, priceOf, toolSlugOf, toolDescription, MAX_USD } = require("../lib/forge-resale");
 const { verifyReceipt } = require("../lib/receipt");
 
 const BASE = "eip155:8453", OURS = "0x6B0F4651eD42893ab58139938175E4a69f175F25", FORGE = "https://forge.test";
@@ -56,12 +56,12 @@ function forgeFetch() {
   return { state, safeFetch };
 }
 
-async function service({ forge = forgeFetch(), env = {} } = {}) {
+async function service({ forge = forgeFetch(), env = {}, networks = NETWORKS } = {}) {
   const seen = { settled: 0, amounts: [], networks: [] };
   const facilitator = await listen(async (req, res) => {
     let raw = ""; for await (const c of req) raw += c;
     const say = (v) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(v)); };
-    if (req.url.endsWith("/supported")) return say({ kinds: NETWORKS.map((network) => ({ x402Version: 2, scheme: "exact", network })), extensions: [], signers: {} });
+    if (req.url.endsWith("/supported")) return say({ kinds: networks.map((network) => ({ x402Version: 2, scheme: "exact", network, extra: { feePayer: "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4" } })), extensions: [], signers: {} });
     const { paymentPayload: p, paymentRequirements: r } = JSON.parse(raw), payer = p.payload.authorization.from;
     if (req.url.endsWith("/verify")) return say({ isValid: true, payer });
     seen.settled++; seen.amounts.push(r.amount); seen.networks.push(r.network);
@@ -69,7 +69,7 @@ async function service({ forge = forgeFetch(), env = {} } = {}) {
   });
   const router = createPaidApi({
     safeFetch: forge.safeFetch,
-    env: { AGENT_PAYOUT_WALLET: OURS, POLYGON_PAY_TO: OURS, ARBITRUM_PAY_TO: OURS, AVALANCHE_PAY_TO: OURS, XLAYER_PAY_TO: OURS, MONAD_PAY_TO: OURS, MONAD_FACILITATOR_URL: "off", FACILITATOR_URL: facilitator.url, DOCTOR_WARM_BAZAAR_INDEX: "0", RECEIPT_SIGNER_SECRET: "a-test-secret-that-is-long-enough-0123456789", FORGE_URL: FORGE, ...env },
+    env: { AGENT_PAYOUT_WALLET: OURS, POLYGON_PAY_TO: OURS, ARBITRUM_PAY_TO: OURS, AVALANCHE_PAY_TO: OURS, XLAYER_PAY_TO: OURS, MONAD_PAY_TO: OURS, MONAD_FACILITATOR_URL: "off", FACILITATOR_URL: facilitator.url, DOCTOR_WARM_BAZAAR_INDEX: "0", RECEIPT_SIGNER_SECRET: "a-test-secret-that-is-long-enough-0123456789", FORGE_URL: FORGE, ...(typeof env === "function" ? env(facilitator.url) : env) },
     creditStore: null, answerStore: undefined, deliveryStore: null,
     bazaarIndex: { lookup: async () => null }, trustIndex: { lookup: async () => null, refresh: async () => {}, summary: () => null }, sanctions: { enabled: true, check: () => ({ listed: false }), ready: async () => true, status: () => ({}) },
   });
@@ -223,4 +223,44 @@ test("the signed text is Forge's, and nothing else can be made into one", () => 
   for (const bad of [{ slug: "iban-nl\nts: 1" }, { bodySha256: "zz" }, { ts: 1.5 }, { nonce: "short" }]) {
     assert.throws(() => resaleMessage({ slug: "iban-nl", bodySha256: "0".repeat(64), ts: 1, nonce: "a".repeat(32), ...bad }));
   }
+});
+
+// The largest real Forge tools (test/fixtures/forge-largest-tools.json, from Forge's catalog on 1 Jan 2027: the largest
+// schemas and examples, and the longest description, 4,552 characters), with every network Doctor sells on and every
+// seller extension: the description stays within CDP's 500 characters, cut on a word, and the PAYMENT-REQUIRED header
+// within 12 KB, also with room for three more accepts (XRP, NEAR and one more network).
+test("the largest real tools on every network: a 500-character description and a header within 12 KB", async () => {
+  const largest = require("./fixtures/forge-largest-tools.json");
+  const longest = largest.reduce((a, t) => (t.description.length > a.description.length ? t : a));
+  assert.ok(longest.description.length > 4000);
+  for (const t of largest) {
+    const d = toolDescription(t);
+    assert.ok(d.length <= 500, `${t.slug}: ${d.length}`);
+    assert.ok(d.startsWith(`${t.name}: `));
+    const kept = d.slice(t.name.length + 2, d.indexOf(" An x402 Forge tool"));
+    if (kept.endsWith("…")) assert.ok(t.description.replace(/\s+/g, " ").startsWith(kept.slice(0, -1)), `${t.slug} is cut inside a word`);
+  }
+  const forge = forgeFetch(); forge.state.tools = largest;
+  const everyNetwork = [...NETWORKS, "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "xrpl:0", "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k", "stellar:pubnet", "eip155:42220"];
+  const s = await service({ forge, networks: everyNetwork, env: (facilitatorUrl) => ({
+    AGENT_PAYOUT_WALLET_SOLANA: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin", XRPL_PAY_TO: "r9xmBsRr8Ao7jRgjjxreMiAwGiCK2FGwqw",
+    ALGORAND_PAY_TO: "A".repeat(58), CELO_X402_API_KEY: "test", BUILDER_CODE: "bc_abcdefgh", SEALED_DELIVERY: "on",
+    STELLAR_FACILITATOR_URL: facilitatorUrl, CELO_FACILITATOR_URL: facilitatorUrl, ALGORAND_FACILITATOR_URL: facilitatorUrl,
+  }) });
+  let worst = 0;
+  try {
+    for (const t of largest) for (const method of ["GET", "POST"]) {
+      const res = await fetch(`${s.base}/api/v1/tool/${t.slug}`, { method, ...(method === "POST" && { headers: { "content-type": "application/json" }, body: "{}" }) });
+      assert.equal(res.status, 402, `${method} ${t.slug}`);
+      const header = res.headers.get("payment-required"), body = JSON.parse(Buffer.from(header, "base64"));
+      assert.ok(body.accepts.length >= 10, `${t.slug}: ${body.accepts.length} accepts`);
+      assert.ok(body.resource.description.length <= 500);
+      const biggest = body.accepts.reduce((a, x) => (JSON.stringify(x).length > JSON.stringify(a).length ? x : a));
+      const padded = Buffer.from(JSON.stringify({ ...body, accepts: [...body.accepts, biggest, biggest, biggest] })).toString("base64");
+      worst = Math.max(worst, padded.length);
+      assert.ok(padded.length <= 12 * 1024, `${method} ${t.slug}: ${header.length} bytes, ${padded.length} with three more accepts`);
+    }
+  } finally { s.close(); }
+  assert.ok(worst > 0);
+  console.log(`# worst PAYMENT-REQUIRED header with three more accepts: ${worst} bytes`);
 });

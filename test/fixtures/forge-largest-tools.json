@@ -1,0 +1,1624 @@
+[
+ {
+  "slug": "x402-payment-verify",
+  "name": "x402 payment verifier (EVM exact)",
+  "description": "Offline check of an x402 v2 'exact' EVM payment before a seller settles or trusts it: the PAYMENT-SIGNATURE payload (EIP-3009 TransferWithAuthorization) against the PAYMENT-REQUIRED terms it answers. Same as the @x402/core and @x402/evm 2.31.0 offline verify for a payer without contract code: among the offers with scheme 'exact' on an eip155 network (others, such as Solana offers, are skipped and counted in offers_skipped; with none left the verdict is mismatch, accepted_not_offered), the offer that 'accepted' echoes (every field but extra equal, the offer's extra contained), recipient = payTo, value = amount, validBefore >= now + 6 s, validAfter <= now, field shapes (uint256 decimals, 32-byte 0x nonce, addresses lowercase or exact EIP-55 as viem accepts them), and the EOA signature check: low s and the EIP-712 signature recovered to authorization.from (secp256k1, own Keccak-256; v as 27/28 or y-parity 0/1, as the facilitator normalises it). Deliberate differences: (1) payer code is not read. The SDK checks a payer with contract code (an ERC-1271 wallet or EIP-7702 account) through isValidSignature on the chain, without the low-s rule, so a 65-byte signature that fails the EOA check (signer_mismatch_maybe_contract_wallet, signature_s_not_canonical, r/s or v out of range) is 'unverifiable', never 'invalid'; 'ok' holds for a payer without code (a contract payer's own isValidSignature decides on the chain). (2) ERC-6492 and other non-65-byte signatures are 'unverifiable' (the SDK calls the chain). (3) 'ok' only for an asset in the @x402/evm 2.31.0 DEFAULT_ASSETS table that uses EIP-3009, with the table's EIP-712 name/version: an unknown asset or a Permit2-listed one is 'unverifiable', another name/version is 'invalid' (eip712_domain_not_token, where the SDK's offline step passes and the chain fails). (4) An EIP-712 name or version over 64 characters (table tokens use at most 23) is not hashed: eip712_domain_not_token for a table asset, otherwise 'unverifiable' (eip712_domain_too_long). verdict: ok, mismatch (signed but not these terms or not now), invalid (malformed, or a domain the token does not use), unverifiable; reasons lists every code in a fixed order. No chain reads: balance, used nonces and contract code are not checked. Addresses come back as 40 lowercase hex characters without 0x. Never signs or pays.",
+  "price": "$0.002",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "payment_signature": {
+     "type": "string",
+     "description": "The PAYMENT-SIGNATURE header value (base64 or base64url JSON; a leading 'PAYMENT-SIGNATURE:' is stripped) or its JSON: { x402Version: 2, accepted, payload: { signature, authorization } }",
+     "maxLength": 20000
+    },
+    "payment_required": {
+     "type": "string",
+     "description": "The terms it answers: the PAYMENT-REQUIRED header value (base64), the 402 JSON body with accepts, an array of offers, or one requirements object. At most 200 offers",
+     "maxLength": 20000
+    },
+    "now": {
+     "type": "integer",
+     "description": "Unix time in seconds to check validAfter/validBefore against (the tool never reads a clock)",
+     "minimum": 0,
+     "maximum": 253402300799
+    }
+   },
+   "required": [
+    "payment_signature",
+    "payment_required",
+    "now"
+   ]
+  },
+  "input_example": {
+   "payment_signature": "eyJ4NDAyVmVyc2lvbiI6MiwicmVzb3VyY2UiOnsidXJsIjoiaHR0cHM6Ly9hcGkuZXhhbXBsZS5jb20vd2VhdGhlciIsImRlc2NyaXB0aW9uIjoiV2VhdGhlciIsIm1pbWVUeXBlIjoiYXBwbGljYXRpb24vanNvbiJ9LCJhY2NlcHRlZCI6eyJzY2hlbWUiOiJleGFjdCIsIm5ldHdvcmsiOiJlaXAxNTU6ODQ1MyIsImFtb3VudCI6IjEwMDAwIiwiYXNzZXQiOiIweDgzMzU4OWZDRDZlRGI2RTA4ZjRjN0MzMkQ0ZjcxYjU0YmRBMDI5MTMiLCJwYXlUbyI6IjB4MjA5NjkzQmM2YWZjMEM1MzI4YkEzNkZhRjAzQzUxNEVGMzEyMjg3QyIsIm1heFRpbWVvdXRTZWNvbmRzIjozMDAsImV4dHJhIjp7Im5hbWUiOiJVU0QgQ29pbiIsInZlcnNpb24iOiIyIn19LCJwYXlsb2FkIjp7InNpZ25hdHVyZSI6IjB4NTBhMWYzNTBiNGU5ZDA1NWU1YzE1NTk0MjYzYjY1NDJjY2NhMGM1MTUzZTk3ZDc0YWRlYTNmMWJkZTRkNWIxYjZmZjUxYjU1NWY2MDJkMTk0MmQzNGU1ZDZiNDg1Mjg5ZDFiZDBlMjI3OTY0NTA1ZGQ0Y2FjZTkzMzc4YmExMDgxYiIsImF1dGhvcml6YXRpb24iOnsiZnJvbSI6IjB4MTlFN0UzNzZFN0MyMTNCN0U3ZTdlNDZjYzcwQTVkRDA4NkRBZmYyQSIsInRvIjoiMHgyMDk2OTNCYzZhZmMwQzUzMjhiQTM2RmFGMDNDNTE0RUYzMTIyODdDIiwidmFsdWUiOiIxMDAwMCIsInZhbGlkQWZ0ZXIiOiIwIiwidmFsaWRCZWZvcmUiOiIxODAwMDAwMzAwIiwibm9uY2UiOiIweDVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhNWE1YTVhNWEifX19",
+   "payment_required": "eyJ4NDAyVmVyc2lvbiI6MiwiZXJyb3IiOiJQYXltZW50IHJlcXVpcmVkIiwicmVzb3VyY2UiOnsidXJsIjoiaHR0cHM6Ly9hcGkuZXhhbXBsZS5jb20vd2VhdGhlciIsImRlc2NyaXB0aW9uIjoiV2VhdGhlciIsIm1pbWVUeXBlIjoiYXBwbGljYXRpb24vanNvbiJ9LCJhY2NlcHRzIjpbeyJzY2hlbWUiOiJleGFjdCIsIm5ldHdvcmsiOiJlaXAxNTU6ODQ1MyIsImFtb3VudCI6IjEwMDAwIiwiYXNzZXQiOiIweDgzMzU4OWZDRDZlRGI2RTA4ZjRjN0MzMkQ0ZjcxYjU0YmRBMDI5MTMiLCJwYXlUbyI6IjB4MjA5NjkzQmM2YWZjMEM1MzI4YkEzNkZhRjAzQzUxNEVGMzEyMjg3QyIsIm1heFRpbWVvdXRTZWNvbmRzIjozMDAsImV4dHJhIjp7Im5hbWUiOiJVU0QgQ29pbiIsInZlcnNpb24iOiIyIn19XX0=",
+   "now": 1800000000
+  },
+  "output_schema": {
+   "type": "object",
+   "properties": {
+    "ok": {
+     "type": "boolean"
+    },
+    "error": {
+     "type": "string"
+    },
+    "warnings": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "verdict": {
+       "type": "string",
+       "description": "ok | mismatch | invalid | unverifiable (invalid wins over mismatch over unverifiable)",
+       "enum": [
+        "ok",
+        "mismatch",
+        "invalid",
+        "unverifiable"
+       ]
+      },
+      "valid": {
+       "type": "boolean",
+       "description": "true only when verdict is ok"
+      },
+      "reason": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "First reason code, null when ok",
+       "enum": [
+        null,
+        "payload_empty",
+        "payload_not_base64",
+        "payload_not_utf8",
+        "payload_not_json",
+        "payload_not_object",
+        "payload_version_1",
+        "payload_version_unknown",
+        "payload_accepted_missing",
+        "payload_body_missing",
+        "permit2_payload",
+        "authorization_missing",
+        "scheme_not_exact",
+        "network_not_evm",
+        "terms_empty",
+        "terms_not_base64",
+        "terms_not_utf8",
+        "terms_not_json",
+        "terms_not_object",
+        "terms_version_1",
+        "terms_no_offers",
+        "terms_too_many_offers",
+        "terms_too_complex",
+        "from_invalid",
+        "from_bad_checksum",
+        "to_invalid",
+        "to_bad_checksum",
+        "value_invalid",
+        "valid_after_invalid",
+        "valid_before_invalid",
+        "nonce_invalid",
+        "signature_missing",
+        "signature_not_hex",
+        "terms_network_invalid",
+        "terms_asset_invalid",
+        "terms_pay_to_invalid",
+        "terms_amount_invalid",
+        "eip712_domain_missing",
+        "eip712_domain_not_token",
+        "accepted_not_offered",
+        "transfer_method_mismatch",
+        "recipient_mismatch",
+        "amount_mismatch",
+        "valid_before_expired",
+        "valid_after_in_future",
+        "eip712_domain_too_long",
+        "asset_not_in_table",
+        "asset_eip3009_unknown",
+        "signature_r_s_out_of_range",
+        "signature_v_invalid",
+        "signature_s_not_canonical",
+        "signer_mismatch_maybe_contract_wallet",
+        "signature_not_verifiable_offline",
+        "signature_not_checked"
+       ]
+      },
+      "reasons": {
+       "type": "array",
+       "description": "Every reason code found, in a fixed order (syntax, shape, values, ranges)",
+       "items": {
+        "type": "string",
+        "enum": [
+         "payload_empty",
+         "payload_not_base64",
+         "payload_not_utf8",
+         "payload_not_json",
+         "payload_not_object",
+         "payload_version_1",
+         "payload_version_unknown",
+         "payload_accepted_missing",
+         "payload_body_missing",
+         "permit2_payload",
+         "authorization_missing",
+         "scheme_not_exact",
+         "network_not_evm",
+         "terms_empty",
+         "terms_not_base64",
+         "terms_not_utf8",
+         "terms_not_json",
+         "terms_not_object",
+         "terms_version_1",
+         "terms_no_offers",
+         "terms_too_many_offers",
+         "terms_too_complex",
+         "from_invalid",
+         "from_bad_checksum",
+         "to_invalid",
+         "to_bad_checksum",
+         "value_invalid",
+         "valid_after_invalid",
+         "valid_before_invalid",
+         "nonce_invalid",
+         "signature_missing",
+         "signature_not_hex",
+         "terms_network_invalid",
+         "terms_asset_invalid",
+         "terms_pay_to_invalid",
+         "terms_amount_invalid",
+         "eip712_domain_missing",
+         "eip712_domain_not_token",
+         "accepted_not_offered",
+         "transfer_method_mismatch",
+         "recipient_mismatch",
+         "amount_mismatch",
+         "valid_before_expired",
+         "valid_after_in_future",
+         "eip712_domain_too_long",
+         "asset_not_in_table",
+         "asset_eip3009_unknown",
+         "signature_r_s_out_of_range",
+         "signature_v_invalid",
+         "signature_s_not_canonical",
+         "signer_mismatch_maybe_contract_wallet",
+         "signature_not_verifiable_offline",
+         "signature_not_checked"
+        ]
+       }
+      },
+      "matched_offer_index": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "description": "Index in accepts of the offer the payload's accepted echoes exactly; null when none"
+      },
+      "offers_count": {
+       "type": "integer"
+      },
+      "offers_skipped": {
+       "type": "integer",
+       "description": "Offers that cannot answer an EVM exact payment (not an object, another scheme, or a non-eip155 network such as Solana); never compared or validated"
+      },
+      "compared_offer_index": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "description": "Exact eip155 offer the checks ran against: the matched one, else the one with fewest differing fields; null when there is none (terms and token are then null)"
+      },
+      "accepted_differences": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "enum": [
+         "scheme",
+         "network",
+         "amount",
+         "asset",
+         "pay_to",
+         "max_timeout_seconds",
+         "other_fields",
+         "extra"
+        ]
+       }
+      },
+      "payment": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "description": "The signed authorization; fields null when malformed",
+       "properties": {
+        "from": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "payer, 40 lowercase hex"
+        },
+        "to": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "40 lowercase hex"
+        },
+        "value": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "base units"
+        },
+        "valid_after": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": ""
+        },
+        "valid_before": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": ""
+        },
+        "nonce": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "0x + 64 hex"
+        },
+        "network": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "CAIP-2 from accepted"
+        }
+       }
+      },
+      "terms": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "index": {
+         "type": "integer"
+        },
+        "scheme": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": ""
+        },
+        "network": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": ""
+        },
+        "chain_id": {
+         "type": [
+          "integer",
+          "null"
+         ]
+        },
+        "asset": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "40 lowercase hex"
+        },
+        "pay_to": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "40 lowercase hex"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "base units"
+        },
+        "max_timeout_seconds": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "eip712_name": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "extra.name, shown and hashed up to 64 characters"
+        },
+        "eip712_version": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "extra.version, shown and hashed up to 64 characters"
+        }
+       }
+      },
+      "time": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "now": {
+         "type": "integer"
+        },
+        "expiry_margin_seconds": {
+         "type": "integer"
+        },
+        "valid_after_ok": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "valid_before_ok": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "seconds_left": {
+         "type": [
+          "integer",
+          "null"
+         ],
+         "description": "validBefore - now"
+        }
+       }
+      },
+      "signature": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "status": {
+         "type": "string",
+         "description": "valid: low-s ECDSA signature by from over the compared offer's EIP-712 domain; valid_for_accepted_terms_only: the same, but only over the payload's accepted domain (the offer's differs or is missing, or there is no EVM offer); eoa_check_failed: not a low-s signature by from (a payer without code is refused by the reference, a contract payer is decided on the chain)",
+         "enum": [
+          "valid",
+          "valid_for_accepted_terms_only",
+          "eoa_check_failed",
+          "not_verifiable_offline",
+          "not_checked"
+         ]
+        },
+        "kind": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "enum": [
+          null,
+          "ecdsa_65",
+          "erc6492",
+          "contract_signature"
+         ]
+        },
+        "v": {
+         "type": [
+          "integer",
+          "null"
+         ]
+        },
+        "s_canonical": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "digest": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "EIP-712 digest that was checked"
+        },
+        "domain_used": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "enum": [
+          null,
+          "terms",
+          "accepted"
+         ]
+        }
+       }
+      },
+      "token": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "description": "Known stablecoin from the @x402/evm 2.31.0 DEFAULT_ASSETS table",
+       "properties": {
+        "symbol": {
+         "type": "string"
+        },
+        "decimals": {
+         "type": "integer"
+        },
+        "eip712_name": {
+         "type": "string"
+        },
+        "eip712_version": {
+         "type": "string"
+        },
+        "transfer_method": {
+         "type": "string",
+         "enum": [
+          "eip3009",
+          "permit2"
+         ]
+        },
+        "amount_display": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "terms amount in token units"
+        }
+       }
+      },
+      "standard": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "verdict",
+      "valid",
+      "reason",
+      "reasons"
+     ]
+    }
+   },
+   "required": [
+    "ok",
+    "warnings"
+   ]
+  },
+  "output_example": {
+   "ok": true,
+   "result": {
+    "verdict": "ok",
+    "valid": true,
+    "reason": null,
+    "reasons": [],
+    "matched_offer_index": 0,
+    "offers_count": 1,
+    "offers_skipped": 0,
+    "compared_offer_index": 0,
+    "accepted_differences": [],
+    "payment": {
+     "from": "19e7e376e7c213b7e7e7e46cc70a5dd086daff2a",
+     "to": "209693bc6afc0c5328ba36faf03c514ef312287c",
+     "value": "10000",
+     "valid_after": "0",
+     "valid_before": "1800000300",
+     "nonce": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+     "network": "eip155:8453"
+    },
+    "terms": {
+     "index": 0,
+     "scheme": "exact",
+     "network": "eip155:8453",
+     "chain_id": 8453,
+     "asset": "833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+     "pay_to": "209693bc6afc0c5328ba36faf03c514ef312287c",
+     "amount": "10000",
+     "max_timeout_seconds": 300,
+     "eip712_name": "USD Coin",
+     "eip712_version": "2"
+    },
+    "time": {
+     "now": 1800000000,
+     "expiry_margin_seconds": 6,
+     "valid_after_ok": true,
+     "valid_before_ok": true,
+     "seconds_left": 300
+    },
+    "signature": {
+     "status": "valid",
+     "kind": "ecdsa_65",
+     "v": 27,
+     "s_canonical": true,
+     "digest": "0xf372f84f10216ad4a2c4ba3c90ae17059288c9ac7ebdeb693229a579bf6ed707",
+     "domain_used": "terms"
+    },
+    "token": {
+     "symbol": "USDC",
+     "decimals": 6,
+     "eip712_name": "USD Coin",
+     "eip712_version": "2",
+     "transfer_method": "eip3009",
+     "amount_display": "0.01"
+    },
+    "standard": "HTTP 402 payment protocol v2, exact scheme on EVM (EIP-3009 TransferWithAuthorization): offer matching (exact eip155 offers only, others skipped), field shapes, recipient, amount, time window (6 s margin) and the EOA signature check (low s, ECDSA recovery to from, v 0/1/27/28) as the reference SDK 2.31.0 offline verify for a payer without contract code; deliberate differences: payer code is not read, so a 65-byte signature failing the EOA check is unverifiable, not invalid (the SDK checks a payer with code through ERC-1271 on the chain, without the low-s rule; that may accept it, or refuse one that passes here); ERC-6492 and other non-65-byte signatures unverifiable; only SDK 2.31.0 table assets with EIP-3009 and the table's EIP-712 name/version can be ok; an EIP-712 name or version over 64 characters is not hashed; EIP-712, EIP-55, secp256k1"
+   },
+   "warnings": []
+  }
+ },
+ {
+  "slug": "kor-check-nl",
+  "name": "KOR limit check (NL)",
+  "description": "Checks whether a business established in the Netherlands stays within the kleineondernemersregeling (KOR, Wet OB 1968 art. 25-25a from 1 Jan 2025): at most EUR 20,000 jaaromzet in Nederland in the previous and current year; the supply that passes the limit and every later one is taxed (art. 25a lid 9). Gives the verdict (within, ended, not_eligible, registration_not_yet_active), the crossing supply, the first supply with VAT due and a status per supply, in exact cents. KOR start from a confirmed date or a registration date (first tax period at least 29 days after receipt, per the Belastingdienst examples). An opt-out end date taxes supplies from that day (art. 25a lid 7). Own supplies with nationale verlegging count; new means of transport sent to another member state count but are never KOR-exempt (art. 25a lid 3). Credit notes lower the total on their date but never undo a crossing; headroom is capped at 20000.00. The EU cross-border scheme (EUR 100,000) is not checked. Law text read on 2026-12-09 in the official BWB repository (BWBR0002629, consolidations of 2025-01-01 and 2026-01-01; wetten.overheid.nl serves the same text) and Stb. 2023, 278, plus belastingdienst.nl KOR pages; information, not tax advice.",
+  "price": "$0.001",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "established_in_nl": {
+     "type": "boolean",
+     "description": "true when the business is established in the Netherlands; only that case is modelled (false is refused)"
+    },
+    "year": {
+     "type": "integer",
+     "minimum": 2025,
+     "maximum": 2027,
+     "description": "Calendar year of the supplies"
+    },
+    "previous_year_turnover": {
+     "type": [
+      "string",
+      "number"
+     ],
+     "maxLength": 16,
+     "description": "Jaaromzet in Nederland of the previous calendar year in euro excluding VAT, counted the same way (\"0\" for a new business)"
+    },
+    "supplies": {
+     "type": [
+      "array",
+      "string"
+     ],
+     "minItems": 1,
+     "maxItems": 1000,
+     "items": {
+      "type": "object",
+      "properties": {
+       "date": {
+        "type": "string",
+        "maxLength": 10,
+        "description": "Date of the supply (tax point) as YYYY-MM-DD, in year"
+       },
+       "amount": {
+        "type": [
+         "string",
+         "number"
+        ],
+        "maxLength": 16,
+        "description": "Consideration in euro excluding VAT, decimal string with at most 2 decimals (e.g. \"1250.00\"); negative for a credit note"
+       },
+       "type": {
+        "type": "string",
+        "enum": [
+         "taxable",
+         "reverse_charged",
+         "new_vehicle_to_eu",
+         "exempt_counted",
+         "exempt_other",
+         "business_asset_sale",
+         "business_real_estate",
+         "not_in_nl"
+        ],
+        "default": "taxable",
+        "description": "taxable: taxed in NL without the KOR, 0% export and intra-EU supplies included (counts). reverse_charged: the business's own supply taxed in NL with the VAT reverse-charged to a Dutch business customer, nationale verlegging (counts; KOR covers it). new_vehicle_to_eu: new means of transport sent to another member state (counts; never covered by the KOR, art. 25a lid 3 a). exempt_counted: exempt under art. 11 lid 1 a, b, i or j (real estate, rental, money, securities, credit, payments) or insurance, not ancillary (counts, no VAT). exempt_other: any other art. 11 exemption (does not count, no VAT). business_asset_sale: sale of a depreciable movable business asset (does not count, art. 25 lid 2 b; KOR covers it). business_real_estate: sale of real estate used in the business (does not count, outside the KOR). not_in_nl: place of supply outside NL (does not count)."
+       }
+      },
+      "required": [
+       "date",
+       "amount"
+      ]
+     },
+     "description": "An array, or the same array as a JSON string (for GET). This year's supplies including the one about to be invoiced; any order (counted by date, same-date ties in input order). Leave out private use and supplies the business receives with VAT reverse-charged to it: the Belastingdienst does not count them"
+    },
+    "kor_end_date": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 10,
+     "description": "First day without the KOR after an opt-out (wederopzegging) in year, from the Belastingdienst's letter (YYYY-MM-DD); supplies from that day are taxed (art. 25a lid 7)"
+    },
+    "kor_start_date": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 10,
+     "description": "Start date of the KOR from the Belastingdienst's confirmation (YYYY-MM-DD). A date on or before 1 January means in effect all year"
+    },
+    "registration_date": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 10,
+     "description": "Day the KOR registration reached the Belastingdienst (YYYY-MM-DD), in year or the year before; the start is derived from it. Not together with kor_start_date"
+    },
+    "tax_period": {
+     "type": "string",
+     "enum": [
+      "quarter",
+      "month"
+     ],
+     "default": "quarter",
+     "description": "VAT return period, used with registration_date"
+    },
+    "kor_ended_last_year": {
+     "type": "boolean",
+     "default": false,
+     "description": "true when this business's KOR ended (opt-out or limit passed) in the previous calendar year: no KOR this year (art. 25a lid 7 and 9)"
+    }
+   },
+   "required": [
+    "established_in_nl",
+    "year",
+    "previous_year_turnover",
+    "supplies"
+   ]
+  },
+  "input_example": {
+   "established_in_nl": true,
+   "year": 2026,
+   "previous_year_turnover": "18250.00",
+   "supplies": "[{\"date\":\"2026-03-14\",\"amount\":\"12000.00\"},{\"date\":\"2026-09-15\",\"amount\":\"7750.00\"},{\"date\":\"2026-09-16\",\"amount\":\"500.00\"}]"
+  },
+  "output_schema": {
+   "type": "object",
+   "properties": {
+    "ok": {
+     "type": "boolean"
+    },
+    "error": {
+     "type": "string"
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "verdict": {
+       "type": "string",
+       "enum": [
+        "within",
+        "ended",
+        "not_eligible",
+        "registration_not_yet_active"
+       ],
+       "description": "State at the latest supply in date order"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "enum": [
+         "opted_out",
+         "previous_year_over_limit",
+         "waiting_period",
+         "crossed_before_kor_start",
+         "threshold_exceeded",
+         "kor_not_started",
+         "within_limit",
+         "within_limit_after_start"
+        ]
+       }
+      },
+      "year": {
+       "type": "integer"
+      },
+      "limit": {
+       "type": "string"
+      },
+      "limit_rule": {
+       "type": "string"
+      },
+      "previous_year_turnover": {
+       "type": "string"
+      },
+      "previous_year_over_limit": {
+       "type": "boolean"
+      },
+      "kor_start": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "KOR start date as given or derived from registration_date; null when neither was given (assumed in effect before the year)"
+      },
+      "kor_in_effect_all_year": {
+       "type": "boolean",
+       "description": "true when the KOR start is on or before 1 January of year"
+      },
+      "kor_start_basis": {
+       "type": "string",
+       "enum": [
+        "kor_start_date",
+        "registration_date",
+        "assumed_before_year"
+       ]
+      },
+      "counted_turnover": {
+       "type": "string",
+       "description": "Jaaromzet in Nederland of all supplies given, in euro"
+      },
+      "headroom": {
+       "type": "string",
+       "description": "Euro left before the limit is passed, at most 20000.00; 0.00 once passed"
+      },
+      "crossing_supply": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "description": "The supply that took the counted turnover over EUR 20,000 (index into the input)"
+      },
+      "vat_due_from": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "description": "First supply in date order with status vat_due, with the reason (index into the input)"
+      },
+      "latest_supply": {
+       "type": "object"
+      },
+      "statuses": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "enum": [
+         "kor_exempt",
+         "vat_due",
+         "vat_reverse_charged",
+         "exempt_art11",
+         "real_estate",
+         "outside_nl",
+         "credit_note"
+        ]
+       },
+       "description": "One per input supply, in input order. vat_due: the KOR does not cover it and the normal rules apply (rate or 0%); vat_reverse_charged: not KOR-covered, VAT reverse-charged to the customer"
+      },
+      "kor_end": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "counts": {
+       "type": "object"
+      },
+      "notes": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "sources": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      }
+     }
+    },
+    "warnings": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "ok",
+    "warnings"
+   ]
+  },
+  "output_example": {
+   "ok": true,
+   "result": {
+    "verdict": "ended",
+    "reasons": [
+     "threshold_exceeded"
+    ],
+    "year": 2026,
+    "limit": "20000.00",
+    "limit_rule": "at most EUR 20,000.00 jaaromzet in Nederland in the previous and in the current calendar year; one cent more is over",
+    "previous_year_turnover": "18250.00",
+    "previous_year_over_limit": false,
+    "kor_start": null,
+    "kor_in_effect_all_year": true,
+    "kor_start_basis": "assumed_before_year",
+    "counted_turnover": "20250.00",
+    "headroom": "0.00",
+    "kor_end": null,
+    "crossing_supply": {
+     "index": 2,
+     "date": "2026-09-16",
+     "amount": "500.00",
+     "counted_turnover_after": "20250.00"
+    },
+    "vat_due_from": {
+     "index": 2,
+     "date": "2026-09-16",
+     "reason": "threshold_exceeded"
+    },
+    "latest_supply": {
+     "index": 2,
+     "date": "2026-09-16",
+     "status": "vat_due"
+    },
+    "statuses": [
+     "kor_exempt",
+     "kor_exempt",
+     "vat_due"
+    ],
+    "counts": {
+     "supplies": 3,
+     "counted": 3,
+     "kor_exempt": 2,
+     "vat_due": 1,
+     "credit_notes": 0
+    },
+    "notes": [
+     "Belastingdienst: deregistration from the KOR is due at once when turnover passes EUR 20,000; the crossing supply itself is taxed in full",
+     "After the KOR ends or the limit is passed, it cannot apply for the rest of that calendar year and the next (art. 25a lid 7 and lid 9)"
+    ],
+    "sources": [
+     {
+      "ref": "Wet OB 1968 (BWBR0002629, consolidation 2026-01-01) art. 25 lid 1 onderdeel a and lid 2 (jaaromzet in Nederland; asset and real estate sales left out)",
+      "read_on": "2026-12-09"
+     },
+     {
+      "ref": "Wet OB 1968 art. 25a lid 1 (EUR 20,000), lid 3 (new means of transport to another member state, business real estate), lid 4, lid 5 (four weeks), lid 7 (waiting period), lid 9 (exceeding ends the exemption from the supply that causes it)",
+      "read_on": "2026-12-09"
+     },
+     {
+      "ref": "Stb. 2023, 278 art. II lid 2 (2024 turnover over EUR 20,000: no KOR in 2025)",
+      "read_on": "2026-12-09"
+     },
+     {
+      "ref": "Belastingdienst: Voorwaarden voor deelname aan de KOR (own supplies with nationale verlegging count; supplies reverse-charged to the business do not)",
+      "read_on": "2026-12-09"
+     },
+     {
+      "ref": "Belastingdienst: Aanmelden voor de KOR (received by 3 March for 1 April, 2 June for 1 July, 2 September for 1 October, 3 December for 1 January)",
+      "read_on": "2026-12-09"
+     },
+     {
+      "ref": "Belastingdienst: Afmelden voor de KOR (the supply that crosses the limit is itself taxed in full)",
+      "read_on": "2026-12-09"
+     }
+    ]
+   },
+   "warnings": [
+    "No kor_start_date or registration_date given: the KOR is assumed to be in effect from 1 January 2026 or earlier",
+    "Information, not tax advice: the inspector can refuse or end the KOR by decision (art. 25a lid 5), and which supplies count depends on facts the type field summarises"
+   ]
+  }
+ },
+ {
+  "slug": "ccd-tx-decode",
+  "name": "Concordium transaction decoder and pre-sign check",
+  "description": "Offline decoder and pre-sign check for a Concordium account transaction (AccountTransactionV0): hex (0x optional) or standard base64, at most 160,000 bytes (330,000 characters), of the unsigned header and payload (what is signed) or a signed block item (kind 0, signature map, header, payload), optionally after version byte 0. White space is removed with a warning (one linear pass); encoding auto reads text of only hex digits (0x optional) as hex, so an odd length is odd_length, and anything else as base64; format auto tries versioned_block_item, block_item and unsigned and refuses ambiguous_format when more than one reads. Read strictly as concordium-base (getPayload, Cost.hs, ProtocolLevelTokens/CBOR.hs); checked against @concordium/web-sdk 12.1.1. Returns sender (base58check), nonce, energy, payload size, expiry (Unix seconds and ISO), signature count (never verified) and every payload field for transfer, transfer with memo, scheduled transfer (with or without memo), update contract, init contract, deploy module (version, size, module ref), register data, configure delegation, configure validator (proofs not checked), update credential keys, update credentials and token update (PLT CBOR operations transfer, mint, burn, allow/deny list add/remove, pause, unpause); CCD amounts as micro_ccd plus a 6-decimal ccd string. sign_digest = SHA-256(header || payload); transaction_hash = SHA-256(0x00 || signatures || header || payload), null when unsigned. energy_needed = 100 per signature (signature_count when unsigned, default 1) + 60 + payload size + the Cost.hs cost; a floor (energy_needed_exact false) for contracts, credential changes (1 existing credential assumed). valid false (refuse) when unreadable: empty, too_long, invalid_encoding, odd_length, non_canonical_base64, truncated, trailing_bytes, payload_size_mismatch, unknown_payload_type, unsupported_payload_type (legacy and encrypted types 4-8, 16-18, 23), unsupported_block_item_kind (1 credential deployment, 2 chain update, 3 sponsored v1), unknown_block_item_kind, unsupported_version, ambiguous_format, no_signatures, non_canonical_order (indices not strictly ascending), invalid_signature_length (not 64 bytes), invalid_bool, invalid_enum, invalid_bitmap, length_over_limit (memo or data over 256 bytes, token memos tagged or not, metadata URL over 2,048, wasm over 65,536 for v0 or 524,288 for v1, attribute over 31, token operations over 2,500 CBOR items: own limit), invalid_name (contract names outside ASCII 0x21-0x7E, over 100, or not init_name / contract.entrypoint), invalid_utf8, invalid_value (threshold 0, no keys, commission over 100,000 parts per 100,000, bad year-month, AR identity 0, uncompressed credential id), invalid_token_id (1-128 of A-Z a-z 0-9 - . %), invalid_token_operations (anything CBOR.hs decodeTokenOperation fails on: an unknown operation, an unexpected or missing field, a token holder with a map key other than 1 and 3, coin info other than {1: 919}, a map key that is neither text nor an integer, a non-text key where CBOR.hs reads text; the node rejects these, so they are refused, and an input-chosen name in reason_field is cut to at most 64 characters plus '...'), non_canonical_cbor (token operations not shortest and definite, or duplicate keys). refuse: credential_keys_change, credentials_change. review: deploy_module, init_contract, contract_update, validator_change, staking_change, scheduled_transfer, schedule_rejected (no releases, a zero release, timestamps not increasing, first release before now, to self or total over 2^64-1: the node rejects it and charges the fee), token_supply_change, token_list_update, token_pause, large_amount (a CCD amount, schedule total or stake of at least large_amount_ccd, default 10,000), large_token_amount (a token transfer of at least large_token_amount whole tokens, i.e. raw value >= large_token_amount x 10^decimals, default 10,000, the same scale as large_amount_ccd because a token's price is not known offline; mint and burn are already token_supply_change), transfer_to_self (same first 29 bytes as the sender, so aliases too), zero_address, memo_not_cbor, expired (expiry before now), expiry_far (more than 7,200 s after now), expiry_unchecked (no now given: the validity window is never assumed fine), energy_below_need, energy_far_above_need (over twice an exact need), energy_above_block_limit (over 3,000,000), nonce_zero. ok means none of these; nothing is read from the chain. Chains into ccd-address-check, ccd-amount-convert, ccd-memo-codec and presign-guard.",
+  "price": "$0.002",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "transaction": {
+     "type": "string",
+     "maxLength": 330000,
+     "description": "hex or base64 of the unsigned header and payload, or of a signed block item (optionally with version byte 0)"
+    },
+    "encoding": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "hex",
+      "base64"
+     ],
+     "default": "auto"
+    },
+    "format": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "unsigned",
+      "block_item",
+      "versioned_block_item"
+     ],
+     "default": "auto"
+    },
+    "now": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991,
+     "description": "current Unix time in seconds, for the expiry checks; without it expiry_unchecked"
+    },
+    "signature_count": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 65025,
+     "default": 1,
+     "description": "signatures assumed for energy_needed of unsigned input"
+    },
+    "large_amount_ccd": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 18446744073709,
+     "default": 10000,
+     "description": "CCD threshold for large_amount"
+    },
+    "large_token_amount": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991,
+     "default": 10000,
+     "description": "whole-token threshold for large_token_amount on token transfers"
+    }
+   },
+   "required": [
+    "transaction"
+   ]
+  },
+  "input_example": {
+   "transaction": "00010001000040777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777771111111111111111111111111111111111111111111111111111111111111111000000000000000700000000000001f500000029000000006933c5980322222222222222222222222222222222222222222222222222222222222222220000000000bebc20",
+   "now": 1765000000
+  },
+  "output_schema": {
+   "type": "object",
+   "properties": {
+    "ok": {
+     "type": "boolean"
+    },
+    "error": {
+     "type": "string"
+    },
+    "warnings": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "valid": {
+       "type": "boolean"
+      },
+      "reason": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "first invalid code; null when valid"
+      },
+      "reason_field": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "reason_offset": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "description": "byte offset of the problem"
+      },
+      "verdict": {
+       "type": "string",
+       "enum": [
+        "ok",
+        "review",
+        "refuse"
+       ]
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "code": {
+          "type": "string",
+          "description": "a code named in the description"
+         },
+         "severity": {
+          "type": "string",
+          "enum": [
+           "review",
+           "refuse"
+          ]
+         },
+         "field": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "count": {
+          "type": "integer"
+         }
+        }
+       }
+      },
+      "format": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "unsigned",
+        "block_item",
+        "versioned_block_item",
+        null
+       ]
+      },
+      "encoding": {
+       "type": "string",
+       "enum": [
+        "hex",
+        "base64"
+       ]
+      },
+      "byte_length": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "signed": {
+       "type": "boolean"
+      },
+      "signature_count": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "signature_credentials": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "signatures": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "signatures_truncated": {
+       "type": "boolean"
+      },
+      "sender": {
+       "type": "string",
+       "description": "base58check account address"
+      },
+      "nonce": {
+       "type": "string"
+      },
+      "energy": {
+       "type": "string"
+      },
+      "payload_size": {
+       "type": "integer"
+      },
+      "expiry": {
+       "type": "string",
+       "description": "Unix seconds"
+      },
+      "expiry_time": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "energy_needed": {
+       "type": "string"
+      },
+      "energy_needed_exact": {
+       "type": "boolean"
+      },
+      "energy_signatures_assumed": {
+       "type": "integer"
+      },
+      "sign_digest": {
+       "type": "string",
+       "description": "64 hex, SHA-256(header || payload)"
+      },
+      "transaction_hash": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "64 hex; null for unsigned input"
+      },
+      "payload": {
+       "type": "object",
+       "description": "type_id, type and the fields of that type; amounts as {micro_ccd, ccd}; lists capped (20 token operations, 5 credentials, 10 attributes, 4,096 parameter bytes)",
+       "properties": {
+        "type_id": {
+         "type": "integer"
+        },
+        "type": {
+         "type": "string"
+        },
+        "to": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "micro_ccd": {
+           "type": "string"
+          },
+          "ccd": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      },
+      "standard": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "required": [
+    "ok",
+    "warnings"
+   ]
+  },
+  "output_example": {
+   "ok": true,
+   "result": {
+    "valid": true,
+    "reason": null,
+    "reason_field": null,
+    "reason_offset": null,
+    "verdict": "ok",
+    "reasons": [],
+    "format": "block_item",
+    "byte_length": 172,
+    "signed": true,
+    "signature_count": 1,
+    "signature_credentials": 1,
+    "signatures": [
+     {
+      "credential": 0,
+      "key": 0
+     }
+    ],
+    "signatures_truncated": false,
+    "sender": "35G83kEaPTNk9DkdkbXtGyRiBvZpxAbqgYSzdLMfJLkKwHU7TE",
+    "nonce": "7",
+    "energy": "501",
+    "payload_size": 41,
+    "expiry": "1765000600",
+    "expiry_time": "2025-12-06T05:56:40.000Z",
+    "energy_needed": "501",
+    "energy_needed_exact": true,
+    "energy_signatures_assumed": 1,
+    "sign_digest": "07fe3e9ebc76e4ef39dea673f68652621987a025d5f5bc1c03e48ff87ed8feef",
+    "transaction_hash": "e133e897c4e402adaa95e041b6e02b1e63510aaaf07ba612aede1b74028f4e54",
+    "payload": {
+     "type_id": 3,
+     "type": "transfer",
+     "to": "3Cn4s3SJMEXMTroMva4pEM5WGER1CVKtj1nk6ypKwg7AJV6JqA",
+     "amount": {
+      "micro_ccd": "12500000",
+      "ccd": "12.500000"
+     }
+    },
+    "standard": "concordium-base getPayload and Cost.hs; @concordium/web-sdk 12.1.1 AccountTransactionV0",
+    "encoding": "hex"
+   },
+   "warnings": [
+    "The text is valid hex and could also be base64; it was read as hex.",
+    "Signatures (1) are counted, never verified.",
+    "Offline decode: balances, nonces, contract code and token rules are not read from the chain."
+   ]
+  }
+ },
+ {
+  "slug": "money-format",
+  "name": "Money amount formatter and parser (nl, de, fr, en locales)",
+  "description": "Formats an exact money amount for one of six locales (nl-NL, nl-BE, de-DE, fr-FR, en-GB, en-US) and parses such text back. format: amount is a decimal string ('-', digits, '.', digits; at most 64 characters; no exponent, comma or '+') or amount_minor an integer string of minor units; exact far beyond 2^53. The amount is rounded to the ISO 4217 minor units of the currency (ISO 4217 list one, SIX, 2026-09-17: 165 codes, e.g. EUR 2, JPY 0, BHD/KWD/IQD 3, CLF 4; XAU, XDR etc. give no_minor_units). rounding: half_up (default, ties away from zero, ICU halfExpand), half_even (ICU halfEven) or none, the strict mode of the amounts kit (never rounds: valid:false rounding_needed when the amount has more decimals than the minor units); rounded and rounding_difference say when rounding changed the value. Output: formatted (exactly Node.js 22 Intl.NumberFormat with style currency, the same currencyDisplay and currencySign, and min/max fraction digits = ISO minor units), formatted_plain_spaces (U+00A0 and U+202F replaced by ASCII spaces), every non-ASCII character with its code point, Intl-style parts and currency_position. display: symbol (default), narrow_symbol, code or name (CLDR plural name, e.g. 1,00 euro / 2,00 euros in fr-FR). sign_style accounting puts negatives in parentheses where CLDR does (nl, fr, en; de-DE keeps the minus; names always use the minus). Locale data: CLDR 48.0 in ICU 78.3 (Node.js 22.23.5), embedded. Differences from Intl's defaults: ISO minor units instead of CLDR display digits for 16 codes such as HUF, IDR, PKR (2 vs 0) and IQD (3 vs 0), with a warning; a JSON number amount is refused (a float is not exact). Like Intl, a negative amount that rounds to zero keeps its minus sign in the text (amount is 0, with a warning). Cash rounding (CHF 0.05) is not applied. parse: text (at most 200 characters) in the given locale, or without locale in all six, to the exact amount and currency. The number must use the locale's own separators (fr-FR groups with U+202F, U+00A0 or a space) with groups of three; grouping may be left out. The currency is an ISO code (any case), the locale's symbol or narrow symbol, or its currency name (singular or plural, any case). status ok only for exactly one reading; review for: separators of another locale or after the decimal separator, bad grouping, readings that differ between locales without a locale (1.234 is 1234 in de-DE and 1.234 in en-US), a symbol, narrow symbol or name that means another currency in any of the six locales ($, \u00a3, \u00a5, C$ = NIO in en-US but CAD in nl-NL, K, L; only a currency parameter in that set makes it ok; \u20ac is EUR everywhere), no currency in the text without a currency parameter, a currency other than the currency parameter, more decimals than the minor units, parentheses in de-DE; invalid for text that is not an amount or a minus where no CLDR pattern of the locale puts it (only first, directly before the digits, or in nl between a leading currency and the digits; never inside a currency text or after the number).",
+  "price": "$0.001",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "operation": {
+     "type": "string",
+     "enum": [
+      "format",
+      "parse"
+     ],
+     "default": "format",
+     "description": "format (default): amount to text; parse: text to amount"
+    },
+    "amount": {
+     "type": "string",
+     "maxLength": 64,
+     "description": "format: exact decimal string, e.g. \"-1234.5\"; '.' is the decimal separator"
+    },
+    "amount_minor": {
+     "type": "string",
+     "maxLength": 64,
+     "description": "format, instead of amount: integer minor units, e.g. \"123450\" = EUR 1234.50"
+    },
+    "currency": {
+     "type": "string",
+     "pattern": "^[A-Z]{3}$",
+     "description": "ISO 4217 code. Required for format; parse: optional hint that picks or checks the currency"
+    },
+    "locale": {
+     "type": "string",
+     "enum": [
+      "nl-NL",
+      "nl-BE",
+      "de-DE",
+      "fr-FR",
+      "en-GB",
+      "en-US"
+     ],
+     "description": "Required for format; parse: optional (without it all six must agree)"
+    },
+    "display": {
+     "type": "string",
+     "enum": [
+      "symbol",
+      "narrow_symbol",
+      "code",
+      "name"
+     ],
+     "default": "symbol",
+     "description": "format: currency symbol (default), narrow symbol, ISO code or plural currency name"
+    },
+    "sign_style": {
+     "type": "string",
+     "enum": [
+      "standard",
+      "accounting"
+     ],
+     "default": "standard",
+     "description": "format: minus sign, or accounting parentheses where the locale uses them"
+    },
+    "rounding": {
+     "type": "string",
+     "enum": [
+      "half_up",
+      "half_even",
+      "none"
+     ],
+     "default": "half_up",
+     "description": "format: to the ISO 4217 minor units; half_up = ties away from zero; none = strict, never rounds"
+    },
+    "text": {
+     "type": "string",
+     "maxLength": 200,
+     "description": "parse: the formatted amount, e.g. \"1.234,56 \u20ac\" or \"(\u20ac1,234.56)\""
+    }
+   },
+   "required": []
+  },
+  "input_example": {
+   "operation": "format",
+   "amount": "1234",
+   "currency": "GBP",
+   "locale": "en-GB"
+  },
+  "output_schema": {
+   "type": "object",
+   "properties": {
+    "ok": {
+     "type": "boolean"
+    },
+    "error": {
+     "type": "string"
+    },
+    "warnings": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "valid": {
+       "type": "boolean"
+      },
+      "reason": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "null when valid. format: invalid_currency_code, unknown_currency, no_minor_units, too_long, empty_amount, plus_sign, exponent_notation, comma_not_allowed, multiple_dots, not_a_decimal, not_an_integer, rounding_needed. parse: too_long, empty_text, invalid_currency_code, unknown_currency, no_minor_units, no_digits, unbalanced_parentheses, multiple_signs, text_on_both_sides, not_a_money_amount, separator_not_of_locale, separator_after_decimal, separator_at_edge, sign_position, bad_grouping, leading_zero, not_a_number_in_any_supported_locale, ambiguous_without_locale, ambiguous_currency, unknown_currency_text, no_currency_in_text, currency_mismatch, more_decimals_than_minor_units, parentheses_not_used_in_locale"
+      },
+      "status": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "operation": {
+       "type": "string"
+      },
+      "locale": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "currency": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "display": {
+       "type": "string"
+      },
+      "sign_style": {
+       "type": "string"
+      },
+      "rounding_mode": {
+       "type": "string"
+      },
+      "minor_units": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "amount": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "amount_minor": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "input_amount": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "rounded": {
+       "type": "boolean"
+      },
+      "rounding_difference": {
+       "type": "string"
+      },
+      "formatted": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "formatted_plain_spaces": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "non_ascii_characters": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "char": {
+          "type": "string"
+         },
+         "code_point": {
+          "type": "string"
+         },
+         "name": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "count": {
+          "type": "integer"
+         }
+        }
+       }
+      },
+      "parts": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "type": {
+          "type": "string"
+         },
+         "value": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "currency_position": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "intl_default_fraction_digits": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "currency_source": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "negative": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "matched_locales": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "readings": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "locale": {
+          "type": "string"
+         },
+         "amount": {
+          "type": "string"
+         },
+         "currency": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "status": {
+          "type": "string"
+         },
+         "reason": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        }
+       }
+      },
+      "currency_candidates": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "currency_candidates_total": {
+       "type": "integer"
+      },
+      "standard": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "valid",
+      "reason",
+      "operation"
+     ]
+    }
+   },
+   "required": [
+    "ok",
+    "warnings"
+   ]
+  },
+  "output_example": {
+   "ok": true,
+   "result": {
+    "valid": true,
+    "reason": null,
+    "operation": "format",
+    "locale": "en-GB",
+    "currency": "GBP",
+    "display": "symbol",
+    "sign_style": "standard",
+    "rounding_mode": "half_up",
+    "minor_units": 2,
+    "amount": "1234.00",
+    "amount_minor": "123400",
+    "input_amount": "1234",
+    "rounded": false,
+    "rounding_difference": "0",
+    "formatted": "\u00a31,234.00",
+    "formatted_plain_spaces": "\u00a31,234.00",
+    "non_ascii_characters": [
+     {
+      "char": "\u00a3",
+      "code_point": "U+00A3",
+      "name": null,
+      "count": 1
+     }
+    ],
+    "parts": [
+     {
+      "type": "currency",
+      "value": "\u00a3"
+     },
+     {
+      "type": "integer",
+      "value": "1"
+     },
+     {
+      "type": "group",
+      "value": ","
+     },
+     {
+      "type": "integer",
+      "value": "234"
+     },
+     {
+      "type": "decimal",
+      "value": "."
+     },
+     {
+      "type": "fraction",
+      "value": "00"
+     }
+    ],
+    "currency_position": "before",
+    "intl_default_fraction_digits": 2,
+    "standard": "ISO 4217 list one (SIX, 2026-09-17); CLDR 48.0 in ICU 78.3 (Node.js 22.23.5 Intl)"
+   },
+   "warnings": []
+  }
+ }
+]
