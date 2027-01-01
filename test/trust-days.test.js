@@ -43,6 +43,7 @@ function world({ scans, pushes, releases = {}, breakUpload = () => false, api = 
     const u = new URL(url), method = o.method || 'GET';
     if (u.host === 'raw.githubusercontent.com') {
       const [, , , commit, ...rest] = u.pathname.split('/');
+      if (scans[commit]?.down) return new Response('', { status: 503 });
       const body = scans[commit]?.files[rest.join('/')];
       return body === undefined ? new Response('', { status: 404 }) : new Response(body);
     }
@@ -50,6 +51,7 @@ function world({ scans, pushes, releases = {}, breakUpload = () => false, api = 
     assert.equal(o.headers.authorization, 'Bearer t');
     const p = u.pathname.replace('/repos/Fizzl13/x402-doctor', '');
     if (api[p]) return api[p]();
+    if (p === '/activity') assert.equal(u.searchParams.get('ref'), 'refs/heads/trust-data');
     if (p === '/activity') return json(pushes.map(([timestamp, after]) => ({ timestamp, after })));
     if (p.startsWith('/releases/tags/')) { const tag = p.slice(15); return stored.has(tag) ? json({ id: idOf(tag) }) : json({ message: 'Not Found' }, 404); }
     if (p === '/releases' && method === 'POST') { const b = JSON.parse(o.body); stored.set(b.tag_name, []); tagById.set(++id, b.tag_name); stored.get(b.tag_name).release = b; return json({ id }, 201); }
@@ -61,7 +63,8 @@ function world({ scans, pushes, releases = {}, breakUpload = () => false, api = 
       assert.equal(u.host, 'uploads.github.com');
       const name = u.searchParams.get('name'), list = stored.get(tagById.get(Number(assets[1])));
       if (list.some((a) => a.name === name)) return json({ message: 'already_exists' }, 422);
-      const a = { id: ++id, name, state: breakUpload(name) ? 'starter' : 'uploaded', size: o.body.length, body: o.body };
+      const broken = breakUpload(name);
+      const a = { id: ++id, name, state: broken === 'starter' ? 'starter' : 'uploaded', size: o.body.length - (broken === 'short' ? 1 : 0), body: o.body };
       list.push(a);
       return json({ id: a.id, name, state: a.state, size: a.size }, 201);
     }
@@ -116,12 +119,37 @@ test('a day GitHub no longer has: a warning when it is old, an error this week, 
   assert.deepEqual(await days(w, anchorsOf(now, recent, old)).run(), { done: ['2027-01-01'], failed: ['2026-12-30'], gone: ['2026-11-20'] });
 });
 
+test('a scan pushed after midnight; a fault on an old day is no missing day', async () => {
+  const a = scan('2026-12-01'), b = scan('2026-12-02'), pushes = [['2026-12-02T05:13:23Z', sha1('b')], ['2026-12-02T00:20:00Z', sha1('a')]];
+  const given = { scans: { [sha1('a')]: a, [sha1('b')]: b }, pushes };
+  assert.deepEqual(await days(world(given), anchorsOf(b, a)).run(), { done: [a.day, b.day], failed: [], gone: [] });
+  // Its commit cleaned up, and only the next day's left: gone. Refused by GitHub, or other records than on chain: failed.
+  assert.deepEqual(await days(world({ scans: { [sha1('b')]: b }, pushes }), anchorsOf(b, a)).run(), { done: [b.day], failed: [], gone: [a.day] });
+  assert.deepEqual(await days(world({ scans: { [sha1('a')]: { down: true }, [sha1('b')]: b }, pushes }), anchorsOf(a)).run(), { done: [], failed: [a.day], gone: [] });
+  const refused = world({ ...given, api: { '/releases': () => new Response('{}', { status: 403 }) } });
+  assert.deepEqual(await days(refused, anchorsOf(b, a)).run(), { done: [], failed: [a.day, b.day], gone: [] });
+  assert.deepEqual(await days(world(given), anchorsOf({ ...a, root: 'f'.repeat(64) })).run(), { done: [], failed: [a.day], gone: [] });
+});
+
+test('the job asks for every anchor, and is red only when a day failed', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const { main } = require('../scripts/trust-days');
+  const code = (r) => main([], {}, { run: async () => ({ done: [], failed: [], gone: [], ...r }) });
+  assert.deepEqual([await code({}), await code({ gone: ['2026-11-20'] }), await code({ done: ['2027-01-01'], failed: ['2026-12-30'] })], [0, 0, 1]);
+  let asked;
+  await createTrustDays({ token: 't', fetchImpl: () => assert.fail(), anchors: async (o) => { asked = o; return []; } }).run();
+  assert.ok(asked.limit >= 1000, 'a year of anchors has more transactions than the usual twenty');
+});
+
 test('an upload that broke off is done again; a finished file is never touched', async () => {
   const a = scan('2026-12-30'), b = scan('2026-12-31');
   const kept = { id: 1, name: fileOf(a.day), state: 'uploaded', size: 3, body: Buffer.from('old') }, half = { id: 2, name: fileOf(b.day), state: 'starter', size: 0 };
-  let broken = true;
+  let broken = 'starter';
   const w = world({ scans: { [sha1('a')]: a, [sha1('b')]: b }, pushes: [['2026-12-31T05:13:23Z', sha1('b')], ['2026-12-30T05:13:23Z', sha1('a')]], releases: { 'trust-records-2026-12': [kept, half] }, breakUpload: () => broken });
   assert.deepEqual((await days(w, anchorsOf(b, a)).run()).failed, [b.day], 'broke off again');
+  broken = 'short';
+  assert.deepEqual((await days(w, anchorsOf(b, a)).run()).failed, [b.day]);
+  assert.deepEqual(w.stored.get('trust-records-2026-12').map((f) => f.name), [fileOf(a.day)], 'a file of the wrong size does not stay');
   broken = false;
   assert.deepEqual((await days(w, anchorsOf(b, a)).run()).done, [b.day]);
   const files = w.stored.get('trust-records-2026-12');
