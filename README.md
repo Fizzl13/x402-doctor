@@ -608,7 +608,7 @@ ML-DSA-65 (NIST FIPS 204), in the Agent OS `pq-hybrid-v1` format: the signature 
 anchor files live in a private repository; this serves the day's root, its Concordium transaction, the envelope and
 Doctor's own check of it.
 
-- `GET /api/v1/anchor-pq?kind=trust&day=2026-12-18` → `{ kind, day, root, tx, pq_cosignature: { algorithm, nistFips, domainPrefix, classicalPayloadDigest, publicKeyBase64Url, signatureBase64Url, signedAt, keyId }, check: { valid, algorithm, key_id } }`; 404 with `pq_cosignature: null` and a `reason` for a day without one (not yet, none that day, before the first one, or still to come); 503 when the server has no read token.
+- `GET /api/v1/anchor-pq?kind=trust&day=2026-12-18` → `{ kind, day, root, tx, pq_cosignature: { algorithm, nistFips, domainPrefix, classicalPayloadDigest, publicKeyBase64Url, signatureBase64Url, signedAt, keyId }, check: { valid, algorithm, key_id } }`; 404 with `pq_cosignature: null` and a `reason` for a day without one (not yet, none that day, before the first one, still to come, or anchored without a cosignature); 503 when the server has no read token.
 - Check it yourself: `classicalPayloadDigest` must equal `root`, and the root must be the one in the Concordium transaction `tx`; verify the ML-DSA-65 signature over `domainPrefix + root` with the public key (Agent OS `verifyPqArtifactCosignature`, or `@noble/post-quantum` `ml_dsa65.verify`). The key id is SHA-256 of the public key bytes.
 
 ### Lock destinations: `POST /api/v1/concordium/destinations` (free)

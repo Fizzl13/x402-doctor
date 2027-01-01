@@ -100,7 +100,8 @@ test('anchor pq: "yet" only while an anchor can still come', async () => {
   assert.match(await why('trust', '2026-12-21', '2026-12-20T23:59:59Z'), /still to come/);
   assert.match(await why('trust', '2026-11-10', '2026-12-20T00:00:00Z'), /the first one is of 2026-11-11/);
   assert.match(await why('delivery', '2026-12-15', '2026-12-20T00:00:00Z'), /the first one is of 2026-12-16/);
-  await assert.rejects(why('trust', '2026-13-45', '2026-12-20T00:00:00Z'), { status: 400 });
+  for (const day of ['2026-13-45', '2026-11-31', '2027-02-29']) await assert.rejects(why('trust', day, '2026-12-20T00:00:00Z'), { status: 400 }, day);
+  assert.match(await why('trust', '2028-02-29', '2026-12-20T00:00:00Z'), /still to come/);
 });
 
 test('anchor pq: misses are cached for 10 minutes, then asked again', async () => {
