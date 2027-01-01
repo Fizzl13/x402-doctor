@@ -812,7 +812,7 @@ test('x402-list.com: only the records of services it has more of than the other 
     ['https://more.example/v1/b', undefined, false, 'The service'],
   ]);
   urls.length = 0;
-  assert.equal((await run({}, { maxRecords: 1 })).length, 1);
+  assert.equal((await run({}, { maxRecords: 1, now: () => 0 })).length, 1); // a fixed day: which service gets the place goes round by day
   assert.equal(urls.length, 3, 'two pages and one record');
   // More services than places: half of the places go round by day, and none is always left out.
   const warned = console.warn; const said = []; console.warn = (l) => said.push(l);
