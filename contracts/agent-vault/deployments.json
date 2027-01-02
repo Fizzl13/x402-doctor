@@ -6,11 +6,13 @@
     "block": 79864869,
     "transactions": [
       "0x63fb0bbcf1e624082d8c2343214a5c858a2573636b33367ee485ad3dae6e45e5",
-      "0x3b16d8fa596363b6810d178ede7aefeab347b38a82f497362dbb97be1fb091d0"
+      "0x3b16d8fa596363b6810d178ede7aefeab347b38a82f497362dbb97be1fb091d0",
+      "0x04a5372d096bc8b8a9f8262ba58317ef79b0c8efa6a93602960f7d8a76bfd609"
     ],
     "demo": {
       "vault": "0x1676bbb923003334085b84828c0418ac72aa461f",
       "agent_key": "0x139a816e39197ff6d0315cf98776017e93d06ef56b847945fa9f3db8bf0acd8d"
-    }
+    },
+    "badge": "0xA27B97A348236ef919ce22E1855de9a92503b4dD"
   }
 }
