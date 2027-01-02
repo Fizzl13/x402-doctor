@@ -27,6 +27,7 @@ const { securityHeaders } = require('./lib/security-headers');
 const { securityTxtRoute } = require('./lib/security-txt');
 const path = require('path');
 const express = require('express');
+const http = require('node:http');
 // Every async route handler's rejection goes to next(err), so one failing request can't stop the server.
 require('./lib/async-routes').catchAsyncRoutes(express);
 // Every payTo with the payee delegation the agent wallet of agent #988891 (0x2c7c…128b) signed on 30 Oct 2026 for a
@@ -1161,7 +1162,8 @@ if (require.main === module) {
   const app = createBuyApp({ env, paywall, resourceServer, deps: { quotes, signer } });
   app.errorReporter.installProcessHooks();
   const port = Number(env.PORT) || 3000;
-  app.listen(port, () => console.log(`fizzl-buy on :${port}`));
+  // All headers of a request together. Node stops at 16 KB (431), and a payment with post-quantum signatures can be larger.
+  http.createServer({ maxHeaderSize: 32 * 1024 }, app).listen(port, () => console.log(`fizzl-buy on :${port}`));
 }
 
 module.exports = { createBuyApp, buyFacilitators, routesFor, networksText, openApi, PRICE_USD, CAP_USD, BUY_ROUTE, PAY_ROUTE, PAY_CAP_USD };
