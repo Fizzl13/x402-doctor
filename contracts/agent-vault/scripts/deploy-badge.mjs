@@ -19,9 +19,13 @@ const client = await connect();
 const before = await problems(where, { contracts });
 if (before.length) fail(before.join("; "));
 // deployments.json only knows of a badge contract after a pull request. The chain knows at once.
-for (const node of nodes()) for (let n = await node.getTransactionCount({ address: account.address }), i = Math.max(0, n - 100); i < n; i++) {
-  const badge = getContractAddress({ from: account.address, nonce: BigInt(i) });
-  if (((await node.getCode({ address: badge })) ?? "0x") !== "0x" && !(await problems({ ...where, badge }, { contracts, clients: [node] })).length) fail(`there is a badge contract already, and deployments.json doesn't have it yet: ${badge}`);
+for (const node of nodes()) {
+  const n = await node.getTransactionCount({ address: account.address });
+  if (await node.getTransactionCount({ address: account.address, blockTag: "pending" }) > n) fail("a transaction of this account is still on its way: it can be this very deployment. Look at the account on the explorer, and try again when it is in a block");
+  for (let i = Math.max(0, n - 100); i < n; i++) {
+    const badge = getContractAddress({ from: account.address, nonce: BigInt(i) });
+    if (((await node.getCode({ address: badge })) ?? "0x") !== "0x" && !(await problems({ ...where, badge }, { contracts, clients: [node] })).length) fail(`there is a badge contract already, and deployments.json doesn't have it yet: ${badge}`);
+  }
 }
 const made = await send(client, account, { data: encodeDeployData({ abi: VaultBadge.abi, bytecode: VaultBadge.bytecode, args: [where.code] }) }, { what: "badge", cap, dryRun });
 if (dryRun) { console.log("dry run: nothing sent"); process.exit(0); }

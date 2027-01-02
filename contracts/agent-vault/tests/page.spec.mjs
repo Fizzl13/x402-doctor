@@ -620,7 +620,7 @@ test("another vault doesn't show the badge of the one before, not even for a mom
 
 // ---- a vault that the factory didn't make
 
-const trapFor = async (p, vault) => { const s = await p.state(vault); return p.ask.alone(() => p.w.deploy(Trap, [p.code, s.ownerHash, s.rules, thief.address])); };
+const trapFor = async (p, vault) => { const s = await p.state(vault); return p.ask.alone(async () => { const trap = await p.w.deploy(Trap, [p.code, s.ownerHash, s.rules, thief.address]); p.ask.made(trap); return trap; }); };
 test("a vault that somebody made without the factory, for your key: no word about adding money, no badge, and a way out for what is in it", async () => {
   const p = await open({ sender: true }), real = await newVault(p), trap = await trapFor(p, real); await p.mint(trap, usd(5));
   p.$("at").value = trap; await p.press("open"); await until(() => !/^Checking/.test(p.text("whose")));
@@ -628,6 +628,7 @@ test("a vault that somebody made without the factory, for your key: no word abou
   warned(); await p.give("keyfile", p.key); warned(); assert.equal(p.text("intoat"), real, "its address is not shown as the place for money");
   p.$("fundby").value = "1"; await p.press("fund"); assert.match(p.text("actout"), /Send nothing to it/); assert.equal(p.sent().length, 0);
   const n = p.posts.length; await p.press("badge"); assert.match(p.text("badgeout"), /didn't make this vault.*Nothing was signed/); assert.equal(p.posts.length, n);
+  p.solana = () => assert.fail("no wallet is asked"); await p.press("link"); assert.match(p.text("actout"), /Nothing was linked/);
   p.$("outto").value = TO; p.$("outby").value = "5"; await p.press("out"); await p.press("out"); assert.equal(await p.balance(TO), usd(5)); warned();
   p.$("at").value = real; await p.press("open"); await until(() => /^Whoever adds money/.test(p.text("whose"))); await p.give("keyfile", p.key); assert.deepEqual([p.$("whose").hidden, p.$("addmoney").hidden], [true, false]);
 });
@@ -641,5 +642,18 @@ test("as long as it isn't known who made a vault the page doesn't ask for money,
   q.$("at").value = tx.vault; await q.press("open"); await until(() => /could not check who made/.test(q.text("whose"))); assert.equal(q.$("addmoney").hidden, true);
   let n = 0; q.hook = (m) => (m === "eth_getCode" && n++ === 1 ? "0x" : undefined); // one node has the vault, the next doesn't have it yet
   await q.press("open"); await until(() => n > 1 && /could not check who made/.test(q.text("whose"))); await new Promise((r) => setTimeout(r, 20));
+  q.hook = (m) => (m === "eth_getLogs" ? [] : undefined); // and a node that has the vault, but not its events yet, says nothing against it
+  await q.press("open"); await until(() => /could not check who made/.test(q.text("whose")));
+  q.hook = (m, a) => (m === "eth_getLogs" && a.address.toLowerCase() === q.w.factory.toLowerCase() ? [] : undefined); // a wrong no doesn't stay either
+  await q.press("open"); await until(() => /^Send nothing to this vault/.test(q.text("whose")));
   q.hook = () => {}; await q.press("open"); await until(() => /^Whoever adds money/.test(q.text("whose")));
+});
+
+test("a badge that is there later than a stop doesn't show the agent as running again, also when a node is behind", async () => {
+  const p = await open({ sender: true }), vault = await newVault(p), old = new Map(); let behind = false; const READS = ["rules()", "ownerNonce()"].map((f) => toFunctionSelector(f));
+  p.hook = async (m, a, real) => { if (m !== "eth_call" || !READS.includes(a.data)) return undefined; if (behind) return old.get(a.data); const said = await real(); if (!old.has(a.data)) old.set(a.data, said); return said; };
+  await p.press("open"); await p.give("keyfile", p.key);
+  let answer; const asked = new Promise((r) => { p.sign = (real) => { r(); return new Promise((go) => { answer = () => go(real()); }); }; });
+  const first = p.press("badge"); await asked; await p.press("stop"); assert.match(p.text("facts"), /stopped: nobody can pay/);
+  behind = true; answer(); await first; assert.match(p.text("badgeout"), /^The badge is in the wallet/); assert.match(p.text("facts"), /stopped: nobody can pay/); await until(() => /has it since/.test(p.text("facts"))); assert.ok(vault);
 });

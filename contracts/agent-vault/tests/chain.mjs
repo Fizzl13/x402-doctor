@@ -55,7 +55,9 @@ export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
   let turn = Promise.resolve(); // one at a time: the EVM in memory has one state
   const next = (what) => (turn = turn.catch(() => {}).then(what));
   // alone: something the test itself does to the EVM, not in the middle of a question of the page (which is taken back after)
-  return Object.assign((...q) => next(() => answer(...q)), { alone: next });
+  // made: a vault that came without the factory, in block 1, with the event that its first code gives
+  const made = (vault) => { came.set(vault.toLowerCase(), 1n); sent.set(vault, { status: "0x1", logs: [{ address: vault.toLowerCase(), topics: [keccak256(toHex("Created(bytes32)")), pad("0x1")], data: "0x", logIndex: "0x0", transactionHash: vault, blockNumber: "0x1" }] }); };
+  return Object.assign((...q) => next(() => answer(...q)), { alone: next, made });
 }
 
 /** What x402 Doctor's /api/v1/vault/list would say about this world. The key of the demo's agent is the one of world.mjs. */

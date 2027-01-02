@@ -184,7 +184,7 @@ contract VaultBadge {
         bytes memory where = _hex(bytes.concat(bytes20(vault)));
         bytes memory json = bytes.concat(
             '{"name":"Agent vault ', _short(where), '","description":"On ', day,
-            " X Layer checked that this wallet and the owner key of an agent vault had signed for each other. That owner key is post-quantum (ML-DSA-65). This badge can't be transferred. It says nothing about the money or the rules of the vault, and the wallet itself still has an ordinary key.",
+            " X Layer checked that this wallet and the owner key of an agent vault had signed for each other. That owner key is post-quantum (ML-DSA-65). This badge can't be transferred. It says nothing about the money or the rules of the vault, and it doesn't make the wallet itself post-quantum.",
             '","external_url":"https://x402-doctor.fizzl.eu/vault#', where
         );
         json = bytes.concat(

@@ -140,6 +140,7 @@
   }
 
   // Did my factory make this vault? Anybody can make one with the same code and your key, and keep a way to its money. true, false, or null: not known now.
+  // A yes stays. A no is asked again at the next Look.
   const ours = new Map(), asking = new Map();
   function fromFactory(vault) {
     if (ours.has(vault)) return Promise.resolve(ours.get(vault));
@@ -412,6 +413,7 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     say($('openout'), 'soft', 'Reading X Layer…');
     const state = await W.readVault(ask, address, { code });
     if (!state) { $('mine').hidden = true; mine = key = null; throw new Error('There is no vault of this kind at that address.'); }
+    if (!ours.get(state.vault)) ours.delete(state.vault);
     asked = ''; await show(state);
   }
   // After a transaction: the vault as it is now. A node can be a block behind, or not answer: that takes nothing away from what happened.
@@ -528,6 +530,7 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
   async function link(vault, k, unlink) {
     // Whoever has the agent's key uses the free checks of a linked wallet, and the key of the demo is public.
     if (!unlink && vault.toLowerCase() === list?.demo?.vault?.toLowerCase()) throw new Error('Not this vault: the key of its agent is public, so everybody would use up the free checks of your wallet.');
+    if (!unlink && !(await fromFactory(vault))) throw new Error('My factory didn\'t make this vault, or this page could not check it now. Nothing was linked.');
     let wallet = null, sol = null;
     const no = (e) => { throw e?.code === 4001 ? new Error('You said no in your wallet. Nothing changed.') : e; };
     if (!unlink) { // ending a link takes the vault's key alone
@@ -575,14 +578,14 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     }
     if (there && !right(there)) throw Object.assign(new Error('Another change of this badge came first. Press Look to see how it is now.'), { hash: hash ?? unsure?.hash });
     if (!there && unsure) throw unsure;
-    if (mine?.vault === vault) { const s = await W.readVault(ask, vault, { code: at.code }).catch(() => null); if (s && mine?.vault === vault) await show(s); }
+    if (mine?.vault === vault) { const s = await W.readVault(ask, vault, { code: at.code }).catch(() => null); if (mine?.vault === vault) await show(s && s.ownerNonce >= mine.ownerNonce ? s : mine); } // a node that is behind would show a stopped agent as running
     done(vault, text, hash, there, $('badgeout'));
   }
   // The vault and its badge as they are now: what both sign rests on it.
   async function forBadge(shown) {
     const now = await W.readVault(ask, shown.vault, { code: at.code });
     if (!now) throw new Error('X Layer doesn\'t show this vault now. Nothing was signed.');
-    try { W.sameAsShown(shown, now); } catch (e) { if (mine?.vault === shown.vault) await show(now); throw e; }
+    try { W.sameAsShown(shown, now); } catch (e) { if (mine?.vault === shown.vault && now.ownerNonce >= mine.ownerNonce) await show(now); throw e; }
     return [now, await W.readBadge(ask, at.badge, shown.vault)];
   }
   $('badge').onclick = act($('badge'), $('badgeout'), async () => {

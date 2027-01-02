@@ -32,14 +32,14 @@ const reset = async (s = {}) => {
   await w.evm.stateManager.putAccount(at(payer), createAccount({ balance: 10n ** 17n, nonce: 7n }));
   S = { sent: [], receipts: new Map(), asked: 0, answers: [], ...s };
 };
-const rpc = async (node, { method, params: [a] = [] }) => {
+const rpc = async (node, { method, params: [a, b] = [] }) => {
   const state = w.evm.stateManager, S_ = S;
   if (method === "eth_chainId") return S.chain ?? "0xc4";
   if (method === "eth_estimateGas") { if (S.refuse) throw new Error(S.refuse); return toHex(S.gas ?? 3_000_000); }
   if (method === "eth_gasPrice") return toHex(S.price ?? 20_000_000n);
   if (method === "eth_blockNumber") return toHex(S.sent.length + 1);
   if (method === "eth_getBalance") return toHex((await state.getAccount(at(a)))?.balance ?? 0n);
-  if (method === "eth_getTransactionCount") return toHex((await state.getAccount(at(a)))?.nonce ?? 0n);
+  if (method === "eth_getTransactionCount") return toHex(((await state.getAccount(at(a)))?.nonce ?? 0n) + (b === "pending" ? S.waits ?? 0n : 0n));
   if (method === "eth_getCode" && S.deaf?.(node)) throw new Error("busy");
   if (method === "eth_getCode") return S.code?.(node, a.toLowerCase()) ?? bytesToHex(await state.getCode(at(a)));
   if (method === "eth_getTransactionReceipt") return S.receipts.get(a) ?? null;
@@ -135,6 +135,9 @@ test("the badge: next to what is there, for its vaults, once; compared byte for 
   assert.match((await run("check.mjs")).out, new RegExp(`${badge} \\(badge\\)`));
   S.code = (node, a) => (node === "/b" && a === badge.toLowerCase() ? "0xfe" : undefined); const other = await run("check.mjs"); assert.equal(other.code, 1); assert.match(other.out, /VaultBadge at .* is not what src\/ gives/); S.code = undefined;
   const again = await run("deploy-badge.mjs"); assert.equal(again.code, 1); assert.match(again.out, /there is a badge contract already/);
+  // And while one is still on its way nothing is sent.
+  writeFileSync(DEPLOYED, JSON.stringify({ xlayer: before })); S.waits = 1n; const count = S.sent.length, waits = await run("deploy-badge.mjs"); S.waits = 0n;
+  assert.deepEqual([waits.code, S.sent.length], [1, count]); assert.match(waits.out, /still on its way/);
   // Before the pull request with its address is merged the file doesn't know it, but the chain does.
   writeFileSync(DEPLOYED, JSON.stringify({ xlayer: before })); const had = S.sent.length, twice = await run("deploy-badge.mjs");
   assert.deepEqual([twice.code, S.sent.length], [1, had]); assert.match(twice.out, new RegExp(`there is a badge contract already, and deployments.json doesn't have it yet: 0x`));
