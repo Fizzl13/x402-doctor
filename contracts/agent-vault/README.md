@@ -10,6 +10,9 @@ the factory [`0x763F…00b3`](https://www.oklink.com/x-layer/address/0x763F0E7d9
 [`0x02ee…2A46`](https://www.oklink.com/x-layer/address/0x02eeA0E066faC7F2b2082F07Ad115a7675852A46). `node scripts/check.mjs` compares every byte there with
 what `src/` gives.
 
+**Is a vault that somebody sends you one of these?** Its code can't tell you: who makes a contract with the same code without the factory can name your key as its owner and keep a way to its money. The factory's
+`VaultCreated` event can. The page looks for it before it says anything about adding money; `isFromFactory` in [`wallet.mjs`](wallet.mjs) does the same for your own program.
+
 | Who | Key | Can |
 |---|---|---|
 | Owner | ML-DSA-65, checked by X Layer | set the rules, take money out, replace the agent's key or their own |
@@ -136,9 +139,9 @@ a badge in a wallet that didn't ask for it, or name a vault that isn't theirs. I
 
 - `badgeOf(vault)` gives the wallet, the time, the hash of the owner key that signed, and whether that is still the vault's owner key. Any contract can ask it.
 - The vault's owner moves it to another wallet that agrees (`claim`) or takes it back (`drop`). The wallet that has it can give it up (`giveUp`).
-- The picture and the words come from the contract itself (`tokenURI`), so there is no server that can go away. When the vault gets a new owner key the picture says so.
+- The picture and the words come from the contract itself (`tokenURI`), so there is no server that can go away. When the vault gets a new owner key the picture says so, where a wallet asks for it again: there is no event for it, and some keep the old one.
 
-What it is good for: it shows which post-quantum key belongs to the owner of an ordinary wallet, and since when. The wallet's own signature is ordinary (ECDSA). If such keys can be broken one day, a badge of that day proves little, and the record from before it still does.
+What it is good for: it shows which post-quantum key signed together with an ordinary wallet, and since when. The wallet's own signature is ordinary (ECDSA). If such keys can be broken one day, a badge of that day proves little, and the record from before it still does.
 What it doesn't say: that the wallet is post-quantum, or anything about the money or the rules of the vault. And it is public: everybody can see that this wallet and this vault belong together, also after the badge is gone.
 
 ## The seller list, every day

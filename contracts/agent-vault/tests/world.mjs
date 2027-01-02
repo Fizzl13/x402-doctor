@@ -13,7 +13,7 @@ import * as V from "../vault.mjs";
 
 export const built = JSON.parse(readFileSync(new URL("../out/contracts.json", import.meta.url), "utf8"));
 export const { AgentVault, AgentVaultFactory, SellerList, VaultBadge } = built.contracts;
-export const { MockToken } = compile("tests").contracts;
+export const { MockToken, Trap } = compile("tests").contracts;
 const PRE = "0x786c617965720000000000000000000000000100";
 const ANYONE = privateKeyToAccount(`0x${"a1".repeat(32)}`).address;
 export const agent = privateKeyToAccount(`0x${"b2".repeat(32)}`), thief = privateKeyToAccount(`0x${"c3".repeat(32)}`);

@@ -144,3 +144,24 @@ test("what wallet.mjs refuses before anything is signed", async () => {
   for (const [k, v] of [["agent", HOME], ["list", HOME], ["token", HOME], ["maxListAge", 1], ["perDay", 9], ["perPayment", 1n]]) assert.throws(() => W.sameAsShown(s, { ...s, rules: { ...s.rules, [k]: v } }, s.now), /not as it was shown/, k);
   assert.throws(() => W.sameAsShown(s, s, s.now - 301), /5 minutes/); assert.equal(W.sameAsShown(s, s, s.now + 299), s);
 });
+
+test("whether the factory made a vault is in its event, in the block the vault came in, however long ago that is", async () => {
+  const factory = `0x${"fa".repeat(20)}`, vault = W.getAddress(`0x${"ab".repeat(20)}`), event = (a = vault, at = factory) => ({ address: at, topics: [keccak256(toHex("VaultCreated(address,bytes32,address)")), `0x${a.slice(2).toLowerCase().padStart(64, "0")}`, "0x1", "0x2"] });
+  const node = (came, latest, logs, asked = []) => async (m, [a, at]) => {
+    asked.push(m);
+    if (m === "eth_getBlockByNumber") return { number: toHex(latest) };
+    if (m === "eth_getCode") return came !== null && Number(at) >= came ? "0x36" : "0x";
+    assert.equal(m, "eth_getLogs"); assert.equal(a.fromBlock, a.toBlock); assert.equal(a.address, factory); return Number(a.fromBlock) === came ? logs : [];
+  };
+  for (const latest of [1, 2, 9, 10, 11, 100, 5000]) for (const since of [0, 1, 7]) for (let came = since + 1; came <= latest; came += latest < 200 ? 1 : 97) assert.equal(await W.isFromFactory(node(came, latest, [event()]), { factory, vault, since }), true, `${since} ${came} ${latest}`);
+  const asked = []; assert.equal(await W.isFromFactory(node(80_100_123, 80_127_830, [event()], asked), { factory, vault, since: 79_864_869 }), true); assert.ok(asked.length < 60, String(asked.length));
+  for (const logs of [[], [event(factory)], [event(vault, vault)]]) assert.equal(await W.isFromFactory(node(50, 100, logs), { factory, vault }), false);
+  assert.equal(await W.isFromFactory(node(null, 100, []), { factory, vault }), null);
+  await assert.rejects(W.isFromFactory(async (m) => { if (m === "eth_getLogs") throw new Error("busy"); return m === "eth_getCode" ? "0x36" : { number: "0x5" }; }, { factory, vault }), /busy/);
+});
+
+test("a badge is read from one block", async () => {
+  const w = await world(), at = []; let n = 5;
+  const ask = async (m, [a, block]) => { if (m === "eth_getBlockByNumber") return { number: toHex(n++) }; at.push(block); return bytesToHex((await w.raw(a.to, a.data)).execResult.returnValue); };
+  assert.deepEqual([(await W.readBadge(ask, w.badge, w.vault)).holder, at], [null, ["0x5", "0x5"]]);
+});

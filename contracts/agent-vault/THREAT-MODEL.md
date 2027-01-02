@@ -32,6 +32,7 @@ one of the day's `perDay` numbers, to an address on the seller list of that mome
 | 18 | Use a signature for the badge at the vault, or the other way round | other words in front, and another contract in it | `no badge without…` |
 | 19 | Sell it or send it on | there is no transfer | `it can't be transferred…` |
 | 20 | Keep a badge alive after the vault got another owner | `badgeOf` and the picture compare with the vault's key of now; the new owner can take it back | `with a new owner's key…` |
+| 21 | Make a vault without the factory, with your key and our code, keep a way to its money (`approve`), and have money sent to it | code and storage can't tell them apart; the factory's `VaultCreated` event can. The page looks it up (`isFromFactory`) and doesn't name such a vault as a place for money | `a vault that somebody made without the factory…` |
 
 ## What is left
 

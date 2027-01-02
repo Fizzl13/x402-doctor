@@ -125,14 +125,19 @@ test("the badge: next to what is there, for its vaults, once; compared byte for 
   // Wrong code, or nothing to compare with: nothing is written.
   const where = getContractAddress({ from: payer, nonce: 9n });
   S.code = (_n, a) => (a === where.toLowerCase() ? "0xfe" : undefined); const bad = await run("deploy-badge.mjs"); assert.equal(bad.code, 1); assert.match(bad.out, /Don't use it/);
-  assert.equal(JSON.parse(readFileSync(DEPLOYED, "utf8")).xlayer.badge, undefined); S.code = undefined;
+  S.code = (_n, a) => (a === getContractAddress({ from: payer, nonce: 10n }).toLowerCase() ? "0x" : a === where.toLowerCase() ? "0xfe" : undefined); const slow = await run("deploy-badge.mjs"); assert.equal(slow.code, 1); assert.match(slow.out, /could not be compared.*Don't deploy again/); assert.doesNotMatch(slow.out, /Don't use it/);
+  S.code = (_n, a) => ([9n, 10n].some((n) => a === getContractAddress({ from: payer, nonce: n }).toLowerCase()) ? "0xfe" : undefined); // the two of before are not in the way of the rest
+  assert.equal(JSON.parse(readFileSync(DEPLOYED, "utf8")).xlayer.badge, undefined);
   const r = await run("deploy-badge.mjs"); assert.equal(r.code, 0, r.out);
   const { badge, ...rest } = JSON.parse(readFileSync(DEPLOYED, "utf8")).xlayer;
-  assert.deepEqual([badge, rest.list, rest.code, rest.transactions.length], [getContractAddress({ from: payer, nonce: 10n }), before.list, before.code, 3]);
+  assert.deepEqual([badge, rest.list, rest.code, rest.transactions.length], [getContractAddress({ from: payer, nonce: 11n }), before.list, before.code, 3]);
   assert.equal((await w.call(VaultBadge, badge, "code")).result, before.code);
   assert.match((await run("check.mjs")).out, new RegExp(`${badge} \\(badge\\)`));
   S.code = (node, a) => (node === "/b" && a === badge.toLowerCase() ? "0xfe" : undefined); const other = await run("check.mjs"); assert.equal(other.code, 1); assert.match(other.out, /VaultBadge at .* is not what src\/ gives/); S.code = undefined;
   const again = await run("deploy-badge.mjs"); assert.equal(again.code, 1); assert.match(again.out, /there is a badge contract already/);
+  // Before the pull request with its address is merged the file doesn't know it, but the chain does.
+  writeFileSync(DEPLOYED, JSON.stringify({ xlayer: before })); const had = S.sent.length, twice = await run("deploy-badge.mjs");
+  assert.deepEqual([twice.code, S.sent.length], [1, had]); assert.match(twice.out, new RegExp(`there is a badge contract already, and deployments.json doesn't have it yet: 0x`));
   // For vaults whose code isn't ours: not at all.
   writeFileSync(DEPLOYED, JSON.stringify({ xlayer: { ...before, code: before.list } })); const sent = S.sent.length;
   assert.equal((await run("deploy-badge.mjs")).code, 1); assert.equal(S.sent.length, sent);

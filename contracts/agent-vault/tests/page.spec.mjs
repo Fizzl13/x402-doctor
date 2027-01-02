@@ -10,7 +10,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import * as V from "../vault.mjs";
 import * as W from "../wallet.mjs";
 import { chain, listAnswer } from "./chain.mjs";
-import { AgentVault, AgentVaultFactory, HOME, MockToken, usd, world } from "./world.mjs";
+import { AgentVault, AgentVaultFactory, HOME, MockToken, Trap, thief, usd, world } from "./world.mjs";
 
 const file = (f) => readFileSync(new URL(`../../../public/${f}`, import.meta.url), "utf8");
 const HTML = file("vault.html"), JS = new vm.Script(file("vault.js")), BUNDLE = new vm.Script(file("vendor/agent-vault.js"));
@@ -543,31 +543,31 @@ test("a badge: both sign, my server sends it, the page shows it to everybody, an
   const p = await open({ sender: true }), vault = await newVault(p);
   assert.equal(p.$("badges").hidden || p.$("badgepart").hidden, false);
   await until(() => /can't be sold or sent on/.test(p.text("badgesays"))); assert.equal(p.$("unbadge").hidden, true);
-  await p.press("badge"); assert.match(p.text("actout"), new RegExp(`^The badge is in the wallet ${HOME}`));
+  await p.press("badge"); assert.match(p.text("badgeout"), new RegExp(`^The badge is in the wallet ${HOME}`));
   assert.deepEqual([(await badge(p)).holder, (await badge(p)).current, p.sent().length], [HOME, true, 0]); // the wallet sent nothing
   assert.deepEqual(Object.keys(p.posts.at(-1)).sort(), ["data", "to"]); assert.ok(!JSON.stringify(p.posts).includes(JSON.parse(p.key).seed.slice(2)));
   await until(() => p.text("badgesays").includes(HOME)); assert.match(p.text("facts"), new RegExp(`badge${HOME} has it since \\d{4}-`));
-  await p.press("badge"); assert.match(p.text("actout"), /has this badge already/);
-  const q = p.posts.length; await p.press("unbadge"); assert.match(p.text("actout"), /^The badge is gone/); assert.equal(p.posts.length, q + 1);
+  await p.press("badge"); assert.match(p.text("badgeout"), /has this badge already/);
+  const q = p.posts.length; await p.press("unbadge"); assert.match(p.text("badgeout"), /^The badge is gone/); assert.equal(p.posts.length, q + 1);
   assert.equal((await badge(p, vault)).holder, null); await until(() => p.$("unbadge").hidden); assert.doesNotMatch(p.text("facts"), /badge/);
 });
 
 test("a badge: a no in the wallet, another network, a refusal and no wallet at all send nothing", async () => {
   const p = await open({ sender: true }); await newVault(p); const n = p.posts.length;
-  p.sign = () => { throw Object.assign(new Error("no"), { code: 4001 }); }; await p.press("badge"); assert.match(p.text("actout"), /You said no in your wallet\. Nothing was sent/);
-  p.sign = null; p.chainId = "0x1"; await p.press("badge"); assert.match(p.text("actout"), /Switch your wallet to X Layer first/);
+  p.sign = () => { throw Object.assign(new Error("no"), { code: 4001 }); }; await p.press("badge"); assert.match(p.text("badgeout"), /You said no in your wallet\. Nothing was sent/);
+  p.sign = null; p.chainId = "0x1"; await p.press("badge"); assert.match(p.text("badgeout"), /Switch your wallet to X Layer first/);
   assert.equal(p.posts.length, n); p.chainId = "0xc4";
   p.sign = () => `0x${"12".repeat(65)}`; p.sender = (_b, json) => json({ error: "refused", message: "X Layer would refuse this: the signature is not the one of that wallet. Nothing was sent." }, 409);
-  await p.press("badge"); assert.match(p.text("actout"), /not the one of that wallet/); assert.equal((await badge(p)).holder, null);
-  const q = await open({ sender: true, wallet: false }); await newVault(q); const m = q.posts.length; await q.press("badge"); assert.match(q.text("actout"), /no wallet in this browser/); assert.equal(q.posts.length, m);
+  await p.press("badge"); assert.match(p.text("badgeout"), /not the one of that wallet/); assert.equal((await badge(p)).holder, null);
+  const q = await open({ sender: true, wallet: false }); await newVault(q); const m = q.posts.length; await q.press("badge"); assert.match(q.text("badgeout"), /no wallet in this browser/); assert.equal(q.posts.length, m);
 });
 
 test("a badge whose answer got lost is found on X Layer, and one that never came isn't called there", async () => {
   const p = await open({ sender: true }); await newVault(p);
   p.sender = async (b) => { await p.land(b); throw new Error("the line broke"); };
-  await p.press("badge"); assert.match(p.text("actout"), /^The badge is in the wallet/);
+  await p.press("badge"); assert.match(p.text("badgeout"), /^The badge is in the wallet/);
   p.sender = () => { throw new Error("the line broke"); };
-  await p.press("unbadge"); assert.match(p.text("actout"), /may have been sent/); assert.equal((await badge(p)).holder, HOME);
+  await p.press("unbadge"); assert.match(p.text("badgeout"), /may have been sent/); assert.equal((await badge(p)).holder, HOME);
 });
 
 test("a badge is for the vault that was open when the button was pressed", async () => {
@@ -575,7 +575,7 @@ test("a badge is for the vault that was open when the button was pressed", async
   p.$("at").value = first; await p.press("open"); await p.give("keyfile", key);
   p.sign = async (real) => { p.$("at").value = second; await p.press("open"); return real(); };
   await p.press("badge"); assert.deepEqual([(await badge(p, first)).holder, (await badge(p, second)).holder], [HOME, null]);
-  assert.match(p.text("actout"), new RegExp(`The vault you had open before \\(${first}\\)`));
+  assert.match(p.text("badgeout"), new RegExp(`The vault you had open before \\(${first}\\)`));
 });
 
 test("before there is a badge contract the page says nothing about it; a badge for an older key is called that", async () => {
@@ -586,6 +586,60 @@ test("before there is a badge contract the page says nothing about it; a badge f
   await q.land({ to: vault, data: V.call(AgentVault.abi, "changeOwner", [next.key.publicKey, next.key.sign(V.ownerMessage(at)), V.approve(old, at)]) });
   await q.press("open"); await until(() => /older key/.test(q.text("facts")));
   await q.give("keyfile", next.file); await until(() => /names the key of now/.test(q.text("badgesays")));
-  await q.press("badge"); assert.match(q.text("actout"), /^The badge is in the wallet/); assert.equal((await badge(q)).current, true);
+  await q.press("badge"); assert.match(q.text("badgeout"), /^The badge is in the wallet/); assert.equal((await badge(q)).current, true);
 });
 
+
+test("a badge's wallet can take its time: the agent can be stopped meanwhile, and a second badge waits", async () => {
+  const p = await open({ sender: true }), vault = await newVault(p); let answer; const asked = new Promise((r) => { p.sign = (real) => { r(); return new Promise((go) => { answer = () => go(real()); }); }; });
+  const first = p.press("badge"); await asked; await p.press("unbadge"); assert.match(p.text("badgeout"), /asks you to sign/);
+  await p.press("stop"); assert.equal((await p.state(vault)).rules.perDay, 0); assert.match(p.text("actout"), /stopped/i);
+  answer(); await first; assert.match(p.text("badgeout"), /^The badge is in the wallet/); assert.match(p.text("actout"), /stopped/i);
+});
+
+test("when today's badges are gone the wallet sends the badge, and my server goes on with the rest", async () => {
+  const p = await open({ sender: true }); await newVault(p); assert.match(p.text("badgefree"), /^It is free/);
+  p.sender = (b, json) => (b.to.toLowerCase() === p.w.badge.toLowerCase() ? json({ error: "badges_used_up", message: "gone" }, 429) : undefined);
+  await p.press("badge"); assert.equal((await badge(p)).holder, HOME); const n = p.sent().length, m = p.posts.length; assert.equal(n, 1);
+  p.$("day2").value = "4"; await p.press("rules"); assert.deepEqual([p.sent().length, p.posts.length], [n, m + 1]);
+});
+
+test("without my server the page says who pays for a badge, and why X Layer would refuse one", async () => {
+  const p = await open(); await newVault(p); assert.match(p.text("badgefree"), /^Your own wallet .* pays the network fee/);
+  p.sign = () => `0x${"12".repeat(65)}`; await p.press("badge"); assert.match(p.text("badgeout"), /would refuse this: BadWalletSignature/);
+});
+
+test("another vault doesn't show the badge of the one before, not even for a moment, and one badge is told once", async () => {
+  const p = await open({ sender: true }), first = await newVault(p), key = p.key; await p.press("badge"); await until(() => !p.$("unbadge").hidden);
+  const BADGE_OF = toFunctionSelector("badgeOf(address)"); let go; const held = new Promise((r) => { go = r; });
+  p.hook = async (m, a, real) => { if (m !== "eth_call" || !a.data.startsWith(BADGE_OF)) return undefined; const said = await real(); await held; return said; };
+  const second = await newVault(p); assert.deepEqual([p.text("badgesays"), p.$("unbadge").hidden], ["", true]);
+  p.$("at").value = first; await p.press("open"); await p.give("keyfile", key); go(); await until(() => p.text("facts").includes("has it since")); await new Promise((r) => setTimeout(r, 50));
+  assert.equal(p.text("facts").split("has it since").length, 2); assert.notEqual(first, second);
+});
+
+// ---- a vault that the factory didn't make
+
+const trapFor = async (p, vault) => { const s = await p.state(vault); return p.ask.alone(() => p.w.deploy(Trap, [p.code, s.ownerHash, s.rules, thief.address])); };
+test("a vault that somebody made without the factory, for your key: no word about adding money, no badge, and a way out for what is in it", async () => {
+  const p = await open({ sender: true }), real = await newVault(p), trap = await trapFor(p, real); await p.mint(trap, usd(5));
+  p.$("at").value = trap; await p.press("open"); await until(() => !/^Checking/.test(p.text("whose")));
+  const warned = () => { assert.match(p.text("whose"), /^Send nothing to this vault, also when your key file opens it/); assert.equal(p.$("whose").className, "no"); assert.deepEqual([p.$("whose").hidden, p.$("addmoney").hidden], [false, true]); };
+  warned(); await p.give("keyfile", p.key); warned(); assert.equal(p.text("intoat"), real, "its address is not shown as the place for money");
+  p.$("fundby").value = "1"; await p.press("fund"); assert.match(p.text("actout"), /Send nothing to it/); assert.equal(p.sent().length, 0);
+  const n = p.posts.length; await p.press("badge"); assert.match(p.text("badgeout"), /didn't make this vault.*Nothing was signed/); assert.equal(p.posts.length, n);
+  p.$("outto").value = TO; p.$("outby").value = "5"; await p.press("out"); await p.press("out"); assert.equal(await p.balance(TO), usd(5)); warned();
+  p.$("at").value = real; await p.press("open"); await until(() => /^Whoever adds money/.test(p.text("whose"))); await p.give("keyfile", p.key); assert.deepEqual([p.$("whose").hidden, p.$("addmoney").hidden], [true, false]);
+});
+
+test("as long as it isn't known who made a vault the page doesn't ask for money, and the next look asks again", async () => {
+  const p = await open({ sender: true }), vault = await newVault(p), key = p.key, q = await open({ sender: true, hook: (m) => { if (m === "eth_getLogs") throw new Error("busy"); } });
+  const other = await newVault(q); assert.equal(q.$("addmoney").hidden, false, "one that this page made itself needs no question"); assert.ok(vault && key && other);
+  q.$("at").value = q.w.vault; await q.press("open"); assert.equal(q.$("addmoney").hidden, true); q.hook = () => {};
+  const made = V.ownerKey(new Uint8Array(32).fill(9)), rules = W.rulesOf({ agent: HOME, list: q.w.list, perPayment: 10n, perDay: 2 }), tx = W.createCall({ factory: q.w.factory, code: q.code, owner: made, rules, salt: `0x${"5".repeat(64)}` });
+  await q.land(tx); q.hook = (m) => { if (m === "eth_getLogs") throw new Error("busy"); };
+  q.$("at").value = tx.vault; await q.press("open"); await until(() => /could not check who made/.test(q.text("whose"))); assert.equal(q.$("addmoney").hidden, true);
+  let n = 0; q.hook = (m) => (m === "eth_getCode" && n++ === 1 ? "0x" : undefined); // one node has the vault, the next doesn't have it yet
+  await q.press("open"); await until(() => n > 1 && /could not check who made/.test(q.text("whose"))); await new Promise((r) => setTimeout(r, 20));
+  q.hook = () => {}; await q.press("open"); await until(() => /^Whoever adds money/.test(q.text("whose")));
+});

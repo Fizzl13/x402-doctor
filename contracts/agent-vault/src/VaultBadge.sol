@@ -91,7 +91,8 @@ contract VaultBadge {
 
     function _onlyOwner(address vault, bytes32 action, AgentVault.Approval calldata approval) private returns (bytes32 ownerKeyHash) {
         if (block.timestamp > approval.deadline) revert Expired();
-        // Only the small proxies of our factory's code. One that somebody made without the factory is as good: its key has to sign here too.
+        // Only proxies with our factory's code. That doesn't show that the factory made it: who makes one without it can keep a way to its money. So
+        // a badge says who signed, and nothing about the money; whether the factory made the vault is in the factory's VaultCreated events.
         if (vault.codehash != keccak256(abi.encodePacked(hex"363d3d373d3d3d363d73", code, hex"5af43d82803e903d91602b57fd5bf3"))) revert NotAVault();
         ownerKeyHash = AgentVault(vault).ownerKeyHash();
         if (keccak256(approval.publicKey) != ownerKeyHash) revert BadSignature();
@@ -183,7 +184,7 @@ contract VaultBadge {
         bytes memory where = _hex(bytes.concat(bytes20(vault)));
         bytes memory json = bytes.concat(
             '{"name":"Agent vault ', _short(where), '","description":"On ', day,
-            " this wallet and the owner key of an agent vault on X Layer signed for each other. That owner key is post-quantum (ML-DSA-65), and X Layer checked it. This badge can't be transferred. It says nothing about the money or the rules of the vault, and the wallet itself still has an ordinary key.",
+            " X Layer checked that this wallet and the owner key of an agent vault had signed for each other. That owner key is post-quantum (ML-DSA-65). This badge can't be transferred. It says nothing about the money or the rules of the vault, and the wallet itself still has an ordinary key.",
             '","external_url":"https://x402-doctor.fizzl.eu/vault#', where
         );
         json = bytes.concat(

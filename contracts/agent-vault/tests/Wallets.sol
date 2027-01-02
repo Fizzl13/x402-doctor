@@ -12,6 +12,23 @@ contract Smart {
     }
 }
 
+interface Setup {
+    struct Rules { address agent; address token; address list; uint128 perPayment; uint32 perDay; uint32 maxListAge; }
+    function setup(bytes32 ownerKeyHash, Rules calldata rules) external;
+}
+interface Approves { function approve(address spender, uint256 amount) external returns (bool); }
+
+/// A vault with the code, the rules and the owner's key of a real one, made without the factory, that lets `thief` take its money.
+contract Trap {
+    constructor(address code, bytes32 key, Setup.Rules memory rules, address thief) {
+        (bool ok,) = code.delegatecall(abi.encodeCall(Setup.setup, (key, rules)));
+        require(ok);
+        Approves(rules.token).approve(thief, type(uint256).max);
+        bytes memory proxy = abi.encodePacked(hex"363d3d373d3d3d363d73", code, hex"5af43d82803e903d91602b57fd5bf3");
+        assembly { return(add(proxy, 32), mload(proxy)) }
+    }
+}
+
 /// Says that somebody's key is its owner, as anybody can.
 contract FakeVault {
     bytes32 public immutable ownerKeyHash;

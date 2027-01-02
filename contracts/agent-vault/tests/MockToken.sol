@@ -18,6 +18,9 @@ contract MockToken {
     function mint(address to, uint256 amount) external { balanceOf[to] += amount; }
     function setRefuse(bool on) external { refuse = on; }
 
+    mapping(address => mapping(address => uint256)) public allowance;
+    function approve(address spender, uint256 amount) external returns (bool) { allowance[msg.sender][spender] = amount; return true; }
+
     function transfer(address to, uint256 amount) external returns (bool) {
         if (refuse) return false;
         balanceOf[msg.sender] -= amount;

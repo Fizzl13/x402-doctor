@@ -1,14 +1,17 @@
 // The EVM of world.mjs as a node and a browser wallet see it: JSON-RPC methods with X Layer's errors. For the page, on this machine and in tests.
 import { bytesToHex, createAddressFromString as at } from "@ethereumjs/util";
-import { keccak256, parseTransaction, recoverTransactionAddress, toHex } from "viem";
+import { keccak256, pad, parseTransaction, recoverTransactionAddress, toHex } from "viem";
 import * as V from "../vault.mjs";
 import { privateKeyToAccount } from "viem/accounts";
 import { HOME } from "./world.mjs";
 
+const MADE = keccak256(toHex("VaultCreated(address,bytes32,address)"));
 export const HOME_KEY = privateKeyToAccount(`0x${"77".repeat(32)}`); // of the wallet in the browser
 
 export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
-  const sent = new Map(), state = w.evm.stateManager, numbers = new Map(); // numbers: how many transactions each account sent
+  const sent = new Map(), state = w.evm.stateManager, numbers = new Map(), came = new Map(); // numbers: how many transactions each account sent. came: the block in which the factory made a vault
+  // What was in the world before: the factory made its vault in block 1.
+  if (w.vault) { came.set(w.vault.toLowerCase(), 1n); sent.set("before", { status: "0x1", logs: [{ address: w.factory.toLowerCase(), topics: [MADE, pad(w.vault.toLowerCase())], data: "0x", logIndex: "0x0", transactionHash: "before", blockNumber: "0x1" }] }); }
   const answer = async (method, arguments_ = []) => {
     const [a] = arguments_;
     w.now = clock();
@@ -17,6 +20,7 @@ export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
     if (method === "wallet_switchEthereumChain") return null;
     if (method === "eth_signTypedData_v4") return HOME_KEY.signTypedData(JSON.parse(arguments_[1]));
     if (method === "eth_getBlockByNumber") return { number: toHex(sent.size + 1), timestamp: toHex(w.now) };
+    if (method === "eth_getCode" && /^0x/.test(arguments_[1] ?? "") && BigInt(arguments_[1]) < (came.get(a.toLowerCase()) ?? 1n)) return "0x";
     if (method === "eth_getCode") return bytesToHex(await state.getCode(at(a)));
     if (method === "eth_getBalance") return toHex((await state.getAccount(at(a)))?.balance ?? 0n);
     if (method === "eth_getTransactionReceipt") return sent.get(a) ?? null;
@@ -45,6 +49,7 @@ export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
   async function run(a, hash) {
     const r = await w.raw(a.to, a.data, a.from ? { caller: at(a.from), origin: at(a.from) } : {}), block = toHex(sent.size + 2);
     const logs = r.execResult.exceptionError ? [] : (r.execResult.logs ?? []).map(([to, topics, d], i) => ({ address: bytesToHex(to), topics: topics.map((t) => bytesToHex(t)), data: bytesToHex(d), logIndex: toHex(i), transactionHash: hash, blockNumber: block }));
+    for (const l of logs) if (l.topics[0] === MADE) came.set(`0x${l.topics[1].slice(26)}`, BigInt(block));
     sent.set(hash, { status: r.execResult.exceptionError ? "0x0" : "0x1", logs });
   }
   let turn = Promise.resolve(); // one at a time: the EVM in memory has one state

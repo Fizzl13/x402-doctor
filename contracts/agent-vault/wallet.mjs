@@ -17,7 +17,7 @@ const token = parseAbi([
 ]);
 const [WITHDRAWN, RULES, OWNER] = ["Withdrawn(address,address,uint256)", "RulesChanged((address,address,address,uint128,uint32,uint32))", "OwnerChanged(bytes32)"].map((e) => keccak256(toHex(e)));
 const BY_OWNER = new Set([WITHDRAWN, RULES, OWNER]); // one of these for each step of the vault's number
-const { AgentVault, AgentVaultFactory } = ABIS, ALL = [...AgentVault, ...AgentVaultFactory, ...ABIS.SellerList];
+const { AgentVault, AgentVaultFactory } = ABIS, ALL = [...AgentVault, ...AgentVaultFactory, ...ABIS.SellerList, ...BADGE];
 
 // ---- money: whole units of the smallest size, never through a float
 
@@ -93,7 +93,8 @@ export function createCall({ factory, code, owner, rules, salt }) {
 // ---- reading one
 
 const read = async (ask, abi, to, functionName, args = [], block = "latest") => decodeFunctionResult({ abi, functionName, data: await ask("eth_call", [{ to, data: encodeFunctionData({ abi, functionName, args }) }, block]) });
-/** The vault as it stands in one block, or null when there is none at this address. Only a proxy of this factory's code counts. */
+/** The vault as it stands in one block, or null when there is none at this address. Only a proxy with this factory's code counts, and that is not
+ *  the same as one that the factory made: ask isFromFactory before anybody puts money in a vault that somebody else named. */
 export async function readVault(ask, vault, { code }) {
   const block = await ask("eth_getBlockByNumber", ["latest", false]), at = block.number, now = Number(BigInt(block.timestamp));
   const proxy = concatHex(["0x363d3d373d3d3d363d73", code, "0x5af43d82803e903d91602b57fd5bf3"]);
@@ -103,6 +104,24 @@ export async function readVault(ask, vault, { code }) {
     read(ask, token, TOKEN.address, "balanceOf", [vault], at), ask("eth_getBalance", [vault, at]).then(BigInt),
   ]);
   return { vault: getAddress(vault), rules, ownerHash, ownerNonce, balance, okb, now, block: at };
+}
+const MADE = keccak256(toHex("VaultCreated(address,bytes32,address)"));
+/** Did the factory make this vault? true, false, or null when there is nothing at the address. Somebody can make a contract with the very same code,
+ *  rules and owner's key without the factory, and while making it let themselves take every dollar that comes in. Its code and its storage then tell
+ *  nothing, but the factory's event is in the block that the vault came in. Nodes of X Layer give events of 100 blocks at most, so that block is
+ *  looked up first, `wide` blocks at a time. `since`: a block in which the factory was not there yet. */
+export async function isFromFactory(ask, { factory, vault, since = 0 }, wide = 8) {
+  const hex = (n) => `0x${n.toString(16)}`, there = async (n) => (await ask("eth_getCode", [vault, hex(n)])) !== "0x";
+  let none = since, has = Number(BigInt((await ask("eth_getBlockByNumber", ["latest", false])).number));
+  if (!(await there(has))) return null;
+  while (has - none > 1) {
+    const step = Math.max(1, Math.floor((has - none) / (wide + 1))), at = Array.from({ length: wide }, (_, i) => none + step * (i + 1)).filter((n) => n < has);
+    const said = await Promise.all(at.map(there)), first = said.indexOf(true);
+    if (first >= 0) has = at[first];
+    if (first !== 0) none = at[first < 0 ? at.length - 1 : first - 1];
+  }
+  const topics = [MADE, `0x${vault.slice(2).toLowerCase().padStart(64, "0")}`], logs = await ask("eth_getLogs", [{ address: factory, topics, fromBlock: hex(has), toBlock: hex(has) }]);
+  return logs.some((l) => l.address.toLowerCase() === factory.toLowerCase() && topics.every((t, i) => l.topics[i]?.toLowerCase() === t));
 }
 /** Which of today's payment numbers are used: { used, next, looked }. It asks for some at a time and stops after the first group with a free one;
  *  next is that free number, or null when all of today's are used. `used` counts what it looked at. */
@@ -142,9 +161,10 @@ export const withdrawCall = (state, owner, { to, amount, what = TOKEN.address })
 
 // ---- a badge in an ordinary wallet that names the vault (src/VaultBadge.sol)
 
-/** The vault's badge: { badge, number, holder, since, current }, with holder null when it has none. */
+/** The vault's badge, as it stands in one block: { badge, number, holder, since, current }, with holder null when it has none. */
 export async function readBadge(ask, badge, vault) {
-  const [[holder, since, , current], number] = await Promise.all([read(ask, BADGE, badge, "badgeOf", [vault]), read(ask, BADGE, badge, "numberOf", [vault])]);
+  const { number: at } = await ask("eth_getBlockByNumber", ["latest", false]);
+  const [[holder, since, , current], number] = await Promise.all([read(ask, BADGE, badge, "badgeOf", [vault], at), read(ask, BADGE, badge, "numberOf", [vault], at)]);
   return { badge, number, holder: holder === zeroAddress ? null : holder, since: Number(since), current };
 }
 const badgeAt = (state, { badge, number }) => ({ chainId: V.X_LAYER, badge, number, deadline: state.now + minutes * 60 });

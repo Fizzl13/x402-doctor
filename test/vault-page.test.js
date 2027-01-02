@@ -97,6 +97,7 @@ test('the list tells the page where the contracts are, and the demo only when th
   assert.deepEqual([s.factory, s.vault_code, 'demo' in s], [`0x${'b2'.repeat(20)}`, `0x${'c3'.repeat(20)}`, false]);
   assert.deepEqual((await make({ demo: { vault: '0x1', agent_key: '0x2' } })).demo, { vault: '0x1', agent_key: '0x2' });
   assert.deepEqual(['vault_badge' in s, (await make({ badge: '0x3' })).vault_badge], [false, '0x3']); // the same for the badge contract
+  assert.deepEqual(['since_block' in s, (await make({ block: 7 })).since_block], [false, 7]);
 });
 
 test('the addresses on the page and in the README are those of deployments.json', () => {

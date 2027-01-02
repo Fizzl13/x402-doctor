@@ -247,7 +247,7 @@ test("no badge that one of the two didn't sign, for no vault, for a listed walle
 test("badges have a number a day of their own, and leave the rest for vaults", async () => {
   const x = await scene(), vault = await made(x, 1, "maker");
   for (let i = 0; i < BADGES_A_DAY; i++) await x.fizzl.send(await (i % 2 ? drops(x, vault) : claims(x, vault)), `v${i}`);
-  await refused(x.fizzl.send(await claims(x, vault), "late"), "used_up");
+  await refused(x.fizzl.send(await claims(x, vault), "late"), "badges_used_up");
   await made(x, 2, "late");
   x.clock += 86_400_000; await x.fizzl.send(await claims(x, vault), "late");
 });
