@@ -249,6 +249,7 @@ test('agentOf: a short caller label, never the full User-Agent', () => {
   assert.equal(agentOf('x402-doctor-trust-scan/1.0 (+https://x402-doctor.fizzl.eu/trust)'), 'x402-doctor-trust-scan/1.0');
   assert.equal(agentOf('axios/1.7.2'), 'axios/1.7.2');
   assert.equal(agentOf(undefined), 'none');
+  assert.equal(agentOf(`node ${'x '.repeat(300)}latebot/1.0`), 'node', 'only the first 500 characters are searched');
 });
 
 test('usage reader: reads the day files in range, newest first', async () => {

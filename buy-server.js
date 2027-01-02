@@ -1163,7 +1163,7 @@ if (require.main === module) {
   app.errorReporter.installProcessHooks();
   const port = Number(env.PORT) || 3000;
   // All headers of a request together. Node stops at 16 KB (431), and a payment with post-quantum signatures can be larger.
-  http.createServer({ maxHeaderSize: 64 * 1024 }, app).listen(port, () => console.log(`fizzl-buy on :${port}`));
+  http.createServer({ maxHeaderSize: 32 * 1024 }, app).listen(port, () => console.log(`fizzl-buy on :${port}`));
 }
 
 module.exports = { createBuyApp, buyFacilitators, routesFor, networksText, openApi, PRICE_USD, CAP_USD, BUY_ROUTE, PAY_ROUTE, PAY_CAP_USD };
