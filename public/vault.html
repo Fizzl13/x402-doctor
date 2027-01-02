@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="/media/fonts/plex.css?v=1">
 <meta name="theme-color" content="#020708">
 <link rel="stylesheet" href="/pages.css?v=5">
-<link rel="stylesheet" href="/vault.css?v=6">
+<link rel="stylesheet" href="/vault.css?v=7">
 </head>
 <body>
 <div class="wrap">
@@ -198,10 +198,18 @@
     </div>
     <div class="main">
       <form id="open"><input id="at" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="The vault's address" aria-label="The vault's address"><button type="submit" class="quiet" id="look">Look</button></form>
+      <p class="soft" id="example" hidden>No vault yet? <a id="mineis">Open mine</a> and see what its agent bought.</p>
       <p class="soft" id="openout" role="status"></p>
       <div id="mine" hidden>
         <dl class="mono" id="facts"></dl>
         <p class="soft" id="whose"></p>
+        <p class="go"><button type="button" class="quiet" id="past">Show what happened in this vault</button></p>
+        <div id="pastpart" hidden>
+          <h3>What happened in this vault</h3>
+          <ol id="pastlist"></ol>
+          <p class="go" id="pastmore" hidden><button type="button" class="quiet" id="older">Show older payments</button></p>
+        </div>
+        <p class="soft" id="pastsays" role="status"></p>
         <p class="vact"><label for="keyfile">Your key file</label><input type="file" id="keyfile" accept=".json,application/json"></p>
         <p class="vact" id="pasterow"><label for="paste2">Or paste its text</label><input type="password" id="paste2" autocomplete="off" autocapitalize="off" spellcheck="false"></p>
         <p class="soft" id="keysays" role="status"></p>
@@ -334,7 +342,7 @@ bool ok = sellerList.listed(seller, 2 days, proof);</code>
     <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© Fizzl</span></p>
   </footer>
 </div>
-<script src="/vendor/agent-vault.js?v=5" defer></script>
-<script src="/vault.js?v=7" defer></script>
+<script src="/vendor/agent-vault.js?v=6" defer></script>
+<script src="/vault.js?v=8" defer></script>
 <script src="/count.js?v=1" defer></script>
 </body></html>

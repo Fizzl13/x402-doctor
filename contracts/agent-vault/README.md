@@ -53,6 +53,12 @@ The token asks a read-only question, so the vault can't count. It uses the token
 that the token takes once. The vault only accepts today's numbers 0 … `perDay` − 1 (`nonce = UTC day × 2³² + number`). After those, nothing
 more moves until midnight UTC. The most a stolen agent key can spend is `perPayment × perDay` a day, at sellers on the list.
 
+That memory is also the vault's past. X Layer's nodes give events of 100 blocks at most, far too few to search a month. But the possible
+payment numbers of each day are known, and the token says which are used; each thing the owner did raises the vault's own number by one. Nodes also
+answer for old blocks. So [`history.mjs`](history.mjs) looks up in which block each of them happened, and asks for the events of that block alone: what
+the agent bought, at whom, and what the owner changed or took out. The [page](https://x402-doctor.fizzl.eu/vault) shows it for any vault, without a
+server of mine in between.
+
 ## Try it
 
 ```sh
@@ -188,6 +194,7 @@ key (`listKeyDigest` and `signDigest` in [`vault.mjs`](vault.mjs)), then the new
 | [`agent.mjs`](agent.mjs) | `fetch` for an agent that pays out of a vault |
 | [`cli.mjs`](cli.mjs) | the same as a program: served as [`/vault-agent.mjs`](https://x402-doctor.fizzl.eu/vault-agent.mjs), one file |
 | [`wallet.mjs`](wallet.mjs) | what the page [x402-doctor.fizzl.eu/vault](https://x402-doctor.fizzl.eu/vault) and an agent do with a vault: make one, read it, pay, change it. `npm run build` puts it in one file for the page, with a QR code ([`page.mjs`](page.mjs)) |
+| [`history.mjs`](history.mjs) | what happened in a vault, looked up on X Layer itself |
 | [`tests/page-server.mjs`](tests/page-server.mjs) | that page on your own machine, with X Layer replaced by an EVM in memory |
 | [`out/contracts.json`](out/contracts.json) | ABI and bytecode; `node build.mjs --check` rebuilds and compares |
 | [`THREAT-MODEL.md`](THREAT-MODEL.md) | who can attack it, what stops them, and what is left |
