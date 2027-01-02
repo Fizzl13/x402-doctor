@@ -26,7 +26,7 @@ export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
     if (method === "eth_getTransactionReceipt") return sent.get(a) ?? null;
     if (method === "eth_getLogs") {
       if (Number(BigInt(a.toBlock) - BigInt(a.fromBlock)) >= 100) throw Object.assign(new Error("block range greater than 100 max"), { code: -32602 });
-      return [...sent.values()].flatMap((r) => r.logs).filter((l) => BigInt(l.blockNumber) >= BigInt(a.fromBlock) && BigInt(l.blockNumber) <= BigInt(a.toBlock) && l.address === a.address.toLowerCase() && a.topics.every((t, i) => t.toLowerCase() === l.topics[i]));
+      return [...sent.values()].flatMap((r) => r.logs).filter((l) => BigInt(l.blockNumber) >= BigInt(a.fromBlock) && BigInt(l.blockNumber) <= BigInt(a.toBlock) && (!a.address || l.address.toLowerCase() === a.address.toLowerCase()) && a.topics.every((t, i) => [t].flat().some((x) => x.toLowerCase() === l.topics[i]?.toLowerCase())));
     }
     if (method === "eth_gasPrice") return "0x1312d01";
     if (method === "eth_getTransactionCount") return toHex(numbers.get(a.toLowerCase()) ?? 0);

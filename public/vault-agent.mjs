@@ -7072,7 +7072,7 @@ async function readVault(ask, vault, { code }) {
   ]);
   return { vault: getAddress(vault), rules, ownerHash, ownerNonce, balance, okb, now, block: at };
 }
-var [MADE, CREATED] = ["VaultCreated(address,bytes32,address)", "Created(bytes32)"].map((e) => keccak256(toHex(e)));
+var [MADE, CREATED, APPROVAL] = ["VaultCreated(address,bytes32,address)", "Created(bytes32)", "Approval(address,address,uint256)"].map((e) => keccak256(toHex(e)));
 async function today(ask, state, group = 20) {
   let used = 0, looked = 0;
   while (looked < state.rules.perDay) {

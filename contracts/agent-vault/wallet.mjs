@@ -105,12 +105,12 @@ export async function readVault(ask, vault, { code }) {
   ]);
   return { vault: getAddress(vault), rules, ownerHash, ownerNonce, balance, okb, now, block: at };
 }
-const [MADE, CREATED] = ["VaultCreated(address,bytes32,address)", "Created(bytes32)"].map((e) => keccak256(toHex(e)));
+const [MADE, CREATED, APPROVAL] = ["VaultCreated(address,bytes32,address)", "Created(bytes32)", "Approval(address,address,uint256)"].map((e) => keccak256(toHex(e)));
 /** Did the factory make this vault? true, false, or null when that can't be seen (now): nothing at the address, or a node that doesn't know all of it. Somebody can make a contract with the very same code,
  *  rules and owner's key without the factory, and while making it let themselves take every dollar that comes in. Its code and its storage then tell
  *  nothing, but the factory's event is in the block that the vault came in. Nodes of X Layer give events of 100 blocks at most, so that block is
- *  looked up first, `wide` blocks at a time. Without that event the answer is only no when the node does have the vault's own first event in that
- *  block: a node that is behind knows neither. `since`: a block in which the factory was not there yet. */
+ *  looked up first, `wide` blocks at a time. Without that event the answer is only no when the same answer of the node holds the vault's own first
+ *  event, or shows that it let somebody take its money, which a vault of the factory can't: a node that is behind, or a wrong block, shows neither. `since`: a block in which the factory was not there yet. */
 export async function isFromFactory(ask, { factory, vault, since = 0 }, wide = 8) {
   const hex = (n) => `0x${n.toString(16)}`, there = async (n) => {
     const code = await ask("eth_getCode", [vault, hex(n)]); if (typeof code !== "string") throw new Error("X Layer gave no answer."); return code !== "0x";
@@ -123,9 +123,11 @@ export async function isFromFactory(ask, { factory, vault, since = 0 }, wide = 8
     if (first >= 0) has = at[first];
     if (first !== 0) none = at[first < 0 ? at.length - 1 : first - 1];
   }
-  const said = async (address, topics) => (await ask("eth_getLogs", [{ address, topics, fromBlock: hex(has), toBlock: hex(has) }])).some((l) => l.address.toLowerCase() === address.toLowerCase() && topics.every((t, i) => l.topics[i]?.toLowerCase() === t));
-  if (await said(factory, [MADE, `0x${vault.slice(2).toLowerCase().padStart(64, "0")}`])) return true;
-  return (await said(vault, [CREATED])) ? false : null;
+  // One question, so that one node answers all of it.
+  const logs = await ask("eth_getLogs", [{ topics: [[MADE, CREATED, APPROVAL]], fromBlock: hex(has), toBlock: hex(has) }]), its = `0x${vault.slice(2).toLowerCase().padStart(64, "0")}`;
+  const shows = (what, { by, about }) => logs.some((l) => l.topics[0] === what && (!by || l.address.toLowerCase() === by.toLowerCase()) && (!about || l.topics[1]?.toLowerCase() === about));
+  if (shows(MADE, { by: factory, about: its })) return true;
+  return shows(CREATED, { by: vault }) || shows(APPROVAL, { about: its }) ? false : null;
 }
 /** Which of today's payment numbers are used: { used, next, looked }. It asks for some at a time and stops after the first group with a free one;
  *  next is that free number, or null when all of today's are used. `used` counts what it looked at. */

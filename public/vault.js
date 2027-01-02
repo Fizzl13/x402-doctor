@@ -368,8 +368,10 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
       filled[id] = value;
     }
   }
-  async function show(state, withKey) {
+  // `late`: nobody asked for it now. Then it is not shown over another vault, or over a newer state of this one.
+  async function show(state, withKey, late) {
     const day = await W.today(ask, state).catch(() => null), r = state.rules, stopped = stoppedBy(r), demo = state.vault.toLowerCase() === list?.demo?.vault?.toLowerCase();
+    if (late && (mine?.vault !== state.vault || mine.ownerNonce > state.ownerNonce)) return;
     if (mine?.vault !== state.vault) { key = null; spare = null; sure = ''; filled = {}; asked = ''; $('keyfile').value = ''; say($('keysays'), 'soft'); say($('actout'), 'soft'); say($('badgeout'), 'soft'); }
     mine = state;
     if (withKey) { key = withKey; $('paste2').value = ''; say($('keysays'), 'ok', 'This is the owner\'s key.'); }
@@ -530,7 +532,7 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
   async function link(vault, k, unlink) {
     // Whoever has the agent's key uses the free checks of a linked wallet, and the key of the demo is public.
     if (!unlink && vault.toLowerCase() === list?.demo?.vault?.toLowerCase()) throw new Error('Not this vault: the key of its agent is public, so everybody would use up the free checks of your wallet.');
-    if (!unlink && !(await fromFactory(vault))) throw new Error('My factory didn\'t make this vault, or this page could not check it now. Nothing was linked.');
+    if (!unlink && !(await fromFactory(vault))) throw new Error('My factory didn\'t make this vault, or this page could not check it. Press Look first. Nothing was linked.');
     let wallet = null, sol = null;
     const no = (e) => { throw e?.code === 4001 ? new Error('You said no in your wallet. Nothing changed.') : e; };
     if (!unlink) { // ending a link takes the vault's key alone
@@ -578,21 +580,21 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     }
     if (there && !right(there)) throw Object.assign(new Error('Another change of this badge came first. Press Look to see how it is now.'), { hash: hash ?? unsure?.hash });
     if (!there && unsure) throw unsure;
-    if (mine?.vault === vault) { const s = await W.readVault(ask, vault, { code: at.code }).catch(() => null); if (mine?.vault === vault) await show(s && s.ownerNonce >= mine.ownerNonce ? s : mine); } // a node that is behind would show a stopped agent as running
+    if (mine?.vault === vault) { const s = await W.readVault(ask, vault, { code: at.code }).catch(() => null); if (mine?.vault === vault) await show(s && s.ownerNonce >= mine.ownerNonce ? s : mine, null, true); } // a node that is behind would show a stopped agent as running
     done(vault, text, hash, there, $('badgeout'));
   }
   // The vault and its badge as they are now: what both sign rests on it.
   async function forBadge(shown) {
     const now = await W.readVault(ask, shown.vault, { code: at.code });
     if (!now) throw new Error('X Layer doesn\'t show this vault now. Nothing was signed.');
-    try { W.sameAsShown(shown, now); } catch (e) { if (mine?.vault === shown.vault && now.ownerNonce >= mine.ownerNonce) await show(now); throw e; }
+    try { W.sameAsShown(shown, now); } catch (e) { await show(now, null, true); throw e; }
     return [now, await W.readBadge(ask, at.badge, shown.vault)];
   }
   $('badge').onclick = act($('badge'), $('badgeout'), async () => {
     const wallet = theWallet(), k = key, shown = mine; // another vault can be opened while the wallet asks
     say($('badgeout'), 'soft', 'Your wallet asks for your permission…');
     const from = await onXLayer(wallet), [now, there] = await forBadge(shown);
-    if (!(await fromFactory(shown.vault))) throw new Error('My factory didn\'t make this vault, or this page could not check it now. Nothing was signed.');
+    if (!(await fromFactory(shown.vault))) throw new Error('My factory didn\'t make this vault, or this page could not check it. Press Look first. Nothing was signed.');
     if (there.holder && there.current && same(there.holder, from)) throw new Error('That wallet has this badge already. To use another wallet, choose it in your wallet first.');
     say($('badgeout'), 'soft', 'Your wallet asks you to sign a text. It moves no money.');
     const signature = await wallet.request({ method: 'eth_signTypedData_v4', params: [from, W.badgeAsk(now, there, from)] }).catch((e) => { throw e?.code === 4001 ? new Error('You said no in your wallet. Nothing was sent.') : e; });

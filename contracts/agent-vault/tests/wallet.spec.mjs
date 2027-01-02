@@ -147,16 +147,17 @@ test("what wallet.mjs refuses before anything is signed", async () => {
 
 test("whether the factory made a vault is in its event, in the block the vault came in, however long ago that is", async () => {
   const factory = `0x${"fa".repeat(20)}`, vault = W.getAddress(`0x${"ab".repeat(20)}`), own = { address: vault, topics: [keccak256(toHex("Created(bytes32)")), "0x3"] }, event = (a = vault, at = factory) => ({ address: at, topics: [keccak256(toHex("VaultCreated(address,bytes32,address)")), `0x${a.slice(2).toLowerCase().padStart(64, "0")}`, "0x1", "0x2"] });
+  const APPROVAL = keccak256(toHex("Approval(address,address,uint256)")), approval = (from) => ({ address: W.TOKEN.address, topics: [APPROVAL, `0x${from.slice(2).toLowerCase().padStart(64, "0")}`, "0x4"] });
   const node = (came, latest, logs, asked = []) => async (m, [a, at]) => {
     asked.push(m);
     if (m === "eth_getBlockByNumber") return { number: toHex(latest) };
     if (m === "eth_getCode") return came !== null && Number(at) >= came ? "0x36" : "0x";
-    assert.equal(m, "eth_getLogs"); assert.equal(a.fromBlock, a.toBlock); return Number(a.fromBlock) === came ? logs.filter((l) => l.address === a.address) : [];
+    assert.equal(m, "eth_getLogs"); assert.equal(a.fromBlock, a.toBlock); return Number(a.fromBlock) === came ? logs.filter((l) => a.topics[0].includes(l.topics[0])) : a.topics[0].includes(APPROVAL) ? [approval(factory)] : []; // every other block has events of others
   };
   for (const latest of [1, 2, 9, 10, 11, 100, 5000]) for (const since of [0, 1, 7]) for (let came = since + 1; came <= latest; came += latest < 200 ? 1 : 97) assert.equal(await W.isFromFactory(node(came, latest, [event()]), { factory, vault, since }), true, `${since} ${came} ${latest}`);
   const asked = []; assert.equal(await W.isFromFactory(node(80_100_123, 80_127_830, [event()], asked), { factory, vault, since: 79_864_869 }), true); assert.ok(asked.length < 60, String(asked.length));
-  for (const logs of [[own], [own, event(factory)]]) assert.equal(await W.isFromFactory(node(50, 100, logs), { factory, vault }), false);
-  for (const logs of [[], [event(factory)], [event(vault, vault)]]) assert.equal(await W.isFromFactory(node(50, 100, logs), { factory, vault }), null, "a node that knows nothing of that block says nothing");
+  for (const logs of [[own], [own, event(factory)], [approval(vault)], [approval(factory), approval(vault)]]) assert.equal(await W.isFromFactory(node(50, 100, logs), { factory, vault }), false);
+  for (const logs of [[], [event(factory)], [event(vault, vault)], [approval(factory)], [{ ...own, address: factory }]]) assert.equal(await W.isFromFactory(node(50, 100, logs), { factory, vault }), null, "a node that knows nothing of that block says nothing");
   // One wrong answer about one block, of a node that is behind, is never a no for a vault that the factory did make.
   for (const odd of ["0x", null]) for (let i = 0; i < 60; i++) {
     let k = 0; const honest = node(700, 1000, [own, event()]), ask = async (m, p) => (m === "eth_getCode" && k++ === i ? odd : honest(m, p));

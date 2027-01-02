@@ -644,9 +644,18 @@ test("as long as it isn't known who made a vault the page doesn't ask for money,
   await q.press("open"); await until(() => n > 1 && /could not check who made/.test(q.text("whose"))); await new Promise((r) => setTimeout(r, 20));
   q.hook = (m) => (m === "eth_getLogs" ? [] : undefined); // and a node that has the vault, but not its events yet, says nothing against it
   await q.press("open"); await until(() => /could not check who made/.test(q.text("whose")));
-  q.hook = (m, a) => (m === "eth_getLogs" && a.address.toLowerCase() === q.w.factory.toLowerCase() ? [] : undefined); // a wrong no doesn't stay either
+  q.hook = async (m, a, real) => (m === "eth_getLogs" && !a.address ? (await real()).filter((l) => l.address !== q.w.factory.toLowerCase()) : undefined); // a wrong no doesn't stay either
   await q.press("open"); await until(() => /^Send nothing to this vault/.test(q.text("whose")));
   q.hook = () => {}; await q.press("open"); await until(() => /^Whoever adds money/.test(q.text("whose")));
+});
+
+test("a stop while the page is still counting today's payments after a badge stays on the page", async () => {
+  const p = await open({ sender: true }), vault = await newVault(p); let hold = false, go, seen; const counting = new Promise((r) => { seen = r; }), free = new Promise((r) => { go = r; });
+  await p.press("open"); await p.give("keyfile", p.key);
+  p.hook = async (m, a, real) => { if (!hold || m !== "eth_call" || !a.data.startsWith(toFunctionSelector("authorizationState(address,bytes32)"))) return undefined; const said = await real(); seen(); await free; return said; };
+  assert.ok(vault);
+  hold = true; const first = p.press("badge"); await counting; hold = false; await p.press("stop"); assert.match(p.text("facts"), /stopped: nobody can pay/);
+  go(); await first; assert.match(p.text("facts"), /stopped: nobody can pay/);
 });
 
 test("a badge that is there later than a stop doesn't show the agent as running again, also when a node is behind", async () => {
