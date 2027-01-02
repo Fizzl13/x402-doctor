@@ -439,7 +439,7 @@ test("a tool without a file at Forge is asked for again after a minute, not at e
   assert.ok(!toolDescription({ name: "Spaced", description: "  two  words  " }).includes("  "));
 });
 
-test("a tool's kept file answers for an hour when Forge can't give a new one; never at another price, and a new one is taken over", async () => {
+test("a tool's kept file answers for an hour when Forge can't give a new one; a new one is waited for and taken over", async () => {
   const min = 60_000, tick = () => new Promise((r) => setTimeout(r, 10));
   let t = 1_000_000, answer = "ok";
   const warned = [];
@@ -452,7 +452,7 @@ test("a tool's kept file answers for an hour when Forge can't give a new one; ne
     throw new Error("other side closed");
   };
   const catalog = createForgeCatalog({ safeFetch, forgeUrl: FORGE, now: () => t, log: { warn: (m) => warned.push(m) } });
-  // The list is read again in the background too: once more, so it is fresh when the tool is asked for.
+  // The list is read again in the background: first that, so it is fresh when the tool is asked for.
   const at = async (ms) => { t = 1_000_000 + ms; await catalog.all(); await tick(); };
 
   answer = "down";
@@ -463,66 +463,70 @@ test("a tool's kept file answers for an hour when Forge can't give a new one; ne
 
   answer = "down";
   await at(11 * min);
-  assert.equal(await catalog.tool("iban-nl"), first, "the kept file, at once");
-  await tick();
-  assert.equal(f.state.details, 3, "and Forge was asked for a new one");
+  assert.deepEqual(await Promise.all([catalog.tool("iban-nl"), catalog.tool("iban-nl")]), [first, first], "the kept file");
+  assert.equal(f.state.details, 3, "after Forge was asked once for a new one");
   assert.match(warned.at(-1), /kept file of iban-nl still answers: .*other side closed/);
   assert.equal(await catalog.tool("iban-nl"), first);
-  await tick();
   assert.equal(f.state.details, 3, "not again at every request");
   await at(11 * min + 16_000);
   assert.equal(await catalog.tool("iban-nl"), first);
-  await tick();
   assert.equal(f.state.details, 4, "but again after 15 seconds");
 
   await at(61 * min);
   await assert.rejects(catalog.tool("iban-nl"), { statusCode: 503 }, "older than an hour: no longer used");
 
   answer = "ok";
-  const second = await catalog.tool("iban-nl");
-  assert.notEqual(second, first);
+  await catalog.tool("iban-nl");
+  f.state.tools = [{ ...IBAN, input_example: { iban: "NL02ABNA0123456789" } }];
   await at(72 * min);
-  assert.equal(await catalog.tool("iban-nl"), second);
-  await tick();
-  const third = await catalog.tool("iban-nl");
-  assert.notEqual(third, second, "the new file is taken over");
+  const other = await catalog.tool("iban-nl");
+  assert.equal(other.input_example.iban, "NL02ABNA0123456789", "the first 402 after a change is made from the new file, as the paid request is");
 
   f.state.tools = [{ ...IBAN, price: "$0.004" }];
   await at(83 * min);
   answer = "down";
   await assert.rejects(catalog.tool("iban-nl"), { statusCode: 503 }, "the list has another price: the kept file doesn't answer");
 
-  f.state.tools = [{ ...IBAN }];
   answer = "ok";
+  assert.ok(await catalog.tool("iban-nl"));
   await at(94 * min);
-  const fourth = await catalog.tool("iban-nl");
-  await at(105 * min);
   answer = "gone";
-  assert.equal(await catalog.tool("iban-nl"), fourth);
-  await tick();
-  assert.equal(await catalog.tool("iban-nl"), null, "Forge took the tool away: not sold after that");
+  assert.equal(await catalog.tool("iban-nl"), null, "Forge took the tool away: not sold");
   warned.length = 0;
-  await at(116 * min); await at(117 * min);
+  await at(105 * min); await at(106 * min);
   assert.deepEqual(warned, [], "a listed tool without a file is no trouble for the list");
 });
 
-test("a tool file still on its way when the list gets another price is not sold at the old one", async () => {
+test("a tool file still on its way when the list gets another price counts for the old price only", { timeout: 5_000 }, async () => {
   let t = 1_000_000, open;
   const f = forgeFetch();
   f.state.tools = [{ ...IBAN }];
   const gate = new Promise((r) => { open = r; });
+  const mine = (price) => ({ status: 200, text: JSON.stringify({ ...IBAN, price }), headers: new Headers(), truncated: false });
+  let reads = 0, late = "$0.002";
   const safeFetch = async (url, opts) => {
-    const res = await f.safeFetch(url, opts);
-    if (url.endsWith("/iban-nl.json") && f.state.details === 1) await gate;
-    return res;
+    if (!url.endsWith("/iban-nl.json")) return f.safeFetch(url, opts);
+    if (++reads === 1) { await gate; return mine(late); }
+    return mine("$0.004");
   };
-  const catalog = createForgeCatalog({ safeFetch, forgeUrl: FORGE, now: () => t, log: { warn() {} } });
-  const slow = catalog.tool("iban-nl");
-  await new Promise((r) => setTimeout(r, 10));
-  f.state.tools = [{ ...IBAN, price: "$0.004" }];
-  t += 11 * 60_000;
-  await catalog.all(); await new Promise((r) => setTimeout(r, 10));
-  assert.equal((await catalog.get("iban-nl")).price, "$0.004");
-  open(); await slow;
-  assert.equal((await catalog.tool("iban-nl")).price, "$0.004");
+  const start = async () => {
+    reads = 0; f.state.tools = [{ ...IBAN }]; t = 1_000_000;
+    const catalog = createForgeCatalog({ safeFetch, forgeUrl: FORGE, now: () => t, log: { warn() {} } });
+    const slow = catalog.tool("iban-nl");
+    await new Promise((r) => setTimeout(r, 10));
+    f.state.tools = [{ ...IBAN, price: "$0.004" }];
+    t += 11 * 60_000;
+    await catalog.all(); await new Promise((r) => setTimeout(r, 10));
+    assert.equal((await catalog.get("iban-nl")).price, "$0.004");
+    return { catalog, slow };
+  };
+  const a = await start();
+  assert.equal((await a.catalog.tool("iban-nl")).price, "$0.004", "asked while the old read is still on its way");
+  open(); await a.slow;
+  assert.equal((await a.catalog.tool("iban-nl")).price, "$0.004", "and after it came in");
+
+  late = "$0.004"; // the old read finds the new price already: no file for the old one
+  const b = await start();
+  assert.equal(await b.slow, null);
+  assert.equal((await b.catalog.tool("iban-nl")).price, "$0.004", "that 'no file' is not one for the new price");
 });
