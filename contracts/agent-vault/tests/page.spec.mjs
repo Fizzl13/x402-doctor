@@ -24,7 +24,7 @@ class El {
   get childElementCount() { return this.kids.filter((k) => k instanceof El).length; }
   append(...k) { this.kids.push(...k); } replaceChildren(...k) { this.kids = k; }
   setAttribute(n, v) { this.attrs[n] = v; } getAttribute(n) { return this.attrs[n] ?? null; }
-  remove() {} scrollIntoView() {}
+  remove() {} scrollIntoView() {} focus() { this.page.focused = this; }
   click() { if (this.download) this.page.log.push({ saved: this.download, text: this.href.text }); }
 }
 async function open({ hash = "", hook = () => {}, server, refuse, wallet: has = true, sender = null } = {}) {
@@ -60,7 +60,7 @@ async function open({ hash = "", hook = () => {}, server, refuse, wallet: has = 
       if (url.startsWith("/api/v1/vault/afuel")) return p.afuel ? json(...await p.afuel(url, init)) : json({ linked: false });
       const { id, method, params } = JSON.parse(init.body);
       try {
-        const said = await p.hook(method, params[0], () => answer(method, params)); // undefined: the honest answer
+        const said = await p.hook(method, params[0], () => answer(method, params), params); // undefined: the honest answer
         return json({ jsonrpc: "2.0", id, result: said !== undefined ? said : await answer(method, params) });
       } catch (e) { if (e.silent) throw e; return json({ jsonrpc: "2.0", id, error: { code: e.code ?? -32000, message: e.message, data: e.data } }); }
     } });
@@ -682,7 +682,7 @@ test("anybody can see what an agent bought and what its owner did, with the shop
   assert.match(said[0], /owner, ML-DSA-65The agent was stopped\./); assert.match(said[1], /ML-DSA-65The owner took out \$2\.00, to 0x/);
   assert.match(said[2], /agent, ECDSAThe agent paid \$0\.003 to shop\.example/); assert.match(said[3], /agent, ECDSAThe agent paid \$0\.01 to shop\.example/);
   assert.match(said[4], /^\d+ \w+ 20\d\d.* UTCowner, ML-DSA-65The vault was made: at most \$0\.01 a payment, 3 a day\./);
-  assert.match(p.text("pastsays"), /^\$10\.00 came in, \$2\.013 went out, and \$7\.987 is there\. This page looked it all up on X Layer itself/);
+  assert.match(p.text("pastsays"), /^\$10\.00 came in, \$2\.013 went out, and \$7\.987 is there\. This page looked it up on X Layer itself just now\. The names of shops/);
   assert.deepEqual([p.$("pastpart").hidden, p.$("pastmore").hidden, p.text("past")], [false, true, "Look it up again"]);
   assert.match(p.text("facts"), /stopped: nobody can pay/); // the vault was read again: what it says now agrees
   assert.equal(p.posts.length + p.sent().length, 0);
@@ -690,7 +690,7 @@ test("anybody can see what an agent bought and what its owner did, with the shop
 
 test("the past on the page belongs to the vault that is open, and goes when its owner changes something", async () => {
   const p = await open(), vault = await newVault(p);
-  await p.press("past"); assert.equal(lines(p).length, 1); assert.match(p.text("pastsays"), /^Its agent bought nothing yet\. \$0\.00 came in, \$0\.00 went out/);
+  await p.press("past"); assert.equal(lines(p).length, 1); assert.match(p.text("pastsays"), /^Its agent paid nothing yet\. \$0\.00 came in, \$0\.00 went out.*just now\.$/);
   p.$("per2").value = "0.03"; await p.press("rules"); assert.match(p.text("actout"), /^The new rules hold from now on/);
   assert.equal(p.$("pastpart").hidden, true); assert.equal(lines(p).length, 0); assert.equal(p.text("past"), "Show what happened in this vault");
   await p.press("past"); assert.equal(lines(p).length, 2); assert.match(lines(p)[0], /New rules: at most \$0\.03 a payment/);
@@ -708,4 +708,84 @@ test("a past that X Layer doesn't give is called that, and the vault stays as it
   p.hook = (m, a) => (m === "eth_getLogs" ? [] : undefined); await p.press("past");
   assert.match(p.text("pastsays"), /doesn't have all of this vault's past/); assert.equal(p.$("pastpart").hidden, true); assert.equal(p.$("mine").hidden, false);
   p.hook = () => {}; await p.press("past"); assert.equal(lines(p).length, 2);
+});
+
+// The page's questions for events wait until go(): the ones about the owner's steps, or (money) the ones about the payments. `what`: then another answer than the real one.
+const held = (p, what, money = false) => { let go, seen; const free = new Promise((r) => { go = r; }), asked = new Promise((r) => { seen = r; }); p.hook = async (m, a) => { if (m !== "eth_getLogs" || Boolean(a.topics) !== money) return undefined; seen(); await free; return what?.(); }; return { go, asked }; };
+
+test("an agent that is stopped while the page looks up the past stays stopped, and the button is there again", async () => {
+  const p = await open({ sender: true }), vault = await newVault(p); await p.press("open"); await p.give("keyfile", p.key);
+  const { go, asked } = held(p), slow = p.press("past"); await asked;
+  await p.press("stop"); assert.match(p.text("facts"), /stopped: nobody can pay/); assert.match(p.text("pastsays"), /^Something changed in this vault while this page was looking/);
+  assert.equal(p.$("past").getAttribute("aria-disabled"), "false");
+  go(); await slow; assert.match(p.text("facts"), /stopped: nobody can pay/); assert.equal(lines(p).length, 0); assert.equal(p.$("pastpart").hidden, true);
+  await p.press("past"); assert.match(lines(p)[0], /The agent was stopped\./); assert.ok(vault);
+});
+
+test("a change that came from somewhere else is shown when the past is, and a node that is behind is not believed", async () => {
+  const p = await open({ hash: (w) => `#${w.vault}` }), { vault } = p.w, s = await p.state(vault), NONCE = toFunctionSelector("ownerNonce()");
+  await p.land(W.setRulesCall(s, demoOwner, { ...s.rules, agent: TO, perDay: 2 }));
+  await p.press("past"); assert.match(lines(p)[0], /New rules: at most \$0\.01 a payment, 2 a day\. With a new agent\./); assert.match(p.text("facts"), /2 payments/); assert.equal(lines(p).length, 2);
+  p.hook = (m, a) => (m === "eth_call" && a.data === NONCE ? `0x${"0".repeat(64)}` : undefined);
+  await p.press("past"); assert.match(p.text("pastsays"), /doesn't show this vault as it is now/); assert.equal(p.$("pastpart").hidden, true); assert.match(p.text("facts"), /2 payments/);
+});
+
+test("another vault that is opened while the page shows what the lookup found stays open", async () => {
+  const p = await open({ hash: (w) => `#${w.vault}` }), demo = p.w.vault, vault = await newVault(p), USED = toFunctionSelector("authorizationState(address,bytes32)");
+  p.$("at").value = demo; await p.press("open"); const s = await p.state(demo); await p.land(W.setRulesCall(s, demoOwner, { ...s.rules, perDay: 2 }));
+  let go, seen; const free = new Promise((r) => { go = r; }), asked = new Promise((r) => { seen = r; });
+  p.hook = async (m, a) => { if (m === "eth_call" && a.data.startsWith(USED)) { seen(); await free; } }; const slow = p.press("past"); await asked;
+  p.hook = () => {}; p.$("at").value = vault; await p.press("open"); go(); await slow;
+  assert.match(p.text("facts"), new RegExp(vault)); assert.equal(lines(p).length, 0);
+});
+
+test("a fault in looking up one vault is not told under another one, which can be looked up at once", async () => {
+  const p = await open({ hash: (w) => `#${w.vault}` }), demo = p.w.vault, vault = await newVault(p);
+  p.$("at").value = demo; await p.press("open"); const { go, asked } = held(p, () => []), slow = p.press("past"); await asked;
+  p.hook = () => {}; p.$("at").value = vault; await p.press("open"); await p.press("past"); assert.equal(lines(p).length, 1); const said = p.text("pastsays");
+  go(); await slow; assert.equal(p.text("pastsays"), said); assert.equal(lines(p).length, 1); assert.match(p.text("facts"), new RegExp(vault));
+});
+
+test("another vault, or a stop, in the middle of either half of a lookup: nothing of it reaches the page", async () => {
+  for (const money of [false, true]) {
+    const p = await open({ hash: (w) => `#${w.vault}`, sender: true }), demo = p.w.vault, vault = await newVault(p), key = p.key; await paysFrom(p, 0, usd(0.01));
+    p.$("at").value = demo; await p.press("open"); const one = held(p, null, money), slow = p.press("past"); await one.asked;
+    p.hook = () => {}; p.$("at").value = vault; await p.press("open"); one.go(); await slow;
+    assert.equal(p.text("pastsays"), ""); assert.equal(lines(p).length, 0); assert.match(p.text("facts"), new RegExp(vault));
+    // And its own vault, stopped meanwhile.
+    await p.give("keyfile", key); await p.mint(vault, usd(1)); const s = await p.state(vault), by = privateKeyToAccount(JSON.parse(p.saved().at(-1).text).agent_key);
+    await p.land((await W.payment(s, by, { to: SHOP, value: usd(0.01), n: 0, proof: p.w.sellers.proof(SHOP) })).call);
+    const two = held(p, null, money), slow2 = p.press("past"); await two.asked; p.hook = () => {};
+    await p.press("stop"); two.go(); await slow2;
+    assert.match(p.text("facts"), /stopped: nobody can pay/); assert.match(p.text("pastsays"), /^Something changed/); assert.equal(p.$("pastpart").hidden, true);
+  }
+});
+
+test("older payments come ten at a time, the sum only when all of them are there", async () => {
+  const p = await open({ hash: (w) => `#${w.vault}` }), s = await p.state(p.w.vault); await p.land(W.setRulesCall(s, demoOwner, { ...s.rules, perDay: 30 }));
+  for (let n = 0; n < 12; n++) await paysFrom(p, n, usd(0.01));
+  await p.press("past"); assert.equal(lines(p).filter((l) => /The agent paid/.test(l)).length, 10); assert.equal(p.$("pastmore").hidden, false); assert.doesNotMatch(p.text("pastsays"), /came in/);
+  p.hook = (m) => { if (m === "eth_getLogs") throw new Error("node down"); }; await p.press("older"); assert.match(p.text("pastsays"), /node down/); p.hook = () => {};
+  await p.press("older"); assert.equal(lines(p).filter((l) => /The agent paid/.test(l)).length, 12); assert.equal(p.$("pastmore").hidden, true); assert.equal(p.focused, p.$("pastlist"));
+  assert.match(p.text("pastsays"), /^\$10\.00 came in, \$0\.12 went out, and \$9\.88 is there/);
+});
+
+test("what wasn't looked at is said, and then there is no sum and no word that nothing was paid", async () => {
+  const p = await open({ hash: (w) => `#${w.vault}` }), s = await p.state(p.w.vault); await p.land(W.setRulesCall(s, demoOwner, { ...s.rules, perDay: 4_000_000_000 })); await paysFrom(p, 2000, usd(0.01));
+  await p.press("past"); assert.match(p.text("pastsays"), /^This page found no payments of its agent in what it looked at\. Of a day with more than 1,000/); assert.doesNotMatch(p.text("pastsays"), /came in|nothing/);
+  const q = await open({ hash: (w) => `#${w.vault}` }); for (let i = 0; i < 21; i++) await q.land(W.withdrawCall(await q.state(q.w.vault), demoOwner, { to: HOME, amount: 1n }));
+  await q.press("past"); assert.match(q.text("pastsays"), /^This page found no payments.*Not everything from before \d+ \w+ 20\d\d.* UTC is here\./); assert.doesNotMatch(q.text("pastsays"), /came in/);
+});
+
+test("a vault that my factory didn't make tells nothing about itself here", async () => {
+  const p = await open(), vault = await newVault(p), trap = await trapFor(p, vault); p.$("at").value = trap; await p.press("open");
+  await p.press("past"); assert.match(p.text("pastsays"), /^My factory didn't make this vault/); assert.equal(lines(p).length, 0); assert.equal(p.$("pastpart").hidden, true);
+});
+
+test("the example opens my own vault, with what its agent paid", async () => {
+  const p = await open(), mine = "7769f18201bd949c9afc87067cbe088e5618fb32", its = p.w.vault.slice(2).toLowerCase(); await paysFrom(p, 0, usd(0.01));
+  const swap = (x, a, b) => JSON.parse(JSON.stringify(x).replace(new RegExp(a, "gi"), b)); // in this world it is another address
+  p.hook = async (m, _a, _real, all) => swap(await p.ask(m, swap(all, mine, its)), its, mine);
+  await p.press("mineis"); assert.match(p.location.hash, new RegExp(mine, "i")); assert.match(p.text("facts"), new RegExp(mine, "i"));
+  assert.match(lines(p)[0], /The agent paid \$0\.01 to shop\.example/); assert.equal(lines(p).length, 2);
 });

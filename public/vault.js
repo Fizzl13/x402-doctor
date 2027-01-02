@@ -373,7 +373,7 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     const day = await W.today(ask, state).catch(() => null), r = state.rules, stopped = stoppedBy(r), demo = state.vault.toLowerCase() === list?.demo?.vault?.toLowerCase();
     if (late && (mine?.vault !== state.vault || mine.ownerNonce > state.ownerNonce)) return;
     if (mine?.vault !== state.vault) { key = null; spare = null; sure = ''; filled = {}; asked = ''; $('keyfile').value = ''; say($('keysays'), 'soft'); say($('actout'), 'soft'); say($('badgeout'), 'soft'); }
-    if (told?.vault !== state.vault || told.ownerNonce !== state.ownerNonce) forget();
+    if (told?.vault !== state.vault || told.ownerNonce !== state.ownerNonce) forget(state.vault);
     mine = state;
     if (withKey) { key = withKey; $('paste2').value = ''; say($('keysays'), 'ok', 'This is the owner\'s key.'); }
     const used = !day ? '' : `, ${day.used}${day.looked < r.perDay ? ` of the first ${day.looked}` : ''} used today`;
@@ -413,9 +413,13 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
 
   // ---- what happened in it: X Layer tells (contracts/agent-vault/history.mjs)
 
-  let told = null, past = null; // the vault whose past is on the page, as it was then; and that past, with a way to get more
+  let told = null, past = null; // the vault whose past is on the page or looked up now, as it was then; and that past, with a way to get more
   const ASK = 'Show what happened in this vault';
-  function forget() { told = past = null; $('pastpart').hidden = $('pastmore').hidden = true; $('pastlist').replaceChildren(); say($('pastsays'), 'soft'); $('past').textContent = ASK; }
+  function forget(vault) {
+    const between = told && !past && told.vault === vault;
+    told = past = null; $('pastpart').hidden = $('pastmore').hidden = true; $('pastlist').replaceChildren(); $('past').textContent = ASK; $('past').setAttribute('aria-disabled', 'false');
+    say($('pastsays'), 'soft', between ? 'Something changed in this vault while this page was looking. Press the button again.' : '');
+  }
   const when = (seconds) => `${new Date(seconds * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC`;
   function shop(address) {
     const hosts = list?.sellers?.find((s) => same(s.pay_to, address))?.hosts ?? [];
@@ -427,10 +431,15 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     const other = W.OTHERS.find((o) => same(o.address, token));
     return other ? `${W.dollars(amount)} in ${other.name}` : same(token, W.zeroAddress) ? 'OKB' : 'another token';
   }
+  // What the new rules changed besides the limits.
+  function changed({ rules, before }) {
+    const what = [['agent', 'a new agent'], ['token', 'another token'], ['list', 'another seller list'], ['maxListAge', 'another age for the seller list']].filter(([k]) => !same(String(rules[k]), String(before[k]))).map(([, t]) => t);
+    return what.length ? ` With ${what.join(' and ')}.` : '';
+  }
   const WHAT = {
     paid: (r) => [`The agent paid ${W.dollars(r.value)} to `, shop(r.to)],
     made: (r) => [stoppedBy(r.rules) ? 'The vault was made.' : `The vault was made: ${allowed(r.rules)}`],
-    rules: (r) => [stoppedBy(r.rules) ? allowed(r.rules) : `New rules: ${allowed(r.rules)}`],
+    rules: (r) => [stoppedBy(r.rules) ? allowed(r.rules) : `New rules: ${allowed(r.rules)}${changed(r)}`],
     withdrawn: (r) => [`The owner took out ${taken(r)}, to `, explorer('address', r.to)],
     owner: () => ['The vault got another owner\'s key.'],
   };
@@ -445,29 +454,40 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     // Everything that went out is known: then the rest of the sum is what came in.
     const out = [...past.paid.map((r) => r.value), ...past.rows.filter((r) => r.kind === 'withdrawn' && same(r.token, W.TOKEN.address)).map((r) => r.amount)].reduce((a, b) => a + b, 0n);
     const sum = all && past.from === null && !past.capped ? `${W.dollars(told.balance + out)} came in, ${W.dollars(out)} went out, and ${W.dollars(told.balance)} is there. ` : '';
-    const missing = `${past.from === null ? '' : `What happened before ${when(past.from)} is not shown. `}${past.capped ? 'Of a day with more than 1,000 payments allowed, only the first 1,000 numbers were looked at. ' : ''}`;
-    say($('pastsays'), 'soft', `${past.payments ? '' : 'Its agent bought nothing yet. '}${sum}${missing}This page looked it all up on X Layer itself just now. The names of shops are from today's seller list.`);
+    const missing = `${past.from === null ? '' : `Not everything from before ${when(past.from)} is here. `}${past.capped ? 'Of a day with more than 1,000 payments allowed, only the first 1,000 numbers were looked at. ' : ''}${past.others ? 'Its rules let it pay in another token than USD₮0: those payments are not here. ' : ''}`;
+    const none = past.payments ? '' : missing ? 'This page found no payments of its agent in what it looked at. ' : 'Its agent paid nothing yet. ';
+    say($('pastsays'), 'soft', `${none}${sum}${missing}This page looked it up on X Layer itself just now.${list?.sellers && past.payments ? ' The names of shops are from today\'s seller list.' : ''}`);
   }
-  $('past').onclick = act($('past'), $('pastsays'), async () => {
-    const state = mine;
+  // Not with act(): when another vault is opened meanwhile, or this one is changed, forget() drops it, and the button is there again at once.
+  $('past').onclick = async () => {
+    if (!mine || $('past').getAttribute('aria-disabled') === 'true') return;
+    const look = told = { vault: mine.vault, ownerNonce: mine.ownerNonce };
+    past = null; $('past').setAttribute('aria-disabled', 'true'); $('pastpart').hidden = true;
     say($('pastsays'), 'soft', 'Looking it up, block by block. That can take twenty seconds…');
-    const now = await W.readVault(ask, state.vault, { code: at.code });
-    if (!now) throw new Error('X Layer doesn\'t show this vault now. Try again in a minute.');
-    const found = await W.history(ask, now, { since: at.since });
-    if (mine?.vault !== state.vault) return;
-    if (found.payments) say($('pastsays'), 'soft', `Its agent paid ${found.payments === 1 ? 'once' : `${found.payments} times`}. Looking up who got the money…`);
-    const paid = await found.older();
-    if (mine?.vault !== state.vault) return;
-    told = now; past = { ...found, paid }; tellPast(); $('past').textContent = 'Look it up again';
-    if (now.ownerNonce !== mine.ownerNonce) await show(now);
-  });
+    try {
+      const [is, now] = await Promise.all([fromFactory(look.vault), W.readVault(ask, look.vault, { code: at.code })]);
+      if (is === false) throw new Error('My factory didn\'t make this vault. It can have written down things that never happened, so this page doesn\'t show its past.');
+      if (!is) throw new Error('This page could not check who made this vault. Try again in a minute.');
+      if (!now || now.ownerNonce < look.ownerNonce) throw new Error('X Layer doesn\'t show this vault as it is now. Try again in a minute.');
+      const found = await W.history(ask, now, { since: at.since });
+      if (told !== look) return;
+      if (found.payments) say($('pastsays'), 'soft', `Its agent paid ${found.payments === 1 ? 'once' : `${found.payments} times`}. Looking up who got the money…`);
+      const paid = await found.older();
+      if (told !== look) return;
+      told = now; past = { ...found, paid }; tellPast(); $('past').textContent = 'Look it up again';
+      if (now.ownerNonce !== look.ownerNonce) await show(now, null, true);
+    } catch (e) { if (told === look) { told = null; say($('pastsays'), 'no', message(e)); } }
+    if (told === null || past) $('past').setAttribute('aria-disabled', 'false');
+  };
   // An example for who has no vault: my own, with what its agent really bought.
   const MINE = '0x7769F18201Bd949c9aFC87067cBE088E5618fB32';
   $('mineis').href = `#${MINE}`;
   $('mineis').onclick = act($('mineis'), $('openout'), async () => { $('at').value = MINE; await look(MINE); history.replaceState(null, '', `#${MINE}`); await $('past').onclick(); });
   $('older').onclick = act($('older'), $('pastsays'), async () => {
-    const p = past, more = await p.older();
-    if (past === p) { p.paid.push(...more); tellPast(); }
+    const p = past, more = await p.older().catch((e) => { if (past === p) throw e; });
+    if (past !== p) return;
+    p.paid.push(...more); tellPast();
+    if ($('pastmore').hidden) $('pastlist').focus(); // the button that had it is gone
   });
 
   async function look(address) {

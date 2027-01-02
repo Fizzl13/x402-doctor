@@ -198,7 +198,7 @@
     </div>
     <div class="main">
       <form id="open"><input id="at" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="The vault's address" aria-label="The vault's address"><button type="submit" class="quiet" id="look">Look</button></form>
-      <p class="soft" id="example" hidden>No vault yet? <a id="mineis">Open mine</a> and see what its agent bought.</p>
+      <p class="soft" id="example" hidden>No vault yet? <a id="mineis">Open mine</a> and see whom its agent paid.</p>
       <p class="soft" id="openout" role="status"></p>
       <div id="mine" hidden>
         <dl class="mono" id="facts"></dl>
@@ -206,7 +206,7 @@
         <p class="go"><button type="button" class="quiet" id="past">Show what happened in this vault</button></p>
         <div id="pastpart" hidden>
           <h3>What happened in this vault</h3>
-          <ol id="pastlist"></ol>
+          <ol id="pastlist" tabindex="-1" aria-label="What happened, newest first"></ol>
           <p class="go" id="pastmore" hidden><button type="button" class="quiet" id="older">Show older payments</button></p>
         </div>
         <p class="soft" id="pastsays" role="status"></p>

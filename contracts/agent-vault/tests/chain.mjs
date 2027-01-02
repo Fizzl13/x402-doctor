@@ -9,7 +9,7 @@ const MADE = keccak256(toHex("VaultCreated(address,bytes32,address)")), RULES = 
 const BY_OWNER = [RULES, ...["Withdrawn(address,address,uint256)", "OwnerChanged(bytes32)"].map((e) => keccak256(toHex(e)))], USED = keccak256(toHex("AuthorizationUsed(address,bytes32)"));
 // Multicall3 and the questions about an old block that contracts/agent-vault/history.mjs asks: answered from the events, as the EVM in memory has no past.
 const MULTICALL = "0xca11bde05977b3631167028862be2a173976ca11", MULTI = parseAbi(["function aggregate3((address target,bool allowFailure,bytes callData)[] calls) view returns ((bool success,bytes returnData)[])", "function authorizationState(address,bytes32) view returns (bool)"]);
-const NONCE = toFunctionSelector("ownerNonce()");
+const NONCE = toFunctionSelector("ownerNonce()"), ITS_RULES = toFunctionSelector("rules()");
 export const HOME_KEY = privateKeyToAccount(`0x${"77".repeat(32)}`); // of the wallet in the browser
 
 export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
@@ -35,6 +35,7 @@ export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
     const past = method === "eth_call" && /^0x/.test(arguments_[1] ?? "") ? BigInt(arguments_[1]) : null;
     if (past !== null && a.to.toLowerCase() === MULTICALL) return encodeFunctionResult({ abi: MULTI, functionName: "aggregate3", result: decodeFunctionData({ abi: MULTI, data: a.data }).args[0].map((c) => { const [vault, nonce] = decodeFunctionData({ abi: MULTI, data: c.callData }).args; return { success: true, returnData: pad(usedAt(vault, nonce, past) ? "0x1" : "0x0") }; }) });
     if (past !== null && past < BigInt(sent.size + 1) && a.data === NONCE) { const n = nonceAt(a.to.toLowerCase(), past); return n === null ? "0x" : toHex(n, { size: 32 }); }
+    if (past !== null && past < BigInt(sent.size + 1) && a.data === ITS_RULES) return logs().filter((l) => l.address === a.to.toLowerCase() && l.topics[0] === RULES && BigInt(l.blockNumber) <= past).at(-1)?.data ?? "0x";
     if (method === "eth_getCode" && /^0x/.test(arguments_[1] ?? "") && BigInt(arguments_[1]) < (came.get(a.toLowerCase()) ?? 1n)) return "0x";
     if (method === "eth_getCode") return bytesToHex(await state.getCode(at(a)));
     if (method === "eth_getBalance") return toHex((await state.getAccount(at(a)))?.balance ?? 0n);

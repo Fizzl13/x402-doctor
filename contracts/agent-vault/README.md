@@ -55,9 +55,11 @@ more moves until midnight UTC. The most a stolen agent key can spend is `perPaym
 
 That memory is also the vault's past. X Layer's nodes give events of 100 blocks at most, far too few to search a month. But the possible
 payment numbers of each day are known, and the token says which are used; each thing the owner did raises the vault's own number by one. Nodes also
-answer for old blocks. So [`history.mjs`](history.mjs) looks up in which block each of them happened, and asks for the events of that block alone: what
-the agent bought, at whom, and what the owner changed or took out. The [page](https://x402-doctor.fizzl.eu/vault) shows it for any vault, without a
-server of mine in between.
+answer for old blocks. So [`history.mjs`](history.mjs) looks up in which block each of them happened, and asks for the events of that block alone: how
+much the agent paid and to whom, and what the owner changed or took out. What was bought is not on the chain. The
+[page](https://x402-doctor.fizzl.eu/vault) shows it for a vault that the factory made (another one can log things that never happened): the owner's
+newest 20 steps, and at most 1,000 numbers a day and 5,000 in all. It says so when that is not everything. All of it comes from X Layer's node; my
+server only gives the contracts' addresses and the names of the shops.
 
 ## Try it
 

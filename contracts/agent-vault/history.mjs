@@ -32,10 +32,11 @@ export async function firstBlocks(said, count, no, yes, wide = 8) {
   }
 }
 
-/** { rows, payments, older, from, capped }
- *  rows: what the owner did, newest first: { kind: "made" | "rules" | "withdrawn" | "owner", at, block, order, tx, … }. payments: how many the agent made.
+/** { rows, payments, older, from, capped, others }. Only for a vault that the factory made (wallet.mjs isFromFactory): another one can log what it likes.
+ *  rows: what the owner did, newest first: { kind: "made" | "rules" | "withdrawn" | "owner", at, block, order, tx, … }; new rules with the ones `before`. payments: how many the agent made.
  *  older(): the next ten payments, newest first: { kind: "paid", at, block, order, tx, to, value }; [] when there are no more.
- *  from: null when this is all of it, or the time before which it wasn't looked at. capped: of some day only the first thousand numbers were looked at.
+ *  from: null when this is all of it, or the time before which not all of it is here. capped: of some day only the first thousand numbers were looked at.
+ *  others: some rules let it pay in another token than USD₮0; those payments are not here.
  *  `state` is from readVault; `since`: a block in which the vault was not there yet. */
 export async function history(ask, state, { since = 0, page = 10, wide = 8 } = {}) {
   const now = number(state.block), steps = Number(state.ownerNonce), { DAY } = V;
@@ -45,14 +46,17 @@ export async function history(ask, state, { since = 0, page = 10, wide = 8 } = {
     return data === "0x" ? null : decodeFunctionResult({ abi: from, functionName, data });
   };
   const events = (block, address, topics) => ask("eth_getLogs", [{ address, ...(topics ? { topics } : {}), fromBlock: hex(block), toBlock: hex(block) }]);
-  const times = new Map(), timeOf = (b) => times.get(b) ?? times.set(b, ask("eth_getBlockByNumber", [hex(b), false]).then((x) => { if (!x) throw behind(); return number(x.timestamp); })).get(b);
+  const times = new Map(), timeOf = async (b) => { // asked once, and again when that gave nothing
+    if (!times.has(b)) times.set(b, ask("eth_getBlockByNumber", [hex(b), false]).then((x) => { if (!x) throw behind(); return number(x.timestamp); }).catch((e) => { times.delete(b); throw e; }));
+    return times.get(b);
+  };
 
   // What the owner did. Step 0 is the vault itself.
   const first = Math.max(1, steps - STEPS + 1), wanted = [0, ...Array.from({ length: steps - first + 1 }, (_, i) => first + i)];
   const blocks = await firstBlocks(async (b) => { const n = await call(state.vault, "ownerNonce", [], ABIS.AgentVault, b); return wanted.map((k) => n !== null && Number(n) >= k); }, wanted.length, since, now, wide);
   const made = blocks[0], known = blocks[1] ?? now, rows = [];
   for (const b of [...new Set(blocks)].sort((x, y) => x - y)) {
-    const [logs, at] = await Promise.all([events(b, state.vault), timeOf(b)]);
+    const before = rows.length, [logs, at] = await Promise.all([events(b, state.vault), timeOf(b)]);
     for (const l of [...logs].sort((x, y) => number(x.logIndex) - number(y.logIndex))) {
       let e; try { e = decodeEventLog({ abi: ABIS.AgentVault, topics: l.topics, data: l.data }); } catch { continue; }
       const row = { at, block: b, order: number(l.logIndex), tx: l.transactionHash };
@@ -61,13 +65,18 @@ export async function history(ask, state, { since = 0, page = 10, wide = 8 } = {
       else if (e.eventName === "Withdrawn") rows.push({ kind: "withdrawn", ...row, token: e.args.token, to: e.args.to, amount: e.args.amount });
       else if (e.eventName === "OwnerChanged") rows.push({ kind: "owner", ...row });
     }
+    // Each step leaves one event. Fewer: the node doesn't have them (yet).
+    if (rows.length - before < blocks.filter((x) => x === b).length) throw behind();
   }
-  // Each step leaves one event. Fewer: the node doesn't have them (yet).
-  if (!rows[0]?.rules || rows.length < wanted.length) throw behind();
+  if (!rows[0]?.rules) throw behind();
+  // The rules that held before the oldest step that is here: of older steps only what they came to.
+  const ruled = rows.filter((r) => r.rules);
+  if (first > 1) { const rules = await call(state.vault, "rules", [], ABIS.AgentVault, known - 1); if (!rules) throw behind(); ruled.splice(0, 1, { at: 0, rules }); }
+  ruled.forEach((r, i) => { if (r.kind === "rules") r.before = ruled[i - 1].rules; });
 
   // Which numbers could be used: of each UTC day as many as the rules of that day allowed at most.
-  const ruled = rows.filter((r) => r.rules), today = Math.floor(state.now / DAY), start = Math.floor((first > 1 ? await timeOf(known) : rows[0].at) / DAY), ask5 = [];
-  let from = first > 1 ? start * DAY : null, capped = false;
+  const oldest = first > 1 ? await timeOf(known) : rows[0].at, today = Math.floor(state.now / DAY), start = Math.floor(oldest / DAY), ask5 = [];
+  let from = first > 1 ? oldest : null, capped = false;
   for (let d = today; d >= start; d--) {
     const most = Math.max(...ruled.filter((r, i) => r.at < (d + 1) * DAY && (ruled[i + 1]?.at ?? Infinity) >= d * DAY).map((r) => r.rules.perDay));
     const n = Math.min(most, NUMBERS);
@@ -81,7 +90,10 @@ export async function history(ask, state, { since = 0, page = 10, wide = 8 } = {
     return said.map((s) => BigInt(s.returnData) === 1n);
   };
   const parts = Array.from({ length: Math.ceil(ask5.length / NUMBERS) }, (_, i) => ask5.slice(i * NUMBERS, (i + 1) * NUMBERS));
-  const used = (await Promise.all(parts.map(async (p) => { const is = await usedAt(p, now); return p.filter((_, i) => is[i]); }))).flat().sort((a, b) => (a < b ? 1 : -1));
+  const which = async (p, block) => { const is = await usedAt(p, block); return p.filter((_, i) => is[i]); };
+  const used = (await Promise.all(parts.map((p) => which(p, now)))).flat().sort((a, b) => (a < b ? 1 : -1));
+  // Of the oldest day also what came before that step is left out.
+  if (from === oldest) { const last = used.filter((n) => n < V.dayNonce((start + 1) * DAY, 0)); if (last.length) { const earlier = await which(last, known - 1); used.splice(0, used.length, ...used.filter((n) => !earlier.includes(n))); } }
 
   let shown = 0;
   const older = async () => {
@@ -91,14 +103,14 @@ export async function history(ask, state, { since = 0, page = 10, wide = 8 } = {
     const logs = new Map(await Promise.all([...new Set(at)].map(async (b) => [b, await events(b, V.USDT.address, [[USED, MOVED], its])])));
     const out = await Promise.all(some.map(async (nonce, i) => {
       // The token says first which number, and right after it where the money went.
-      const all = logs.get(at[i]), mark = all.find((l) => l.topics[0] === USED && l.topics[2] === nonce);
-      const move = mark && all.find((l) => l.topics[0] === MOVED && l.transactionHash === mark.transactionHash && number(l.logIndex) === number(mark.logIndex) + 1);
+      const all = logs.get(at[i]), mark = all.find((l) => l.topics[0] === USED && l.topics[1] === its && l.topics[2] === nonce);
+      const move = mark && all.find((l) => l.topics[0] === MOVED && l.topics[1] === its && l.transactionHash === mark.transactionHash && number(l.logIndex) === number(mark.logIndex) + 1);
       if (!move) throw behind();
       return { kind: "paid", at: await timeOf(at[i]), block: at[i], order: number(mark.logIndex), tx: mark.transactionHash, to: getAddress(`0x${move.topics[2].slice(26)}`), value: BigInt(move.data) };
     }));
     shown += some.length;
     return out.sort(newest);
   };
-  return { rows: rows.sort(newest), payments: used.length, older, from, capped };
+  return { rows: rows.sort(newest), payments: used.length, older, from, capped, others: ruled.some((r) => r.rules.token.toLowerCase() !== V.USDT.address.toLowerCase()) };
 }
 export const newest = (a, b) => b.block - a.block || b.order - a.order;

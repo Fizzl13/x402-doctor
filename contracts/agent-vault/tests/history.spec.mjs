@@ -1,7 +1,7 @@
 // history.mjs: what happened in a vault, found on a chain that only answers about one block at a time.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { zeroAddress } from "viem";
+import { pad, zeroAddress } from "viem";
 import { firstBlocks, history, newest } from "../history.mjs";
 import * as W from "../wallet.mjs";
 import * as V from "../vault.mjs";
@@ -107,8 +107,51 @@ test("a long past: only the newest steps of the owner, and it says from when", a
   for (let i = 0; i < 24; i++) { const s = await t.read(); await t.send(W.setRulesCall(s, owner, { ...s.rules, perDay: 3 + i })); t.now += V.DAY / 2; }
   await t.list(); const last = await t.pay(1), past = await t.past();
   assert.equal(past.rows.length, 21); assert.equal(past.rows.at(-1).kind, "made"); // 20 steps, and when it was made
-  assert.equal(past.from, Math.floor(past.rows.at(-2).at / V.DAY) * V.DAY); // the payment of the first day is before that
+  assert.equal(past.from, past.rows.at(-2).at); // the payment of the first day is before that
+  assert.equal(past.rows.at(-2).before.perDay, past.rows.at(-2).rules.perDay - 1); // also of the oldest one here it is known what it changed
   assert.deepEqual((await past.older()).map((r) => r.tx), [last]);
+});
+
+test("rules from a step that is too old to show still count for the payments after it", async () => {
+  const t = await setup({ perDay: 1 }); const s = await t.read(); await t.send(W.setRulesCall(s, owner, { ...s.rules, perDay: 10 }));
+  for (let i = 0; i < 20; i++) await t.send(W.withdrawCall(await t.read(), owner, { to: HOME, amount: 1n }));
+  t.now += 2 * V.DAY; await t.list(); const sent = []; for (let n = 0; n < 5; n++) sent.unshift(await t.pay(n));
+  const s2 = await t.read(); await t.send(W.setRulesCall(s2, owner, { ...s2.rules, perDay: 2 }));
+  const past = await t.past(); assert.equal(past.payments, 5); assert.deepEqual((await past.older()).map((r) => r.tx), sent);
+  assert.deepEqual([past.rows[0].before.perDay, past.rows[0].rules.perDay], [10, 2]);
+});
+
+test("a day with more steps than are shown: what came before the oldest of them is left out, and the time is that step's", async () => {
+  const t = await setup({ perDay: 9 }), sent = [];
+  for (let i = 0; i < 30; i++) { if (i % 5 === 0) sent.unshift([i, await t.pay(i / 5)]); t.now += 60; await t.send(W.withdrawCall(await t.read(), owner, { to: HOME, amount: 1n })); }
+  const past = await t.past(), after = sent.filter(([i]) => i > 10); assert.equal(after.length, 3); // the steps 10 … 29 are here
+  assert.equal(past.rows.length, 21); assert.equal(past.from, past.rows.at(-2).at); assert.equal(past.payments, 3);
+  assert.deepEqual((await past.older()).map((r) => r.tx), after.map(([, tx]) => tx));
+});
+
+test("another vault that used the same number in the same block is not taken for this one", async () => {
+  const t = await setup(), a = await t.pay(0, SHOP, usd(0.01)), s = await t.read(), its = pad(s.vault.toLowerCase()), not = pad("0xdead");
+  for (const first of [true, false]) {
+    const ask = async (m, p) => {
+      const said = await t.ask(m, p); if (m !== "eth_getLogs" || !p[0].topics) return said;
+      const else_ = said.map((l) => ({ ...l, transactionHash: first ? "else" : l.transactionHash, logIndex: `0x${(Number(BigInt(l.logIndex)) + (first ? 0 : 20)).toString(16)}`, topics: l.topics.map((x) => (x === its ? not : x)), data: l.data === "0x" ? "0x" : pad("0x63") }));
+      return first ? [...else_, ...said] : [...said, ...else_];
+    };
+    assert.deepEqual((await (await history(ask, s)).older()).map((r) => [r.tx, r.value]), [[a, usd(0.01)]]);
+  }
+  for (const [m, p] of t.asked) if (m === "eth_getLogs" && p.topics) assert.equal(p.topics[1], its, "a node is only asked about this vault");
+});
+
+test("rules with another token are told", async () => {
+  const t = await setup(), s = await t.read(); assert.equal((await t.past()).others, false);
+  await t.send(W.setRulesCall(s, owner, { ...s.rules, token: t.w.token2 })); const s2 = await t.read(); await t.send(W.setRulesCall(s2, owner, s.rules));
+  const past = await t.past(); assert.equal(past.others, true); assert.deepEqual(past.rows.map((r) => r.before?.token.toLowerCase()), [t.w.token2.toLowerCase(), s.rules.token.toLowerCase(), undefined]);
+});
+
+test("a hiccup while asking for older payments is over at the next try", async () => {
+  const t = await setup(); await t.pay(0); const past = await t.past(); let bad = true;
+  t.hook = (m, [b]) => { if (bad && m === "eth_getBlockByNumber" && b !== "latest") throw new Error("hiccup"); };
+  await assert.rejects(past.older(), /hiccup/); bad = false; assert.equal((await past.older()).length, 1);
 });
 
 test("rules with room for very many payments a day cost a few questions, and it says what was not looked at", async () => {
