@@ -435,6 +435,20 @@ test('pool: calls to one node are spaced minGapMs apart, also when timers run la
   }
 });
 
+test('pool: a clock that is set back holds no call up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: NOW });
+  const cluster = createPayerCluster({ rpcUrls: 'https://a.example', fetchImpl: setup().chain.fetchImpl, now: () => NOW, minGapMs: 15, deadlineMs: 60_000, queueWaitMs: 60_000, timeoutMs: 60_000 });
+  const ends = async (w) => {
+    let done = null;
+    cluster.lookup(w).then(() => { done = 'answer'; }, (err) => { done = err.message; });
+    for (let i = 0; !done && i < 3_000; i++) { await new Promise((r) => setImmediate(r)); t.mock.timers.tick(1); }
+    return done;
+  };
+  assert.equal(await ends(W[0]), 'answer');
+  t.mock.timers.setTime(NOW - 40 * 86_400_000);
+  assert.equal(await ends(W[1]), 'answer');
+});
+
 test('pool: a dead node (404, 401, an unknown error) rests instead of failing every lookup', async () => {
   for (const dead of [404, 401, 400, { error: { code: -32000, message: 'Unable to perform request' } }]) {
     const chain = poolChain((url) => (url === 'https://dead.example' ? dead : 'ok'));

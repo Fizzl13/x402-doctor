@@ -466,6 +466,7 @@ test("a tool's kept file answers for an hour when Forge can't give a new one; a 
   assert.deepEqual(await Promise.all([catalog.tool("iban-nl"), catalog.tool("iban-nl")]), [first, first], "the kept file");
   assert.equal(f.state.details, 3, "after Forge was asked once for a new one");
   assert.match(warned.at(-1), /kept file of iban-nl still answers: .*other side closed/);
+  assert.equal(warned.filter((m) => /kept file/.test(m)).length, 1, "one line in the log for both");
   assert.equal(await catalog.tool("iban-nl"), first);
   assert.equal(f.state.details, 3, "not again at every request");
   await at(11 * min + 16_000);
@@ -524,6 +525,19 @@ test("a tool file still on its way when the list gets another price counts for t
   assert.equal((await a.catalog.tool("iban-nl")).price, "$0.004", "asked while the old read is still on its way");
   open(); await a.slow;
   assert.equal((await a.catalog.tool("iban-nl")).price, "$0.004", "and after it came in");
+
+  // List and file both due: the list comes back first, with another price, and then the file can't be read.
+  let fail;
+  f.state.tools = [{ ...IBAN }]; t = 1_000_000;
+  const c = createForgeCatalog({ safeFetch: async (url, opts) => { await new Promise((r) => setTimeout(r, 2)); return fail && url.endsWith("/iban-nl.json") ? fail : f.safeFetch(url, opts); }, forgeUrl: FORGE, now: () => t, log: { warn() {} } });
+  assert.ok(await c.tool("iban-nl"));
+  f.state.tools = [{ ...IBAN, price: "$0.004" }];
+  t += 11 * 60_000;
+  let drop; fail = new Promise((_, no) => { drop = no; });
+  const asking = c.tool("iban-nl");
+  while ((await c.get("iban-nl")).price !== "$0.004") await new Promise((r) => setTimeout(r, 2));
+  drop(new Error("other side closed"));
+  await assert.rejects(asking, { statusCode: 503 }, "the kept file has the old price");
 
   late = "$0.004"; // the old read finds the new price already: no file for the old one
   const b = await start();
