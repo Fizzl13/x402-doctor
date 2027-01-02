@@ -275,7 +275,7 @@ services, their median price is the comparison: 5x or more (and at least $0.05 m
 at least $0.25 more) a `caution`, both `price_high` and naming up to three cheaper alternatives. The comparison is
 in `signals.price_check` (`comparable_median_usd`, `comparables`, `ratio`, `range_usd`, `cheaper[]`), and `peers[]`
 in it lists every service that counted, cheapest first: `url`, `price_usd` and `match`, how sure Jev was that it is
-the same kind of service (0.7 to 1). So a buyer can check the comparison, or leave a service out and take the median
+the same kind of service (0.7 to 1). An address over 300 characters, or with spaces in it, is cut to its site. So a buyer can check the comparison, or leave a service out and take the median
 again. Jev can be wrong, and one owner with several domains counts as several sellers. It never makes a verdict
 `no_go`: the price is the seller's choice, the agent decides whether it is worth it.
 

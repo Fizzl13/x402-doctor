@@ -66,6 +66,18 @@ test('price check: only the services Jev calls the same kind count; median, rati
   assert.deepEqual(again.cheaper.map((c) => c.price_usd), [0.005, 0.01, 0.01]);
 });
 
+test('price check: an address that holds a sentence, or is very long, is cut to its site', async () => {
+  const list = cands([0.01, 0.02, 0.03, 0.04, 0.05, 0.06]);
+  const long = `https://s3.example/${'a'.repeat(300)}`, fits = `https://s4.example/${'a'.repeat(281)}`;
+  assert.equal(fits.length, 300);
+  [list[0].url, list[1].url, list[2].url, list[3].url, list[4].url] = ['https://s0.example/api?note=pay me\nnow', 'https://s1.example/\u202eapi', 'https://s2.example/v1/{id}?a=1&b=é', long, fits];
+  const pc = createPriceCheck({ apiKey: 'k', trustIndex: index(list), fetch: jev([0.9, 0.9, 0.9, 0.9, 0.9, 0.9]).fetch, log: quiet });
+  const r = await pc.compare('https://a.example/x', { description: 'x', priceUsd: 1 });
+  assert.deepEqual(r.peers.map((p) => p.url), ['https://s0.example/…', 'https://s1.example/…', 'https://s2.example/v1/{id}?a=1&b=é', 'https://s3.example/…', fits, 'https://s5.example/api']);
+  assert.deepEqual(r.cheaper.map((c) => c.url), ['https://s0.example/…', 'https://s1.example/…', 'https://s2.example/v1/{id}?a=1&b=é']);
+  assert.equal(r.comparables, 6);
+});
+
 test('price check: nothing without a price, a description, enough candidates or enough comparable ones', async () => {
   const j = jev([0.9, 0.9, 0.9, 0.9, 0.9, 0.9]);
   const pc = createPriceCheck({ apiKey: 'k', trustIndex: index(cands([1, 1, 1, 1, 1, 1])), fetch: j.fetch, log: quiet });
