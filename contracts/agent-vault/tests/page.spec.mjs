@@ -682,7 +682,7 @@ test("anybody can see what an agent bought and what its owner did, with the shop
   assert.match(said[0], /owner, ML-DSA-65The agent was stopped\./); assert.match(said[1], /ML-DSA-65The owner took out \$2\.00, to 0x/);
   assert.match(said[2], /agent, ECDSAThe agent paid \$0\.003 to shop\.example/); assert.match(said[3], /agent, ECDSAThe agent paid \$0\.01 to shop\.example/);
   assert.match(said[4], /^\d+ \w+ 20\d\d.* UTCowner, ML-DSA-65The vault was made: at most \$0\.01 a payment, 3 a day\./);
-  assert.match(p.text("pastsays"), /^\$10\.00 came in, \$2\.013 went out, and \$7\.987 is there\. This page looked it up on X Layer itself just now\. The names of shops/);
+  assert.match(p.text("pastsays"), /^\$10\.00 came in, \$2\.013 went out, and \$7\.987 is there\. This page looked it up on X Layer itself, at \d+ \w+ 20\d\d, \d\d:\d\d UTC\. The names of shops/);
   assert.deepEqual([p.$("pastpart").hidden, p.$("pastmore").hidden, p.text("past")], [false, true, "Look it up again"]);
   assert.match(p.text("facts"), /stopped: nobody can pay/); // the vault was read again: what it says now agrees
   assert.equal(p.posts.length + p.sent().length, 0);
@@ -690,7 +690,7 @@ test("anybody can see what an agent bought and what its owner did, with the shop
 
 test("the past on the page belongs to the vault that is open, and goes when its owner changes something", async () => {
   const p = await open(), vault = await newVault(p);
-  await p.press("past"); assert.equal(lines(p).length, 1); assert.match(p.text("pastsays"), /^Its agent paid nothing yet\. \$0\.00 came in, \$0\.00 went out.*just now\.$/);
+  await p.press("past"); assert.equal(lines(p).length, 1); assert.match(p.text("pastsays"), /^Its agent paid nothing yet\. \$0\.00 came in, \$0\.00 went out.* UTC\.$/);
   p.$("per2").value = "0.03"; await p.press("rules"); assert.match(p.text("actout"), /^The new rules hold from now on/);
   assert.equal(p.$("pastpart").hidden, true); assert.equal(lines(p).length, 0); assert.equal(p.text("past"), "Show what happened in this vault");
   await p.press("past"); assert.equal(lines(p).length, 2); assert.match(lines(p)[0], /New rules: at most \$0\.03 a payment/);
@@ -761,6 +761,16 @@ test("another vault, or a stop, in the middle of either half of a lookup: nothin
   }
 });
 
+test("money that came or went after the lookup: the past from before it doesn't stay on the page", async () => {
+  const p = await open({ sender: true }), vault = await newVault(p); await p.press("past"); assert.equal(lines(p).length, 1);
+  p.$("fundby").value = "5"; await p.press("fund"); assert.match(p.text("facts"), /\$5\.00/); assert.equal(lines(p).length, 0); assert.equal(p.text("pastsays"), "");
+  await p.press("past"); assert.match(p.text("pastsays"), /\$5\.00 came in, \$0\.00 went out/); await p.press("open"); assert.equal(lines(p).length, 1); // nothing changed: it stays
+  // Another token that was taken out is in the list, and the sum says which money it is about.
+  const { w } = p; await p.ask.alone(() => w.call(MockToken, w.token2, "mint", [w.vault, 7n])); p.$("at").value = w.vault; await p.press("open");
+  await p.land(W.withdrawCall(await p.state(w.vault), demoOwner, { to: HOME, amount: 7n, what: w.token2 })); await p.press("past");
+  assert.match(lines(p)[0], /took out another token/); assert.match(p.text("pastsays"), /^Its agent paid nothing yet\. In USD₮0: \$10\.00 came in, \$0\.00 went out/);
+});
+
 test("older payments come ten at a time, the sum only when all of them are there", async () => {
   const p = await open({ hash: (w) => `#${w.vault}` }), s = await p.state(p.w.vault); await p.land(W.setRulesCall(s, demoOwner, { ...s.rules, perDay: 30 }));
   for (let n = 0; n < 12; n++) await paysFrom(p, n, usd(0.01));
@@ -786,6 +796,6 @@ test("the example opens my own vault, with what its agent paid", async () => {
   const p = await open(), mine = "7769f18201bd949c9afc87067cbe088e5618fb32", its = p.w.vault.slice(2).toLowerCase(); await paysFrom(p, 0, usd(0.01));
   const swap = (x, a, b) => JSON.parse(JSON.stringify(x).replace(new RegExp(a, "gi"), b)); // in this world it is another address
   p.hook = async (m, _a, _real, all) => swap(await p.ask(m, swap(all, mine, its)), its, mine);
-  await p.press("mineis"); assert.match(p.location.hash, new RegExp(mine, "i")); assert.match(p.text("facts"), new RegExp(mine, "i"));
+  await p.press("mineis"); await until(() => lines(p).length); assert.match(p.location.hash, new RegExp(mine, "i")); assert.match(p.text("facts"), new RegExp(mine, "i"));
   assert.match(lines(p)[0], /The agent paid \$0\.01 to shop\.example/); assert.equal(lines(p).length, 2);
 });

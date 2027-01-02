@@ -70,6 +70,7 @@ export async function history(ask, state, { since = 0, page = 10, wide = 8 } = {
   }
   if (!rows[0]?.rules) throw behind();
   // The rules that held before the oldest step that is here: of older steps only what they came to.
+  if (first > 1) rows.splice(1, rows.findIndex((r) => r.block >= known) - 1); // a step in the very block that made the vault
   const ruled = rows.filter((r) => r.rules);
   if (first > 1) { const rules = await call(state.vault, "rules", [], ABIS.AgentVault, known - 1); if (!rules) throw behind(); ruled.splice(0, 1, { at: 0, rules }); }
   ruled.forEach((r, i) => { if (r.kind === "rules") r.before = ruled[i - 1].rules; });

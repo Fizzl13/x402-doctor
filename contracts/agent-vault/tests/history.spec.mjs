@@ -121,6 +121,16 @@ test("rules from a step that is too old to show still count for the payments aft
   assert.deepEqual([past.rows[0].before.perDay, past.rows[0].rules.perDay], [10, 2]);
 });
 
+test("a step in the very block that made the vault doesn't count as the rules before the oldest step shown", async () => {
+  const t = await setup({ perDay: 1 }), rules = async (perDay) => { const s = await t.read(); return t.send(W.setRulesCall(s, owner, { ...s.rules, perDay })); };
+  await rules(2); await rules(10); for (let i = 0; i < 21; i++) await t.send(W.withdrawCall(await t.read(), owner, { to: HOME, amount: 1n }));
+  const sent = []; for (let n = 0; n < 5; n++) sent.unshift(await t.pay(n));
+  // The block that made the vault and the one with the first change (3) as one: before it there is no vault.
+  const ask = async (m, p) => (m === "eth_call" && ["0x1", "0x2"].includes(p[1]) ? "0x" : m === "eth_getLogs" && p[0].fromBlock === "0x3" ? [...await t.ask(m, [{ ...p[0], fromBlock: "0x1", toBlock: "0x1" }]), ...(await t.ask(m, p)).map((l) => ({ ...l, logIndex: `0x${(Number(BigInt(l.logIndex)) + 9).toString(16)}` }))] : t.ask(m, p));
+  const past = await history(ask, await t.read()); assert.equal(past.payments, 5); assert.deepEqual((await past.older()).map((r) => r.tx), sent);
+  assert.deepEqual([past.rows.length, past.rows.at(-1).kind, past.rows.at(-1).rules.perDay], [21, "made", 1]);
+});
+
 test("a day with more steps than are shown: what came before the oldest of them is left out, and the time is that step's", async () => {
   const t = await setup({ perDay: 9 }), sent = [];
   for (let i = 0; i < 30; i++) { if (i % 5 === 0) sent.unshift([i, await t.pay(i / 5)]); t.now += 60; await t.send(W.withdrawCall(await t.read(), owner, { to: HOME, amount: 1n })); }

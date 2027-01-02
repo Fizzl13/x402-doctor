@@ -373,7 +373,7 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     const day = await W.today(ask, state).catch(() => null), r = state.rules, stopped = stoppedBy(r), demo = state.vault.toLowerCase() === list?.demo?.vault?.toLowerCase();
     if (late && (mine?.vault !== state.vault || mine.ownerNonce > state.ownerNonce)) return;
     if (mine?.vault !== state.vault) { key = null; spare = null; sure = ''; filled = {}; asked = ''; $('keyfile').value = ''; say($('keysays'), 'soft'); say($('actout'), 'soft'); say($('badgeout'), 'soft'); }
-    if (told?.vault !== state.vault || told.ownerNonce !== state.ownerNonce) forget(state.vault);
+    if (told?.vault !== state.vault || told.ownerNonce !== state.ownerNonce || past && told.balance !== state.balance) forget(state.vault);
     mine = state;
     if (withKey) { key = withKey; $('paste2').value = ''; say($('keysays'), 'ok', 'This is the owner\'s key.'); }
     const used = !day ? '' : `, ${day.used}${day.looked < r.perDay ? ` of the first ${day.looked}` : ''} used today`;
@@ -417,7 +417,7 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
   const ASK = 'Show what happened in this vault';
   function forget(vault) {
     const between = told && !past && told.vault === vault;
-    told = past = null; $('pastpart').hidden = $('pastmore').hidden = true; $('pastlist').replaceChildren(); $('past').textContent = ASK; $('past').setAttribute('aria-disabled', 'false');
+    told = past = null; $('pastpart').hidden = $('pastmore').hidden = true; $('pastlist').replaceChildren(); $('past').textContent = ASK; $('past').setAttribute('aria-disabled', 'false'); $('older').setAttribute('aria-disabled', 'false');
     say($('pastsays'), 'soft', between ? 'Something changed in this vault while this page was looking. Press the button again.' : '');
   }
   const when = (seconds) => `${new Date(seconds * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC`;
@@ -453,17 +453,17 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     $('pastmore').hidden = all; $('pastpart').hidden = false;
     // Everything that went out is known: then the rest of the sum is what came in.
     const out = [...past.paid.map((r) => r.value), ...past.rows.filter((r) => r.kind === 'withdrawn' && same(r.token, W.TOKEN.address)).map((r) => r.amount)].reduce((a, b) => a + b, 0n);
-    const sum = all && past.from === null && !past.capped ? `${W.dollars(told.balance + out)} came in, ${W.dollars(out)} went out, and ${W.dollars(told.balance)} is there. ` : '';
+    const sum = all && past.from === null && !past.capped ? `${past.rows.some((r) => r.kind === 'withdrawn' && !same(r.token, W.TOKEN.address)) ? 'In USD₮0: ' : ''}${W.dollars(told.balance + out)} came in, ${W.dollars(out)} went out, and ${W.dollars(told.balance)} is there. ` : '';
     const missing = `${past.from === null ? '' : `Not everything from before ${when(past.from)} is here. `}${past.capped ? 'Of a day with more than 1,000 payments allowed, only the first 1,000 numbers were looked at. ' : ''}${past.others ? 'Its rules let it pay in another token than USD₮0: those payments are not here. ' : ''}`;
     const none = past.payments ? '' : missing ? 'This page found no payments of its agent in what it looked at. ' : 'Its agent paid nothing yet. ';
-    say($('pastsays'), 'soft', `${none}${sum}${missing}This page looked it up on X Layer itself just now.${list?.sellers && past.payments ? ' The names of shops are from today\'s seller list.' : ''}`);
+    say($('pastsays'), 'soft', `${none}${sum}${missing}This page looked it up on X Layer itself, at ${when(told.now)}.${list?.sellers && past.payments ? ' The names of shops are from today\'s seller list.' : ''}`);
   }
   // Not with act(): when another vault is opened meanwhile, or this one is changed, forget() drops it, and the button is there again at once.
   $('past').onclick = async () => {
     if (!mine || $('past').getAttribute('aria-disabled') === 'true') return;
     const look = told = { vault: mine.vault, ownerNonce: mine.ownerNonce };
-    past = null; $('past').setAttribute('aria-disabled', 'true'); $('pastpart').hidden = true;
-    say($('pastsays'), 'soft', 'Looking it up, block by block. That can take twenty seconds…');
+    past = null; $('past').setAttribute('aria-disabled', 'true'); $('older').setAttribute('aria-disabled', 'false'); $('pastpart').hidden = true;
+    say($('pastsays'), 'soft', 'Looking it up, block by block. That can take up to a minute…');
     try {
       const [is, now] = await Promise.all([fromFactory(look.vault), W.readVault(ask, look.vault, { code: at.code })]);
       if (is === false) throw new Error('My factory didn\'t make this vault. It can have written down things that never happened, so this page doesn\'t show its past.');
@@ -482,8 +482,9 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
   // An example for who has no vault: my own, with what its agent really bought.
   const MINE = '0x7769F18201Bd949c9aFC87067cBE088E5618fB32';
   $('mineis').href = `#${MINE}`;
-  $('mineis').onclick = act($('mineis'), $('openout'), async () => { $('at').value = MINE; await look(MINE); history.replaceState(null, '', `#${MINE}`); await $('past').onclick(); });
+  $('mineis').onclick = act($('mineis'), $('openout'), async () => { $('at').value = MINE; await look(MINE); history.replaceState(null, '', `#${MINE}`); $('past').onclick(); });
   $('older').onclick = act($('older'), $('pastsays'), async () => {
+    say($('pastsays'), 'soft', 'Looking up older payments…');
     const p = past, more = await p.older().catch((e) => { if (past === p) throw e; });
     if (past !== p) return;
     p.paid.push(...more); tellPast();
