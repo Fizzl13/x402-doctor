@@ -11,8 +11,9 @@ const { recoverMessageAddress } = require("viem");
 const { generatePrivateKey, privateKeyToAccount } = require("viem/accounts");
 const { x402Client, wrapFetchWithPayment } = require("@x402/fetch");
 const { ExactEvmScheme } = require("@x402/evm/exact/client");
-const { createPaidApi } = require("../lib/paid-api");
-const { createForgeCatalog, resaleMessage, priceOf, toolSlugOf, toolDescription, MAX_USD } = require("../lib/forge-resale");
+const { createPaidApi, headerSchema } = require("../lib/paid-api");
+const { createForgeCatalog, resaleMessage, priceOf, toolSlugOf, toolDescription, bazaarFor, MAX_USD, MAX_BAZAAR_BYTES, MAX_EXAMPLE_BYTES } = require("../lib/forge-resale");
+const { validateDiscoveryExtension } = require("@x402/extensions/bazaar");
 const { verifyReceipt } = require("../lib/receipt");
 
 const BASE = "eip155:8453", OURS = "0x6B0F4651eD42893ab58139938175E4a69f175F25", FORGE = "https://forge.test";
@@ -260,6 +261,9 @@ test("the largest real tools on every network: a 500-character description and a
       const header = res.headers.get("payment-required"), body = JSON.parse(Buffer.from(header, "base64"));
       assert.ok(body.accepts.length >= 10, `${t.slug}: ${body.accepts.length} accepts`);
       assert.ok(body.resource.description.length <= 500);
+      const { info } = body.extensions.bazaar;
+      assert.deepEqual(method === "POST" ? info.input.body : info.input.queryParams, t.input_example, `${method} ${t.slug}: the example is there`);
+      assert.ok(validateDiscoveryExtension(body.extensions.bazaar).valid, `${method} ${t.slug}: valid to the Bazaar`);
       const biggest = body.accepts.reduce((a, x) => (JSON.stringify(x).length > JSON.stringify(a).length ? x : a));
       const padded = Buffer.from(JSON.stringify({ ...body, accepts: [...body.accepts, biggest, biggest, biggest] })).toString("base64");
       worst = Math.max(worst, padded.length);
@@ -268,6 +272,49 @@ test("the largest real tools on every network: a 500-character description and a
   } finally { s.close(); }
   assert.ok(worst > 0);
   console.log(`# worst PAYMENT-REQUIRED header with three more accepts: ${worst} bytes`);
+});
+
+test("what a big tool leaves out of its 402: the answer's example first, its own input example last", () => {
+  const bytes = (d) => Buffer.byteLength(JSON.stringify(d));
+  const long = (n) => "x".repeat(n);
+  // A tool whose parts have the sizes given: descriptions, output fields, the answer's example and the input's.
+  const tool = ({ words = 10, fields = 1, answer = 10, input = 10 }) => ({
+    input_schema: { type: "object", properties: { text: { type: "string", description: long(words) } }, required: ["text"] },
+    input_example: { text: long(input) },
+    output_schema: { type: "object", properties: Object.fromEntries(Array.from({ length: fields }, (_, i) => [`field_${i}`, { type: "string" }])), required: [] },
+    output_example: { field_0: long(answer) },
+  });
+  const look = (size, method = "GET") => {
+    const t = tool(size), d = bazaarFor(t, method, headerSchema), i = d.info.input;
+    const props = d.schema.properties.input.properties, schema = (method === "POST" ? props.body : props.queryParams).properties;
+    const has = [
+      JSON.stringify(method === "POST" ? i.body : i.queryParams) === JSON.stringify(t.input_example) && "example",
+      schema.text?.description && "words", schema.text && "schema",
+      JSON.stringify(d.schema.properties.output || "").includes("field_0") && "output", d.info.output?.example && "answer",
+    ].filter(Boolean).join(" ");
+    return { has, bytes: bytes(d), valid: validateDiscoveryExtension(d).valid };
+  };
+  for (const method of ["GET", "POST"]) {
+    const small = look({}, method);
+    assert.deepEqual([small.has, small.valid], ["example words schema output answer", true], method);
+    for (const [size, has] of [
+      [{ answer: 1800 }, "example words schema"],
+      [{ fields: 60 }, "example words schema"],
+      [{ words: 1800 }, "example schema output answer"],
+      [{ words: 1800, answer: 1800 }, "example schema"],
+    ]) {
+      const d = look(size, method);
+      assert.deepEqual([d.has, d.valid], [has, true], `${method} ${JSON.stringify(size)}`);
+      assert.ok(d.bytes <= MAX_BAZAAR_BYTES, `${d.bytes} bytes`);
+    }
+    // An example that only fits in the larger budget is kept; one that doesn't fit there is left out, not cut.
+    const big = look({ input: 1700, words: 1800, fields: 60 }, method);
+    assert.deepEqual([big.has, big.valid], ["example schema", true], method);
+    assert.ok(big.bytes > MAX_BAZAAR_BYTES && big.bytes <= MAX_EXAMPLE_BYTES, `${big.bytes} bytes`);
+    const huge = look({ input: 5000 }, method);
+    assert.equal(huge.has, "schema", method);
+    assert.ok(huge.bytes <= MAX_BAZAAR_BYTES, `${huge.bytes} bytes`);
+  }
 });
 
 // The page for people (public/tools.html, /tools): served with a link preview, linked from the home page and every
