@@ -59,6 +59,7 @@ async function open({ hash = "", hook = () => {}, server, refuse, wallet: has = 
         const say = typeof p.sender === "function" ? await p.sender(body, json) : undefined; if (say) return say;
         return json({ transaction: await answer("eth_sendTransaction", [{ from: TO, ...body }]), sent: "x" });
       }
+      if (url === "/vault-owner-tool.html") { if (p.noTool) throw new TypeError("Failed to fetch"); return new Response(file("vault-owner-tool.html")); }
       if (url.startsWith("/api/v1/vault/afuel")) return p.afuel ? json(...await p.afuel(url, init)) : json({ linked: false });
       const { id, method, params } = JSON.parse(init.body);
       try {
@@ -101,6 +102,13 @@ test("from no key to a vault with money, and back: every amount and address is t
   assert.deepEqual([await p.balance(TO), await p.balance(vault)], [usd(1.25), usd(2.25)]);
   const { args } = decodeFunctionData({ abi: AgentVault.abi, data: p.sent()[2].data }), left = Number(args.at(-1).deadline) - Date.now() / 1000;
   assert.ok(left > 800 && left <= 900, `the signature is good for ${left} seconds`);
+});
+
+test("the owner's tool is saved as it is served, with the address of the vault that is open in it and nothing of the key", async () => {
+  const p = await open(), plain = file("vault-owner-tool.html"); await p.press("tool"); assert.deepEqual(p.saved().at(-1), { saved: "vault-owner-tool.html", text: plain }); assert.match(p.text("toolsays"), /write down your vault's address/);
+  const vault = await newVault(p); await p.press("tool"); const { saved, text } = p.saved().at(-1);
+  assert.equal(saved, `vault-${vault.slice(2, 10)}-owner-tool.html`); assert.equal(text.replace(` value="${vault}">`, ' value="">'), plain); assert.match(text, new RegExp(`id="at"[^>]* value="${vault}"`)); assert.ok(!text.includes(JSON.parse(p.key).seed.slice(2)));
+  p.noTool = true; const n = p.saved().length; await p.press("tool"); assert.match(p.text("toolsays"), /didn't give the file/); assert.equal(p.saved().length, n);
 });
 
 test("the rules, another agent and the stop button", async () => {

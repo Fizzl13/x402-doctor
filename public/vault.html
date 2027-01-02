@@ -243,6 +243,19 @@
     </div>
   </section>
 
+  <section class="row" id="without">
+    <div class="side">
+      <h2>If my website is gone</h2>
+      <p class="note">Your money doesn't depend on me. X Layer only asks for your key.</p>
+    </div>
+    <div class="main">
+      <p>Save this file next to your key file. Open it in a browser on a computer, choose your key, and it takes your money out or stops your agent. It asks X Layer directly: my server has no part in it, and there is nothing to install.</p>
+      <p class="vact"><a class="btn" id="tool" href="/vault-owner-tool.html" download>Save the owner's tool</a></p>
+      <p class="soft" id="toolsays" role="status">It asks for your vault's address. Open your vault above first, and the address is in the file already.</p>
+      <p class="soft">X Layer wants a small network fee in OKB, which my server pays as long as it is there. The tool pays it from an account that it makes from your key. 0.001 OKB is enough for dozens of transactions at today's fee, and what is left you can send back. Should my daily tests ever stop, then your agent can't pay any more after two days: a vault made here wants a fresh seller list.</p>
+    </div>
+  </section>
+
   <section class="row" id="afuel">
     <div class="side">
       <h2>If you hold AFUEL</h2>
@@ -346,6 +359,6 @@ bool ok = sellerList.listed(seller, 2 days, proof);</code>
   </footer>
 </div>
 <script src="/vendor/agent-vault.js?v=6" defer></script>
-<script src="/vault.js?v=9" defer></script>
+<script src="/vault.js?v=10" defer></script>
 <script src="/count.js?v=1" defer></script>
 </body></html>

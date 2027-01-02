@@ -181,7 +181,7 @@ test("the day has an end for everybody, and stopping an agent a number of its ow
 test("one that never gets into a block holds the others up for a while, not for ever, and who waited too long is not sent", async () => {
   const x = await scene({ landsMs: 60 }); x.hook = (m) => (m === "eth_getTransactionReceipt" ? null : undefined);
   const t = Date.now(); await Promise.all([x.fizzl.send(x.make(1), "a"), x.fizzl.send(x.make(2), "b")]); assert.ok(Date.now() - t >= 60 && Date.now() - t < 3000); assert.equal(x.sent.length, 2);
-  const y = await scene({ landsMs: 400, patienceMs: 100 }); y.hook = x.hook; const [, late] = await Promise.allSettled([y.fizzl.send(y.make(1), "a"), y.fizzl.send(y.make(2), "b")]);
+  const y = await scene({ landsMs: 1600, patienceMs: 800 }); y.hook = x.hook; const [, late] = await Promise.allSettled([y.fizzl.send(y.make(1), "a"), y.fizzl.send(y.make(2), "b")]);
   assert.equal(late.reason?.code, "busy"); assert.equal(y.sent.length, 1);
 });
 

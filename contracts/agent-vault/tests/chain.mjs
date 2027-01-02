@@ -50,7 +50,7 @@ export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
     if (method === "eth_sendRawTransaction") { // signed by somebody else than the wallet of this page: lib/vault-send.js
       const tx = parseTransaction(a), from = (await recoverTransactionAddress({ serializedTransaction: a })).toLowerCase(), hash = keccak256(a), n = numbers.get(from) ?? 0;
       if (tx.chainId !== 196 || (tx.nonce ?? 0) !== n) throw Object.assign(new Error((tx.nonce ?? 0) < n ? "nonce too low" : "nonce too high"), { code: -32000 });
-      numbers.set(from, n + 1); await run({ from, to: tx.to, data: tx.data }, hash); return hash;
+      numbers.set(from, n + 1); await run({ from, to: tx.to, data: tx.data ?? "0x", value: tx.value }, hash); return hash;
     }
     const send = method === "eth_sendTransaction", estimate = method === "eth_estimateGas";
     if (!send && !estimate && method !== "eth_call") throw Object.assign(new Error(`no ${method} here`), { code: -32601 });
@@ -63,7 +63,7 @@ export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
   };
   // In a block: what it did, and its logs.
   async function run(a, hash) {
-    const r = await w.raw(a.to, a.data, a.from ? { caller: at(a.from), origin: at(a.from) } : {}), block = toHex(sent.size + 2);
+    const r = await w.raw(a.to, a.data, a.from ? { caller: at(a.from), origin: at(a.from), ...(typeof a.value === "bigint" && { value: a.value }) } : {}), block = toHex(sent.size + 2);
     times.set(BigInt(block), w.now);
     const its = r.execResult.exceptionError ? [] : (r.execResult.logs ?? []).map(([to, topics, d], i) => ({ address: bytesToHex(to), topics: topics.map((t) => bytesToHex(t)), data: bytesToHex(d), logIndex: toHex(i), transactionHash: hash, blockNumber: block }));
     for (const l of its) if (l.topics[0] === MADE) came.set(`0x${l.topics[1].slice(26)}`, BigInt(block));

@@ -207,8 +207,8 @@
   // ---- making one
 
   let made = null, owner = null, draft = null;
-  function save(name, text) {
-    const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name;
+  function save(name, text, type = 'application/json') {
+    const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
   }
   // A new key for the same vault gets another name, or the browser would put a (1) behind the one of the old key.
@@ -612,6 +612,14 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     sure = '';
     await takeOut({ to: W.getAddress(to), amount: one.amount, what: one.address }, `${W.dollars(one.amount)} of ${one.name} went to ${to}.`);
   }, true);
+
+  // The owner's tool (contracts/agent-vault/owner-tool.mjs), with the address of the vault that is open here in it. Never a key.
+  $('tool').onclick = act($('tool'), $('toolsays'), async () => {
+    const vault = mine?.vault, r = await fetch('/vault-owner-tool.html').catch(() => null), text = r?.ok ? await r.text() : '', field = 'placeholder="0x…" value=""';
+    if (!text.includes(field)) throw new Error('My server didn\'t give the file. Try again in a moment.');
+    save(vault ? `vault-${vault.slice(2, 10)}-owner-tool.html` : 'vault-owner-tool.html', vault ? text.replace(field, `placeholder="0x…" value="${vault}"`) : text, 'text/html');
+    say($('toolsays'), 'ok', vault ? `Saved as a download, with the address ${vault} in it. Keep it next to your key file.` : 'Saved as a download. Keep it next to your key file, and write down your vault\'s address too.');
+  });
 
   // ---- AFUEL: a wallet on Solana, linked to the vault for free checks at x402 Doctor
 
