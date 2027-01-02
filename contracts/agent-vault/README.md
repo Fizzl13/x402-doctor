@@ -145,6 +145,9 @@ since 2 January 2027, at [`0xA27B…b4dD`](https://www.oklink.com/x-layer/addres
 Two keys sign for each other, and X Layer checks both in one transaction that anybody may send: the wallet signs a readable text (EIP-712, or EIP-1271 for a wallet that is a contract), and the vault's owner signs with ML-DSA-65. So nobody can put
 a badge in a wallet that didn't ask for it, or name a vault that isn't theirs. Its number is the vault's address, so there is one for each vault.
 
+On the page it can go together with a new vault: tick it, and the wallet signs first, as the vault's address is known before it is there. Then the vault is made and the
+badge put in the wallet, in two transactions. A badge that fails leaves the vault as it is.
+
 - `badgeOf(vault)` gives the wallet, the time, the hash of the owner key that signed, and whether that is still the vault's owner key. Any contract can ask it.
 - The vault's owner moves it to another wallet that agrees (`claim`) or takes it back (`drop`). The wallet that has it can give it up (`giveUp`).
 - The picture and the words come from the contract itself (`tokenURI`), so there is no server that can go away. When the vault gets a new owner key the picture says so, where a wallet asks for it again: there is no event for it, and some keep the old one.
