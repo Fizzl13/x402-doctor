@@ -39,7 +39,8 @@ const ask = async (path, method = 'GET', body) => {
 
 test('a wrong method under /api/ is a JSON 405 with Allow, the list Express gives to OPTIONS', async () => {
   for (const [method, path] of [['POST', '/api/v1/diagnose'], ['PUT', '/api/v1/preflight'], ['DELETE', '/api/v1/fix'], ['POST', '/api/v1/payer-cluster'], ['GET', '/api/v1/verify'], ['DELETE', '/api/v1/tool/a2a-card-check'], ['PUT', '/api/v1/rob'], ['POST', '/api/v1/diagnose/']]) {
-    const res = await ask(path, method, method === 'GET' ? undefined : {}), known = (await ask(path, 'OPTIONS')).allow;
+    const res = await ask(path, method, method === 'GET' ? undefined : {}), options = await ask(path, 'OPTIONS'), known = options.allow;
+    assert.equal(options.status, 200, `OPTIONS ${path} stays Express's own answer`);
     assert.equal(res.status, 405, `${method} ${path}`);
     assert.match(res.type, /^application\/json/);
     assert.ok(known, path);
@@ -48,6 +49,7 @@ test('a wrong method under /api/ is a JSON 405 with Allow, the list Express give
     assert.match(res.json().error, new RegExp(`, not ${method}$`));
   }
   assert.equal((await ask('/api/v1/verify')).allow, 'POST');
+  assert.equal((await ask('/api/v1/nothing', 'OPTIONS')).status, 404);
   assert.equal((await ask('/api/v1/diagnose', 'POST', {})).allow, 'GET, HEAD');
   assert.match((await ask('/api/v1/rob', 'DELETE', {})).json().error, /takes GET or POST, not DELETE/);
 });

@@ -301,7 +301,8 @@ and what your agent signs to pay (presign-guard's `/v1/check`, with the 402 as `
 `GET /api/v1/preflight/batch?url=<a>&url=<b>&max_usd=0.05`, **$0.005 USDC per call** for up to 10 endpoints (one
 `url` parameter each; duplicates count once). For marketplaces, directories and agents that weigh several services.
 Each endpoint gets the same verdict as a single preflight; one that errors or does not answer within 20 seconds is
-`unknown` and does not hold up the rest.
+`unknown` and does not hold up the rest. A call with an invalid url, or one that names a local or private address, is
+refused as a whole with 400 before payment.
 
 ```json
 {

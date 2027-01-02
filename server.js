@@ -731,7 +731,8 @@ function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./c
   // without its key (SOLANA_FACILITATOR_KEY; NEAR_FACILITATOR_ACCOUNT + NEAR_FACILITATOR_KEY).
   app.use(facilitatorService.router(express));
   // A Metaplex agent's executive (lib/executive-signer.js): signs payments for the agent within limits its owner
-  // signed. Off unless EXECUTIVE_ROUTE=on; while off, both routes answer 404. Callers need EXECUTIVE_API_TOKEN.
+  // signed. Off unless EXECUTIVE_ROUTE=on; while off, both routes answer 404 (a wrong method: 405).
+  // Callers need EXECUTIVE_API_TOKEN.
   const executiveLimit = rateLimit({ windowMs: limits.windowMs, max: limits.max });
   const executiveGate = async (req, res, next) => {
     await executive.ready;
