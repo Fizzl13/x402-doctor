@@ -96,6 +96,7 @@ test('the list tells the page where the contracts are, and the demo only when th
   const s = await make();
   assert.deepEqual([s.factory, s.vault_code, 'demo' in s], [`0x${'b2'.repeat(20)}`, `0x${'c3'.repeat(20)}`, false]);
   assert.deepEqual((await make({ demo: { vault: '0x1', agent_key: '0x2' } })).demo, { vault: '0x1', agent_key: '0x2' });
+  assert.deepEqual(['vault_badge' in s, (await make({ badge: '0x3' })).vault_badge], [false, '0x3']); // the same for the badge contract
 });
 
 test('the addresses on the page and in the README are those of deployments.json', () => {
@@ -124,4 +125,5 @@ test('when X Layer can\'t be read the server still says where the contracts are'
   await new Promise((r) => server.once('listening', r));
   const r = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/vault/list`), d = await r.json();
   assert.deepEqual([r.status, d.error, d.contracts], [503, 'chain_unreachable', { list: where.list, factory: where.factory, vault_code: where.code }]);
+  assert.equal(createVaultList({ env: {}, blocked: {}, where: { ...where, badge: '0x3' } }).contracts.vault_badge, '0x3');
 });

@@ -15,14 +15,14 @@ export async function doctorsKey() {
 }
 
 // What is wrong, as sentences; [] = all as it should be. keyHash: the key the list must have (left out: not looked at).
-export async function problems({ list, factory, code }, { keyHash, clients = nodes(), contracts = compile("src", { code: true }).contracts } = {}) {
+export async function problems({ list, factory, code, badge }, { keyHash, clients = nodes(), contracts = compile("src", { code: true }).contracts } = {}) {
   const wrong = [];
   // The factory makes the vault code itself, as its first contract, and keeps its address in its own code.
   if (!isAddressEqual(code, getContractAddress({ from: factory, nonce: 1n }))) wrong.push("the vault code is not the one this factory made");
   const filled = ({ runtime, immutables }) => immutables.reduce((hex, { start, length }) => hex.slice(0, 2 + 2 * start) + code.slice(2).toLowerCase().padStart(2 * length, "0") + hex.slice(2 + 2 * (start + length)), runtime);
   for (const client of clients) {
     const at = client.transport.url;
-    for (const [name, address] of [["SellerList", list], ["AgentVaultFactory", factory], ["AgentVault", code]]) {
+    for (const [name, address] of [["SellerList", list], ["AgentVaultFactory", factory], ["AgentVault", code], ...(badge ? [["VaultBadge", badge]] : [])]) {
       const there = await client.getCode({ address }) ?? "0x";
       if (there.toLowerCase() !== filled(contracts[name])) wrong.push(`${name} at ${address} is not what src/ gives (${there.length / 2 - 1} bytes there, by ${at})`);
     }
@@ -39,5 +39,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const wrong = await problems(where, { keyHash });
   for (const w of wrong) console.error(line(w));
   if (wrong.length) process.exit(1);
-  console.log(`The code at ${where.list} (seller list), ${where.factory} (factory) and ${where.code} (vault) is what src/ gives, and the list has the key of x402 Doctor.`);
+  console.log(`The code at ${where.list} (seller list), ${where.factory} (factory)${where.badge ? `, ${where.badge} (badge)` : ""} and ${where.code} (vault) is what src/ gives, and the list has the key of x402 Doctor.`);
 }

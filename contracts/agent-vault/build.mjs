@@ -36,7 +36,7 @@ export async function agentFile() {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const built = compile(), text = JSON.stringify(built, null, 1) + "\n", { contracts } = built;
-  const abis = `// Made by build.mjs from src/.\nexport const ABIS = ${JSON.stringify(Object.fromEntries(["AgentVault", "AgentVaultFactory", "SellerList"].map((n) => [n, contracts[n].abi])))};\n`;
+  const abis = `// Made by build.mjs from src/.\nexport const ABIS = ${JSON.stringify(Object.fromEntries(["AgentVault", "AgentVaultFactory", "SellerList"].map((n) => [n, contracts[n].abi])))};\nexport const BADGE = ${JSON.stringify(contracts.VaultBadge.abi)};\n`;
   const check = process.argv.includes("--check");
   const put = (path, what) => {
     if (!check) { mkdirSync(new URL(".", new URL(path, import.meta.url)), { recursive: true }); return writeFileSync(new URL(path, import.meta.url), what); }

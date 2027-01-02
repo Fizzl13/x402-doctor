@@ -12,7 +12,7 @@ import { bytesToHex, createAccount, createAddressFromString } from "@ethereumjs/
 import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, parseTransaction, recoverTransactionAddress, toHex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import * as V from "../vault.mjs";
-import { SellerList, listKey, world } from "./world.mjs";
+import { SellerList, VaultBadge, listKey, world } from "./world.mjs";
 
 const here = fileURLToPath(new URL("..", import.meta.url)), DAY = 86400, today = Math.floor(Date.now() / 1000 / DAY), iso = (d) => new Date(d * DAY * 1000).toISOString().slice(0, 10);
 // The scripts write next to themselves: they run in a copy.
@@ -117,6 +117,26 @@ test("deploy: nothing is written when the code is another, the key is another, t
   S.price = undefined; S.chain = "0x1"; assert.match((await run("deploy.mjs", [listKey.hash])).out, /not X Layer/);
   assert.equal(S.sent.length, 0);
   for (const key of ["5e5e5e5ezz", "ff".repeat(32), ""]) assert.equal((await run("deploy.mjs", ["--address"], key)).code, 1);
+});
+
+test("the badge: next to what is there, for its vaults, once; compared byte for byte", async () => {
+  await reset(); await run("deploy.mjs", [listKey.hash]); const before = JSON.parse(readFileSync(DEPLOYED, "utf8")).xlayer, n = S.sent.length;
+  const dry = await run("deploy-badge.mjs", ["--dry-run"]); assert.deepEqual([dry.code, S.sent.length, JSON.parse(readFileSync(DEPLOYED, "utf8")).xlayer], [0, n, before], dry.out);
+  // Wrong code, or nothing to compare with: nothing is written.
+  const where = getContractAddress({ from: payer, nonce: 9n });
+  S.code = (_n, a) => (a === where.toLowerCase() ? "0xfe" : undefined); const bad = await run("deploy-badge.mjs"); assert.equal(bad.code, 1); assert.match(bad.out, /Don't use it/);
+  assert.equal(JSON.parse(readFileSync(DEPLOYED, "utf8")).xlayer.badge, undefined); S.code = undefined;
+  const r = await run("deploy-badge.mjs"); assert.equal(r.code, 0, r.out);
+  const { badge, ...rest } = JSON.parse(readFileSync(DEPLOYED, "utf8")).xlayer;
+  assert.deepEqual([badge, rest.list, rest.code, rest.transactions.length], [getContractAddress({ from: payer, nonce: 10n }), before.list, before.code, 3]);
+  assert.equal((await w.call(VaultBadge, badge, "code")).result, before.code);
+  assert.match((await run("check.mjs")).out, new RegExp(`${badge} \\(badge\\)`));
+  S.code = (node, a) => (node === "/b" && a === badge.toLowerCase() ? "0xfe" : undefined); const other = await run("check.mjs"); assert.equal(other.code, 1); assert.match(other.out, /VaultBadge at .* is not what src\/ gives/); S.code = undefined;
+  const again = await run("deploy-badge.mjs"); assert.equal(again.code, 1); assert.match(again.out, /there is a badge contract already/);
+  // For vaults whose code isn't ours: not at all.
+  writeFileSync(DEPLOYED, JSON.stringify({ xlayer: { ...before, code: before.list } })); const sent = S.sent.length;
+  assert.equal((await run("deploy-badge.mjs")).code, 1); assert.equal(S.sent.length, sent);
+  rmSync(DEPLOYED);
 });
 
 const signed = ({ sequence = 1, scanDay = today, sellers = w.sellers, to = w.list, value = "0", block = blocklist({}) } = {}) => ({

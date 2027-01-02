@@ -3,7 +3,7 @@
 // JSON-RPC call to X Layer. Runs in a browser and in Node.
 import { concatHex, decodeErrorResult, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, getAddress, isAddress, keccak256, parseAbi, toHex, zeroAddress } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { ABIS } from "./abis.mjs";
+import { ABIS, BADGE } from "./abis.mjs";
 import * as V from "./vault.mjs";
 
 export { V, getAddress, isAddress, privateKeyToAccount, generatePrivateKey, zeroAddress };
@@ -139,6 +139,36 @@ export const withdrawCall = (state, owner, { to, amount, what = TOKEN.address })
   if (amount <= 0n) throw new Error("Withdraw more than nothing.");
   return ownerCall(state, owner, "withdraw", [what, to, amount], V.actions.withdraw(what, to, amount));
 };
+
+// ---- a badge in an ordinary wallet that names the vault (src/VaultBadge.sol)
+
+/** The vault's badge: { badge, number, holder, since, current }, with holder null when it has none. */
+export async function readBadge(ask, badge, vault) {
+  const [[holder, since, , current], number] = await Promise.all([read(ask, BADGE, badge, "badgeOf", [vault]), read(ask, BADGE, badge, "numberOf", [vault])]);
+  return { badge, number, holder: holder === zeroAddress ? null : holder, since: Number(since), current };
+}
+const badgeAt = (state, { badge, number }) => ({ chainId: V.X_LAYER, badge, number, deadline: state.now + minutes * 60 });
+/** What the wallet signs first, as eth_signTypedData_v4 takes it, and then the transaction that puts the badge in it, signed by the vault's owner too.
+ *  Both from one `state` (readVault) and one `there` (readBadge). */
+export function badgeAsk(state, there, wallet) {
+  const { types, ...data } = V.badgeForWallet({ ...badgeAt(state, there), wallet: getAddress(wallet), vault: state.vault, ownerHash: state.ownerHash });
+  const domain = [["name", "string"], ["version", "string"], ["chainId", "uint256"], ["verifyingContract", "address"]].map(([name, type]) => ({ name, type }));
+  return JSON.stringify({ ...data, types: { EIP712Domain: domain, ...types } });
+}
+export function badgeCall(state, there, owner, wallet, walletSignature) {
+  if (owner.hash !== state.ownerHash) throw new Error("This key file is not of this vault's owner.");
+  // Some wallets end a signature with 0 or 1 where the contract wants 27 or 28.
+  const last = /^0x[0-9a-f]{130}$/i.test(walletSignature) ? parseInt(walletSignature.slice(-2), 16) : 27, signature = last < 2 ? `${walletSignature.slice(0, -2)}${(last + 27).toString(16)}` : walletSignature;
+  return { to: there.badge, data: V.call(BADGE, "claim", [state.vault, getAddress(wallet), signature, V.approveBadge(owner, { ...badgeAt(state, there), action: V.badgeActions.claim(state.vault, wallet) })]) };
+}
+/** The owner takes it back. */
+export function dropBadgeCall(state, there, owner) {
+  if (owner.hash !== state.ownerHash) throw new Error("This key file is not of this vault's owner.");
+  return { to: there.badge, data: V.call(BADGE, "drop", [state.vault, V.approveBadge(owner, { ...badgeAt(state, there), action: V.badgeActions.drop(state.vault) })]) };
+}
+/** What a wallet shows of it: { name, description, image, attributes }. */
+export const badgeLooks = async (ask, badge, vault) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob((await read(ask, BADGE, badge, "tokenURI", [BigInt(vault)])).split(",")[1]), (c) => c.charCodeAt(0))));
+
 /** Did X Layer take exactly this withdrawal out of the vault, after `before` was read and up to `after`? true; false when everything the owner did
  *  in between is found and this isn't it; null when a node doesn't know it all (yet). */
 export async function wasWithdrawn(ask, before, after, { to, amount, what = TOKEN.address }) {

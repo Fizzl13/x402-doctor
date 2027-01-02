@@ -5,12 +5,13 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { zeroAddress } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { BADGE } from "../abis.mjs";
 import * as V from "../vault.mjs";
 import * as W from "../wallet.mjs";
 import { chain } from "./chain.mjs";
 import { AgentVault, AgentVaultFactory, CROOK, HOME, MockToken, agent, other, owner, usd, world } from "./world.mjs";
 
-const { createVaultSend, SendError, A_VISITOR, A_DAY, GAS_CAP } = createRequire(import.meta.url)("../../../lib/vault-send.js");
+const { createVaultSend, SendError, A_VISITOR, A_DAY, GAS_CAP, BADGES_A_DAY } = createRequire(import.meta.url)("../../../lib/vault-send.js");
 const salt = (n) => `0x${n.toString(16).padStart(64, "0")}`;
 async function scene({ sanctions, key = generatePrivateKey(), hook = () => {}, ...more } = {}) {
   const w = await world(), code = (await w.call(AgentVaultFactory, w.factory, "code")).result, node = chain(w), sent = [], x = { w, code, node, hook, balance: 10n ** 16n, sent, lost: null };
@@ -25,7 +26,7 @@ async function scene({ sanctions, key = generatePrivateKey(), hook = () => {}, .
     } catch (e) { if (e.silent) throw e; return Response.json({ id, error: { code: e.code ?? -32000, message: e.message, data: e.data } }); }
   };
   x.clock = Date.now();
-  x.fizzl = createVaultSend({ env: { VAULT_SEND_KEY: key }, fetchImpl, sanctions, contracts: { factory: w.factory, list: w.list, code }, pauseMs: 1, now: () => x.clock, ...more });
+  x.fizzl = createVaultSend({ env: { VAULT_SEND_KEY: key }, fetchImpl, sanctions, contracts: { factory: w.factory, list: w.list, code, badge: w.badge }, pauseMs: 1, now: () => x.clock, ...more });
   x.rules = (o = {}) => W.rulesOf({ agent: agent.address, list: w.list, perPayment: usd(0.05), perDay: 20, ...o });
   x.make = (n = 1, o = {}, by = owner) => W.createCall({ factory: w.factory, code, owner: by, rules: x.rules(o), salt: salt(n) });
   x.read = (v) => W.readVault(node, v, { code });
@@ -208,4 +209,52 @@ test("the last of the OKB is for stopping agents", async () => {
   const x = await scene(), vault = await funded(x), s = await x.read(vault); x.balance = 10n ** 14n; x.clock += 61_000; await refused(x.fizzl.send(x.make(2), "b"), "closed"); assert.deepEqual(await x.fizzl.status(), { open: false, why: "closed" });
   await x.fizzl.send(W.setRulesCall(s, owner, { ...s.rules, perDay: 0 }), "c"); assert.equal((await x.read(vault)).rules.perDay, 0);
   const y = await scene(), v = await funded(y), r = await y.read(v); y.balance = 10n ** 9n; y.clock += 61_000; await refused(y.fizzl.send(W.setRulesCall(r, owner, { ...r.rules, perDay: 0 }), "c"), "closed");
+});
+
+// ---- badges (VaultBadge)
+
+const HIS = privateKeyToAccount(`0x${"77".repeat(32)}`), HERS = privateKeyToAccount(`0x${"88".repeat(32)}`);
+const claims = async (x, vault, who = HIS, by = owner) => { const s = await x.read(vault), there = await W.readBadge(x.node, x.w.badge, vault), { types, ...d } = JSON.parse(W.badgeAsk(s, there, who.address)); return W.badgeCall(s, there, by, who.address, await who.signTypedData({ ...d, types: { Badge: types.Badge } })); };
+const drops = async (x, vault) => W.dropBadgeCall(await x.read(vault), await W.readBadge(x.node, x.w.badge, vault), owner);
+const made = async (x, n = 1, who = "me") => { const { vault, to, data } = x.make(n); await x.fizzl.send({ to, data }, who); return vault; };
+
+test("a badge: the server puts it in a wallet that agreed, moves it and takes it back", async () => {
+  const x = await scene({ sanctions: list() }), vault = await made(x), at = () => W.readBadge(x.node, x.w.badge, vault);
+  assert.deepEqual((await x.fizzl.status()).sends, ["create", "setRules", "withdraw", "changeOwner", "claim", "drop"]);
+  const r = await x.fizzl.send(await claims(x, vault), "me"); assert.deepEqual([r.sent, r.vault.toLowerCase()], ["claim", vault.toLowerCase()]);
+  assert.deepEqual([(await at()).holder, (await at()).current], [HIS.address, true]);
+  await refused(x.fizzl.send(await claims(x, vault), "me"), "refused"); // it has it already
+  await x.fizzl.send(await claims(x, vault, HERS), "me"); assert.equal((await at()).holder, HERS.address);
+  assert.equal((await x.fizzl.send(await drops(x, vault), "me")).sent, "drop"); assert.equal((await at()).holder, null);
+  await refused(x.fizzl.send(await drops(x, vault), "me"), "refused");
+  assert.equal(x.sent.length, 4);
+});
+
+test("no badge that one of the two didn't sign, for no vault, for a listed wallet, or with anything hidden in it", async () => {
+  const x = await scene({ sanctions: list(HERS.address) }), vault = await made(x), good = await claims(x, vault), n = x.sent.length;
+  await refused(x.fizzl.send(await claims(x, vault, HERS), "me"), "sanctioned");
+  const wrong = V.call(BADGE, "claim", [vault, HIS.address, `0x${"12".repeat(65)}`, { deadline: 9999999999n, publicKey: owner.publicKey, signature: `0x${"12".repeat(3309)}` }]);
+  await refused(x.fizzl.send({ to: x.w.badge, data: wrong }, "me"), "refused");
+  await refused(x.fizzl.send({ to: x.w.badge, data: `${good.data}00` }, "me"), "bad_call");
+  await refused(x.fizzl.send({ to: vault, data: good.data }, "me"), "bad_call"); // a badge's call at a vault
+  for (const [fn, args] of [["giveUp", [vault]], ["transferFrom", [HIS.address, HERS.address, 1n]]]) await refused(x.fizzl.send({ to: x.w.badge, data: V.call(BADGE, fn, args) }, "me"), "bad_call");
+  const nowhere = V.call(BADGE, "drop", [CROOK, { deadline: 9999999999n, publicKey: owner.publicKey, signature: `0x${"12".repeat(3309)}` }]);
+  await refused(x.fizzl.send({ to: x.w.badge, data: nowhere }, "me"), "not_a_vault");
+  assert.equal(x.sent.length, n);
+  await x.fizzl.send(good, "me");
+});
+
+test("badges have a number a day of their own, and leave the rest for vaults", async () => {
+  const x = await scene(), vault = await made(x, 1, "maker");
+  for (let i = 0; i < BADGES_A_DAY; i++) await x.fizzl.send(await (i % 2 ? drops(x, vault) : claims(x, vault)), `v${i}`);
+  await refused(x.fizzl.send(await claims(x, vault), "late"), "used_up");
+  await made(x, 2, "late");
+  x.clock += 86_400_000; await x.fizzl.send(await claims(x, vault), "late");
+});
+
+test("without a badge contract it sends none", async () => {
+  const x = await scene(), vault = await made(x), call = await claims(x, vault);
+  const old = createVaultSend({ env: { VAULT_SEND_KEY: generatePrivateKey() }, fetchImpl: async (_u, i) => { const { id, method, params } = JSON.parse(i.body); return Response.json({ id, result: method === "eth_getBalance" ? "0x38d7ea4c68000" : await x.node(method, params) }); }, contracts: { factory: x.w.factory, list: x.w.list, code: x.code }, pauseMs: 1 });
+  assert.deepEqual((await old.status()).sends, ["create", "setRules", "withdraw", "changeOwner"]);
+  await refused(old.send(call, "me"), "bad_call");
 });

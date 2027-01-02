@@ -32,7 +32,7 @@ token's question (EIP-1271) **at the moment the money moves**, so a seller that 
 
 On [x402-doctor.fizzl.eu/vault](https://x402-doctor.fizzl.eu/vault#make) you pick what your agent may spend, save your key, and press a button. You need no other wallet and no OKB: the page signs with your
 ML-DSA-65 key, and x402 Doctor sends it to X Layer and pays the network fee, a fraction of a cent ([`lib/vault-send.js`](../../lib/vault-send.js)). The contracts allow that, because the sender
-counts for nothing: the signature covers every word, so the server can send it or not, and can't change it. It sends new vaults, rules, withdrawals and a new owner, a dozen a day for one visitor, and
+counts for nothing: the signature covers every word, so the server can send it or not, and can't change it. It sends new vaults, rules, withdrawals, a new owner and badges, a dozen a day for one visitor, and
 nothing to an address on the US sanctions list. Without it, or when you rather do it yourself, your own wallet sends the same call.
 
 The money comes from anywhere that sends USD₮0 over X Layer, an exchange for instance, straight to the vault's address. Your agent gets one file with its key and one program, [next](#an-agent-that-buys).
@@ -126,6 +126,21 @@ otherwise. The money in the vault has to be USD₮0 on X Layer.
 
 [`vault-pay.yml`](../../.github/workflows/vault-pay.yml) does this on GitHub: one purchase by hand, and those of [`purchases.json`](purchases.json) (`fizzl_pay`: not directly, but through Fizzl Pay) every day while `VAULT_PAY_DAILY` is on.
 
+## A badge in an ordinary wallet
+
+[`VaultBadge`](src/VaultBadge.sol) puts a token in an ordinary wallet, such as OKX Wallet, that names a vault. It can't be transferred (ERC-721 with ERC-5192, a "soulbound" token). **Not on X Layer yet**: once it is, its address is
+`badge` in [deployments.json](deployments.json), and the page and the server use it.
+
+Two keys sign for each other, and X Layer checks both in one transaction that anybody may send: the wallet signs a readable text (EIP-712, or EIP-1271 for a wallet that is a contract), and the vault's owner signs with ML-DSA-65. So nobody can put
+a badge in a wallet that didn't ask for it, or name a vault that isn't theirs. Its number is the vault's address, so there is one for each vault.
+
+- `badgeOf(vault)` gives the wallet, the time, the hash of the owner key that signed, and whether that is still the vault's owner key. Any contract can ask it.
+- The vault's owner moves it to another wallet that agrees (`claim`) or takes it back (`drop`). The wallet that has it can give it up (`giveUp`).
+- The picture and the words come from the contract itself (`tokenURI`), so there is no server that can go away. When the vault gets a new owner key the picture says so.
+
+What it is good for: it shows which post-quantum key belongs to the owner of an ordinary wallet, and since when. The wallet's own signature is ordinary (ECDSA). If such keys can be broken one day, a badge of that day proves little, and the record from before it still does.
+What it doesn't say: that the wallet is post-quantum, or anything about the money or the rules of the vault. And it is public: everybody can see that this wallet and this vault belong together, also after the badge is gone.
+
 ## The seller list, every day
 
 1. The daily scan of x402 Doctor tests every x402 endpoint. [`lib/seller-list.js`](../../lib/seller-list.js) turns that into the list for X Layer, by the
@@ -148,6 +163,8 @@ X Layer by itself is only looked at from then on. A few sellers may take only US
 2. By hand, [`agent-vault-deploy.yml`](../../.github/workflows/agent-vault-deploy.yml): `address`, `dry-run`, `deploy`. Less than 0.0002 OKB. It works out the addresses itself, compares
    every byte on two nodes with what `src/` gives, and only then writes `deployments.json`.
 
+3. The badge: by hand, [`vault-badge-deploy.yml`](../../.github/workflows/vault-badge-deploy.yml): `dry-run`, `deploy`. What it prints goes into `deployments.json` with a pull request.
+
 After that nobody can change the contracts, and the account that paid for them has no say.
 
 **Changing the list's key.** The contract holds the key, so a new `VAULT_LIST_SEED` alone stops the list. First `changeKey` on the list, signed with the old and the new
@@ -160,6 +177,7 @@ key (`listKeyDigest` and `signDigest` in [`vault.mjs`](vault.mjs)), then the new
 | [`src/AgentVault.sol`](src/AgentVault.sol) | the wallet: the owner's actions and the check on every payment |
 | [`src/AgentVaultFactory.sol`](src/AgentVaultFactory.sol) | makes one, with the owner's signature |
 | [`src/SellerList.sol`](src/SellerList.sol) | the list of sellers, as one Merkle root |
+| [`src/VaultBadge.sol`](src/VaultBadge.sol) | a badge in an ordinary wallet that names a vault |
 | [`src/MLDSA65.sol`](src/MLDSA65.sol) | the call to X Layer's precompile |
 | [`scripts/`](scripts) | the rehearsal on the real chain, deploying, comparing what is there, publishing the list |
 | [`xlayer-pqc/`](xlayer-pqc) | X Layer's post-quantum SDK, unchanged: the ML-DSA-65 key, its signatures, and the question to the precompile |

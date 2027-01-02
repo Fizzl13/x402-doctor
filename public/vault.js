@@ -8,7 +8,7 @@
   const explorer = (kind, id, text) => { const a = el('a', text || id, 'mono'); a.href = `https://www.oklink.com/x-layer/${kind}/${encodeURIComponent(id)}`; a.target = '_blank'; a.rel = 'noopener'; return a; };
   const CHAIN = '0xc4';
   let list = null; // /api/v1/vault/list: the sellers and the demo vault, when the server could read them
-  let at = null; // where the contracts are: { list, factory, code }
+  let at = null; // where the contracts are: { list, factory, code, badge }
   let sender = false; // my server sends what an owner signed and pays the network fee (lib/vault-send.js)
 
   const ask = W.rpc(), pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -90,11 +90,8 @@
     const price = BigInt(said) > LOWEST ? BigInt(said) : LOWEST, hex = (n) => `0x${n.toString(16)}`;
     return { maxFeePerGas: hex(price * 3n), maxPriorityFeePerGas: hex(price / 2n) };
   }
-  async function sendMyself(tx, out, signed) {
-    const wallet = theWallet();
-    say(out, 'soft', 'Your wallet asks for your permission…');
-    const seen = signed ? SEEN : '';
-    const no = (e) => { throw e?.code === 4001 ? new Error(`You said no in your wallet, so it was not sent.${seen}`) : e; };
+  // The account of the wallet in this browser, with that wallet on X Layer.
+  async function onXLayer(wallet) {
     const [from] = await wallet.request({ method: 'eth_requestAccounts' }).catch((e) => { throw e?.code === 4001 ? new Error('You said no in your wallet. Nothing was sent.') : e; });
     if (await wallet.request({ method: 'eth_chainId' }) !== CHAIN) {
       try { await wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: CHAIN }] }); } catch (e) {
@@ -103,6 +100,14 @@
       }
       if (await wallet.request({ method: 'eth_chainId' }) !== CHAIN) throw new Error('Switch your wallet to X Layer first. Nothing was sent.');
     }
+    return from;
+  }
+  async function sendMyself(tx, out, signed) {
+    const wallet = theWallet();
+    say(out, 'soft', 'Your wallet asks for your permission…');
+    const seen = signed ? SEEN : '';
+    const no = (e) => { throw e?.code === 4001 ? new Error(`You said no in your wallet, so it was not sent.${seen}`) : e; };
+    const from = await onXLayer(wallet);
     const [would, cost] = await Promise.all([W.simulate(ask, { from, to: tx.to, data: tx.data }), fee()]);
     if (!would.through) throw new Error(`X Layer would refuse this: ${would.said}. Nothing was sent.${seen}`);
     const send = (fees) => wallet.request({ method: 'eth_sendTransaction', params: [{ from, to: tx.to, data: tx.data, chainId: CHAIN, ...fees }] });
@@ -118,10 +123,10 @@
     let r, d;
     try { r = await fetch('/api/v1/vault/list'); d = await r.json(); } catch { throw new Error('This page could not reach the server. Try again in a moment.'); }
     if (d.error === 'not_deployed') return false;
-    const c = r.ok ? { list: d.on_chain.list, factory: d.factory, code: d.vault_code } : { list: d.contracts?.list, factory: d.contracts?.factory, code: d.contracts?.vault_code };
+    const c = r.ok ? { list: d.on_chain.list, factory: d.factory, code: d.vault_code, badge: d.vault_badge } : { list: d.contracts?.list, factory: d.contracts?.factory, code: d.contracts?.vault_code, badge: d.contracts?.vault_badge };
     if (r.ok) list = d;
     if (!c.list || !c.factory || !c.code) throw new Error(d.message || 'This page could not reach the server. Try again in a moment.');
-    at = c; showSender(await sends); mayCreate();
+    at = c; $('badges').hidden = $('badgepart').hidden = !c.badge; showSender(await sends); mayCreate();
     return true;
   }
   async function contracts() {
@@ -365,6 +370,7 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     $('whose').hidden = $('pasterow').hidden = Boolean(key); $('owneracts').hidden = !key;
     if (key) { into(state); handOver(state); showStrays(state); }
     $('mine').hidden = false; say($('openout'), 'soft');
+    if (at.badge) showBadge(state);
   }
   let strays = [];
   async function showStrays(state) {
@@ -516,6 +522,53 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
   }
   $('link').onclick = act($('link'), $('actout'), linking(false));
   $('unlink').onclick = act($('unlink'), $('actout'), linking(true));
+
+  // ---- a badge in an ordinary wallet that names the vault (VaultBadge.sol): that wallet and the vault's key sign for each other
+
+  const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase(), isoDay = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 10);
+  const NO_BADGE = 'A badge that can\'t be sold or sent on, in the wallet of this browser. It shows that this wallet and this vault\'s post-quantum key signed for each other. Everybody can then see that they belong together, also after you take it back.';
+  async function showBadge(state) {
+    const there = await W.readBadge(ask, at.badge, state.vault).catch(() => null);
+    if (mine !== state) return;
+    if (there?.holder) { const dd = el('dd'); dd.append(explorer('address', there.holder), ` has it since ${isoDay(there.since)}${there.current ? '' : ', for an older key of this vault'}`); $('facts').append(el('dt', 'badge'), dd); }
+    say($('badgesays'), 'soft', !there ? 'Whether this vault has a badge can\'t be read now. Press Look in a minute.' : !there.holder ? NO_BADGE : there.current ? `It is in the wallet ${there.holder}. You can put it in another wallet, or take it back.` : `It is in the wallet ${there.holder}, for the key this vault had before. Put it in again and it names the key of now.`);
+    $('unbadge').hidden = !there?.holder;
+  }
+  // Sends what was signed when the badge was as in `was`, and looks at the badge itself to see whether it happened.
+  async function badgeChange(vault, call, was, right, text) {
+    let hash = null, unsure = null, there = null;
+    try { hash = await send(call, $('actout'), true); } catch (e) { if (!(e.unsure || e.hash)) throw e; unsure = e; }
+    for (let i = 0; i < 8; i++) {
+      there = await W.readBadge(ask, at.badge, vault).catch(() => null);
+      if (there && there.number > was.number) break;
+      there = null; await pause(2000);
+    }
+    if (there && !right(there)) throw Object.assign(new Error('Another change of this badge came first. Press Look to see how it is now.'), { hash: hash ?? unsure?.hash });
+    if (!there && unsure) throw unsure;
+    if (mine?.vault === vault) { const s = await W.readVault(ask, vault, { code: at.code }).catch(() => null); if (s && mine?.vault === vault) await show(s); }
+    done(vault, text, hash, there);
+  }
+  // The vault and its badge as they are now: what both sign rests on it.
+  async function forBadge(shown) {
+    const now = await W.readVault(ask, shown.vault, { code: at.code });
+    if (!now) throw new Error('X Layer doesn\'t show this vault now. Nothing was signed.');
+    try { W.sameAsShown(shown, now); } catch (e) { if (mine?.vault === shown.vault) await show(now); throw e; }
+    return [now, await W.readBadge(ask, at.badge, shown.vault)];
+  }
+  $('badge').onclick = act($('badge'), $('actout'), async () => {
+    const wallet = theWallet(), k = key, shown = mine; // another vault can be opened while the wallet asks
+    say($('actout'), 'soft', 'Your wallet asks for your permission…');
+    const from = await onXLayer(wallet), [now, there] = await forBadge(shown);
+    if (there.holder && there.current && same(there.holder, from)) throw new Error('That wallet has this badge already. To use another wallet, choose it in your wallet first.');
+    say($('actout'), 'soft', 'Your wallet asks you to sign a text. It moves no money.');
+    const signature = await wallet.request({ method: 'eth_signTypedData_v4', params: [from, W.badgeAsk(now, there, from)] }).catch((e) => { throw e?.code === 4001 ? new Error('You said no in your wallet. Nothing was sent.') : e; });
+    await badgeChange(now.vault, W.badgeCall(now, there, k, from, signature), there, (b) => b.holder && same(b.holder, from) && b.current, `The badge is in the wallet ${from}. Not every wallet shows it by itself. It is token ${BigInt(now.vault)} of the contract ${at.badge}.`);
+  }, true);
+  $('unbadge').onclick = act($('unbadge'), $('actout'), async () => {
+    const k = key, [now, there] = await forBadge(mine);
+    if (!there.holder) throw new Error('This vault has no badge.');
+    await badgeChange(now.vault, W.dropBadgeCall(now, there, k), there, (b) => !b.holder, 'The badge is gone. X Layer still has the record that it was there.');
+  }, true);
 
   $('copy').onclick = copying($('copy'), () => $('secret').textContent, $('secret'));
 

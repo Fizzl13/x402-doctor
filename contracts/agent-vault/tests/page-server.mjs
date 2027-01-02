@@ -18,10 +18,10 @@ const answer = chain(w);
 // The real lib/vault-send.js, with a key made for this run. Needs the packages of the repository's root too.
 const KEY = `0x${"5a".repeat(32)}`, { createVaultSend, SendError } = createRequire(import.meta.url)("../../../lib/vault-send.js");
 const node = async (_url, init) => { const { id, method, params } = JSON.parse(init.body); if (method === "eth_getBalance") return Response.json({ id, result: "0x38d7ea4c68000" }); try { return Response.json({ id, result: await answer(method, params) }); } catch (e) { return Response.json({ id, error: { code: e.code ?? -32000, message: e.message, data: e.data } }); } };
-const sender = createVaultSend({ env: process.argv.includes("--no-sender") ? {} : { VAULT_SEND_KEY: KEY }, fetchImpl: node, contracts: { factory: w.factory, list: w.list, code } });
+const sender = createVaultSend({ env: process.argv.includes("--no-sender") ? {} : { VAULT_SEND_KEY: KEY }, fetchImpl: node, contracts: { factory: w.factory, list: w.list, code, badge: w.badge } });
 const PUBLIC = new URL("../../../public/", import.meta.url);
 const list = () => listAnswer(w, code);
-const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", woff2: "font/woff2", webp: "image/webp", jpg: "image/jpeg" };
+const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", woff2: "font/woff2", webp: "image/webp", jpg: "image/jpeg", svg: "image/svg+xml" };
 createServer(async (req, res) => {
   const { pathname } = new URL(req.url, "http://x"), json = (status, body) => { res.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "*" }); res.end(JSON.stringify(body)); };
   if (pathname === "/api/v1/vault/list") return deployed ? json(200, list()) : json(503, { error: "not_deployed", message: "There is no seller list on X Layer yet." });

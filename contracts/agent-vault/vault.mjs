@@ -44,6 +44,22 @@ export const vaultAddress = ({ factory, code, ownerHash, rules, salt }) => getCo
   bytecode: concatHex(["0x3d602d80600a3d3981f3363d3d373d3d3d363d73", code, "0x5af43d82803e903d91602b57fd5bf3"]),
 });
 
+// ---- the badge (VaultBadge): the vault's owner and an ordinary wallet sign for each other
+
+export const badgeActions = {
+  claim: (vault, wallet) => keccak256(enc(["string", "address", "address"], ["claim", vault, wallet])),
+  drop: (vault) => keccak256(enc(["string", "address"], ["drop", vault])),
+};
+export const badgeMessage = ({ chainId, badge, number, deadline, action }) =>
+  concatHex([stringToHex("fizzl-vault-badge/1:"), keccak256(enc(["uint256", "address", "uint256", "uint256", "bytes32"], [BigInt(chainId), badge, BigInt(number), BigInt(deadline), action]))]);
+export const approveBadge = (key, at) => ({ deadline: BigInt(at.deadline), publicKey: key.publicKey, signature: key.sign(badgeMessage(at)) });
+/** What the wallet signs, as EIP-712 data: for eth_signTypedData_v4, or an account of viem. */
+export const badgeForWallet = ({ chainId, badge, wallet, vault, ownerHash, number, deadline }) => ({
+  domain: { name: "Fizzl Vault Badge", version: "1", chainId, verifyingContract: badge }, primaryType: "Badge",
+  types: { Badge: [["statement", "string"], ["wallet", "address"], ["vault", "address"], ["ownerKey", "bytes32"], ["number", "uint256"], ["deadline", "uint256"]].map(([name, type]) => ({ name, type })) },
+  message: { statement: "Put a badge in this wallet that names my agent vault. Everybody can see it. It moves no money and can't be transferred.", wallet, vault, ownerKey: ownerHash, number: String(number), deadline: String(deadline) },
+});
+
 // ---- the agent
 
 export const DAY = 86400;
