@@ -47,6 +47,14 @@ test('loadCatalog: a 502, a 429 or a dropped connection on one page is tried aga
   let notFound = 0;
   await assert.rejects(loadCatalog({ url: 'https://cdp.test/r', fetchImpl: async () => { notFound++; return { ok: false, status: 404 }; }, sleep, retryDelays: [1] }), /HTTP 404/);
   assert.equal(notFound, 1, 'a 404 is not retried');
+
+  // An answer that breaks off while it is read (undici says "terminated") is asked for again as well.
+  let reads = 0;
+  const cut = () => ({ ok: true, status: 200, json: async () => { throw new TypeError('terminated'); } });
+  const whole = () => ({ ok: true, status: 200, json: async () => ({ items: [{ resource: 'https://a.example/x' }] }) });
+  const again = await loadCatalog({ url: 'https://cdp.test/r', fetchImpl: async () => (++reads === 1 ? cut() : whole()), sleep, retryDelays: [7] });
+  assert.deepEqual([again.length, reads, waits.at(-1)], [1, 2, 7]);
+  await assert.rejects(loadCatalog({ url: 'https://cdp.test/r', fetchImpl: async () => cut(), sleep, retryDelays: [1] }), /CDP discovery unreachable: terminated/);
 });
 
 test('loadCatalog: a listed path template is probed with the example value from its listing, or marked when there is none', async () => {
