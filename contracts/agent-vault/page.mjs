@@ -1,5 +1,6 @@
-// What the page /vault gets as window.AgentVault: wallet.mjs, and a QR code for a vault's address (uqr).
+// What the page /vault gets as window.AgentVault: wallet.mjs, a vault's past (history.mjs), and a QR code for its address (uqr).
 export * from "./wallet.mjs";
+export { history, newest } from "./history.mjs";
 import { encode } from "uqr";
 
 /** A QR code of `text` as an SVG image: dark on white with a margin, as a phone wants to read it. */
