@@ -38,6 +38,7 @@ const { nohumansClaim } = require('./lib/nohumans-claim');
 const { siteOf } = require('./lib/site');
 const { fizzlCors } = require('./lib/fizzl-cors');
 const { createSafeFetch, isPrivateIp } = require('./lib/safe-fetch');
+const { noApiRoute } = require('./lib/no-route');
 const diagnoseLib = require('./lib/diagnose');
 const { concordiumSeller, cleanAccepts, cleanNetworks } = require('./lib/concordium-seller');
 const { concordiumDestinations } = require('./lib/concordium-destinations');
@@ -1005,6 +1006,8 @@ function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./c
       tags: ['x402', 'developer-tools', 'diagnostics', 'payments', 'safety', 'pre-payment'],
       description: 'Checks x402 endpoints: a $0.001 pre-payment check for buyers (go / caution / no_go, payout address screened against OFAC), a $0.01 full diagnosis with a fix hint per check and a $0.25 paid delivery check. Pay in USDC on Base, Solana, Monad, Polygon, Arbitrum, Avalanche, Algorand, Stellar or NEAR, or RLUSD on the XRP Ledger.',
       openapi: `${origin}/openapi.json`,
+      // The Forge tools have an address each; this free list names them with their price.
+      ...(paidApi.paymentInfo?.forge ? { tools: `${origin}${paidApi.paymentInfo.forge.list}` } : {}),
       signer: `${origin}/.well-known/x402-doctor-signer.json`,
     });
   });
@@ -1635,6 +1638,7 @@ function createApp({ quantumCheck = createQuantumCheck({ vaultCode: require('./c
     const memory = { rss_mb: mb(rss), heap_mb: mb(heapUsed), heap_total_mb: mb(heapTotal), heap_limit_mb: mb(require('node:v8').getHeapStatistics().heap_size_limit), external_mb: mb(external), cache_entries: require('./lib/ttl-sweep').cacheSizes() };
     res.json({ ok: true, paid: paidApi.paymentInfo, sanctions: paidApi.sanctions?.status() ?? null, payment_verdicts: paidApi.paymentVerdicts?.() ?? null, afuel: paidApi.afuel?.status() ?? null, ccd: paidApi.ccd?.status() ?? null, afuel_holders: paidApi.holders?.status() ?? null, memory, uptime_s: Math.round(process.uptime()), facilitator: facilitatorService.status() });
   });
+  app.use(noApiRoute(app)); // after every route: JSON, and 405 with Allow for a wrong method
   // Last: a 5xx is answered as JSON and reported to Sentry when SENTRY_DSN is set (lib/error-report.js).
   app.errorReporter = createErrorReporter({ dsn: env.SENTRY_DSN, service: 'x402-doctor', release: require('./package.json').version });
   app.use(app.errorReporter.expressHandler());
@@ -1904,6 +1908,17 @@ function openApi(origin, payment) {
       },
     };
   }
+  spec.paths['/api/v1/verify'] = {
+    post: {
+      operationId: 'verifyReceipt',
+      summary: 'Check the signed receipt of a paid answer (free)',
+      tags: ['x402'],
+      security: [],
+      description: 'Send the whole answer of a paid route as it came back. Add route and input to check as well that the receipt is for that request.',
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { response: { type: 'object', description: 'The whole paid answer, with its receipt (or send the answer itself as the body)' }, route: { type: 'string' }, input: { type: 'object', description: 'Your query parameters' } } } } } },
+      responses: { 200: { description: 'valid true or false; with false, the reason', content: { 'application/json': { schema: { type: 'object', properties: { valid: { type: 'boolean' }, reason: { type: 'string' } }, required: ['valid'] } } } } },
+    },
+  };
   spec.paths[FIX_ROUTE] = {
     get: {
       operationId: 'fixX402Endpoint',
