@@ -1,0 +1,478 @@
+{
+  "updated": "2027-01-02T05:23:53.220Z",
+  "brand": {
+    "x402 web search": 0.63,
+    "wikipedia article summary": 0.11,
+    "web search": 0.09,
+    "web-extract": 0.2,
+    "ens resolver": 0.75,
+    "x402-gateway": 0.87,
+    "x402 doctor": 0.17,
+    "gas price": 0.21,
+    "crypto fear & greed index": 0.58,
+    "asn lookup": 0.08,
+    "word of the day": 0.14,
+    "token price": 0.19,
+    "web page to markdown": 0.1,
+    "x402 seller check": 0.58,
+    "weather forecast": 0.05,
+    "email validate": 0.14,
+    "iban check": 0.07,
+    "us weather alerts": 0.07,
+    "country profile": 0.06,
+    "image generation": 0.06,
+    "url to markdown": 0.09,
+    "x402 api finder": 0.58,
+    "token risk check": 0.09,
+    "exchange trading calendar": 0.08,
+    "crypto price history": 0.06,
+    "ecb exchange rates": 0.17,
+    "token verdict": 0.4,
+    "web search api": 0.06,
+    "macropulse": 0.72,
+    "us treasury yield curve": 0.14,
+    "sec edgar filings": 0.21,
+    "token metadata": 0.07,
+    "http security headers check": 0.11,
+    "web search api (google results)": 0.12,
+    "coin flip": 0.06,
+    "agent data api": 0.25,
+    "pdf to text": 0.07,
+    "crypto market data": 0.06,
+    "generate a uuid": 0.04,
+    "current weather": 0.06,
+    "token safety verdict": 0.09,
+    "verified contract abi": 0.14,
+    "domain whois (rdap)": 0.09,
+    "time zone converter": 0.05,
+    "business days calculator": 0.05,
+    "text similarity": 0.25,
+    "domain intel": 0.33,
+    "email verification": 0.08,
+    "base gas price": 0.08,
+    "web search (serp)": 0.06,
+    "product recall check": 0.05,
+    "lei lookup (gleif)": 0.21,
+    "wallet sanctions check": 0.07,
+    "web page to pdf": 0.06,
+    "youtube transcript": 0.05,
+    "wallet check": 0.07,
+    "web read": 0.08,
+    "ssl/tls certificate check": 0.05,
+    "phone number validator": 0.04,
+    "website screenshot": 0.06,
+    "crypto spot prices": 0.05,
+    "base address profile": 0.15,
+    "html to markdown": 0.07,
+    "lei lookup": 0.08,
+    "roast": 0.18,
+    "public holidays by country": 0.05,
+    "company enrichment": 0.06,
+    "pdf text extraction": 0.04,
+    "package vulnerability check": 0.06,
+    "webpage to markdown": 0.19,
+    "country info": 0.06,
+    "detect pii": 0.07,
+    "reverse dns lookup": 0.04,
+    "page speed & core web vitals": 0.11,
+    "impermanent loss calculator": 0.05,
+    "tls certificate expiry check": 0.08,
+    "us national debt": 0.11,
+    "extract json from text": 0.11,
+    "prompt injection detection": 0.09,
+    "base block number": 0.13,
+    "country economic indicators": 0.06,
+    "google news search": 0.32,
+    "uk company filing history": 0.18,
+    "read web page": 0.07,
+    "pageaudit": 0.54,
+    "url safety & phishing check": 0.08,
+    "insider trades": 0.1,
+    "pdf to markdown": 0.24,
+    "deep research": 0.27,
+    "iban validation": 0.12,
+    "agent tools": 0.1,
+    "us airport status (faa)": 0.18,
+    "speech to text with timestamps": 0.09,
+    "transaction simulation": 0.07,
+    "eu vat number validation (vies)": 0.13,
+    "page links": 0.07,
+    "scrape a web page": 0.05,
+    "prediction market odds": 0.12,
+    "erc20 token info": 0.07,
+    "crypto address validator": 0.08,
+    "x402 data api": 0.61,
+    "email validation api": 0.08,
+    "package vulnerabilities": 0.07,
+    "domain age checker": 0.08,
+    "hacker news search": 0.28,
+    "company financials": 0.07,
+    "uuid generator": 0.05,
+    "ecb currency exchange rates": 0.2,
+    "hyperliquid funding extremes": 0.48,
+    "iban validator": 0.12,
+    "token risk & honeypot check": 0.14,
+    "ip geolocation and asn": 0.05,
+    "norwegian company lookup": 0.11,
+    "on-page seo audit": 0.07,
+    "air quality index": 0.04,
+    "contract check": 0.07,
+    "clinical trials search": 0.12,
+    "invoice pdf generator": 0.07,
+    "url parser": 0.07,
+    "secret scan": 0.12,
+    "dns records": 0.06,
+    "global weather": 0.1,
+    "token safety check": 0.14,
+    "13f institutional holdings": 0.1,
+    "company filings": 0.08,
+    "agent safety preflight": 0.22,
+    "email address verification": 0.06,
+    "email validator": 0.1,
+    "invoice check": 0.07,
+    "bitcoin fees and mempool": 0.07,
+    "wallet sanctions check (ofac)": 0.14,
+    "stablecoin peg check": 0.07,
+    "wallet token balances": 0.08,
+    "us federal grants search": 0.08,
+    "nft owner lookup": 0.1,
+    "bitcoin transaction status": 0.09,
+    "us airport delays (faa)": 0.08,
+    "website technology detection": 0.12,
+    "weather forecast by city": 0.05,
+    "deepseek v4.1 flash chat": 0.89,
+    "crypto token price": 0.07,
+    "website screenshot api": 0.11,
+    "domain whois and dns lookup": 0.06,
+    "x402 settlement check": 0.29,
+    "gemma 4 26b chat": 0.69,
+    "hacker news": 0.38,
+    "csv to json": 0.09,
+    "polymarket": 0.73,
+    "email deliverability check": 0.1,
+    "space weather": 0.1,
+    "number words": 0.16,
+    "country facts": 0.26,
+    "x402 challenge check": 0.27,
+    "vin decoder": 0.18,
+    "html tables to json": 0.18,
+    "dependency vulnerability scan": 0.17,
+    "fda recalls search": 0.19,
+    "uk food hygiene ratings": 0.11,
+    "uk postcode lookup": 0.09,
+    "barcode generator": 0.07,
+    "rss and atom feed reader": 0.09,
+    "remove background api": 0.08,
+    "smart contract security check": 0.08,
+    "sanctions check": 0.08,
+    "base gas oracle": 0.21,
+    "security headers audit": 0.1,
+    "bitcoin fee estimates": 0.06,
+    "token price api": 0.06,
+    "domain whois & dns lookup": 0.06,
+    "web page to clean text": 0.06,
+    "hijri date converter": 0.06,
+    "prompt injection check": 0.06,
+    "x402 endpoint check": 0.13,
+    "ip geolocation lookup": 0.05,
+    "mcp server safety check": 0.06,
+    "crypto news": 0.07,
+    "sec filings": 0.11,
+    "package check": 0.08,
+    "fear and greed index": 0.37,
+    "txguard": 0.87,
+    "solana token price": 0.18,
+    "company contact email finder": 0.08,
+    "sec insider trades (form 4)": 0.11,
+    "company enrichment by domain": 0.11,
+    "extract json": 0.08,
+    "speech to text transcription": 0.03,
+    "sitemap url extractor": 0.06,
+    "chain balance": 0.05,
+    "sentiment analysis": 0.04,
+    "url safety check": 0.05,
+    "fx rates": 0.05,
+    "kyb check": 0.12,
+    "agent ready": 0.36,
+    "eu vat number format check": 0.05,
+    "prediction market arbitrage": 0.05,
+    "base token safety check": 0.07,
+    "what is my ip": 0.2,
+    "keyword extraction": 0.05,
+    "crypto strategy backtest": 0.1,
+    "eu vat rates": 0.05,
+    "smartmoney": 0.57,
+    "congress stock trades": 0.21,
+    "latest block number": 0.06,
+    "fx convert": 0.14,
+    "japan business day api": 0.33,
+    "usdc balance": 0.26,
+    "weather brief": 0.24,
+    "base64 encode and decode": 0.08,
+    "gridpulse": 0.57,
+    "sec xbrl company facts": 0.17,
+    "spf dkim dmarc check": 0.12,
+    "timezone converter": 0.16,
+    "crypto wallet sanctions check": 0.19,
+    "hyperliquid funding history": 0.26,
+    "agent memory": 0.6,
+    "base gas": 0.3,
+    "x402 ping": 0.46,
+    "address poisoning check": 0.58,
+    "x402 launch check": 0.27,
+    "crypto market brief": 0.53,
+    "dex swap quote": 0.23,
+    "gas price oracle": 0.22
+  },
+  "cases": [
+    {
+      "name": "DeepSeek V4.1 Flash chat",
+      "brand": 0.89,
+      "original": {
+        "sites": [
+          "telnyx.com"
+        ],
+        "url": "https://x402.telnyx.com/v1/chat/completions/_t/deepseek-v4.1-flash",
+        "payers": 46,
+        "calls": 2064
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "pennyfact-api.pennyfactdata.workers.dev"
+          ],
+          "url": "https://pennyfact-api.pennyfactdata.workers.dev/v1/ai/models/deepseek-v4.1-flash",
+          "payers": 1,
+          "calls": 1,
+          "endpoints": 1
+        }
+      ]
+    },
+    {
+      "name": "x402-gateway",
+      "brand": 0.87,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "x402-gateway.ai"
+        ],
+        "url": "https://x402-gateway.ai/api/v1/ping",
+        "payers": 11,
+        "calls": 38
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "freeq.one"
+          ],
+          "url": "https://x402.freeq.one/tools/file_upload",
+          "payers": 4,
+          "calls": 1107,
+          "endpoints": 571
+        }
+      ]
+    },
+    {
+      "name": "Smartmoney",
+      "brand": 0.57,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "smartmoney.market"
+        ],
+        "url": "https://x402.smartmoney.market/congress",
+        "payers": 7,
+        "calls": 12
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "lonestaroracle.xyz"
+          ],
+          "url": "https://smartmoney.lonestaroracle.xyz/smartmoney",
+          "payers": 1,
+          "calls": 1,
+          "endpoints": 1
+        }
+      ]
+    },
+    {
+      "name": "Agent Data API",
+      "brand": 0.25,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "agent-data-api.agentdata.workers.dev"
+        ],
+        "url": "https://agent-data-api.agentdata.workers.dev/v1/contracts/opportunities",
+        "payers": 5,
+        "calls": 5
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "agent-data-api-ui1c.onrender.com"
+          ],
+          "url": "https://agent-data-api-ui1c.onrender.com/live/crypto",
+          "payers": 4,
+          "calls": 21,
+          "endpoints": 11
+        },
+        {
+          "sites": [
+            "chiemgaufilms.com"
+          ],
+          "url": "https://agent.chiemgaufilms.com/api/v1/weather-forecast",
+          "payers": 2,
+          "calls": 35,
+          "endpoints": 20
+        }
+      ]
+    },
+    {
+      "name": "Agent Tools",
+      "brand": 0.1,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "agent-tools.jbarkules.workers.dev",
+          "crowdspark.me"
+        ],
+        "url": "https://agent-tools.jbarkules.workers.dev/v1/fx/rates",
+        "payers": 4,
+        "calls": 1023
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "locomotive-production-fccf7f06.up.railway.app"
+          ],
+          "url": "https://locomotive-production-fccf7f06.up.railway.app/cdp/v1/tools/extract_html",
+          "payers": 2,
+          "calls": 22,
+          "endpoints": 21
+        }
+      ]
+    },
+    {
+      "name": "MacroPulse",
+      "brand": 0.72,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "theaslangroupllc.com"
+        ],
+        "url": "https://macropulse.theaslangroupllc.com/api/market/is-open",
+        "payers": 3,
+        "calls": 7
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "lonestaroracle.xyz"
+          ],
+          "url": "https://macro.lonestaroracle.xyz/macro",
+          "payers": 2,
+          "calls": 2,
+          "endpoints": 1
+        }
+      ]
+    },
+    {
+      "name": "Japan Business Day API",
+      "brand": 0.33,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "japan-business-day-api.matchan962.workers.dev"
+        ],
+        "url": "https://japan-business-day-api.matchan962.workers.dev/v1/koyomi",
+        "payers": 3,
+        "calls": 7
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "x402-company-api.duckdns.org"
+          ],
+          "url": "https://x402-company-api.duckdns.org/v1/jp-business-day/payment-date",
+          "payers": 1,
+          "calls": 2,
+          "endpoints": 2
+        }
+      ]
+    },
+    {
+      "name": "X402 Doctor",
+      "brand": 0.17,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "fizzl.eu"
+        ],
+        "url": "https://x402-doctor.fizzl.eu/api/v1/diagnose",
+        "payers": 3,
+        "calls": 8
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "promoclube.online"
+          ],
+          "url": "https://doctor.promoclube.online/diagnose",
+          "payers": 2,
+          "calls": 2,
+          "endpoints": 1
+        }
+      ]
+    },
+    {
+      "name": "x402 Challenge Check",
+      "brand": 0.27,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "x402tookit.com"
+        ],
+        "url": "https://x402-challenge-check.x402tookit.com/x402-validate",
+        "payers": 3,
+        "calls": 3
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "beggar-bot-demand.beggarbot.workers.dev"
+          ],
+          "url": "https://beggar-bot-demand.beggarbot.workers.dev/v1/x402check",
+          "payers": 2,
+          "calls": 3,
+          "endpoints": 1
+        }
+      ]
+    },
+    {
+      "name": "x402 Launch Check",
+      "brand": 0.27,
+      "own_site_name": true,
+      "original": {
+        "sites": [
+          "x402-launch-check.loudtzu.workers.dev"
+        ],
+        "url": "https://x402-launch-check.loudtzu.workers.dev/check",
+        "payers": 1,
+        "calls": 1
+      },
+      "namesakes": [
+        {
+          "sites": [
+            "boternity.com"
+          ],
+          "url": "https://boternity.com/agent-services/x402-launch-check",
+          "payers": 0,
+          "calls": 0,
+          "endpoints": 1
+        }
+      ]
+    }
+  ]
+}
