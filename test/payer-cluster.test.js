@@ -409,14 +409,30 @@ test('pool: every node down gives the 503 error after a bounded number of tries'
   assert.ok(total <= 4, `bounded tries (${total})`);
 });
 
-test('pool: calls to one node are spaced minGapMs apart', async () => {
+// The times at which one node is called, on a clock of the test's own that moves `step` ms at a time: real timers run late
+// on a busy machine, and here a large step is such a late timer.
+async function callTimes(t, step, wallets) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: NOW });
   const times = [];
   const base = setup().chain;
   const fetchImpl = async (url, init) => { times.push(Date.now()); return base.fetchImpl(url, init); };
-  const cluster = createPayerCluster({ rpcUrls: 'https://a.example', fetchImpl, now: () => NOW, minGapMs: 15 });
-  await cluster.lookup(W[0]);
-  const gaps = times.slice(1).map((t, i) => t - times[i]);
-  assert.ok(Math.min(...gaps) >= 12, `min gap ${Math.min(...gaps)} ms`); // a few ms of timer jitter
+  const cluster = createPayerCluster({ rpcUrls: 'https://a.example', fetchImpl, now: () => NOW, minGapMs: 15, timeoutMs: 60_000, queueWaitMs: 60_000, deadlineMs: 60_000 });
+  let busy = true;
+  const all = Promise.all(wallets.map((w) => cluster.lookup(w))).finally(() => { busy = false; });
+  for (let i = 0; busy && i < 20_000; i++) { await new Promise((r) => setImmediate(r)); t.mock.timers.tick(step); }
+  await all;
+  return times;
+}
+
+test('pool: calls to one node are spaced minGapMs apart, also when timers run late', async (t) => {
+  for (const step of [1, 7, 40]) {
+    const times = await callTimes(t, step, [W[0], W[1], W[2]]);
+    const gaps = times.slice(1).map((at, i) => at - times[i]);
+    assert.ok(gaps.length >= 10, `${gaps.length} gaps`);
+    assert.ok(Math.min(...gaps) >= 15, `steps of ${step} ms: min gap ${Math.min(...gaps)} ms`);
+    if (step === 1) assert.ok(gaps.filter((g) => g <= 17).length >= 5, `and no longer than needed: ${gaps}`);
+    t.mock.timers.reset();
+  }
 });
 
 test('pool: a dead node (404, 401, an unknown error) rests instead of failing every lookup', async () => {
