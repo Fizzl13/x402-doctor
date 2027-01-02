@@ -1,4 +1,5 @@
 const express = require('express');
+const http = require('node:http');
 const { poppyRoute } = require('./lib/poppy');
 const { bazaarAliases } = require('./lib/bazaar-aliases');
 // Search-word paths for the Bazaar: each answers exactly as the route it names (lib/bazaar-aliases.js).
@@ -1936,7 +1937,8 @@ const app = createApp();
 
 if (require.main === module) {
   app.errorReporter.installProcessHooks();
-  app.listen(PORT, () => {
+  // All headers of a request together. Node stops at 16 KB (431), and a payment with post-quantum signatures can be larger.
+  http.createServer({ maxHeaderSize: 64 * 1024 }, app).listen(PORT, () => {
     console.log(`x402 Doctor running on port ${PORT}`);
     app.media.warm();
     // BACKGROUND_JOBS=off: this copy answers requests but starts none of the timers below (IndexNow, workflow dispatches,
