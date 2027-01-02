@@ -65,7 +65,7 @@
       if (['off', 'closed', 'used_up', 'no_list', 'too_dear'].includes(d.error)) showSender(false);
       if (d.error === 'badges_used_up' && wallet()) return sendMyself(tx, out, signed); // badges only: the rest goes on as it was
       if (first && wallet() && !['refused', 'not_a_vault', 'bad_call'].includes(d.error)) return sendMyself(tx, out, signed);
-      throw new Error(`${d.message || 'Too many at once. Nothing was sent. Try again in a minute.'}${signed ? SEEN : ''}`);
+      throw Object.assign(new Error(`${d.message || 'Too many at once. Nothing was sent. Try again in a minute.'}${signed ? SEEN : ''}`), { said: d.error });
     }
     if (d.already) return null;
     if (!/^0x[0-9a-f]{64}$/i.test(d.transaction ?? '')) throw unsure();
@@ -222,7 +222,7 @@
   function showMost() {
     try { const l = limits($('per'), $('day')); say($('most'), 'soft', `So at most ${W.dollars(l.perPayment * BigInt(l.perDay))} a day.`); } catch (e) { say($('most'), 'no', message(e)); }
   }
-  const mayCreate = () => { $('create').disabled = !(owner && at); };
+  const mayCreate = () => { $('create').disabled = !(owner && at); $('badgerow').hidden = !(at?.badge && wallet()); };
   $('newkey').onclick = () => {
     made = W.newOwner(); owner = null;
     save(`KEEP-THIS-vault-key-${made.key.hash.slice(2, 10)}.json`, made.file);
@@ -275,21 +275,27 @@
     }
     const { tx, key: mineNow, rules, file } = draft, find = () => W.readVault(ask, tx.vault, { code: at.code }).catch(() => null);
     say($('createat'), 'soft', 'Your vault gets this address: ', explorer('address', tx.vault), '. It is not there yet: send no money to it before this page says so. ', ...(file ? [`I also saved a second file, ${file.name}. That one is for your agent: its key to pay with. `, again(file)] : []));
+    // The address is known before the vault is there, so the wallet can sign for the badge first. A no there: nothing was sent yet.
+    const badge = !$('badgerow').hidden && $('withbadge').checked ? await beforehand({ vault: tx.vault, ownerHash: mineNow.hash, rules }) : null;
     let state = await find(), hash = null, failed = null;
-    if (!state) {
-      try { hash = await send(tx, $('createout')); } catch (e) { if (!(e.hash || e.unsure)) throw e; failed = e; hash = e.refused ? null : e.hash ?? null; }
-      for (let i = 0; i < 10 && !(state = await find()); i++) await pause(2000);
-      if (!state && failed?.refused) throw failed;
-    }
-    if (!state) throw Object.assign(new Error('X Layer doesn\'t show the vault yet. Look at the address above in a minute, and send no money before you see it. Pressing the button again tries for the same address, not for a second vault.'), { hash });
-    // Its address follows from these rules, so another answer is a wrong answer.
-    try { W.sameAsShown({ vault: tx.vault, ownerHash: mineNow.hash, rules }, state, state.now); } catch { throw Object.assign(new Error('X Layer\'s node says this vault has other rules than you set, and that can\'t be. Send no money to it, and look at the address above on the explorer.'), { hash }); }
+    try {
+      if (!state) {
+        try { hash = await send(tx, $('createout')); } catch (e) { if (!(e.hash || e.unsure)) throw e; failed = e; hash = e.refused ? null : e.hash ?? null; }
+        for (let i = 0; i < 10 && !(state = await find()); i++) await pause(2000);
+        if (!state && failed?.refused) throw failed;
+      }
+      if (!state) throw Object.assign(new Error('X Layer doesn\'t show the vault yet. Look at the address above in a minute, and send no money before you see it. Pressing the button again tries for the same address, not for a second vault.'), { hash });
+      // Its address follows from these rules, so another answer is a wrong answer.
+      try { W.sameAsShown({ vault: tx.vault, ownerHash: mineNow.hash, rules }, state, state.now); } catch { throw Object.assign(new Error('X Layer\'s node says this vault has other rules than you set, and that can\'t be. Send no money to it, and look at the address above on the explorer.'), { hash }); }
+    } catch (e) { if (badge) badging = false; throw e; }
     ours.set(state.vault, true); // the address follows from the factory, so nobody else can have made it
     draft = null; $('create').textContent = 'Make another vault'; $('create').classList.add('quiet');
     say($('createat'), 'soft', 'Its address: ', explorer('address', tx.vault), file ? `. I saved a second file, ${file.name}: the one for your agent.` : '.');
     if (file) files.set(`${state.vault} ${rules.agent}`, file);
     say($('createout'), 'ok', 'Your vault is there. Two things left: money, and your agent. ', ...(hash ? [explorer('tx', hash, 'The transaction')] : []));
     $('at').value = tx.vault; history.replaceState(null, '', `#${tx.vault}`);
+    $('withbadge').checked = false; say($('createbadge'), 'soft');
+    if (badge) putIn(badge, mineNow); // not waited for: the vault is there, and its agent can be stopped meanwhile
     await show(state, mineNow);
   }, true);
 
@@ -652,9 +658,9 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     $('unbadge').hidden = !there?.holder;
   }
   // Sends what was signed when the badge was as in `was`, and looks at the badge itself to see whether it happened.
-  async function badgeChange(vault, call, was, right, text) {
+  async function badgeChange(vault, call, was, right, text, out = $('badgeout')) {
     let hash = null, unsure = null, there = null;
-    try { hash = await send(call, $('badgeout'), true); } catch (e) { if (!(e.unsure || e.hash)) throw e; unsure = e; }
+    try { hash = await send(call, out, true); } catch (e) { if (!(e.unsure || e.hash)) throw e; unsure = e; }
     for (let i = 0; i < 8; i++) {
       there = await W.readBadge(ask, at.badge, vault).catch(() => null);
       if (there && there.number > was.number) break;
@@ -663,7 +669,7 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     if (there && !right(there)) throw Object.assign(new Error('Another change of this badge came first. Press Look to see how it is now.'), { hash: hash ?? unsure?.hash });
     if (!there && unsure) throw unsure;
     if (mine?.vault === vault) { const s = await W.readVault(ask, vault, { code: at.code }).catch(() => null); if (mine?.vault === vault) await show(s && s.ownerNonce >= mine.ownerNonce ? s : mine, null, true); } // a node that is behind would show a stopped agent as running
-    done(vault, text, hash, there, $('badgeout'));
+    done(vault, text, hash, there, out);
   }
   // The vault and its badge as they are now: what both sign rests on it.
   async function forBadge(shown) {
@@ -678,10 +684,39 @@ The vault pays at most ${W.dollars(perPayment)} at a time and ${perDay} times a 
     const from = await onXLayer(wallet), [now, there] = await forBadge(shown);
     if (!(await fromFactory(shown.vault))) throw new Error('My factory didn\'t make this vault, or this page could not check it. Press Look first. Nothing was signed.');
     if (there.holder && there.current && same(there.holder, from)) throw new Error('That wallet has this badge already. To use another wallet, choose it in your wallet first.');
-    say($('badgeout'), 'soft', 'Your wallet asks you to sign a text. It moves no money.');
-    const signature = await wallet.request({ method: 'eth_signTypedData_v4', params: [from, W.badgeAsk(now, there, from)] }).catch((e) => { throw e?.code === 4001 ? new Error('You said no in your wallet. Nothing was sent.') : e; });
-    await badgeChange(now.vault, W.badgeCall(now, there, k, from, signature), there, (b) => b.holder && same(b.holder, from) && b.current, `The badge is in the wallet ${from}. Not every wallet shows it by itself. It is token ${BigInt(now.vault)} of the contract ${at.badge}.`);
+    const signature = await walletSigns(wallet, now, there, from, $('badgeout'));
+    await claim(now, there, k, from, signature, $('badgeout'));
   }, false, true);
+  const walletSigns = (wallet, state, there, from, out, no = '') => {
+    say(out, 'soft', 'Your wallet asks you to sign a text. It moves no money.');
+    return wallet.request({ method: 'eth_signTypedData_v4', params: [from, W.badgeAsk(state, there, from)] }).catch((e) => { throw e?.code === 4001 ? new Error(`You said no in your wallet. Nothing was sent.${no}`) : e; });
+  };
+  const claim = (state, there, k, from, signature, out) => badgeChange(state.vault, W.badgeCall(state, there, k, from, signature), there, (b) => b.holder && same(b.holder, from) && b.current, `The badge is in the wallet ${from}. Not every wallet shows it by itself. It is token ${BigInt(state.vault)} of the contract ${at.badge}.`, out);
+  // For a vault that is being made: the wallet signs before it is there. `coming`: what it will be.
+  const WITHOUT = ' To make the vault without a badge, take the tick away.';
+  async function beforehand(coming) {
+    if (badging) throw new Error('Another badge is still on its way. Nothing was sent. Try again in a minute.');
+    const wallet = theWallet(), out = $('createout');
+    badging = true; busy = false; // a wallet can take its time: an agent can be stopped meanwhile
+    try {
+      say(out, 'soft', 'Your wallet asks for your permission…');
+      const from = await onXLayer(wallet).catch((e) => { throw new Error(`${message(e)}${WITHOUT}`); });
+      const [there, block] = await Promise.all([W.readBadge(ask, at.badge, coming.vault), ask('eth_getBlockByNumber', ['latest', false])]), state = { ...coming, now: Number(BigInt(block.timestamp)) };
+      W.sameAsShown(state, state); // the time: a signature is good for 15 minutes, by X Layer's clock
+      return { state, there, from, signature: await walletSigns(wallet, state, there, from, out, WITHOUT) };
+    } catch (e) { badging = false; throw e; } finally { while (busy) await pause(500); busy = true; }
+  }
+  async function putIn({ state, there, from, signature }, k) {
+    const out = $('createbadge'); badging = true;
+    try {
+      for (let i = 0; ; i++) {
+        // A node behind my server can be a block late, and not know the vault yet.
+        try { await claim(state, there, k, from, signature, out); break; } catch (e) { if (i > 2 || !['not_a_vault', 'refused', 'busy'].includes(e.said)) throw e; }
+        await pause(3000);
+      }
+    } catch (e) { say(out, 'no', `Your vault is there, but this page doesn't see the badge in your wallet. ${message(e)} You can also do it later: open your vault below with its key file.`, ...(e?.hash ? [' ', explorer('tx', e.hash, 'The transaction')] : [])); }
+    badging = false;
+  }
   $('unbadge').onclick = act($('unbadge'), $('badgeout'), async () => {
     const k = key, [now, there] = await forBadge(mine);
     if (!there.holder) throw new Error('This vault has no badge.');

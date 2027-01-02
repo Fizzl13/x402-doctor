@@ -799,3 +799,73 @@ test("the example opens my own vault, with what its agent paid", async () => {
   await p.press("mineis"); await until(() => lines(p).length); assert.match(p.location.hash, new RegExp(mine, "i")); assert.match(p.text("facts"), new RegExp(mine, "i"));
   assert.match(lines(p)[0], /The agent paid \$0\.01 to shop\.example/); assert.equal(lines(p).length, 2);
 });
+
+// ---- a badge together with a new vault
+const ticked = async (p) => { await p.press("newkey"); p.key = p.saved().at(-1).text; await p.give("check", p.key); p.$("withbadge").checked = true; };
+const signs = (p) => { const asked = []; p.sign = (real) => { asked.push(p.posts.length + p.sent().length); return real(); }; return asked; };
+
+test("the badge with the vault: the wallet signs one text first, and then both go to X Layer in one press", async () => {
+  const p = await open({ sender: true }), asked = signs(p); assert.equal(p.$("badgerow").hidden, false); await ticked(p); await p.press("create"); const vault = p.$("at").value;
+  assert.match(p.text("createout"), /^Your vault is there/); await until(() => /^The badge is in the wallet/.test(p.text("createbadge")));
+  assert.deepEqual(asked, [0]); assert.equal(p.posts.length, 2); assert.equal(p.sent().length, 0); // the wallet signed before anything was sent, and sent nothing
+  const b = await badge(p, vault); assert.deepEqual([b.holder, b.current], [HOME, true]); await until(() => new RegExp(`badge${HOME}`).test(p.text("facts")));
+  // The next one only when it is ticked again.
+  assert.equal(p.$("withbadge").checked, false); await p.press("create"); assert.notEqual(p.$("at").value, vault); assert.equal(asked.length, 1); assert.equal((await badge(p)).holder, null); assert.equal(p.text("createbadge"), "");
+});
+
+test("without a tick nobody is asked for a badge; without a wallet or a badge contract it isn't offered", async () => {
+  const p = await open({ sender: true }), asked = signs(p); await newVault(p); assert.deepEqual([asked.length, p.posts.length, (await badge(p)).holder], [0, 1, null]);
+  const q = await open({ sender: true, wallet: false }); assert.equal(q.$("badgerow").hidden, true); q.$("withbadge").checked = true; await newVault(q); assert.equal(q.posts.length, 1); assert.match(q.text("createout"), /^Your vault is there/);
+  const r = await open({ sender: true, server: (w, code, json) => { const { vault_badge, ...d } = listAnswer(w, code); return json(d); } }); assert.equal(r.$("badgerow").hidden, true);
+});
+
+test("a no to the badge sends nothing, and the same vault can be made without it", async () => {
+  const p = await open({ sender: true }); p.sign = () => { throw Object.assign(new Error("no"), { code: 4001 }); }; await ticked(p); await p.press("create");
+  assert.match(p.text("createout"), /You said no in your wallet\. Nothing was sent\. To make the vault without a badge, take the tick away/); assert.equal(p.posts.length, 0);
+  const told = p.text("createat"), files = p.saved().length; p.$("withbadge").checked = false; await p.press("create"); assert.match(p.text("createout"), /^Your vault is there/); assert.ok(told.includes(p.$("at").value)); assert.equal(p.saved().length, files);
+  // And it holds nothing up: the button below works.
+  p.sign = null; await p.press("badge"); assert.match(p.text("badgeout"), /^The badge is in the wallet/);
+});
+
+test("the vault is there when its badge isn't, and the page says how to do it later", async () => {
+  const p = await open({ sender: true }); p.sender = (b, json) => (b.to.toLowerCase() === p.w.badge.toLowerCase() ? json({ error: "sanctioned", message: "Not for that address." }, 403) : undefined);
+  await ticked(p); await p.press("create"); assert.match(p.text("createout"), /^Your vault is there/); await until(() => /^Your vault is there, but this page doesn't see the badge.*Not for that address.*do it later/.test(p.text("createbadge")));
+  assert.equal(p.posts.length, 2); p.sender = true; await p.press("badge"); assert.equal((await badge(p)).holder, HOME);
+});
+
+test("a server whose node doesn't know the new vault yet is asked again for the badge, with the same signature", async () => {
+  const p = await open({ sender: true }), asked = signs(p); let n = 0;
+  p.sender = (b, json) => (b.to.toLowerCase() === p.w.badge.toLowerCase() && n++ < 2 ? json({ error: "not_a_vault", message: "no vault" }, 404) : undefined);
+  await ticked(p); await p.press("create"); await until(() => /^The badge is in the wallet/.test(p.text("createbadge"))); assert.deepEqual([n, asked.length], [3, 1]); assert.equal((await badge(p)).holder, HOME);
+  // Lost answers are not sent again.
+  const q = await open({ sender: true }); let m = 0; q.sender = (b, json) => (b.to.toLowerCase() === q.w.badge.toLowerCase() ? (m++, json({ error: "unclear", message: "?" }, 503)) : undefined);
+  await ticked(q); await q.press("create"); await until(() => /may have been sent/.test(q.text("createbadge"))); assert.equal(m, 1);
+});
+
+test("while the wallet takes its time over the badge, another vault's agent can be stopped; the new vault comes after", async () => {
+  const p = await open({ sender: true }), first = await newVault(p); let answer; const asked = new Promise((r) => { p.sign = (real) => { r(); return new Promise((go) => { answer = () => go(real()); }); }; });
+  p.$("withbadge").checked = true; const making = p.press("create"); await asked; await p.press("badge"); assert.equal(p.text("badgeout"), ""); // one badge at a time
+  await p.press("stop"); assert.equal((await p.state(first)).rules.perDay, 0); answer(); await making; const second = p.$("at").value; assert.notEqual(second, first);
+  await until(() => /^The badge is in the wallet/.test(p.text("createbadge"))); assert.deepEqual([(await badge(p, second)).holder, (await badge(p, first)).holder], [HOME, null]);
+});
+
+test("with one's own wallet: a text, the vault and the badge; a clock that is wrong gets nothing signed", async () => {
+  const p = await open(), asked = signs(p); await ticked(p); await p.press("create"); await until(() => /^The badge is in the wallet/.test(p.text("createbadge"))); assert.deepEqual([asked.length, p.sent().length, (await badge(p)).holder], [1, 2, HOME]);
+  const q = await open({ sender: true }), none = signs(q); await ticked(q); q.hook = async (m, _a, real) => (m === "eth_getBlockByNumber" ? { ...(await real()), timestamp: `0x${Math.floor(Date.now() / 1000 + 86400).toString(16)}` } : undefined);
+  await q.press("create"); assert.match(q.text("createout"), /5 minutes apart/); assert.deepEqual([none.length, q.posts.length], [0, 0]);
+});
+
+test("a vault that could not be made lets the next badge through, and a badge that never goes is given up", async () => {
+  const p = await open({ sender: true }), first = await newVault(p), isBadge = (b) => b.to.toLowerCase() === p.w.badge.toLowerCase(); let n = 0;
+  p.sender = (b, json) => (isBadge(b) ? undefined : json({ error: "refused", message: "Not now." }, 409)); p.$("withbadge").checked = true;
+  p.$("day").value = "7"; await p.press("create"); assert.match(p.text("createout"), /Not now\./); assert.equal((await badge(p, first)).holder, null);
+  await p.press("badge"); assert.match(p.text("badgeout"), /^The badge is in the wallet/); assert.equal((await badge(p, first)).holder, HOME);
+  p.sender = (b, json) => (isBadge(b) ? (n++, json({ error: "not_a_vault", message: "No vault there." }, 404)) : undefined);
+  await p.press("create"); await until(() => /^Your vault is there, but.*No vault there/.test(p.text("createbadge"))); assert.equal(n, 4);
+});
+
+test("a vault with a badge waits for a badge that is on its way, and sends nothing", async () => {
+  const p = await open({ sender: true }); await newVault(p); let answer; const asked = new Promise((r) => { p.sign = (real) => { r(); return new Promise((go) => { answer = () => go(real()); }); }; });
+  const one = p.press("badge"), n = p.posts.length; await asked; p.$("withbadge").checked = true; await p.press("create");
+  assert.match(p.text("createout"), /Another badge is still on its way\. Nothing was sent/); assert.equal(p.posts.length, n); answer(); await one; assert.match(p.text("badgeout"), /^The badge is in the wallet/);
+});

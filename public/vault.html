@@ -169,8 +169,11 @@
         <li><b>Make the vault.</b> <span id="how">Your wallet asks you to confirm one transaction.</span>
           <p class="vact"><button type="button" id="create" disabled>Make my vault</button></p>
           <p class="soft" id="ownrow" hidden><label class="tick"><input type="checkbox" id="own"> Send it with my own wallet instead</label></p>
+          <div id="badgerow" hidden><p class="soft"><label class="tick"><input type="checkbox" id="withbadge" aria-describedby="badgeabout"> Also put its badge in the wallet of this browser</label></p>
+            <p class="soft" id="badgeabout">That is a token that nobody can sell or send on. Your wallet signs a text for it, which moves no money. Everybody can then see that this wallet and this vault belong together, and that can't be undone. <a href="#badges">More about the badge</a>.</p></div>
           <p class="soft" id="createat"></p>
-          <p class="soft" id="createout" role="status"></p></li>
+          <p class="soft" id="createout" role="status"></p>
+          <p class="soft" id="createbadge" role="status"></p></li>
         <li id="moneystep"><b>Put money in.</b> <span id="nomoney">As soon as the vault is there, its address is here.</span>
           <div id="money" hidden>
             <div class="into"><img id="qr" width="168" height="168" alt="The vault's address as a QR code">
@@ -263,7 +266,7 @@
     <div class="main">
       <div class="into"><img src="/media/vault-badge.svg?v=1" width="200" height="200" alt="An example of the badge: a padlock in a mint bubble, ML-DSA-65, the vault's address and the day" loading="lazy">
         <div><p>It names your vault, in your OKX Wallet or another wallet on X Layer. Two keys sign for each other: your wallet's, and your vault's post-quantum key. X Layer checks both.</p>
-        <p>Open your vault above with its key file, in a browser with your wallet, and press <b>Put the badge in this browser's wallet</b>.</p></div></div>
+        <p>Tick it when you <a href="#make">make a vault</a>, and both happen in one go. For a vault you have: open it above with its key file, in a browser with your wallet, and press <b>Put the badge in this browser's wallet</b>.</p></div></div>
       <p>What is it good for? It shows which post-quantum key signed together with an ordinary wallet, and since when. No quantum computer can break the key of such a wallet today. If one ever can, the record from before that day is still on X Layer.</p>
       <p class="soft">Everybody can see that this wallet and this vault belong together, also after you take the badge back. It doesn't make the wallet post-quantum, and says nothing about the money or the rules of the vault. Your vault's key can take it back or move it, and the wallet that has it can give it up. The picture and the words come from the contract itself: <a href="https://github.com/Fizzl13/x402-doctor/blob/master/contracts/agent-vault/src/VaultBadge.sol">VaultBadge.sol</a>, not audited.</p>
     </div>
@@ -343,6 +346,6 @@ bool ok = sellerList.listed(seller, 2 days, proof);</code>
   </footer>
 </div>
 <script src="/vendor/agent-vault.js?v=6" defer></script>
-<script src="/vault.js?v=8" defer></script>
+<script src="/vault.js?v=9" defer></script>
 <script src="/count.js?v=1" defer></script>
 </body></html>
