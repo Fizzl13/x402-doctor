@@ -41,6 +41,10 @@ one of the day's `perDay` numbers, to an address on the seller list of that mome
 - **A badge rests on the wallet's ordinary signature too.** Who has the key of a wallet can put a badge of their own vault in it, or give up the one it has. So its date counts: it says what both keys said on that day.
 - **A badge is public.** It ties a wallet to a vault, and X Layer keeps the record after it is gone. The page says so before anybody signs.
 - **The page is served by x402 Doctor.** Whoever could change that page could read an owner's key as it is used there. This repository has all it needs to make, open and change a vault without the page (`wallet.mjs`, `vault.mjs`).
+- **The owner's tool is a page too** (`owner-tool.mjs`, saved as one file). It reads an owner's key, so a changed copy from somebody else could take everything: get it from x402 Doctor or from this repository, where
+  `node build.mjs --check` shows that the file is what the sources give. Its policy lets no other script run. It pays the network fee from an ordinary ECDSA key that is a hash of the owner's seed: who breaks that key has the
+  little OKB in it, and nothing that leads back to the seed or to the vault. Like the owner, it has no sanctions check. A node that lies can show a wrong balance, say that
+  something failed or went through, and name other rules, which Stop then signs with no payments a day: so the tool shows the agent's address, and you look at it before you give the agent payments again. It can't change where a withdrawal goes, or how much it is.
 - **The agent's key is ordinary ECDSA**, like every X Layer transaction. A quantum computer that breaks it has what a thief has: `perPayment × perDay` a day, at
   listed sellers. Around midnight UTC two days' worth can go in a few minutes. The thief can be a listed seller, by running a service that passes the daily test for a week.
 - **An owner's action that fails can be sent again**, by anyone, until its deadline or until the owner does something else: a refused transaction leaves the number

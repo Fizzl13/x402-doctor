@@ -40,6 +40,14 @@ nothing to an address on the US sanctions list. Without it, or when you rather d
 
 The money comes from anywhere that sends USD₮0 over X Layer, an exchange for instance, straight to the vault's address. Your agent gets one file with its key and one program, [next](#an-agent-that-buys).
 
+## Take your money out without x402 Doctor
+
+[`public/vault-owner-tool.html`](../../public/vault-owner-tool.html) is one file for the owner to keep next to the key file ([save it here](https://x402-doctor.fizzl.eu/vault#without)). Opened in a browser on
+a computer, from the disk, it stops the agent or takes the money out. It asks X Layer's public nodes, or one that you fill in, and nothing else, so it works when this website is gone. X Layer wants its network fee
+in OKB from an ordinary account: the tool makes that account from the owner's key, one way, so it is the same one each time and there is nothing more to keep. Send it 0.001 OKB, and send back what is left at the end.
+It takes out USD₮0, the older USDT, USDC and OKB, no other tokens. While the page is open, a payment whose fate isn't clear is not signed a second time: the same bytes are given to the nodes again. Closed the page too early? Then the tool asks you to look again when the
+vault changed since it was shown, so the same money doesn't go twice by mistake. Not tried on X Layer mainnet yet; the tests run it against the contracts in memory.
+
 ## Rob one yourself
 
 [`0x1676bbb923003334085b84828c0418ac72aa461f`](https://www.oklink.com/x-layer/address/0x1676bbb923003334085b84828c0418ac72aa461f) is a vault of mine on X Layer
@@ -197,6 +205,7 @@ key (`listKeyDigest` and `signDigest` in [`vault.mjs`](vault.mjs)), then the new
 | [`xlayer-pqc/`](xlayer-pqc) | X Layer's post-quantum SDK, unchanged: the ML-DSA-65 key, its signatures, and the question to the precompile |
 | [`vault.mjs`](vault.mjs) | keys, signatures, payments and proofs for a program or page |
 | [`agent.mjs`](agent.mjs) | `fetch` for an agent that pays out of a vault |
+| [`owner-tool.mjs`](owner-tool.mjs), `owner-tool.html` | the owner's own page for when this website is gone, built into one file: `public/vault-owner-tool.html` |
 | [`cli.mjs`](cli.mjs) | the same as a program: served as [`/vault-agent.mjs`](https://x402-doctor.fizzl.eu/vault-agent.mjs), one file |
 | [`wallet.mjs`](wallet.mjs) | what the page [x402-doctor.fizzl.eu/vault](https://x402-doctor.fizzl.eu/vault) and an agent do with a vault: make one, read it, pay, change it. `npm run build` puts it in one file for the page, with a QR code ([`page.mjs`](page.mjs)) |
 | [`history.mjs`](history.mjs) | what happened in a vault, looked up on X Layer itself |

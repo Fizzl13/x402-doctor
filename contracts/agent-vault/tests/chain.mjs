@@ -1,5 +1,5 @@
 // The EVM of world.mjs as a node and a browser wallet see it: JSON-RPC methods with X Layer's errors. For the page, on this machine and in tests.
-import { bytesToHex, createAddressFromString as at } from "@ethereumjs/util";
+import { bytesToHex, createAccount, createAddressFromString as at } from "@ethereumjs/util";
 import { concatHex, decodeFunctionData, encodeAbiParameters, encodeFunctionResult, keccak256, pad, parseAbi, parseTransaction, recoverTransactionAddress, toFunctionSelector, toHex } from "viem";
 import * as V from "../vault.mjs";
 import { privateKeyToAccount } from "viem/accounts";
@@ -12,7 +12,8 @@ const MULTICALL = "0xca11bde05977b3631167028862be2a173976ca11", MULTI = parseAbi
 const NONCE = toFunctionSelector("ownerNonce()"), ITS_RULES = toFunctionSelector("rules()");
 export const HOME_KEY = privateKeyToAccount(`0x${"77".repeat(32)}`); // of the wallet in the browser
 
-export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
+// `charges`: who sends a signed transaction needs the OKB for it, and pays. Off for the tests of lib/vault-send.js, which have a balance of their own.
+export function chain(w, clock = () => Math.floor(Date.now() / 1000), { charges = false } = {}) {
   const sent = new Map(), state = w.evm.stateManager, numbers = new Map(), came = new Map(); // numbers: how many transactions each account sent. came: the block in which the factory made a vault
   const times = new Map([[1n, w.now]]), logs = () => [...sent.values()].flatMap((r) => r.logs);
   // What was in the world before: the factory made its vault in block 1.
@@ -50,7 +51,11 @@ export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
     if (method === "eth_sendRawTransaction") { // signed by somebody else than the wallet of this page: lib/vault-send.js
       const tx = parseTransaction(a), from = (await recoverTransactionAddress({ serializedTransaction: a })).toLowerCase(), hash = keccak256(a), n = numbers.get(from) ?? 0;
       if (tx.chainId !== 196 || (tx.nonce ?? 0) !== n) throw Object.assign(new Error((tx.nonce ?? 0) < n ? "nonce too low" : "nonce too high"), { code: -32000 });
-      numbers.set(from, n + 1); await run({ from, to: tx.to, data: tx.data }, hash); return hash;
+      const has = async () => (await state.getAccount(at(from)))?.balance ?? 0n, most = tx.gas * tx.gasPrice + (tx.value ?? 0n);
+      if (charges && (await has()) < most) throw Object.assign(new Error("insufficient funds for gas * price + value"), { code: -32000 });
+      numbers.set(from, n + 1); const gas = await run({ from, to: tx.to, data: tx.data ?? "0x", value: tx.value }, hash);
+      if (charges) await state.putAccount(at(from), createAccount({ balance: (await has()) - gas * tx.gasPrice }));
+      return hash;
     }
     const send = method === "eth_sendTransaction", estimate = method === "eth_estimateGas";
     if (!send && !estimate && method !== "eth_call") throw Object.assign(new Error(`no ${method} here`), { code: -32601 });
@@ -63,11 +68,12 @@ export function chain(w, clock = () => Math.floor(Date.now() / 1000)) {
   };
   // In a block: what it did, and its logs.
   async function run(a, hash) {
-    const r = await w.raw(a.to, a.data, a.from ? { caller: at(a.from), origin: at(a.from) } : {}), block = toHex(sent.size + 2);
+    const r = await w.raw(a.to, a.data, a.from ? { caller: at(a.from), origin: at(a.from), ...(typeof a.value === "bigint" && { value: a.value }) } : {}), block = toHex(sent.size + 2);
     times.set(BigInt(block), w.now);
     const its = r.execResult.exceptionError ? [] : (r.execResult.logs ?? []).map(([to, topics, d], i) => ({ address: bytesToHex(to), topics: topics.map((t) => bytesToHex(t)), data: bytesToHex(d), logIndex: toHex(i), transactionHash: hash, blockNumber: block }));
     for (const l of its) if (l.topics[0] === MADE) came.set(`0x${l.topics[1].slice(26)}`, BigInt(block));
     sent.set(hash, { status: r.execResult.exceptionError ? "0x0" : "0x1", logs: its });
+    return r.execResult.executionGasUsed + 21_000n + BigInt(a.data.length) * 8n;
   }
   let turn = Promise.resolve(); // one at a time: the EVM in memory has one state
   const next = (what) => (turn = turn.catch(() => {}).then(what));

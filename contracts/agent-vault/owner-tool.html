@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="{{POLICY}}">
+<title>Fizzl Agent Vault: the owner's tool</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<style>
+:root { color-scheme: dark; --ink: #020708; --card: #061413; --line: rgba(97, 245, 195, .22); --mint: #61f5c3; --text: #f4f8f7; --soft: #a9b8b4; --no: #ff9d91; }
+* { box-sizing: border-box; } [hidden] { display: none !important; }
+body { margin: 0; background: var(--ink); color: var(--text); font: 400 17px/1.55 "IBM Plex Sans", system-ui, "Segoe UI", sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 40px 20px 72px; }
+h1 { font-size: clamp(30px, 6vw, 44px); line-height: 1.1; margin: 0 0 14px; } h2 { font-size: 21px; line-height: 1.3; margin: 0 0 8px; } p { margin: 0 0 14px; }
+section { margin: 22px 0; padding: 22px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; } section > :last-child { margin-bottom: 0; }
+label { display: block; margin: 0 0 14px; color: var(--soft); font-size: 15px; }
+input, select { display: block; width: 100%; margin-top: 6px; padding: 12px 14px; color: var(--text); background: var(--ink); border: 1px solid var(--line); border-radius: 12px; font: 400 16px/1.4 inherit; font-family: inherit; }
+.mono, code { font-family: "IBM Plex Mono", ui-monospace, Consolas, monospace; font-size: 15px; overflow-wrap: anywhere; }
+button { font: 600 16px/1.3 inherit; font-family: inherit; padding: 12px 22px; border-radius: 999px; border: 1px solid var(--mint); background: var(--mint); color: #02100c; cursor: pointer; } button.quiet { background: none; color: var(--mint); border-color: var(--line); }
+button[aria-disabled=true] { opacity: .5; } :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.soft { color: var(--soft); } .ok { color: var(--mint); } .no { color: var(--no); } .ask { color: #f7b65c; } .soft, .ok, .no, .ask { overflow-wrap: anywhere; } [role=status]:empty { display: none; } .actions ~ [role=status], .actions ~ .actions { margin: 14px 0 0; }
+a { color: var(--mint); } .big { font-size: 24px; font-weight: 600; }
+.into { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; } .into { margin: 0 0 14px; } .into img { width: 150px; height: 150px; border-radius: 12px; background: #fff; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; }
+@media (max-width: 560px) { .into { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Take your money out of your vault</h1>
+  <p>This is a file of your own. It asks X Layer directly and needs no website of mine, so it works without me too. Your key stays in this page.</p>
+  <p class="soft">Keep it next to your key file, and open it in a browser on a computer. Not audited by an outside firm.</p>
+
+  <section>
+    <h2>1. Open your key</h2>
+    <label>Your key file<input type="file" id="keyfile" accept=".json,application/json"></label>
+    <label>Or paste its text<input type="password" id="paste" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <p class="soft" id="keysays" role="status"></p>
+  </section>
+
+  <section>
+    <h2>2. Your vault</h2>
+    <label>Its address on X Layer<input id="at" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x…" value=""></label>
+    <p class="soft">You don't know it any more? It is in the file you gave your agent, behind "vault".</p>
+    <p class="actions"><button type="button" id="look">Look</button></p>
+    <p class="soft" id="looksays" role="status"></p>
+  </section>
+
+  <div id="vault" hidden>
+    <section>
+      <p class="big" id="holds"></p>
+      <p class="no" id="unread" role="status"></p>
+      <p id="rules"></p>
+      <p class="soft mono" id="agent"></p>
+      <p class="actions"><button type="button" class="quiet" id="stop">Stop the agent now</button></p>
+      <p class="soft" id="stopsays" role="status"></p>
+    </section>
+
+    <section>
+      <h2>3. The network fee</h2>
+      <p>X Layer asks a small fee for each transaction, in its own coin OKB. This tool pays it from an account that it makes from your key: the same one every time, with nothing more to keep.</p>
+      <p class="soft" id="feesays" role="status"></p>
+      <div id="fund">
+        <div class="into"><img id="feeqr" alt="The address for the fee as a QR code"><div><p><code id="feeat"></code></p><button type="button" class="quiet" id="copyfee">Copy the address</button></div></div>
+        <p class="soft">Only OKB, and only over the network X Layer: dollars that you send here can't be taken out with this tool. An exchange can have a higher minimum. What is left you can send back at the end.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. Take the money out</h2>
+      <label id="kindrow" hidden>What<select id="kind"><option value="0">USD₮0</option><option value="1">the older USDT</option><option value="2">USDC</option><option value="3">OKB</option></select></label>
+      <label>To this address<input id="to" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x…"></label>
+      <p class="soft">A wallet of yours, or the address that an exchange gives you for this coin on the network X Layer.</p>
+      <label>How much<input id="by" inputmode="decimal" autocomplete="off"></label>
+      <p class="soft">Keep this page open until it says that the money went. This tool takes out USD₮0, the older USDT, USDC and OKB.</p>
+      <p class="actions"><button type="button" id="take">Take it out</button></p>
+      <p class="soft" id="takesays" role="status"></p>
+    </section>
+
+    <section id="rest" hidden>
+      <h2>5. Send back the OKB that is left</h2>
+      <p class="soft">Do this last: without OKB nothing can be sent. About one percent stays behind.</p>
+      <label>To this address<input id="backto" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x…"></label>
+      <p class="actions"><button type="button" class="quiet" id="back">Send the OKB back</button></p>
+      <p class="soft" id="backsays" role="status"></p>
+    </section>
+    <p id="txrow" hidden><a id="tx" target="_blank" rel="noopener noreferrer">See the transaction on X Layer</a></p>
+  </div>
+
+  <section>
+    <h2>If X Layer doesn't answer</h2>
+    <p class="soft">This tool asks rpc.xlayer.tech, xlayerrpc.okx.com and xlayer.drpc.org. Are all three gone one day? Then fill in another node of X Layer, which may also be your own.</p>
+    <label>Address of a node<input id="node" class="mono" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…"></label>
+  </section>
+  <p class="soft">Made by Fizzl. The source is open: github.com/Fizzl13/x402-doctor, in contracts/agent-vault.</p>
+</main>
+<script>{{SCRIPT}}</script>
+</body>
+</html>
