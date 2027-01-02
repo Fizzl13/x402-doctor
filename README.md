@@ -173,8 +173,9 @@ Solana via x402, with no rate limit. It is meant for agents and CI pipelines; th
 - `body=<URL-encoded JSON>` (optional, also on preflight, deep and fix, and as `body` in the MCP tools): an example
   request body for a POST route that checks its input before the 402. It implies POST; with `method=GET`, or when it
   is not JSON, the answer is a 400 before payment. The batch takes no body.
-- Invalid input (bad URL, non-http(s), unknown method) gets a 400 **before** payment. The bare route without `url`
+- Invalid input (bad URL, non-http(s), unknown method, an address that names a local or private network) gets a 400 **before** payment. The bare route without `url`
   answers 402, so indexers such as x402scan can register it. Paying without a `url` returns a 400.
+- Under `/api/` a wrong method answers 405 with `Allow` and an unknown path 404, both as JSON.
 - The x402 middleware settles only after a 2xx response, so a diagnosis that errors out is never charged.
 - Discovery: `/openapi.json` (with `x-payment-info`) and `/.well-known/x402` (also as `/.well-known/x402.json`).
 - Browsers opening the route get a wallet paywall (Base first: MetaMask, Coinbase Wallet) instead of the bare 402.
@@ -300,7 +301,8 @@ and what your agent signs to pay (presign-guard's `/v1/check`, with the 402 as `
 `GET /api/v1/preflight/batch?url=<a>&url=<b>&max_usd=0.05`, **$0.005 USDC per call** for up to 10 endpoints (one
 `url` parameter each; duplicates count once). For marketplaces, directories and agents that weigh several services.
 Each endpoint gets the same verdict as a single preflight; one that errors or does not answer within 20 seconds is
-`unknown` and does not hold up the rest.
+`unknown` and does not hold up the rest. A call with an invalid url, or one that names a local or private address, is
+refused as a whole with 400 before payment.
 
 ```json
 {
