@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="/media/fonts/plex.css?v=1">
 <meta name="theme-color" content="#020708">
 <link rel="stylesheet" href="/pages.css?v=5">
-<link rel="stylesheet" href="/vault.css?v=5">
+<link rel="stylesheet" href="/vault.css?v=6">
 </head>
 <body>
 <div class="wrap">
@@ -207,9 +207,9 @@
         <p class="soft" id="keysays" role="status"></p>
         <div id="owneracts" hidden>
           <p class="soft" id="ownrow2" hidden><label class="tick"><input type="checkbox" id="own2"> Send changes with my own wallet instead</label></p>
-          <h3>Add money</h3>
+          <div id="addmoney"><h3>Add money</h3>
           <p class="soft">Send USDT over the network X Layer to the vault's address: <a href="#moneystep">the address and a QR code</a>. Or from the wallet in this browser:</p>
-          <form id="fund"><input id="fundby" inputmode="decimal" placeholder="Dollars, for example 1.00" aria-label="Dollars to add" autocomplete="off"><button type="submit" class="quiet" id="add">Add</button></form>
+          <form id="fund"><input id="fundby" inputmode="decimal" placeholder="Dollars, for example 1.00" aria-label="Dollars to add" autocomplete="off"><button type="submit" class="quiet" id="add">Add</button></form></div>
           <h3>The rules</h3>
           <form id="rules" class="fields"><label>At most per payment, in dollars<input id="per2" inputmode="decimal" autocomplete="off"></label><label>Payments a day<input id="day2" inputmode="numeric" autocomplete="off"></label>
             <label class="wide">The agent's address<input id="agent2" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -220,6 +220,12 @@
           <h3>Free checks with AFUEL</h3>
           <p class="soft" id="afuelsays"></p>
           <p class="go"><button type="button" class="quiet" id="link">Link my AFUEL wallet</button><button type="button" class="quiet" id="unlink" hidden>End the link</button></p>
+          <div id="badgepart" hidden>
+            <h3>A badge in your wallet</h3>
+            <p class="soft" id="badgesays"></p>
+            <p class="go"><button type="button" class="quiet" id="badge">Put the badge in this browser's wallet</button><button type="button" class="quiet" id="unbadge" hidden>Take it back</button></p>
+            <p id="badgeout" role="status"></p>
+          </div>
         </div>
         <p id="actout" role="status"></p>
       </div>
@@ -238,6 +244,20 @@
       <p>No AFUEL yet? From USD₮0 on X Layer you get it on Solana in one step with a bridge, for example <a href="https://relay.link/bridge/solana?fromChainId=196&amp;fromCurrency=0x779Ded0c9e1022225f8E0630b35a9b54bE713736&amp;toCurrency=8Qj1i5Q8DJ1HJW2rEpdzED47jNi2f5XvaqwykqQQpump" target="_blank" rel="noopener">Relay</a>. That is another company: see on <a href="https://status.relay.link/" target="_blank" rel="noopener">its status page</a> whether it works now, and look at what it asks before you sign. You do that from your own wallet, not from the vault.</p>
       <p>There is a discount too: whoever pays in AFUEL on Solana pays 25% less at AgentFuel, x402 Doctor and Presign Guard. A vault pays in dollars (USD₮0), so for your agent it is the free checks that count.</p>
       <p class="soft">Only the vault's side is post-quantum: AFUEL and the wallet that holds it use Solana's ordinary signatures. All holders together have at most 2,000 free checks a day, for checks of up to $0.01. To link, open your vault above with its key file. x402 Doctor then remembers which wallet belongs to which vault, for 400 days at most, and tells nobody.</p>
+    </div>
+  </section>
+
+  <section class="row" id="badges" hidden>
+    <div class="side">
+      <h2>A badge in your wallet</h2>
+      <p class="note">A token on X Layer that nobody can sell or send on, you neither. <span id="badgefree"></span></p>
+    </div>
+    <div class="main">
+      <div class="into"><img src="/media/vault-badge.svg?v=1" width="200" height="200" alt="An example of the badge: a padlock in a mint bubble, ML-DSA-65, the vault's address and the day" loading="lazy">
+        <div><p>It names your vault, in your OKX Wallet or another wallet on X Layer. Two keys sign for each other: your wallet's, and your vault's post-quantum key. X Layer checks both.</p>
+        <p>Open your vault above with its key file, in a browser with your wallet, and press <b>Put the badge in this browser's wallet</b>.</p></div></div>
+      <p>What is it good for? It shows which post-quantum key signed together with an ordinary wallet, and since when. No quantum computer can break the key of such a wallet today. If one ever can, the record from before that day is still on X Layer.</p>
+      <p class="soft">Everybody can see that this wallet and this vault belong together, also after you take the badge back. It doesn't make the wallet post-quantum, and says nothing about the money or the rules of the vault. Your vault's key can take it back or move it, and the wallet that has it can give it up. The picture and the words come from the contract itself: <a href="https://github.com/Fizzl13/x402-doctor/blob/master/contracts/agent-vault/src/VaultBadge.sol">VaultBadge.sol</a>, not audited.</p>
     </div>
   </section>
   <section class="row" id="agentcode">
@@ -314,7 +334,7 @@ bool ok = sellerList.listed(seller, 2 days, proof);</code>
     <p class="by-fizzl"><a href="https://fizzl.eu" title="Fizzl: all pay-per-call tools for AI agents, with live demos">by <svg viewBox="-6 -14 236 126" role="img" aria-label="fizzl"><g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M44 12 A20 20 0 0 0 20 32 V100"/><path d="M6 48 H38"/><path d="M64 56 V100"/><path d="M88 52 H124 L88 100 H124"/><path d="M144 52 H180 L144 100 H180"/><path d="M200 8 V84 A16 16 0 0 0 216 100"/></g><g class="b"><circle cx="64" cy="26" r="9"/><circle cx="78" cy="10" r="5"/><circle cx="90" cy="-2" r="3"/></g></svg></a><span>© Fizzl</span></p>
   </footer>
 </div>
-<script src="/vendor/agent-vault.js?v=4" defer></script>
-<script src="/vault.js?v=6" defer></script>
+<script src="/vendor/agent-vault.js?v=5" defer></script>
+<script src="/vault.js?v=7" defer></script>
 <script src="/count.js?v=1" defer></script>
 </body></html>

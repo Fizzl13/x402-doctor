@@ -3,7 +3,7 @@
 // JSON-RPC call to X Layer. Runs in a browser and in Node.
 import { concatHex, decodeErrorResult, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, getAddress, isAddress, keccak256, parseAbi, toHex, zeroAddress } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { ABIS } from "./abis.mjs";
+import { ABIS, BADGE } from "./abis.mjs";
 import * as V from "./vault.mjs";
 
 export { V, getAddress, isAddress, privateKeyToAccount, generatePrivateKey, zeroAddress };
@@ -17,7 +17,7 @@ const token = parseAbi([
 ]);
 const [WITHDRAWN, RULES, OWNER] = ["Withdrawn(address,address,uint256)", "RulesChanged((address,address,address,uint128,uint32,uint32))", "OwnerChanged(bytes32)"].map((e) => keccak256(toHex(e)));
 const BY_OWNER = new Set([WITHDRAWN, RULES, OWNER]); // one of these for each step of the vault's number
-const { AgentVault, AgentVaultFactory } = ABIS, ALL = [...AgentVault, ...AgentVaultFactory, ...ABIS.SellerList];
+const { AgentVault, AgentVaultFactory } = ABIS, ALL = [...AgentVault, ...AgentVaultFactory, ...ABIS.SellerList, ...BADGE];
 
 // ---- money: whole units of the smallest size, never through a float
 
@@ -93,7 +93,8 @@ export function createCall({ factory, code, owner, rules, salt }) {
 // ---- reading one
 
 const read = async (ask, abi, to, functionName, args = [], block = "latest") => decodeFunctionResult({ abi, functionName, data: await ask("eth_call", [{ to, data: encodeFunctionData({ abi, functionName, args }) }, block]) });
-/** The vault as it stands in one block, or null when there is none at this address. Only a proxy of this factory's code counts. */
+/** The vault as it stands in one block, or null when there is none at this address. Only a proxy with this factory's code counts, and that is not
+ *  the same as one that the factory made: ask isFromFactory before anybody puts money in a vault that somebody else named. */
 export async function readVault(ask, vault, { code }) {
   const block = await ask("eth_getBlockByNumber", ["latest", false]), at = block.number, now = Number(BigInt(block.timestamp));
   const proxy = concatHex(["0x363d3d373d3d3d363d73", code, "0x5af43d82803e903d91602b57fd5bf3"]);
@@ -103,6 +104,30 @@ export async function readVault(ask, vault, { code }) {
     read(ask, token, TOKEN.address, "balanceOf", [vault], at), ask("eth_getBalance", [vault, at]).then(BigInt),
   ]);
   return { vault: getAddress(vault), rules, ownerHash, ownerNonce, balance, okb, now, block: at };
+}
+const [MADE, CREATED, APPROVAL] = ["VaultCreated(address,bytes32,address)", "Created(bytes32)", "Approval(address,address,uint256)"].map((e) => keccak256(toHex(e)));
+/** Did the factory make this vault? true, false, or null when that can't be seen (now): nothing at the address, or a node that doesn't know all of it. Somebody can make a contract with the very same code,
+ *  rules and owner's key without the factory, and while making it let themselves take every dollar that comes in. Its code and its storage then tell
+ *  nothing, but the factory's event is in the block that the vault came in. Nodes of X Layer give events of 100 blocks at most, so that block is
+ *  looked up first, `wide` blocks at a time. Without that event the answer is only no when the same answer of the node holds the vault's own first
+ *  event, or shows that it let somebody take its money, which a vault of the factory can't: a node that is behind, or a wrong block, shows neither. `since`: a block in which the factory was not there yet. */
+export async function isFromFactory(ask, { factory, vault, since = 0 }, wide = 8) {
+  const hex = (n) => `0x${n.toString(16)}`, there = async (n) => {
+    const code = await ask("eth_getCode", [vault, hex(n)]); if (typeof code !== "string") throw new Error("X Layer gave no answer."); return code !== "0x";
+  };
+  let none = since, has = Number(BigInt((await ask("eth_getBlockByNumber", ["latest", false])).number));
+  if (!(await there(has))) return null;
+  while (has - none > 1) {
+    const step = Math.max(1, Math.floor((has - none) / (wide + 1))), at = Array.from({ length: wide }, (_, i) => none + step * (i + 1)).filter((n) => n < has);
+    const said = await Promise.all(at.map(there)), first = said.indexOf(true);
+    if (first >= 0) has = at[first];
+    if (first !== 0) none = at[first < 0 ? at.length - 1 : first - 1];
+  }
+  // One question, so that one node answers all of it.
+  const logs = await ask("eth_getLogs", [{ topics: [[MADE, CREATED, APPROVAL]], fromBlock: hex(has), toBlock: hex(has) }]), its = `0x${vault.slice(2).toLowerCase().padStart(64, "0")}`;
+  const shows = (what, { by, about }) => logs.some((l) => l.topics[0] === what && (!by || l.address.toLowerCase() === by.toLowerCase()) && (!about || l.topics[1]?.toLowerCase() === about));
+  if (shows(MADE, { by: factory, about: its })) return true;
+  return shows(CREATED, { by: vault }) || shows(APPROVAL, { about: its }) ? false : null;
 }
 /** Which of today's payment numbers are used: { used, next, looked }. It asks for some at a time and stops after the first group with a free one;
  *  next is that free number, or null when all of today's are used. `used` counts what it looked at. */
@@ -139,6 +164,37 @@ export const withdrawCall = (state, owner, { to, amount, what = TOKEN.address })
   if (amount <= 0n) throw new Error("Withdraw more than nothing.");
   return ownerCall(state, owner, "withdraw", [what, to, amount], V.actions.withdraw(what, to, amount));
 };
+
+// ---- a badge in an ordinary wallet that names the vault (src/VaultBadge.sol)
+
+/** The vault's badge, as it stands in one block: { badge, number, holder, since, current }, with holder null when it has none. */
+export async function readBadge(ask, badge, vault) {
+  const { number: at } = await ask("eth_getBlockByNumber", ["latest", false]);
+  const [[holder, since, , current], number] = await Promise.all([read(ask, BADGE, badge, "badgeOf", [vault], at), read(ask, BADGE, badge, "numberOf", [vault], at)]);
+  return { badge, number, holder: holder === zeroAddress ? null : holder, since: Number(since), current };
+}
+const badgeAt = (state, { badge, number }) => ({ chainId: V.X_LAYER, badge, number, deadline: state.now + minutes * 60 });
+/** What the wallet signs first, as eth_signTypedData_v4 takes it, and then the transaction that puts the badge in it, signed by the vault's owner too.
+ *  Both from one `state` (readVault) and one `there` (readBadge). */
+export function badgeAsk(state, there, wallet) {
+  const { types, ...data } = V.badgeForWallet({ ...badgeAt(state, there), wallet: getAddress(wallet), vault: state.vault, ownerHash: state.ownerHash });
+  const domain = [["name", "string"], ["version", "string"], ["chainId", "uint256"], ["verifyingContract", "address"]].map(([name, type]) => ({ name, type }));
+  return JSON.stringify({ ...data, types: { EIP712Domain: domain, ...types } });
+}
+export function badgeCall(state, there, owner, wallet, walletSignature) {
+  if (owner.hash !== state.ownerHash) throw new Error("This key file is not of this vault's owner.");
+  // Some wallets end a signature with 0 or 1 where the contract wants 27 or 28.
+  const last = /^0x[0-9a-f]{130}$/i.test(walletSignature) ? parseInt(walletSignature.slice(-2), 16) : 27, signature = last < 2 ? `${walletSignature.slice(0, -2)}${(last + 27).toString(16)}` : walletSignature;
+  return { to: there.badge, data: V.call(BADGE, "claim", [state.vault, getAddress(wallet), signature, V.approveBadge(owner, { ...badgeAt(state, there), action: V.badgeActions.claim(state.vault, wallet) })]) };
+}
+/** The owner takes it back. */
+export function dropBadgeCall(state, there, owner) {
+  if (owner.hash !== state.ownerHash) throw new Error("This key file is not of this vault's owner.");
+  return { to: there.badge, data: V.call(BADGE, "drop", [state.vault, V.approveBadge(owner, { ...badgeAt(state, there), action: V.badgeActions.drop(state.vault) })]) };
+}
+/** What a wallet shows of it: { name, description, image, attributes }. */
+export const badgeLooks = async (ask, badge, vault) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob((await read(ask, BADGE, badge, "tokenURI", [BigInt(vault)])).split(",")[1]), (c) => c.charCodeAt(0))));
+
 /** Did X Layer take exactly this withdrawal out of the vault, after `before` was read and up to `after`? true; false when everything the owner did
  *  in between is found and this isn't it; null when a node doesn't know it all (yet). */
 export async function wasWithdrawn(ask, before, after, { to, amount, what = TOKEN.address }) {

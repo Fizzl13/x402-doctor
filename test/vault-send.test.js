@@ -4,8 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { toFunctionSelector, toFunctionSignature } = require('viem');
 const { createApp } = require('../server');
-const { createVaultSend, SendError, FACTORY, VAULT } = require('../lib/vault-send');
-const { AgentVault, AgentVaultFactory } = require('../contracts/agent-vault/out/contracts.json').contracts;
+const { createVaultSend, SendError, FACTORY, VAULT, BADGE, ERRORS } = require('../lib/vault-send');
+const { AgentVault, AgentVaultFactory, VaultBadge } = require('../contracts/agent-vault/out/contracts.json').contracts;
 
 async function start(t, vaultSend, env = {}) {
   const server = createApp({ env, ...(vaultSend ? { vaultSend } : {}) }).listen(0, '127.0.0.1'); t.after(() => server.close());
@@ -34,6 +34,9 @@ test('the calls it knows are the ones of the contracts, and a payment or a setup
   const real = { ...of(AgentVault.abi), ...of(AgentVaultFactory.abi) };
   for (const abi of [of(FACTORY), of(VAULT)]) for (const [name, selector] of Object.entries(abi)) assert.equal(selector, real[name], name);
   assert.deepEqual(Object.keys({ ...of(FACTORY), ...of(VAULT) }).sort(), ['changeOwner', 'create', 'setRules', 'withdraw']);
+  const badge = of(VaultBadge.abi); assert.deepEqual(of(BADGE), { claim: badge.claim, drop: badge.drop });
+  const errors = new Set([AgentVault, AgentVaultFactory, VaultBadge].flatMap((c) => c.abi.filter((x) => x.type === 'error').map((x) => x.name)));
+  for (const e of ERRORS) assert.ok(e.name === 'Error' || errors.has(e.name), e.name);
 });
 
 test('the key shows in nothing that is said or logged, also when it is not a key', async () => {

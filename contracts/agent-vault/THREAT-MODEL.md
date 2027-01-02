@@ -22,10 +22,24 @@ one of the day's `perDay` numbers, to an address on the seller list of that mome
 | 13 | Hand over to a mistyped key | the new key signs too, for the owner and for the list | `another owner's key…`, `the list changes only…` |
 | 14 | Run it where the precompile doesn't exist | an empty answer verifies nothing | `on a chain without the precompile…` |
 
+**The badge** (`VaultBadge`, not deployed yet) holds no money and has no power over a vault. Its promise: a badge is in a wallet only after that wallet and the vault's ML-DSA-65 key both signed for it, and it leaves only by the vault's key or by that wallet.
+
+| # | Attack | Stopped by | Test |
+|---|---|---|---|
+| 15 | Put a badge in somebody else's wallet | the wallet signs: chain, contract, wallet, vault, owner key, number and deadline | `no badge in a wallet that…` |
+| 16 | Name somebody else's vault, or something that isn't a vault | the vault's owner signs with ML-DSA-65; only a proxy of this factory's code counts | `no badge without…`, `a vault that isn't…` |
+| 17 | Put a badge back that was taken away, or use one signature twice | a number for each vault that goes up with every change | `each signature works once`, `the wallet gives it up…` |
+| 18 | Use a signature for the badge at the vault, or the other way round | other words in front, and another contract in it | `no badge without…` |
+| 19 | Sell it or send it on | there is no transfer | `it can't be transferred…` |
+| 20 | Keep a badge alive after the vault got another owner | `badgeOf` and the picture compare with the vault's key of now; the new owner can take it back | `with a new owner's key…` |
+| 21 | Make a vault without the factory, with your key and our code, keep a way to its money (`approve`), and have money sent to it | code and storage can't tell them apart; the factory's `VaultCreated` event can. The page looks it up (`isFromFactory`) and doesn't name such a vault as a place for money | `a vault that somebody made without the factory…` |
+
 ## What is left
 
 - **x402 Doctor sends for owners who have no wallet** (`lib/vault-send.js`). It gets a call with the owner's signature in it, never a key. It can refuse it, send it late (a change within the 15 minutes its signature is good for; a new vault whenever, and then it is that very vault),
   and see which vault changed what; it can't change a word. An owner who is refused needs a wallet with a little OKB to do the same. Stopping an agent is let through longest.
+- **A badge rests on the wallet's ordinary signature too.** Who has the key of a wallet can put a badge of their own vault in it, or give up the one it has. So its date counts: it says what both keys said on that day.
+- **A badge is public.** It ties a wallet to a vault, and X Layer keeps the record after it is gone. The page says so before anybody signs.
 - **The page is served by x402 Doctor.** Whoever could change that page could read an owner's key as it is used there. This repository has all it needs to make, open and change a vault without the page (`wallet.mjs`, `vault.mjs`).
 - **The agent's key is ordinary ECDSA**, like every X Layer transaction. A quantum computer that breaks it has what a thief has: `perPayment × perDay` a day, at
   listed sellers. Around midnight UTC two days' worth can go in a few minutes. The thief can be a listed seller, by running a service that passes the daily test for a week.

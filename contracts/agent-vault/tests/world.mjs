@@ -12,8 +12,8 @@ import { compile } from "../build.mjs";
 import * as V from "../vault.mjs";
 
 export const built = JSON.parse(readFileSync(new URL("../out/contracts.json", import.meta.url), "utf8"));
-export const { AgentVault, AgentVaultFactory, SellerList } = built.contracts;
-export const { MockToken } = compile("tests").contracts;
+export const { AgentVault, AgentVaultFactory, SellerList, VaultBadge } = built.contracts;
+export const { MockToken, Trap } = compile("tests").contracts;
 const PRE = "0x786c617965720000000000000000000000000100";
 const ANYONE = privateKeyToAccount(`0x${"a1".repeat(32)}`).address;
 export const agent = privateKeyToAccount(`0x${"b2".repeat(32)}`), thief = privateKeyToAccount(`0x${"c3".repeat(32)}`);
@@ -36,22 +36,26 @@ export async function world({ precompile = true, rules = {} } = {}) {
   const raw = (to, data, extra = {}) => evm.runCall({ caller: createAddressFromString(ANYONE), to: to ? createAddressFromString(to) : undefined, data: hexToBytes(data), gasLimit: 20_000_000n, block: header(), ...extra });
   const deploy = async (c, args = []) => { const r = await raw(null, encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args })); assert.equal(r.execResult.exceptionError, undefined); return r.createdAddress.toString(); };
   // { ok, result } or { error }
-  w.call = async (c, at, fn, args = []) => {
-    const r = await raw(at, V.call(c.abi, fn, args)), data = bytesToHex(r.execResult.returnValue);
+  w.call = async (c, at, fn, args = [], extra = {}) => {
+    const r = await raw(at, V.call(c.abi, fn, args), extra), data = bytesToHex(r.execResult.returnValue);
     if (r.execResult.exceptionError) {
       let error = "revert";
       try { const e = decodeErrorResult({ abi: [...c.abi, ...AgentVault.abi, ...SellerList.abi], data }); error = e.errorName === "Error" ? e.args[0] : e.errorName; } catch { /* no reason given */ }
       return { error };
     }
-    w.said = (r.execResult.logs ?? []).map(([, topics, d]) => { try { return decodeEventLog({ abi: [...AgentVaultFactory.abi, ...AgentVault.abi, ...SellerList.abi], topics: topics.map((t) => bytesToHex(t)), data: bytesToHex(d) }); } catch { return null; } });
+    w.said = (r.execResult.logs ?? []).map(([, topics, d]) => { try { return decodeEventLog({ abi: [...AgentVaultFactory.abi, ...AgentVault.abi, ...SellerList.abi, ...VaultBadge.abi], topics: topics.map((t) => bytesToHex(t)), data: bytesToHex(d) }); } catch { return null; } });
     return { ok: true, gas: r.execResult.executionGasUsed, result: data === "0x" ? undefined : decodeFunctionResult({ abi: c.abi, functionName: fn, data }) };
   };
+  w.from = (who) => ({ caller: createAddressFromString(who) });
   w.raw = raw; w.evm = evm;
   // The dollar stands at the real one's address.
   await evm.stateManager.putCode(createAddressFromString(V.USDT.address), hexToBytes(MockToken.runtime));
   w.token = V.USDT.address.toLowerCase(); w.token2 = await deploy(MockToken);
   w.list = await deploy(SellerList, [listKey.hash]);
   w.factory = await deploy(AgentVaultFactory);
+  w.deploy = deploy;
+  w.code = (await w.call(AgentVaultFactory, w.factory, "code")).result;
+  w.badge = await deploy(VaultBadge, [w.code]);
   w.sellers = V.listOf([SHOP, SHOP2, SHOP3]);
   w.publish = async ({ sequence = 1, root = w.sellers.root, total = w.sellers.total, scanDay = Math.floor(w.now / 86400), key = listKey, signed = {} } = {}) =>
     w.call(SellerList, w.list, "publish", [BigInt(sequence), root, total, scanDay, key.publicKey, V.signDigest(key, V.listDigest({ chainId: CHAIN, list: w.list, sequence, root, total, scanDay, ...signed }))]);

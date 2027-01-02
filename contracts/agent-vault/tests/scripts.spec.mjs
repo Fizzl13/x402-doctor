@@ -12,7 +12,7 @@ import { bytesToHex, createAccount, createAddressFromString } from "@ethereumjs/
 import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, parseTransaction, recoverTransactionAddress, toHex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import * as V from "../vault.mjs";
-import { SellerList, listKey, world } from "./world.mjs";
+import { SellerList, VaultBadge, listKey, world } from "./world.mjs";
 
 const here = fileURLToPath(new URL("..", import.meta.url)), DAY = 86400, today = Math.floor(Date.now() / 1000 / DAY), iso = (d) => new Date(d * DAY * 1000).toISOString().slice(0, 10);
 // The scripts write next to themselves: they run in a copy.
@@ -32,14 +32,14 @@ const reset = async (s = {}) => {
   await w.evm.stateManager.putAccount(at(payer), createAccount({ balance: 10n ** 17n, nonce: 7n }));
   S = { sent: [], receipts: new Map(), asked: 0, answers: [], ...s };
 };
-const rpc = async (node, { method, params: [a] = [] }) => {
+const rpc = async (node, { method, params: [a, b] = [] }) => {
   const state = w.evm.stateManager, S_ = S;
   if (method === "eth_chainId") return S.chain ?? "0xc4";
   if (method === "eth_estimateGas") { if (S.refuse) throw new Error(S.refuse); return toHex(S.gas ?? 3_000_000); }
   if (method === "eth_gasPrice") return toHex(S.price ?? 20_000_000n);
   if (method === "eth_blockNumber") return toHex(S.sent.length + 1);
   if (method === "eth_getBalance") return toHex((await state.getAccount(at(a)))?.balance ?? 0n);
-  if (method === "eth_getTransactionCount") return toHex((await state.getAccount(at(a)))?.nonce ?? 0n);
+  if (method === "eth_getTransactionCount") return toHex(((await state.getAccount(at(a)))?.nonce ?? 0n) + (b === "pending" ? S.waits ?? 0n : 0n));
   if (method === "eth_getCode" && S.deaf?.(node)) throw new Error("busy");
   if (method === "eth_getCode") return S.code?.(node, a.toLowerCase()) ?? bytesToHex(await state.getCode(at(a)));
   if (method === "eth_getTransactionReceipt") return S.receipts.get(a) ?? null;
@@ -117,6 +117,34 @@ test("deploy: nothing is written when the code is another, the key is another, t
   S.price = undefined; S.chain = "0x1"; assert.match((await run("deploy.mjs", [listKey.hash])).out, /not X Layer/);
   assert.equal(S.sent.length, 0);
   for (const key of ["5e5e5e5ezz", "ff".repeat(32), ""]) assert.equal((await run("deploy.mjs", ["--address"], key)).code, 1);
+});
+
+test("the badge: next to what is there, for its vaults, once; compared byte for byte", async () => {
+  await reset(); await run("deploy.mjs", [listKey.hash]); const before = JSON.parse(readFileSync(DEPLOYED, "utf8")).xlayer, n = S.sent.length;
+  const dry = await run("deploy-badge.mjs", ["--dry-run"]); assert.deepEqual([dry.code, S.sent.length, JSON.parse(readFileSync(DEPLOYED, "utf8")).xlayer], [0, n, before], dry.out);
+  // Wrong code, or nothing to compare with: nothing is written.
+  const where = getContractAddress({ from: payer, nonce: 9n });
+  S.code = (_n, a) => (a === where.toLowerCase() ? "0xfe" : undefined); const bad = await run("deploy-badge.mjs"); assert.equal(bad.code, 1); assert.match(bad.out, /Don't use it/);
+  S.code = (_n, a) => (a === getContractAddress({ from: payer, nonce: 10n }).toLowerCase() ? "0x" : a === where.toLowerCase() ? "0xfe" : undefined); const slow = await run("deploy-badge.mjs"); assert.equal(slow.code, 1); assert.match(slow.out, /could not be compared.*Don't deploy again/); assert.doesNotMatch(slow.out, /Don't use it/);
+  S.code = (_n, a) => ([9n, 10n].some((n) => a === getContractAddress({ from: payer, nonce: n }).toLowerCase()) ? "0xfe" : undefined); // the two of before are not in the way of the rest
+  assert.equal(JSON.parse(readFileSync(DEPLOYED, "utf8")).xlayer.badge, undefined);
+  const r = await run("deploy-badge.mjs"); assert.equal(r.code, 0, r.out);
+  const { badge, ...rest } = JSON.parse(readFileSync(DEPLOYED, "utf8")).xlayer;
+  assert.deepEqual([badge, rest.list, rest.code, rest.transactions.length], [getContractAddress({ from: payer, nonce: 11n }), before.list, before.code, 3]);
+  assert.equal((await w.call(VaultBadge, badge, "code")).result, before.code);
+  assert.match((await run("check.mjs")).out, new RegExp(`${badge} \\(badge\\)`));
+  S.code = (node, a) => (node === "/b" && a === badge.toLowerCase() ? "0xfe" : undefined); const other = await run("check.mjs"); assert.equal(other.code, 1); assert.match(other.out, /VaultBadge at .* is not what src\/ gives/); S.code = undefined;
+  const again = await run("deploy-badge.mjs"); assert.equal(again.code, 1); assert.match(again.out, /there is a badge contract already/);
+  // And while one is still on its way nothing is sent.
+  writeFileSync(DEPLOYED, JSON.stringify({ xlayer: before })); S.waits = 1n; const count = S.sent.length, waits = await run("deploy-badge.mjs"); S.waits = 0n;
+  assert.deepEqual([waits.code, S.sent.length], [1, count]); assert.match(waits.out, /still on its way/);
+  // Before the pull request with its address is merged the file doesn't know it, but the chain does.
+  writeFileSync(DEPLOYED, JSON.stringify({ xlayer: before })); const had = S.sent.length, twice = await run("deploy-badge.mjs");
+  assert.deepEqual([twice.code, S.sent.length], [1, had]); assert.match(twice.out, new RegExp(`there is a badge contract already, and deployments.json doesn't have it yet: 0x`));
+  // For vaults whose code isn't ours: not at all.
+  writeFileSync(DEPLOYED, JSON.stringify({ xlayer: { ...before, code: before.list } })); const sent = S.sent.length;
+  assert.equal((await run("deploy-badge.mjs")).code, 1); assert.equal(S.sent.length, sent);
+  rmSync(DEPLOYED);
 });
 
 const signed = ({ sequence = 1, scanDay = today, sellers = w.sellers, to = w.list, value = "0", block = blocklist({}) } = {}) => ({

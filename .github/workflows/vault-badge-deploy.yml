@@ -1,0 +1,46 @@
+name: Vault badge, deploy (X Layer)
+
+# Puts contracts/agent-vault/src/VaultBadge.sol on X Layer mainnet, by hand only. dry-run: what it costs. deploy: sends one transaction; what it
+# prints goes into deployments.json with a PR, and then the page and the server use it. The gas comes from VAULT_GAS_KEY, which has no other power.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [dry-run, deploy]
+        default: dry-run
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vault-gas-account # one at a time: they share an account
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: contracts/agent-vault
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      # some tests use lib/vault-send.js, which takes its packages from the root
+      - run: npm ci --ignore-scripts
+        working-directory: .
+      - run: npm test
+      - run: |
+          case "$MODE" in
+            dry-run) node scripts/deploy-badge.mjs --dry-run ;;
+            deploy) node scripts/deploy-badge.mjs ;;
+          esac | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          MODE: ${{ inputs.mode }}
+          VAULT_GAS_KEY: ${{ secrets.VAULT_GAS_KEY }}

@@ -8,7 +8,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { compile } from "../build.mjs";
 import * as V from "../vault.mjs";
 
-const { AgentVault, AgentVaultFactory, SellerList } = JSON.parse(readFileSync(new URL("../out/contracts.json", import.meta.url), "utf8")).contracts;
+const { AgentVault, AgentVaultFactory, SellerList, VaultBadge } = JSON.parse(readFileSync(new URL("../out/contracts.json", import.meta.url), "utf8")).contracts;
 const { Rehearsal } = compile("tests").contracts;
 const client = createPublicClient({ transport: http(process.env.XLAYER_RPC ?? "https://rpc.xlayer.tech") });
 const chainId = await client.getChainId();
@@ -21,7 +21,7 @@ const usdt = parseAbi([
 const TOKEN = V.USDT, money = (n) => BigInt(Math.round(n * 1e6)), someAddress = () => privateKeyToAccount(generatePrivateKey()).address;
 
 const at = someAddress(); // where the rehearsal stands
-const list = getContractAddress({ from: at, nonce: 1n }), factory = getContractAddress({ from: at, nonce: 2n });
+const list = getContractAddress({ from: at, nonce: 1n }), factory = getContractAddress({ from: at, nonce: 2n }), badge = getContractAddress({ from: at, nonce: 3n });
 const owner = V.ownerKey(new Uint8Array(randomBytes(32))), listKey = V.ownerKey(new Uint8Array(randomBytes(32))), agent = privateKeyToAccount(generatePrivateKey());
 const shops = Array.from({ length: 22 }, someAddress), stranger = someAddress(), home = someAddress();
 const now = Number((await client.getBlock()).timestamp), scanDay = Math.floor(now / V.DAY);
@@ -38,6 +38,9 @@ const pay = async (o) => {
 const one = { ...rules, perDay: 1 };
 const own = (fn, args, action, nonce, key = owner) => ({ to: vault, data: V.call(AgentVault.abi, fn, [...args, V.approve(key, { chainId, vault, nonce, deadline: now + 600, action })]) });
 const out = own("withdraw", [TOKEN.address, home, money(1)], V.actions.withdraw(TOKEN.address, home, money(1)), 1);
+// The badge: the owner and an ordinary wallet sign for each other.
+const wallet = privateKeyToAccount(generatePrivateKey()), badgeNo = (number, action) => V.approveBadge(owner, { chainId, badge, number, deadline: now + 600, action });
+const claim = async (by, number) => ({ to: badge, data: V.call(VaultBadge.abi, "claim", [vault, wallet.address, await by.signTypedData(V.badgeForWallet({ chainId, badge, wallet: wallet.address, vault, ownerHash: owner.hash, number, deadline: now + 600 })), badgeNo(number, V.badgeActions.claim(vault, wallet.address))]) });
 const steps = [ // what, whether it should work, the call
   ["the seller list is published", true, { to: list, data: V.call(SellerList.abi, "publish", [1n, L.root, L.total, scanDay, listKey.publicKey, V.signDigest(listKey, listMessage)]) }],
   ["a vault is made", true, { to: factory, data: V.call(AgentVaultFactory.abi, "create", [rules, zeroHash, owner.publicKey, owner.sign(V.createMessage({ chainId, factory, ownerHash: owner.hash, rules, salt: zeroHash }))]) }],
@@ -53,6 +56,12 @@ const steps = [ // what, whether it should work, the call
   ["the rules changed by the owner", true, own("setRules", [one], V.actions.setRules(one), 0)],
   ["the owner takes $1 out", true, out],
   ["the same withdrawal again", false, out],
+  ["a badge in a wallet that didn't sign", false, await claim(agent, 0)],
+  ["a badge in a wallet that did", true, await claim(wallet, 0)],
+  ["the same signatures again", false, await claim(wallet, 0)],
+  ["what a wallet shows of it", true, { to: badge, data: V.call(VaultBadge.abi, "tokenURI", [BigInt(vault)]) }],
+  ["the badge sent on to somebody else", false, { to: badge, data: V.call(VaultBadge.abi, "transferFrom", [wallet.address, stranger, BigInt(vault)]) }],
+  ["the owner takes the badge back", true, { to: badge, data: V.call(VaultBadge.abi, "drop", [vault, badgeNo(1, V.badgeActions.drop(vault))]) }],
   ...[["vault", vault], ["seller", shops[3]], ["owner", home]].map(([name, who]) => [`balance of the ${name}`, true, { to: TOKEN.address, data: encodeFunctionData({ abi: usdt, functionName: "balanceOf", args: [who] }) }]),
 ];
 
@@ -65,12 +74,12 @@ if (slot === null) throw new Error("did not find where USDT keeps its balances")
 
 const { data } = await client.call({
   account: someAddress(), to: at, gas: 30_000_000n,
-  data: encodeFunctionData({ abi: Rehearsal.abi, functionName: "run", args: [[encodeDeployData({ abi: SellerList.abi, bytecode: SellerList.bytecode, args: [listKey.hash] }), AgentVaultFactory.bytecode], steps.map((s) => s[2])] }),
+  data: encodeFunctionData({ abi: Rehearsal.abi, functionName: "run", args: [[encodeDeployData({ abi: SellerList.abi, bytecode: SellerList.bytecode, args: [listKey.hash] }), AgentVaultFactory.bytecode, encodeDeployData({ abi: VaultBadge.abi, bytecode: VaultBadge.bytecode, args: [code] })], steps.map((s) => s[2])] }),
   stateOverride: [{ address: at, code: Rehearsal.runtime, nonce: 1 }, { address: TOKEN.address, stateDiff: [{ slot: slotOf(vault, slot), value: toHex(money(5), { size: 32 }) }] }],
 });
 const [made, results] = decodeFunctionResult({ abi: Rehearsal.abi, functionName: "run", data });
-let bad = made[0] !== list || made[1] !== factory;
-const why = (o) => { try { const e = decodeErrorResult({ abi: [...AgentVault.abi, ...SellerList.abi], data: o }); return e.errorName === "Error" ? e.args[0] : e.errorName; } catch { return o.slice(0, 10); } };
+let bad = made[0] !== list || made[1] !== factory || made[2] !== badge;
+const why = (o) => { try { const e = decodeErrorResult({ abi: [...AgentVault.abi, ...SellerList.abi, ...VaultBadge.abi], data: o }); return e.errorName === "Error" ? e.args[0] : e.errorName; } catch { return o.slice(0, 10); } };
 results.forEach((r, i) => {
   const [what, want] = steps[i];
   if (r.ok !== want) bad = true;
