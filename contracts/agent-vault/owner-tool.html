@@ -50,7 +50,9 @@ a { color: var(--mint); } .big { font-size: 24px; font-weight: 600; }
   <div id="vault" hidden>
     <section>
       <p class="big" id="holds"></p>
+      <p class="no" id="unread" role="status"></p>
       <p id="rules"></p>
+      <p class="soft mono" id="agent"></p>
       <p class="actions"><button type="button" class="quiet" id="stop">Stop the agent now</button></p>
       <p class="soft" id="stopsays" role="status"></p>
     </section>
@@ -67,17 +69,18 @@ a { color: var(--mint); } .big { font-size: 24px; font-weight: 600; }
 
     <section>
       <h2>4. Take the money out</h2>
-      <label id="kindrow" hidden>Which dollars<select id="kind"><option value="0">USD₮0</option><option value="1">the older USDT</option><option value="2">USDC</option></select></label>
+      <label id="kindrow" hidden>What<select id="kind"><option value="0">USD₮0</option><option value="1">the older USDT</option><option value="2">USDC</option><option value="3">OKB</option></select></label>
       <label>To this address<input id="to" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x…"></label>
       <p class="soft">A wallet of yours, or the address that an exchange gives you for this coin on the network X Layer.</p>
-      <label>How much, in dollars<input id="by" inputmode="decimal" autocomplete="off"></label>
+      <label>How much<input id="by" inputmode="decimal" autocomplete="off"></label>
+      <p class="soft">Keep this page open until it says that the money went. This tool takes out USD₮0, the older USDT, USDC and OKB.</p>
       <p class="actions"><button type="button" id="take">Take it out</button></p>
       <p class="soft" id="takesays" role="status"></p>
     </section>
 
     <section id="rest" hidden>
       <h2>5. Send back the OKB that is left</h2>
-      <p class="soft">Do this last: without OKB nothing can be sent.</p>
+      <p class="soft">Do this last: without OKB nothing can be sent. About one percent stays behind.</p>
       <label>To this address<input id="backto" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x…"></label>
       <p class="actions"><button type="button" class="quiet" id="back">Send the OKB back</button></p>
       <p class="soft" id="backsays" role="status"></p>

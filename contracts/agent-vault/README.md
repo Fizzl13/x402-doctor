@@ -45,7 +45,8 @@ The money comes from anywhere that sends USD₮0 over X Layer, an exchange for i
 [`public/vault-owner-tool.html`](../../public/vault-owner-tool.html) is one file for the owner to keep next to the key file ([save it here](https://x402-doctor.fizzl.eu/vault#without)). Opened in a browser on
 a computer, from the disk, it stops the agent or takes the money out. It asks X Layer's public nodes, or one that you fill in, and nothing else, so it works when this website is gone. X Layer wants its network fee
 in OKB from an ordinary account: the tool makes that account from the owner's key, one way, so it is the same one each time and there is nothing more to keep. Send it 0.001 OKB, and send back what is left at the end.
-A transaction whose fate isn't clear is never signed a second time: the same one is given to the nodes again. Not tried on X Layer mainnet yet; the tests run it against the contracts in memory.
+It takes out USD₮0, the older USDT, USDC and OKB, no other tokens. While the page is open, a payment whose fate isn't clear is not signed a second time: the same bytes are given to the nodes again. Closed the page too early? Then the tool asks you to look again when the
+vault changed since it was shown, so the same money doesn't go twice by mistake. Not tried on X Layer mainnet yet; the tests run it against the contracts in memory.
 
 ## Rob one yourself
 
