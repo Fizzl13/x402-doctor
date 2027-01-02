@@ -54,7 +54,7 @@ test('loadCatalog: a 502, a 429 or a dropped connection on one page is tried aga
   const whole = () => ({ ok: true, status: 200, json: async () => ({ items: [{ resource: 'https://a.example/x' }] }) });
   const again = await loadCatalog({ url: 'https://cdp.test/r', fetchImpl: async () => (++reads === 1 ? cut() : whole()), sleep, retryDelays: [7] });
   assert.deepEqual([again.length, reads, waits.at(-1)], [1, 2, 7]);
-  await assert.rejects(loadCatalog({ url: 'https://cdp.test/r', fetchImpl: async () => cut(), sleep, retryDelays: [1] }), /CDP discovery unreachable: terminated/);
+  await assert.rejects(loadCatalog({ url: 'https://cdp.test/r', fetchImpl: async () => cut(), sleep, retryDelays: [1] }), /CDP discovery answer unreadable: terminated/);
 });
 
 test('loadCatalog: a listed path template is probed with the example value from its listing, or marked when there is none', async () => {
@@ -731,6 +731,18 @@ test('GoPlausible catalog: a server that caps the page size below the asked limi
   } });
   assert.equal(list.length, TOTAL);
   assert.deepEqual(urls.map((u) => new URL(u).searchParams.get('offset')), ['0', '100', '200']);
+
+  // A page that fails or breaks off is asked for again, at the same place; one that keeps failing ends the list.
+  const asked = [];
+  const again = await loadGoPlausibleCatalog({ sleep: async () => {}, retryDelays: [1, 1], fetchImpl: async (u) => {
+    asked.push(new URL(u).searchParams.get('offset'));
+    if (asked.length === 1) return new Response('busy', { status: 502 });
+    if (asked.length === 3) return { ok: true, status: 200, json: async () => { throw new TypeError('terminated'); } };
+    const offset = Number(asked.at(-1));
+    return Response.json({ items: [{ resourceUrl: `https://algo.example/r/${offset}` }], pagination: { total: 2 } });
+  } });
+  assert.deepEqual([again.length, asked], [2, ['0', '0', '1', '1']]);
+  await assert.rejects(loadGoPlausibleCatalog({ sleep: async () => {}, retryDelays: [1], fetchImpl: async () => new Response('no', { status: 503 }) }), /GoPlausible discovery HTTP 503/);
 });
 
 test('PayAI and Dexter: what the facilitator saw in the last 30 days, pages by what came back, https, no MCP tools', async () => {

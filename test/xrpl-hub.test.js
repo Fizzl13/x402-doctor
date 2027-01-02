@@ -62,15 +62,17 @@ test('loadXrplHub: every merchant over the pages, their active mainnet https res
   assert.ok(hub.asked.includes('/merchants?page=2'), 'follows "Page 1 of N"');
 });
 
-test('loadXrplHub: no merchant list is an error (the scan goes on without the hub); busy pages are asked again', async () => {
+test('loadXrplHub: no merchant list is an error (the scan goes on without the hub); pages that are busy or break off are asked again', async () => {
   await assert.rejects(loadXrplHub({ fetchImpl: async () => new Response('down', { status: 503 }), sleep: async () => {}, pauseMs: 0 }), /merchants page did not answer/);
   let tries = 0;
+  let cuts = 0;
   const flaky = async (url) => {
     if (new URL(url).pathname === '/merchants' && tries++ === 0) return new Response('busy', { status: 429 });
     if (new URL(url).pathname === '/merchants') return new Response(`<a href="/address/${A}">A</a>`, { status: 200 });
+    if (cuts++ === 0) return { ok: true, status: 200, text: async () => { throw new TypeError('terminated'); } };
     return new Response(pageWith([resource(A, 'https://a.example/v1/x')]), { status: 200 });
   };
   const { resources } = await loadXrplHub({ fetchImpl: flaky, sleep: async () => {}, pauseMs: 0 });
   assert.equal(resources.length, 1);
-  assert.equal(tries, 2);
+  assert.deepEqual([tries, cuts], [2, 2]);
 });
