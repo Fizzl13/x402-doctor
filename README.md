@@ -118,7 +118,7 @@ program with the live list (`3pBgMkEn…`) can still be upgraded by a single tes
 | | `evm-payto-eoa` | EVM payout wallet is a regular wallet (EOA): MetaMask's Blockaid check may flag the payment signature as "a deceptive request". Info, with how to get it cleared |
 | | `coinbase-agents` | Whether Coinbase's agent wallets can pay: Wallet MCP pays x402 in USDC on Base with `exact`, `upto` or `auth-capture` and finds services through the CDP Bazaar (the line says whether this route is listed there, from `bazaar-listing`); the Coinbase MCP also needs x402 v2 and at most $5 a call, and fetches only its own curated catalog. Info when there is no USDC on Base or only another scheme |
 | Discovery | `bazaar`, `bazaar-output` | Missing or invalid Bazaar declaration, output example not matching its schema |
-| | `market-price` | Where your price sits among comparable paid APIs of other sellers in the x402 Trust Index (median and range; comparable as judged by TypeSafe Jev, with `TYPESAFE_API_KEY`). Always `info`; the hint speaks up when agents' preflights would point at cheaper services, or when you charge far less than the rest |
+| | `market-price` | Where your price sits among comparable paid APIs of other sellers in the x402 Trust Index (median and range; comparable as judged by TypeSafe Jev, with `TYPESAFE_API_KEY`). Always `info`; the hint speaks up when agents' preflights would point at cheaper services, or when you charge far less than the rest. `comparison.peers` lists every one of them with its price |
 | | `onchain-payments` | Real payments to your payout address on Base in the last 7 days (or on Solana or the XRP Ledger when you have no Base option): how many different wallets paid it, how often and how much, counted from the chain every hour (on Base USDC signed with EIP-3009, the way x402's exact scheme settles; on Solana USDC transfers whose fee an x402 facilitator paid; on the XRP Ledger RLUSD and USDC payments an x402 client marked with SourceTag 804681468 or an InvoiceID; Permit2, Circle Gateway and other networks aren't counted). It says how many payers also paid 10 or more other sellers, as checkers and scanners do, and how to get counted when your endpoint isn't in the Trust Index yet. Always `info`: new sellers start at zero |
 | | `bazaar-replay` | The declared example request not answering 402, so the Bazaar cannot index it |
 | | `payto-stable` | The payout address (payTo) changing from one 402 to the next: a buyer asked again sees a new payTo and may pay twice for one call |
@@ -273,7 +273,10 @@ of other sellers from the x402 Trust Index whose descriptions share rare words w
 seller), and Jev judges per candidate whether a buyer would be served just as well by it. With at least 5 such
 services, their median price is the comparison: 5x or more (and at least $0.05 more) is `info`, 20x or more (and
 at least $0.25 more) a `caution`, both `price_high` and naming up to three cheaper alternatives. The comparison is
-in `signals.price_check` (`comparable_median_usd`, `comparables`, `ratio`, `cheaper[]`). It never makes a verdict
+in `signals.price_check` (`comparable_median_usd`, `comparables`, `ratio`, `range_usd`, `cheaper[]`), and `peers[]`
+in it lists every service that counted, cheapest first: `url`, `price_usd` and `match`, how sure Jev was that it is
+the same kind of service (0.7 to 1). So a buyer can check the comparison, or leave a service out and take the median
+again. Jev can be wrong, and one owner with several domains counts as several sellers. It never makes a verdict
 `no_go`: the price is the seller's choice, the agent decides whether it is worth it.
 
 Not being listed in the CDP Bazaar is reported as `info` only. Results are cached for 10 minutes per URL, budget

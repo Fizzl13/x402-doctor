@@ -41,6 +41,17 @@ test('price check: only the services Jev calls the same kind count; median, rati
   assert.equal(r.ratio, 50);
   assert.deepEqual(r.cheaper.map((c) => c.price_usd), [0.005, 0.01, 0.01]);
   assert.deepEqual(r.range_usd, [0.005, 0.03]);
+  // Everyone who counted is listed, cheapest first, and the median follows from that list; not the one Jev rejected, and no
+  // words of the sellers.
+  assert.deepEqual(r.peers, [
+    { url: 'https://s5.example/api', price_usd: 0.005, match: 0.9 },
+    { url: 'https://s0.example/api', price_usd: 0.01, match: 0.9 },
+    { url: 'https://s3.example/api', price_usd: 0.01, match: 0.95 },
+    { url: 'https://s1.example/api', price_usd: 0.02, match: 0.8 },
+    { url: 'https://s4.example/api', price_usd: 0.03, match: 0.75 },
+  ]);
+  assert.equal(median(r.peers.map((p) => p.price_usd)), r.comparable_median_usd);
+  assert.equal(r.peers.length, r.comparables);
   // One request, the target in the state, one yes/no question per candidate.
   assert.equal(j.calls.length, 1);
   assert.deepEqual(j.calls[0].state, { target: { host: 'pricey.example', description: 'Token safety check' } });
@@ -51,6 +62,8 @@ test('price check: only the services Jev calls the same kind count; median, rati
   const again = await pc.compare('https://pricey.example/api', { description: 'Token safety check', priceUsd: 0.02 });
   assert.equal(j.calls.length, 1);
   assert.equal(again.ratio, 2);
+  assert.deepEqual(again.peers, r.peers);
+  assert.deepEqual(again.cheaper.map((c) => c.price_usd), [0.005, 0.01, 0.01]);
 });
 
 test('price check: nothing without a price, a description, enough candidates or enough comparable ones', async () => {

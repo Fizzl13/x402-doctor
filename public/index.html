@@ -260,6 +260,7 @@
   .snippet .copy { position: absolute; top: 30px; right: 8px; padding: 6px 14px; font-size: 13px; background: var(--ink-3); color: var(--text); }
   .example { margin-top: 8px; font-size: 15px; }
   .example summary { cursor: pointer; color: var(--soft); }
+  .example ol.peers { padding-left: 32px; } .peers li { overflow-wrap: anywhere; } .peers b { font: 600 14px/1.5 var(--mono); }
   .sev { font-size: 13px; padding: 1px 9px; border-radius: 999px; border: 1px solid currentColor; font-weight: 600; }
   .sev.fail { color: var(--fail); } .sev.warn { color: var(--warn); } .sev.info { color: var(--info); }
 
@@ -620,6 +621,24 @@ function walletTable(wallets) {
   return table;
 }
 
+// The services a price was compared with (lib/jev-price.js), cheapest first. Their addresses are the sellers' own words: text only,
+// and a link only to a web address.
+function peerList(peers) {
+  const box = el('details', 'example');
+  box.append(el('summary', null, `Show the ${peers.length} it was compared with`));
+  const ol = el('ol', 'peers');
+  for (const p of peers) {
+    const li = el('li');
+    const web = /^https?:\/\//i.test(p.url);
+    const a = el(web ? 'a' : 'span', null, p.url.replace(/^https?:\/\//i, ''));
+    if (web) { a.href = p.url; a.rel = 'nofollow noopener noreferrer'; a.target = '_blank'; }
+    li.append(el('b', null, `$${p.price_usd}`), ' ', a);
+    ol.append(li);
+  }
+  box.append(ol, el('p', null, 'A model picked these as the same kind of service: at most two per seller, and it can be wrong.'));
+  return box;
+}
+
 // improvements: the free examples for info checks (lib/recipes.js IMPROVEMENTS), shown under the check they belong to.
 function renderChecks(checks, wallets, improvements = []) {
   const byCheck = new Map();
@@ -657,6 +676,8 @@ function renderChecks(checks, wallets, improvements = []) {
       for (const code of f.code || []) ex.append(snippetBlock(code));
       body.append(ex);
     }
+    const peers = c.id === 'market-price' ? c.comparison?.peers || [] : [];
+    if (peers.length) body.append(peerList(peers));
     row.append(body);
     list.append(row);
   }
