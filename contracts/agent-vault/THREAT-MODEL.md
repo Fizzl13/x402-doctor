@@ -22,7 +22,7 @@ one of the day's `perDay` numbers, to an address on the seller list of that mome
 | 13 | Hand over to a mistyped key | the new key signs too, for the owner and for the list | `another owner's key…`, `the list changes only…` |
 | 14 | Run it where the precompile doesn't exist | an empty answer verifies nothing | `on a chain without the precompile…` |
 
-**The badge** (`VaultBadge`, not deployed yet) holds no money and has no power over a vault. Its promise: a badge is in a wallet only after that wallet and the vault's ML-DSA-65 key both signed for it, and it leaves only by the vault's key or by that wallet.
+**The badge** (`VaultBadge`, [`0xA27B…b4dD`](https://www.oklink.com/x-layer/address/0xA27B97A348236ef919ce22E1855de9a92503b4dD)) holds no money and has no power over a vault. Its promise: a badge is in a wallet only after that wallet and the vault's ML-DSA-65 key both signed for it, and it leaves only by the vault's key or by that wallet.
 
 | # | Attack | Stopped by | Test |
 |---|---|---|---|

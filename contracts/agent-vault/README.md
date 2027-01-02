@@ -131,8 +131,8 @@ otherwise. The money in the vault has to be USD₮0 on X Layer.
 
 ## A badge in an ordinary wallet
 
-[`VaultBadge`](src/VaultBadge.sol) puts a token in an ordinary wallet, such as OKX Wallet, that names a vault. It can't be transferred (ERC-721 with ERC-5192, a "soulbound" token). **Not on X Layer yet**: once it is, its address is
-`badge` in [deployments.json](deployments.json), and the page and the server use it.
+[`VaultBadge`](src/VaultBadge.sol) puts a token in an ordinary wallet, such as OKX Wallet, that names a vault. It can't be transferred (ERC-721 with ERC-5192, a "soulbound" token). It is on X Layer
+since 2 January 2027, at [`0xA27B…b4dD`](https://www.oklink.com/x-layer/address/0xA27B97A348236ef919ce22E1855de9a92503b4dD): `badge` in [deployments.json](deployments.json), which the page and the server use.
 
 Two keys sign for each other, and X Layer checks both in one transaction that anybody may send: the wallet signs a readable text (EIP-712, or EIP-1271 for a wallet that is a contract), and the vault's owner signs with ML-DSA-65. So nobody can put
 a badge in a wallet that didn't ask for it, or name a vault that isn't theirs. Its number is the vault's address, so there is one for each vault.
