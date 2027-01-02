@@ -1816,7 +1816,7 @@ function openApi(origin, payment) {
     const forgeResponses = {
       200: { description: "The tool's answer, as x402 Forge gives it, with x402 Doctor's signed receipt", content: { 'application/json': { schema: withReceipt({ type: 'object', properties: { ok: { type: 'boolean' }, result: {}, warnings: { type: 'array', items: { type: 'string' } } } }) } } },
       400: { description: 'Not charged: the input does not fit the tool' },
-      402: { description: "Payment required: the tool's own price (at most $0.05) on every network x402 Doctor takes, with the tool's Bazaar input schema, and its output schema when that fits" },
+      402: { description: "Payment required: the tool's own price (at most $0.05) on every network x402 Doctor takes, with the tool's Bazaar input schema and an example, and its output schema when that fits" },
       404: { description: 'No such tool for sale (before payment)' },
       422: { description: 'Not charged: the tool could not answer this input' },
       502: { description: 'Not charged: x402 Forge did not run the tool' },
@@ -1824,7 +1824,7 @@ function openApi(origin, payment) {
     };
     const forgeDescription = "An x402 Forge tool (forge.fizzl.eu): small offline tools for agents (IBAN, VAT and phone checks, dates, amounts, and more). The tool runs at Forge; x402 Doctor sells it at Forge's own price, on Doctor's networks, with Doctor's signed receipt. Only an answer that succeeded is charged.";
     spec.paths[`${payment.forge.list}`] = {
-      get: { operationId: 'listForgeTools', summary: 'x402 Forge tools sold by x402 Doctor (free)', tags: ['x402'], responses: { 200: { description: 'Every tool: slug, name, the question it answers, category, description, price, input names and url (its 402 has the input schema, and the output schema when that fits)' }, 503: { description: "x402 Forge's tool list can't be read now" } } },
+      get: { operationId: 'listForgeTools', summary: 'x402 Forge tools sold by x402 Doctor (free)', tags: ['x402'], responses: { 200: { description: 'Every tool: slug, name, the question it answers, category, description, price, input names and url (its 402 has the input schema and an example, and the output schema when that fits)' }, 503: { description: "x402 Forge's tool list can't be read now" } } },
     };
     spec.paths['/api/v1/tool/{slug}'] = {
       get: { operationId: 'runForgeTool', summary: 'Run an x402 Forge tool, paid to x402 Doctor', description: `${forgeDescription} Parameters as query parameters.`, tags: ['x402', 'tools'], 'x-payment-info': forgeInfo, parameters: [slugParam], responses: forgeResponses },

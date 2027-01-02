@@ -1620,5 +1620,298 @@
    },
    "warnings": []
   }
+ },
+ {
+  "slug": "erc4337-userop-check",
+  "name": "ERC-4337 UserOperation check",
+  "description": "Offline ERC-4337 UserOperation check for EntryPoint v0.6, v0.7 and v0.8: computes the userOpHash as EntryPoint.getUserOpHash does (v0.8 as EIP-712; matches viem getUserOperationHash), accepts the v0.6 form, the packed PackedUserOperation and the unpacked RPC form, unpacks accountGasLimits, gasFees, paymasterAndData and initCode (factory or EIP-7702 marker), and gives the worst-case prefund in wei. Verdict ok / review / refuse with reason codes: entry point not canonical or not the declared version, hash, nonce key or sequence not as expected, prefund over budget, maxFeePerGas over cap, paymaster or factory not on an allowlist, zero sender, factory, paymaster or EIP-7702 delegate, AA93/AA94/AA99-style defects. Differs from viem on purpose: on v0.6/v0.7 a 0x7702 initCode is hashed as sent (and refused), and a v0.8 EIP-7702 op without a delegate gets no hash. callData is hashed, not decoded; no RPC, never signs.",
+  "price": "$0.001",
+  "input_schema": {
+   "type": "object",
+   "properties": {
+    "user_operation": {
+     "type": "string",
+     "maxLength": 100000,
+     "description": "The UserOperation as JSON text: v0.6 fields; or for v0.7/v0.8 the packed form (initCode, accountGasLimits, gasFees, paymasterAndData) or the unpacked RPC form (factory, factoryData, callGasLimit, ..., paymaster, paymasterVerificationGasLimit, paymasterPostOpGasLimit, paymasterData, eip7702Auth). Integers as JSON integers up to 2^53-1, decimal or 0x hex strings; bytes as 0x hex; null = absent; signature is not hashed. Limits: 100000 characters, 64 keys per object, nesting depth 4"
+    },
+    "entry_point": {
+     "type": "string",
+     "maxLength": 64,
+     "description": "EntryPoint address the op is for (0x + 40 hex; EIP-55 checked when mixed case)"
+    },
+    "chain_id": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 9007199254740991,
+     "description": "Chain id the op is for"
+    },
+    "entry_point_version": {
+     "type": "string",
+     "enum": [
+      "0.6",
+      "0.7",
+      "0.8"
+     ],
+     "description": "Optional; taken from the canonical entry point address when absent"
+    },
+    "eip7702_delegate": {
+     "type": "string",
+     "maxLength": 64,
+     "description": "Optional v0.8 EIP-7702 delegate address of the sender (used when the op has no eip7702Auth); needed to hash a 0x7702 initCode"
+    },
+    "expected_user_op_hash": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "Optional hash the agent was asked to sign; a different hash is refused"
+    },
+    "max_cost_budget_wei": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "Optional budget for the worst-case prefund in wei. Decimal or 0x hex string"
+    },
+    "max_fee_per_gas_cap_wei": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "Optional cap for maxFeePerGas in wei. Decimal or 0x hex string"
+    },
+    "allowed_paymasters": {
+     "type": "string",
+     "maxLength": 2500,
+     "description": "Optional comma-separated paymaster addresses (at most 50), compared case-insensitively; EIP-55 case is not verified here"
+    },
+    "allowed_factories": {
+     "type": "string",
+     "maxLength": 2500,
+     "description": "Optional comma-separated factory addresses (at most 50), compared case-insensitively; EIP-55 case is not verified here"
+    },
+    "expected_nonce_key": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "Optional 192-bit nonce key (nonce >> 64). Decimal or 0x hex string"
+    },
+    "expected_nonce_sequence": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "Optional 64-bit nonce sequence (low 64 bits). Decimal or 0x hex string"
+    }
+   },
+   "required": [
+    "user_operation",
+    "entry_point",
+    "chain_id"
+   ]
+  },
+  "input_example": {
+   "user_operation": "{\"sender\":\"0x1234567890123456789012345678901234567890\",\"nonce\":\"0x50000000000000007\",\"factory\":\"0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985\",\"factoryData\":\"0x5fbfb9cf0000000000000000000000001234567890123456789012345678901234567890\",\"callData\":\"0xb61d27f6000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000000\",\"callGasLimit\":\"0x186a0\",\"verificationGasLimit\":\"0x30d40\",\"preVerificationGas\":\"0xc350\",\"maxFeePerGas\":\"0x3b9aca00\",\"maxPriorityFeePerGas\":\"0x5f5e100\",\"paymaster\":\"0x0000000000000039cd5e8aE05257CE51C473ddd1\",\"paymasterVerificationGasLimit\":\"0x186a0\",\"paymasterPostOpGasLimit\":\"0xc350\",\"paymasterData\":\"0xdeadbeef\",\"signature\":\"0x\"}",
+   "entry_point": "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108",
+   "chain_id": 8453,
+   "max_cost_budget_wei": "1000000000000000",
+   "max_fee_per_gas_cap_wei": "2000000000",
+   "allowed_paymasters": "0x0000000000000039cd5e8aE05257CE51C473ddd1",
+   "allowed_factories": "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
+   "expected_nonce_key": "5",
+   "expected_nonce_sequence": "7"
+  },
+  "output_schema": {
+   "type": "object",
+   "properties": {
+    "ok": {
+     "type": "boolean"
+    },
+    "error": {
+     "type": "string"
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "valid": {
+       "type": "boolean",
+       "description": "The UserOperation was read and checked (false: not hashed, see reason)"
+      },
+      "reason": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "Why valid is false: invalid_json, not_an_object, duplicate_key, too_complex, mixed_form, missing_field, wrong_type, invalid_hex, invalid_bytes32, invalid_address, bad_address_checksum, invalid_number, number_not_exact, value_out_of_range, factory_data_without_factory, paymaster_fields_without_paymaster, entry_point_version_unknown, unsupported_entry_point_version"
+      },
+      "error_field": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "UserOperation field name (from the fixed ERC-4337 list) where reading stopped"
+      },
+      "verdict": {
+       "type": "string",
+       "enum": [
+        "ok",
+        "review",
+        "refuse"
+       ],
+       "description": "Worst severity among reasons; ok means none of the listed checks failed, not that callData is safe"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "code": {
+          "type": "string"
+         },
+         "verdict": {
+          "type": "string"
+         }
+        }
+       },
+       "description": "In fixed order: entry_point_not_canonical (refuse), entry_point_version_mismatch (refuse), user_op_hash_mismatch (refuse), sender_zero_address (refuse), gas_values_overflow (refuse), init_code_too_short (refuse), factory_zero_address (refuse), factory_is_eip7702_marker (refuse), eip7702_delegate_zero (refuse), eip7702_delegate_conflict (refuse), paymaster_and_data_too_short (refuse), paymaster_zero_address (refuse), max_cost_over_budget (refuse), max_fee_over_cap (refuse), paymaster_not_allowed (refuse), factory_not_allowed (refuse), nonce_key_mismatch (refuse), nonce_sequence_mismatch (refuse), eip7702_delegate_unknown (review), eip7702_auth_chain_mismatch (review), eip7702_auth_unused (review), priority_fee_above_max_fee (review), unknown_field (review); when valid is false the invalid reason comes first"
+      },
+      "checks": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "description": "entry_point, user_op_hash, max_cost, max_fee, paymaster, factory, nonce_key, nonce_sequence: pass | fail | not_checked (no policy input) | not_applicable"
+      },
+      "standard": {
+       "type": "string"
+      },
+      "entry_point": {
+       "type": "string",
+       "description": "EIP-55"
+      },
+      "entry_point_version": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "0.6 | 0.7 | 0.8: the rules the hash follows"
+      },
+      "version_source": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "input (entry_point_version) or entry_point (canonical address)"
+      },
+      "entry_point_canonical": {
+       "type": "boolean"
+      },
+      "chain_id": {
+       "type": "integer"
+      },
+      "form": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "v0.6 | packed (PackedUserOperation) | unpacked (RPC form with factory/paymaster fields)"
+      },
+      "user_op_hash": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "The userOpHash EntryPoint.getUserOpHash returns: what the account signs (null when not computable)"
+      },
+      "op_hash": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "UserOperationLib hash: keccak256 of the packed fields (v0.6/v0.7) or the EIP-712 struct hash (v0.8)"
+      },
+      "domain_separator": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "v0.8 only: EIP-712 domain (name ERC4337, version 1, chainId, verifyingContract = entry point)"
+      },
+      "hash_scheme": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "description": "How user_op_hash was built"
+      },
+      "user_op": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "description": "Unpacked fields: integers as decimal strings; nonce_key = nonce >> 64, nonce_sequence = low 64 bits; init_code_kind none | factory | eip7702 | too_short; lengths in bytes; keccak256 of initCode (as hashed), callData and paymasterAndData"
+      },
+      "max_cost": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "description": "The EntryPoint's required prefund for this version: required_gas x maxFeePerGas, in wei and in the native coin at 18 decimals; null when paymasterAndData is malformed"
+      },
+      "unknown_field_count": {
+       "type": "integer",
+       "description": "Keys outside the ERC-4337 fields of this form; not signed"
+      },
+      "conflicting_fields": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       },
+       "description": "mixed_form only: the fields that chose the packed form (initCode, accountGasLimits, gasFees, paymasterAndData), then the fields of another form"
+      }
+     },
+     "required": [
+      "valid",
+      "reason",
+      "verdict",
+      "reasons",
+      "user_op_hash"
+     ]
+    },
+    "warnings": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "ok",
+    "warnings"
+   ]
+  },
+  "output_example": {
+   "ok": true,
+   "result": {
+    "valid": true,
+    "reason": null,
+    "verdict": "ok",
+    "reasons": [],
+    "entry_point_version": "0.8",
+    "form": "unpacked",
+    "user_op_hash": "0x413dc2e289fa726b1909aa056b9ef5e487209e778b1f076c6d6f3d6687cc4771",
+    "user_op": {
+     "nonce_key": "5",
+     "nonce_sequence": "7",
+     "init_code_kind": "factory",
+     "factory": "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
+     "paymaster": "0x0000000000000039cd5e8aE05257CE51C473ddd1",
+     "call_data_selector": "0xb61d27f6"
+    },
+    "max_cost": {
+     "required_gas": "500000",
+     "wei": "500000000000000",
+     "native": "0.0005",
+     "payer": "paymaster"
+    }
+   },
+   "warnings": [
+    "callData is hashed, not decoded: what the account executes is not judged here."
+   ]
+  }
  }
 ]
